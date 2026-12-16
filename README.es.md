@@ -78,6 +78,9 @@ cargo install --locked --git https://github.com/luckberonne/rewrite-it-in-rust
 cargo riir --help
 ```
 
+O bajá un binario precompilado para Linux (x86_64, ARM64), macOS (Apple Silicon) o Windows desde
+[Releases](https://github.com/luckberonne/rewrite-it-in-rust/releases/latest) y poné `cargo-riir` en tu `PATH`.
+
 ## Recorrido de 60 segundos
 
 ```console

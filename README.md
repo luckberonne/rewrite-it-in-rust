@@ -80,6 +80,9 @@ cargo install --locked --git https://github.com/luckberonne/rewrite-it-in-rust
 cargo riir --help
 ```
 
+Or grab a prebuilt binary for Linux (x86_64, ARM64), macOS (Apple Silicon) or Windows from
+[Releases](https://github.com/luckberonne/rewrite-it-in-rust/releases/latest) and put `cargo-riir` on your `PATH`.
+
 ## 60-second tour
 
 Point it at a codebase. Here's [jq](https://github.com/jqlang/jq), a C project:
