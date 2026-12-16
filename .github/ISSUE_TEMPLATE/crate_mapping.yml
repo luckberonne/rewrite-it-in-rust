@@ -1,0 +1,21 @@
+name: Crate mapping
+description: A library is missing or mapped to the wrong Rust crate
+labels: [crate-map]
+body:
+  - type: input
+    id: library
+    attributes:
+      label: Library and ecosystem
+      placeholder: "e.g. pydantic (PyPI), zod (npm), github.com/gin-gonic/gin (Go)"
+    validations:
+      required: true
+  - type: input
+    id: crates
+    attributes:
+      label: Suggested Rust crate(s)
+      placeholder: "best default first"
+  - type: textarea
+    id: notes
+    attributes:
+      label: Notes
+      description: Semantic differences worth knowing when porting (defaults, formatting, missing features).

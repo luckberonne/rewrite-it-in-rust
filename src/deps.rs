@@ -1,0 +1,495 @@
+//! Third-party dependency detection from manifests and imports.
+
+use regex::Regex;
+use std::sync::LazyLock;
+
+/// A dependency name found somewhere in the project.
+#[derive(Debug, Clone)]
+pub struct DepHit {
+    pub ecosystem: &'static str,
+    pub name: String,
+    pub source: String,
+    /// Declared in a manifest (as opposed to guessed from an import/include).
+    pub declared: bool,
+    /// Development/test/docs-only dependency (devDependencies, dependency groups, test scope…).
+    pub dev: bool,
+}
+
+/// Build system / package manager markers, by file name.
+pub fn build_system(file_name: &str) -> Option<&'static str> {
+    Some(match file_name {
+        "CMakeLists.txt" => "CMake",
+        "Makefile" | "makefile" | "GNUmakefile" => "Make",
+        "meson.build" => "Meson",
+        "configure.ac" | "configure.in" => "Autotools",
+        "BUILD" | "BUILD.bazel" | "WORKSPACE" | "MODULE.bazel" => "Bazel",
+        "BUCK" => "Buck2",
+        "SConstruct" => "SCons",
+        "conanfile.txt" | "conanfile.py" => "Conan",
+        "vcpkg.json" => "vcpkg",
+        "build.zig" => "Zig build",
+        "pyproject.toml" => "pyproject",
+        "setup.py" => "setuptools",
+        "Pipfile" => "Pipenv",
+        "poetry.lock" => "Poetry",
+        "uv.lock" => "uv",
+        "package.json" => "npm",
+        "pnpm-lock.yaml" => "pnpm",
+        "yarn.lock" => "Yarn",
+        "bun.lockb" | "bun.lock" => "Bun",
+        "deno.json" | "deno.jsonc" => "Deno",
+        "go.mod" => "Go modules",
+        "pom.xml" => "Maven",
+        "build.gradle" | "build.gradle.kts" | "settings.gradle" | "settings.gradle.kts" => "Gradle",
+        "build.sbt" => "sbt",
+        "Gemfile" => "Bundler",
+        "composer.json" => "Composer",
+        "Package.swift" => "SwiftPM",
+        "mix.exs" => "Mix",
+        "rebar.config" => "rebar3",
+        "pubspec.yaml" => "pub",
+        "Cargo.toml" => "Cargo",
+        _ if file_name.ends_with(".csproj") || file_name.ends_with(".sln") => ".NET",
+        _ if file_name.ends_with(".vcxproj") => "MSBuild (C++)",
+        _ if file_name.ends_with(".xcodeproj") => "Xcode",
+        _ => return None,
+    })
+}
+
+/// Whether a file name is a manifest we know how to read.
+pub fn is_manifest(file_name: &str) -> bool {
+    matches!(
+        file_name,
+        "pyproject.toml"
+            | "Pipfile"
+            | "package.json"
+            | "go.mod"
+            | "pom.xml"
+            | "build.gradle"
+            | "build.gradle.kts"
+            | "libs.versions.toml"
+            | "Gemfile"
+            | "composer.json"
+            | "CMakeLists.txt"
+            | "conanfile.txt"
+            | "conanfile.py"
+            | "vcpkg.json"
+            | "meson.build"
+            | "Makefile"
+            | "makefile"
+            | "GNUmakefile"
+            | "Directory.Packages.props"
+    ) || (file_name.starts_with("requirements") && file_name.ends_with(".txt"))
+        || file_name.ends_with(".csproj")
+        || file_name.ends_with(".fsproj")
+}
+
+static REQ_LINE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^\s*([A-Za-z0-9][A-Za-z0-9._-]*)").unwrap());
+static POM_DEP: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?s)<dependency>(.*?)</dependency>").unwrap());
+static POM_ARTIFACT: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"<artifactId>\s*([^<\s]+)\s*</artifactId>").unwrap());
+static GRADLE_COORD: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r#"["']([A-Za-z0-9_.\-]+):([A-Za-z0-9_.\-]+)(?::[^"'\s]*)?["']"#).unwrap()
+});
+static NUGET: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r#"Package(?:Reference|Version)\s+Include\s*=\s*"([^"]+)""#).unwrap()
+});
+static GEM: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r#"(?m)^\s*gem\s+['"]([^'"]+)['"]"#).unwrap());
+static CMAKE_FIND: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)find_package\s*\(\s*([A-Za-z0-9_\-]+)").unwrap());
+static CMAKE_PKG: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"(?i)pkg_check_modules\s*\(\s*\w+\s+(?:REQUIRED\s+|QUIET\s+|IMPORTED_TARGET\s+)*([^)]+)\)",
+    )
+    .unwrap()
+});
+static CONAN: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r#"(?m)["']?([A-Za-z0-9_\-.]+)/\[?[0-9]"#).unwrap());
+static MESON_DEP: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r#"dependency\s*\(\s*['"]([^'"]+)['"]"#).unwrap());
+static MAKE_LIB: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?:^|\s)-l([A-Za-z0-9_+\-]+)").unwrap());
+
+fn hit(ecosystem: &'static str, name: &str, source: &str) -> DepHit {
+    DepHit {
+        ecosystem,
+        name: name.trim().to_string(),
+        source: source.to_string(),
+        declared: true,
+        dev: false,
+    }
+}
+
+fn dev_hit(ecosystem: &'static str, name: &str, source: &str) -> DepHit {
+    DepHit {
+        dev: true,
+        ..hit(ecosystem, name, source)
+    }
+}
+
+/// requirements-dev.txt, requirements/test.txt, docs/requirements.txt…
+fn is_dev_requirements(rel: &str) -> bool {
+    let lower = rel.to_ascii_lowercase();
+    ["dev", "test", "doc", "lint", "ci", "typing", "bench"]
+        .iter()
+        .any(|w| lower.contains(w))
+}
+
+fn json_keys(content: &str, sections: &[&str]) -> Vec<String> {
+    let Ok(value) = serde_json::from_str::<serde_json::Value>(content) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for s in sections {
+        if let Some(obj) = value.get(*s).and_then(|v| v.as_object()) {
+            out.extend(obj.keys().cloned());
+        }
+    }
+    out
+}
+
+/// Parse a manifest file into dependency names.
+pub fn parse_manifest(rel: &str, file_name: &str, content: &str) -> Vec<DepHit> {
+    let mut out = Vec::new();
+    match file_name {
+        "pyproject.toml" | "Pipfile" => {
+            let Ok(doc) = content.parse::<toml::Table>() else {
+                return out;
+            };
+            let mut push_pep508 = |v: &toml::Value, dev: bool| {
+                if let Some(c) = v.as_str().and_then(|s| REQ_LINE.captures(s)) {
+                    out.push(DepHit {
+                        dev,
+                        ..hit("python", &c[1], rel)
+                    });
+                }
+            };
+            let arrays = |t: Option<&toml::Value>| -> Vec<toml::Value> {
+                t.and_then(|v| v.as_table())
+                    .map(|tbl| {
+                        tbl.values()
+                            .filter_map(|g| g.as_array())
+                            .flatten()
+                            .cloned()
+                            .collect()
+                    })
+                    .unwrap_or_default()
+            };
+            let project = doc.get("project");
+            for v in project
+                .and_then(|p| p.get("dependencies"))
+                .and_then(|d| d.as_array())
+                .into_iter()
+                .flatten()
+            {
+                push_pep508(v, false);
+            }
+            for v in arrays(project.and_then(|p| p.get("optional-dependencies"))) {
+                push_pep508(&v, false);
+            }
+            for v in arrays(doc.get("dependency-groups")) {
+                push_pep508(&v, true);
+            }
+            let poetry = doc.get("tool").and_then(|t| t.get("poetry"));
+            let mut tables: Vec<(&toml::Table, bool)> = Vec::new();
+            if let Some(t) = poetry
+                .and_then(|p| p.get("dependencies"))
+                .and_then(|d| d.as_table())
+            {
+                tables.push((t, false));
+            }
+            if let Some(t) = poetry
+                .and_then(|p| p.get("dev-dependencies"))
+                .and_then(|d| d.as_table())
+            {
+                tables.push((t, true));
+            }
+            if let Some(groups) = poetry
+                .and_then(|p| p.get("group"))
+                .and_then(|g| g.as_table())
+            {
+                for g in groups.values() {
+                    if let Some(t) = g.get("dependencies").and_then(|d| d.as_table()) {
+                        tables.push((t, true));
+                    }
+                }
+            }
+            for (key, dev) in [("packages", false), ("dev-packages", true)] {
+                if let Some(t) = doc.get(key).and_then(|d| d.as_table()) {
+                    tables.push((t, dev));
+                }
+            }
+            for (table, dev) in tables {
+                for key in table.keys().filter(|k| k.as_str() != "python") {
+                    out.push(DepHit {
+                        dev,
+                        ..hit("python", key, rel)
+                    });
+                }
+            }
+        }
+        f if f.starts_with("requirements") && f.ends_with(".txt") => {
+            for line in content.lines() {
+                let line = line.trim();
+                if line.is_empty() || line.starts_with('#') || line.starts_with('-') {
+                    continue;
+                }
+                if let Some(c) = REQ_LINE.captures(line) {
+                    out.push(DepHit {
+                        dev: is_dev_requirements(rel),
+                        ..hit("python", &c[1], rel)
+                    });
+                }
+            }
+        }
+        "package.json" => {
+            for k in json_keys(
+                content,
+                &["dependencies", "peerDependencies", "optionalDependencies"],
+            ) {
+                out.push(hit("npm", &k, rel));
+            }
+            for k in json_keys(content, &["devDependencies"]) {
+                out.push(dev_hit("npm", &k, rel));
+            }
+        }
+        "composer.json" => {
+            for (section, dev) in [("require", false), ("require-dev", true)] {
+                for k in json_keys(content, &[section]) {
+                    if k != "php" && !k.starts_with("ext-") {
+                        out.push(DepHit {
+                            dev,
+                            ..hit("php", &k, rel)
+                        });
+                    }
+                }
+            }
+        }
+        "vcpkg.json" => {
+            if let Ok(v) = serde_json::from_str::<serde_json::Value>(content) {
+                for d in v
+                    .get("dependencies")
+                    .and_then(|d| d.as_array())
+                    .into_iter()
+                    .flatten()
+                {
+                    let name = d
+                        .as_str()
+                        .or_else(|| d.get("name").and_then(|n| n.as_str()));
+                    if let Some(name) = name {
+                        out.push(hit("c", name, rel));
+                    }
+                }
+            }
+        }
+        "go.mod" => {
+            let mut in_block = false;
+            for line in content.lines() {
+                let line = line.trim();
+                if line.starts_with("require (") || line == "require(" {
+                    in_block = true;
+                    continue;
+                }
+                if in_block && line.starts_with(')') {
+                    in_block = false;
+                    continue;
+                }
+                let spec = if in_block {
+                    Some(line)
+                } else {
+                    line.strip_prefix("require ")
+                };
+                if let Some(spec) = spec
+                    && let Some(module) = spec.split_whitespace().next()
+                    && !module.starts_with("//")
+                {
+                    out.push(hit("go", module, rel));
+                }
+            }
+        }
+        "pom.xml" => {
+            for block in POM_DEP.captures_iter(content) {
+                if let Some(a) = POM_ARTIFACT.captures(&block[1]) {
+                    let dev = block[1].contains("<scope>test</scope>");
+                    out.push(DepHit {
+                        dev,
+                        ..hit("maven", &a[1], rel)
+                    });
+                }
+            }
+        }
+        "build.gradle" | "build.gradle.kts" | "libs.versions.toml" => {
+            for line in content.lines() {
+                let dev = line.trim_start().to_ascii_lowercase().starts_with("test")
+                    || line.contains("androidTest")
+                    || line.contains("testImplementation");
+                for c in GRADLE_COORD.captures_iter(line) {
+                    out.push(DepHit {
+                        dev,
+                        ..hit("maven", &c[2], rel)
+                    });
+                }
+            }
+        }
+        f if f.ends_with(".csproj")
+            || f.ends_with(".fsproj")
+            || f == "Directory.Packages.props" =>
+        {
+            let dev = rel.to_ascii_lowercase().contains("test");
+            for c in NUGET.captures_iter(content) {
+                out.push(DepHit {
+                    dev,
+                    ..hit("nuget", &c[1], rel)
+                });
+            }
+        }
+        "Gemfile" => {
+            let mut in_dev_group = false;
+            for line in content.lines() {
+                let t = line.trim();
+                if t.starts_with("group ") && (t.contains(":development") || t.contains(":test")) {
+                    in_dev_group = true;
+                } else if t == "end" {
+                    in_dev_group = false;
+                }
+                if let Some(c) = GEM.captures(line) {
+                    let dev = in_dev_group
+                        || t.contains("group: :test")
+                        || t.contains("group: :development");
+                    out.push(DepHit {
+                        dev,
+                        ..hit("ruby", &c[1], rel)
+                    });
+                }
+            }
+        }
+        "CMakeLists.txt" => {
+            for c in CMAKE_FIND.captures_iter(content) {
+                out.push(hit("c", &c[1], rel));
+            }
+            for c in CMAKE_PKG.captures_iter(content) {
+                for module in c[1].split_whitespace() {
+                    let name = module
+                        .split(['>', '<', '='])
+                        .next()
+                        .unwrap_or(module)
+                        .trim();
+                    if !name.is_empty() {
+                        out.push(hit("c", name, rel));
+                    }
+                }
+            }
+        }
+        "conanfile.txt" | "conanfile.py" => {
+            for c in CONAN.captures_iter(content) {
+                out.push(hit("c", &c[1], rel));
+            }
+        }
+        "meson.build" => {
+            for c in MESON_DEP.captures_iter(content) {
+                out.push(hit("c", &c[1], rel));
+            }
+        }
+        "Makefile" | "makefile" | "GNUmakefile" => {
+            for c in MAKE_LIB.captures_iter(content) {
+                let mut d = hit("c", &c[1], rel);
+                // -lm, -ldl… are noise unless they map to something.
+                d.declared = false;
+                out.push(d);
+            }
+        }
+        _ => {}
+    }
+    out
+}
+
+/// Candidate crate-map keys for a system include, most specific first.
+/// `boost/asio.hpp` -> [`boost/asio`, `boost`]; `curl/curl.h` -> [`curl`]; `zlib.h` -> [`zlib`].
+pub fn include_keys(include: &str) -> Vec<String> {
+    let lower = include.to_ascii_lowercase();
+    let parts: Vec<&str> = lower.split('/').collect();
+    let strip = |s: &str| -> String {
+        let s = s.split('.').next().unwrap_or(s);
+        s.to_string()
+    };
+    let mut keys = Vec::new();
+    if parts.len() >= 2 {
+        keys.push(format!("{}/{}", parts[0], strip(parts[1])));
+        keys.push(parts[0].to_string());
+    } else {
+        keys.push(strip(parts[0]));
+    }
+    keys
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn names(hits: &[DepHit]) -> Vec<String> {
+        hits.iter().map(|h| h.name.clone()).collect()
+    }
+
+    #[test]
+    fn parses_python_manifests() {
+        let req = "# comment\nrequests==2.31\n-r other.txt\nnumpy>=1.26 ; python_version>'3.8'\nFlask[async]\n";
+        assert_eq!(
+            names(&parse_manifest("requirements.txt", "requirements.txt", req)),
+            ["requests", "numpy", "Flask"]
+        );
+        let pyproject = "[project]\nname='x'\ndependencies=['httpx>=0.27','pydantic']\n[tool.poetry.dependencies]\npython='^3.11'\nclick='^8'\n";
+        let got = names(&parse_manifest(
+            "pyproject.toml",
+            "pyproject.toml",
+            pyproject,
+        ));
+        assert_eq!(got, ["httpx", "pydantic", "click"]);
+    }
+
+    #[test]
+    fn parses_other_manifests() {
+        let pkg = r#"{"dependencies":{"express":"^4"},"devDependencies":{"jest":"^29"}}"#;
+        let hits = parse_manifest("package.json", "package.json", pkg);
+        assert!(!hits[0].dev && hits[1].dev);
+        assert_eq!(
+            names(&parse_manifest("package.json", "package.json", pkg)),
+            ["express", "jest"]
+        );
+        let gomod = "module x\n\ngo 1.22\n\nrequire (\n\tgithub.com/spf13/cobra v1.8.0\n\tgolang.org/x/sync v0.7.0 // indirect\n)\nrequire github.com/google/uuid v1.6.0\n";
+        assert_eq!(
+            names(&parse_manifest("go.mod", "go.mod", gomod)),
+            [
+                "github.com/spf13/cobra",
+                "golang.org/x/sync",
+                "github.com/google/uuid"
+            ]
+        );
+        let cmake = "find_package(CURL REQUIRED)\nfind_package(OpenSSL)\npkg_check_modules(DEPS REQUIRED zlib>=1.2 sqlite3)\n";
+        assert_eq!(
+            names(&parse_manifest("CMakeLists.txt", "CMakeLists.txt", cmake)),
+            ["CURL", "OpenSSL", "zlib", "sqlite3"]
+        );
+        let pom = "<dependencies><dependency><groupId>com.google.guava</groupId><artifactId>guava</artifactId></dependency></dependencies>";
+        assert_eq!(names(&parse_manifest("pom.xml", "pom.xml", pom)), ["guava"]);
+        let gradle = "dependencies {\n implementation(\"com.squareup.okhttp3:okhttp:4.12.0\")\n testImplementation 'junit:junit:4.13'\n}";
+        assert_eq!(
+            names(&parse_manifest("build.gradle", "build.gradle", gradle)),
+            ["okhttp", "junit"]
+        );
+        let csproj = r#"<PackageReference Include="Newtonsoft.Json" Version="13.0.3" />"#;
+        assert_eq!(
+            names(&parse_manifest("a.csproj", "a.csproj", csproj)),
+            ["Newtonsoft.Json"]
+        );
+    }
+
+    #[test]
+    fn include_keys_are_specific_first() {
+        assert_eq!(include_keys("boost/asio.hpp"), ["boost/asio", "boost"]);
+        assert_eq!(include_keys("zlib.h"), ["zlib"]);
+        assert_eq!(include_keys("curl/curl.h"), ["curl/curl", "curl"]);
+    }
+}

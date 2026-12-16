@@ -1,0 +1,748 @@
+//! Internal import graph: which module depends on which, so we can port leaves first.
+//!
+//! This is deliberately heuristic (regexes, not parsers). It is good enough to
+//! order work and spot cycles; it is not a build system.
+
+use crate::lang::Lang;
+use regex::Regex;
+use std::collections::{HashMap, HashSet};
+use std::sync::LazyLock;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RawImport {
+    /// `#include "x.h"` (project header)
+    Include(String),
+    /// `#include <x.h>` (system/third-party header)
+    SysInclude(String),
+    /// Python import. `level` = number of leading dots.
+    Py {
+        module: String,
+        names: Vec<String>,
+        level: usize,
+    },
+    /// JS/TS module specifier
+    Js(String),
+    /// Go import path
+    Go(String),
+    /// Java/Kotlin/Scala import
+    Jvm(String),
+    /// Ruby require_relative
+    RubyRel(String),
+}
+
+static C_INCLUDE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r#"(?m)^\s*#\s*(?:include|import)\s*"([^"]+)""#).unwrap());
+static C_SYS_INCLUDE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?m)^\s*#\s*(?:include|import)\s*<([^>]+)>").unwrap());
+static PY_IMPORT: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?m)^import[ \t]+([A-Za-z_][\w.]*(?:[ \t]+as[ \t]+\w+)?(?:[ \t]*,[ \t]*[A-Za-z_][\w.]*(?:[ \t]+as[ \t]+\w+)?)*)").unwrap()
+});
+static PY_FROM: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?m)^from[ \t]+(\.*)([\w.]*)[ \t]+import[ \t]+\(?[ \t]*([^\n#]+)").unwrap()
+});
+static JS_STATIC: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r#"(?:^|[^\w$.])(?:import|export)\s+(?:[^'";]*?\s+from\s+)?['"]([^'"\n]+)['"]"#)
+        .unwrap()
+});
+static JS_DYNAMIC: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r#"(?:^|[^\w$.])(?:require|import)\s*\(\s*['"]([^'"\n]+)['"]\s*\)"#).unwrap()
+});
+static GO_SINGLE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r#"(?m)^\s*import\s+(?:[\w.]+\s+)?"([^"]+)""#).unwrap());
+static GO_BLOCK: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?ms)^\s*import\s*\((.*?)\)").unwrap());
+static QUOTED: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#""([^"]+)""#).unwrap());
+static JVM_IMPORT: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?m)^\s*import\s+(?:static\s+)?([\w.]+)").unwrap());
+static RUBY_REL: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r#"require_relative\s*\(?\s*['"]([^'"]+)['"]"#).unwrap());
+
+/// Pull import statements out of a source file.
+///
+/// Python: only module-level (unindented) imports count. Imports inside functions
+/// or `if TYPE_CHECKING:` blocks are how Python breaks cycles, so they are not edges.
+pub fn extract_imports(lang: Lang, content: &str) -> Vec<RawImport> {
+    let mut out = Vec::new();
+    match lang {
+        Lang::C | Lang::Cpp | Lang::ObjectiveC => {
+            for c in C_INCLUDE.captures_iter(content) {
+                out.push(RawImport::Include(c[1].to_string()));
+            }
+            for c in C_SYS_INCLUDE.captures_iter(content) {
+                out.push(RawImport::SysInclude(c[1].to_string()));
+            }
+        }
+        Lang::Python => {
+            for c in PY_IMPORT.captures_iter(content) {
+                for part in c[1].split(',') {
+                    let module = part.split_whitespace().next().unwrap_or("").to_string();
+                    if !module.is_empty() {
+                        out.push(RawImport::Py {
+                            module,
+                            names: Vec::new(),
+                            level: 0,
+                        });
+                    }
+                }
+            }
+            for c in PY_FROM.captures_iter(content) {
+                let level = c[1].len();
+                let module = c[2].to_string();
+                let names = c[3]
+                    .split(',')
+                    .filter_map(|n| {
+                        let n = n.trim().trim_matches(|ch| ch == '(' || ch == ')').trim();
+                        let n = n.split_whitespace().next().unwrap_or("");
+                        let valid = !n.is_empty()
+                            && n != "*"
+                            && n.chars().all(|ch| ch.is_alphanumeric() || ch == '_');
+                        valid.then(|| n.to_string())
+                    })
+                    .collect();
+                out.push(RawImport::Py {
+                    module,
+                    names,
+                    level,
+                });
+            }
+        }
+        Lang::JavaScript | Lang::TypeScript => {
+            for c in JS_STATIC.captures_iter(content) {
+                out.push(RawImport::Js(c[1].to_string()));
+            }
+            for c in JS_DYNAMIC.captures_iter(content) {
+                out.push(RawImport::Js(c[1].to_string()));
+            }
+        }
+        Lang::Go => {
+            for c in GO_SINGLE.captures_iter(content) {
+                out.push(RawImport::Go(c[1].to_string()));
+            }
+            for block in GO_BLOCK.captures_iter(content) {
+                for q in QUOTED.captures_iter(&block[1]) {
+                    out.push(RawImport::Go(q[1].to_string()));
+                }
+            }
+        }
+        Lang::Java | Lang::Kotlin | Lang::Scala => {
+            for c in JVM_IMPORT.captures_iter(content) {
+                let path = &c[1];
+                if !path.ends_with('.') {
+                    out.push(RawImport::Jvm(path.to_string()));
+                }
+            }
+        }
+        Lang::Ruby => {
+            for c in RUBY_REL.captures_iter(content) {
+                out.push(RawImport::RubyRel(c[1].to_string()));
+            }
+        }
+        _ => {}
+    }
+    out
+}
+
+/// A source file that takes part in the graph.
+pub struct GraphFile<'a> {
+    pub rel: &'a str,
+    pub lang: Lang,
+    pub code: usize,
+    pub imports: &'a [RawImport],
+}
+
+#[derive(Debug, Clone)]
+pub struct UnitNode {
+    /// Stable id, e.g. `src/parser` (files `src/parser.c` + `src/parser.h`).
+    pub id: String,
+    pub lang: Lang,
+    pub files: Vec<String>,
+    pub code: usize,
+    /// Internal units this one depends on.
+    pub deps: Vec<usize>,
+    /// How many internal units depend on this one.
+    pub used_by: usize,
+    /// 0 = leaf (depends on nothing internal). Port in ascending wave order.
+    pub wave: usize,
+    /// Part of a dependency cycle.
+    pub tangled: bool,
+}
+
+pub struct Graph {
+    pub units: Vec<UnitNode>,
+    /// Groups of unit indices that form cycles (size > 1).
+    pub cycles: Vec<Vec<usize>>,
+}
+
+pub fn strip_ext(rel: &str) -> &str {
+    match rel.rfind('.') {
+        Some(i) if !rel[i..].contains('/') && i > 0 && !rel[..i].ends_with('/') => &rel[..i],
+        _ => rel,
+    }
+}
+
+pub fn dir_of(rel: &str) -> &str {
+    rel.rfind('/').map(|i| &rel[..i]).unwrap_or("")
+}
+
+fn file_name(rel: &str) -> &str {
+    rel.rsplit('/').next().unwrap_or(rel)
+}
+
+fn join(dir: &str, spec: &str) -> String {
+    if dir.is_empty() {
+        spec.to_string()
+    } else {
+        format!("{dir}/{spec}")
+    }
+}
+
+/// Resolve `.` and `..` segments.
+pub fn normalize_path(path: &str) -> String {
+    let mut parts: Vec<&str> = Vec::new();
+    for seg in path.split('/') {
+        match seg {
+            "" | "." => {}
+            ".." => {
+                parts.pop();
+            }
+            s => parts.push(s),
+        }
+    }
+    parts.join("/")
+}
+
+fn is_c_header(rel: &str) -> bool {
+    matches!(
+        rel.rsplit('.').next(),
+        Some("h" | "hpp" | "hh" | "hxx" | "inl" | "ipp" | "tpp")
+    )
+}
+
+fn common_prefix_len(a: &str, b: &str) -> usize {
+    a.bytes().zip(b.bytes()).take_while(|(x, y)| x == y).count()
+}
+
+const JS_EXTS: [&str; 11] = [
+    ".js", ".mjs", ".cjs", ".jsx", ".ts", ".tsx", ".mts", ".cts", ".vue", ".svelte", ".json",
+];
+
+/// Build the unit graph. `go_modules` = (module path, directory) from go.mod files.
+pub fn build(files: &[GraphFile], go_modules: &[(String, String)]) -> Graph {
+    // C/C++: pair headers with their implementation file.
+    let mut c_sources: HashSet<String> = HashSet::new();
+    let mut c_stems: HashMap<String, Vec<String>> = HashMap::new();
+    for f in files {
+        if matches!(f.lang, Lang::C | Lang::Cpp | Lang::ObjectiveC) && !is_c_header(f.rel) {
+            let id = strip_ext(f.rel).to_string();
+            c_stems
+                .entry(file_name(&id).to_string())
+                .or_default()
+                .push(id.clone());
+            c_sources.insert(id);
+        }
+    }
+
+    let unit_id = |f: &GraphFile| -> String {
+        match f.lang {
+            Lang::Go => {
+                let dir = dir_of(f.rel);
+                if dir.is_empty() {
+                    "./*.go".to_string()
+                } else {
+                    format!("{dir}/*.go")
+                }
+            }
+            Lang::C | Lang::Cpp | Lang::ObjectiveC if is_c_header(f.rel) => {
+                let own = strip_ext(f.rel).to_string();
+                if c_sources.contains(&own) {
+                    return own;
+                }
+                match c_stems.get(file_name(&own)) {
+                    Some(c) if c.len() == 1 => c[0].clone(),
+                    _ => own,
+                }
+            }
+            _ => strip_ext(f.rel).to_string(),
+        }
+    };
+
+    let mut units: Vec<UnitNode> = Vec::new();
+    let mut unit_index: HashMap<String, usize> = HashMap::new();
+    let mut file_unit: HashMap<String, usize> = HashMap::new();
+    for f in files {
+        let id = unit_id(f);
+        let idx = *unit_index.entry(id.clone()).or_insert_with(|| {
+            units.push(UnitNode {
+                id,
+                lang: f.lang,
+                files: Vec::new(),
+                code: 0,
+                deps: Vec::new(),
+                used_by: 0,
+                wave: 0,
+                tangled: false,
+            });
+            units.len() - 1
+        });
+        units[idx].files.push(f.rel.to_string());
+        units[idx].code += f.code;
+        file_unit.insert(f.rel.to_string(), idx);
+    }
+
+    let mut by_basename: HashMap<String, Vec<String>> = HashMap::new();
+    for rel in file_unit.keys() {
+        by_basename
+            .entry(file_name(rel).to_string())
+            .or_default()
+            .push(rel.clone());
+    }
+    for v in by_basename.values_mut() {
+        v.sort();
+    }
+
+    // Dotted-suffix indexes for Python and JVM languages.
+    let mut py_index: HashMap<String, Vec<usize>> = HashMap::new();
+    let mut jvm_index: HashMap<String, Vec<usize>> = HashMap::new();
+    for (i, u) in units.iter().enumerate() {
+        let index = match u.lang {
+            Lang::Python => &mut py_index,
+            Lang::Java | Lang::Kotlin | Lang::Scala => &mut jvm_index,
+            _ => continue,
+        };
+        let dotted = u.id.replace('/', ".");
+        let dotted = dotted.strip_suffix(".__init__").unwrap_or(&dotted);
+        let parts: Vec<&str> = dotted.split('.').collect();
+        for start in 0..parts.len() {
+            index.entry(parts[start..].join(".")).or_default().push(i);
+        }
+    }
+
+    let best = |cands: &[usize], from: &str| -> Option<usize> {
+        cands
+            .iter()
+            .copied()
+            .max_by_key(|&c| common_prefix_len(&units[c].id, from))
+    };
+    let py_at = |path: &str| -> Option<usize> {
+        unit_index
+            .get(path)
+            .or_else(|| unit_index.get(&format!("{path}/__init__")))
+            .copied()
+            .filter(|&u| units[u].lang == Lang::Python)
+    };
+
+    let mut deps: Vec<HashSet<usize>> = vec![HashSet::new(); units.len()];
+    for f in files {
+        let from = file_unit[f.rel];
+        for imp in f.imports {
+            let targets: Vec<usize> = match imp {
+                RawImport::Include(spec) => {
+                    let joined = normalize_path(&join(dir_of(f.rel), spec));
+                    if let Some(&u) = file_unit.get(&joined) {
+                        vec![u]
+                    } else {
+                        let suffix = format!("/{spec}");
+                        by_basename
+                            .get(file_name(spec))
+                            .and_then(|c| {
+                                c.iter()
+                                    .filter(|p| p.as_str() == spec || p.ends_with(&suffix))
+                                    .max_by_key(|p| common_prefix_len(p, f.rel))
+                            })
+                            .and_then(|p| file_unit.get(p).copied())
+                            .into_iter()
+                            .collect()
+                    }
+                }
+                RawImport::Py {
+                    module,
+                    names,
+                    level,
+                } => {
+                    let mut out = Vec::new();
+                    if *level == 0 {
+                        for n in names {
+                            if let Some(c) = py_index.get(&format!("{module}.{n}")) {
+                                out.extend(best(c, f.rel));
+                            }
+                        }
+                        if out.is_empty() {
+                            let mut m = module.as_str();
+                            loop {
+                                if let Some(c) = py_index.get(m) {
+                                    out.extend(best(c, f.rel));
+                                    break;
+                                }
+                                match m.rfind('.') {
+                                    Some(i) => m = &m[..i],
+                                    None => break,
+                                }
+                            }
+                        }
+                    } else {
+                        let mut parts: Vec<String> = dir_of(f.rel)
+                            .split('/')
+                            .filter(|s| !s.is_empty())
+                            .map(String::from)
+                            .collect();
+                        for _ in 1..*level {
+                            parts.pop();
+                        }
+                        parts.extend(
+                            module
+                                .split('.')
+                                .filter(|s| !s.is_empty())
+                                .map(String::from),
+                        );
+                        let base = parts.join("/");
+                        for n in names {
+                            out.extend(py_at(&join(&base, n)));
+                        }
+                        if out.is_empty() {
+                            out.extend(py_at(&base));
+                        }
+                    }
+                    out
+                }
+                RawImport::Js(spec) if spec.starts_with('.') => {
+                    let joined = normalize_path(&join(dir_of(f.rel), spec));
+                    let stem = JS_EXTS
+                        .iter()
+                        .find_map(|e| joined.strip_suffix(e))
+                        .unwrap_or(&joined);
+                    unit_index
+                        .get(stem)
+                        .or_else(|| unit_index.get(&format!("{stem}/index")))
+                        .copied()
+                        .into_iter()
+                        .collect()
+                }
+                RawImport::Go(path) => go_modules
+                    .iter()
+                    .find_map(|(module, dir)| {
+                        let rest = if path == module {
+                            ""
+                        } else {
+                            path.strip_prefix(module.as_str())?.strip_prefix('/')?
+                        };
+                        let pkg_dir = normalize_path(&join(dir, rest));
+                        let id = if pkg_dir.is_empty() {
+                            "./*.go".to_string()
+                        } else {
+                            format!("{pkg_dir}/*.go")
+                        };
+                        unit_index.get(&id).copied()
+                    })
+                    .into_iter()
+                    .collect(),
+                RawImport::Jvm(path) => {
+                    let direct = jvm_index.get(path.as_str());
+                    let parent = path.rfind('.').and_then(|i| jvm_index.get(&path[..i]));
+                    direct
+                        .or(parent)
+                        .and_then(|c| best(c, f.rel))
+                        .into_iter()
+                        .collect()
+                }
+                RawImport::RubyRel(spec) => {
+                    let joined = normalize_path(&join(dir_of(f.rel), spec));
+                    let stem = joined.strip_suffix(".rb").unwrap_or(&joined);
+                    unit_index.get(stem).copied().into_iter().collect()
+                }
+                RawImport::SysInclude(_) | RawImport::Js(_) => Vec::new(),
+            };
+            for t in targets {
+                if t != from {
+                    deps[from].insert(t);
+                }
+            }
+        }
+    }
+
+    for (i, d) in deps.into_iter().enumerate() {
+        let mut d: Vec<usize> = d.into_iter().collect();
+        d.sort_unstable();
+        units[i].deps = d;
+    }
+    let mut used_by = vec![0usize; units.len()];
+    for u in &units {
+        for &d in &u.deps {
+            used_by[d] += 1;
+        }
+    }
+    for (u, n) in units.iter_mut().zip(used_by) {
+        u.used_by = n;
+    }
+
+    // Waves over the condensation of strongly connected components.
+    let adj: Vec<Vec<usize>> = units.iter().map(|u| u.deps.clone()).collect();
+    let sccs = tarjan(&adj);
+    let mut scc_of = vec![0usize; units.len()];
+    for (s, comp) in sccs.iter().enumerate() {
+        for &n in comp {
+            scc_of[n] = s;
+        }
+    }
+    // Tarjan emits SCCs after everything they depend on, so dependencies already have waves.
+    let mut scc_wave = vec![0usize; sccs.len()];
+    for (s, comp) in sccs.iter().enumerate() {
+        let mut wave = 0;
+        for &n in comp {
+            for &d in &adj[n] {
+                let ds = scc_of[d];
+                if ds != s {
+                    wave = wave.max(scc_wave[ds] + 1);
+                }
+            }
+        }
+        scc_wave[s] = wave;
+    }
+    let mut cycles = Vec::new();
+    for (s, comp) in sccs.iter().enumerate() {
+        if comp.len() > 1 {
+            let mut c = comp.clone();
+            c.sort_unstable();
+            cycles.push(c);
+        }
+        for &n in comp {
+            units[n].wave = scc_wave[s];
+            units[n].tangled = comp.len() > 1;
+        }
+    }
+    cycles.sort_by_key(|c| std::cmp::Reverse(c.len()));
+
+    Graph { units, cycles }
+}
+
+/// Iterative Tarjan SCC. Components come out in reverse topological order
+/// (a component is emitted after every component it can reach).
+fn tarjan(adj: &[Vec<usize>]) -> Vec<Vec<usize>> {
+    const UNVISITED: usize = usize::MAX;
+    let n = adj.len();
+    let mut next_index = 0;
+    let mut index = vec![UNVISITED; n];
+    let mut low = vec![0usize; n];
+    let mut on_stack = vec![false; n];
+    let mut stack: Vec<usize> = Vec::new();
+    let mut sccs = Vec::new();
+    let mut call: Vec<(usize, usize)> = Vec::new();
+
+    for start in 0..n {
+        if index[start] != UNVISITED {
+            continue;
+        }
+        index[start] = next_index;
+        low[start] = next_index;
+        next_index += 1;
+        stack.push(start);
+        on_stack[start] = true;
+        call.push((start, 0));
+
+        while let Some(top) = call.last_mut() {
+            let v = top.0;
+            if top.1 < adj[v].len() {
+                let w = adj[v][top.1];
+                top.1 += 1;
+                if index[w] == UNVISITED {
+                    index[w] = next_index;
+                    low[w] = next_index;
+                    next_index += 1;
+                    stack.push(w);
+                    on_stack[w] = true;
+                    call.push((w, 0));
+                } else if on_stack[w] {
+                    low[v] = low[v].min(index[w]);
+                }
+            } else {
+                call.pop();
+                if let Some(&(parent, _)) = call.last() {
+                    low[parent] = low[parent].min(low[v]);
+                }
+                if low[v] == index[v] {
+                    let mut comp = Vec::new();
+                    while let Some(w) = stack.pop() {
+                        on_stack[w] = false;
+                        comp.push(w);
+                        if w == v {
+                            break;
+                        }
+                    }
+                    sccs.push(comp);
+                }
+            }
+        }
+    }
+    sccs
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn extracts_python_imports() {
+        let src = "import os, json as j\nfrom .util import slug, Thing as T\nfrom ..core import (a,\n b)\nfrom pkg.mod import *\n";
+        let imps = extract_imports(Lang::Python, src);
+        assert!(imps.contains(&RawImport::Py {
+            module: "os".into(),
+            names: vec![],
+            level: 0
+        }));
+        assert!(imps.contains(&RawImport::Py {
+            module: "json".into(),
+            names: vec![],
+            level: 0
+        }));
+        assert!(imps.contains(&RawImport::Py {
+            module: "util".into(),
+            names: vec!["slug".into(), "Thing".into()],
+            level: 1
+        }));
+        assert!(imps.contains(&RawImport::Py {
+            module: "pkg.mod".into(),
+            names: vec![],
+            level: 0
+        }));
+    }
+
+    #[test]
+    fn extracts_js_and_go_imports() {
+        let js = "import x from './a.js';\nimport {\n  b,\n} from \"../b\";\nconst c = require('./c');\nexport * from './d';\nimport 'side-effect';";
+        let imps = extract_imports(Lang::TypeScript, js);
+        for s in ["./a.js", "../b", "./c", "./d", "side-effect"] {
+            assert!(imps.contains(&RawImport::Js(s.into())), "missing {s}");
+        }
+        let go = "package main\nimport (\n\t\"fmt\"\n\tm \"example.com/app/internal/math\"\n)\nimport \"os\"\n";
+        let imps = extract_imports(Lang::Go, go);
+        assert!(imps.contains(&RawImport::Go("example.com/app/internal/math".into())));
+        assert!(imps.contains(&RawImport::Go("os".into())));
+    }
+
+    #[test]
+    fn builds_waves_and_cycles() {
+        let a = vec![RawImport::Include("b.h".into())];
+        let b = vec![RawImport::Include("c.h".into())];
+        let none: Vec<RawImport> = vec![];
+        let x = vec![RawImport::Include("y.h".into())];
+        let y = vec![RawImport::Include("x.h".into())];
+        let files = vec![
+            GraphFile {
+                rel: "src/a.c",
+                lang: Lang::C,
+                code: 10,
+                imports: &a,
+            },
+            GraphFile {
+                rel: "src/b.c",
+                lang: Lang::C,
+                code: 10,
+                imports: &b,
+            },
+            GraphFile {
+                rel: "src/b.h",
+                lang: Lang::C,
+                code: 2,
+                imports: &none,
+            },
+            GraphFile {
+                rel: "include/c.h",
+                lang: Lang::C,
+                code: 2,
+                imports: &none,
+            },
+            GraphFile {
+                rel: "src/c.c",
+                lang: Lang::C,
+                code: 10,
+                imports: &none,
+            },
+            GraphFile {
+                rel: "src/x.c",
+                lang: Lang::C,
+                code: 5,
+                imports: &x,
+            },
+            GraphFile {
+                rel: "src/y.c",
+                lang: Lang::C,
+                code: 5,
+                imports: &y,
+            },
+            GraphFile {
+                rel: "src/x.h",
+                lang: Lang::C,
+                code: 1,
+                imports: &none,
+            },
+            GraphFile {
+                rel: "src/y.h",
+                lang: Lang::C,
+                code: 1,
+                imports: &none,
+            },
+        ];
+        let g = build(&files, &[]);
+        let wave = |id: &str| g.units.iter().find(|u| u.id == id).unwrap().wave;
+        // include/c.h pairs with src/c.c (unique stem), so c is the leaf.
+        assert_eq!(wave("src/c"), 0);
+        assert_eq!(wave("src/b"), 1);
+        assert_eq!(wave("src/a"), 2);
+        assert_eq!(g.cycles.len(), 1);
+        assert!(g.units.iter().find(|u| u.id == "src/x").unwrap().tangled);
+        assert_eq!(g.units.iter().find(|u| u.id == "src/c").unwrap().used_by, 1);
+    }
+
+    #[test]
+    fn resolves_python_relative_and_absolute() {
+        let main = vec![
+            RawImport::Py {
+                module: "pkg.util".into(),
+                names: vec![],
+                level: 0,
+            },
+            RawImport::Py {
+                module: "".into(),
+                names: vec!["core".into()],
+                level: 1,
+            },
+        ];
+        let none: Vec<RawImport> = vec![];
+        let files = vec![
+            GraphFile {
+                rel: "pkg/main.py",
+                lang: Lang::Python,
+                code: 10,
+                imports: &main,
+            },
+            GraphFile {
+                rel: "pkg/util.py",
+                lang: Lang::Python,
+                code: 10,
+                imports: &none,
+            },
+            GraphFile {
+                rel: "pkg/core.py",
+                lang: Lang::Python,
+                code: 10,
+                imports: &none,
+            },
+            GraphFile {
+                rel: "pkg/__init__.py",
+                lang: Lang::Python,
+                code: 0,
+                imports: &none,
+            },
+        ];
+        let g = build(&files, &[]);
+        let main = g.units.iter().find(|u| u.id == "pkg/main").unwrap();
+        assert_eq!(main.deps.len(), 2);
+        assert_eq!(main.wave, 1);
+    }
+
+    #[test]
+    fn normalizes_paths() {
+        assert_eq!(normalize_path("src/./a/../b.h"), "src/b.h");
+        assert_eq!(strip_ext("src/a.test.ts"), "src/a.test");
+        assert_eq!(strip_ext(".bashrc"), ".bashrc");
+    }
+}

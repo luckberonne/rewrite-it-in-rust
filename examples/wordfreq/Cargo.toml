@@ -1,0 +1,18 @@
+[package]
+name = "wordfreq"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Example port: legacy/wordfreq.py rewritten in Rust (plus a naive port that cargo riir diff catches)"
+
+[[bin]]
+name = "wordfreq"
+path = "src/main.rs"
+
+[[bin]]
+name = "wordfreq-naive"
+path = "src/bin/naive.rs"
+
+[profile.release]
+lto = true
+codegen-units = 1

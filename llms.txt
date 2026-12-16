@@ -1,0 +1,26 @@
+# rewrite-it-in-rust
+
+> Agent Skills, a Claude Code plugin and a small CLI (`cargo riir`) for migrating any codebase (C, C++, Python, JavaScript/TypeScript, Go, Java/Kotlin, C#, Ruby, PHP, Elixir, shell, COBOL and more) to Rust incrementally: honest go/no-go verdicts, leaf-first migration waves, Rust crate equivalents for 1,200+ libraries, FFI boundary rules, parity testing and unsafe audits.
+
+Install: `npx skills add luckberonne/rewrite-it-in-rust` (any agent) or, in Claude Code, `/plugin marketplace add luckberonne/rewrite-it-in-rust` then `/plugin install riir@riir`. CLI: `cargo install --locked --git https://github.com/luckberonne/rewrite-it-in-rust`.
+
+## Skills
+
+- [rewrite-it-in-rust](https://github.com/luckberonne/rewrite-it-in-rust/blob/main/skills/rewrite-it-in-rust/SKILL.md): orchestrator for a whole migration
+- [should-i-rewrite-it-in-rust](https://github.com/luckberonne/rewrite-it-in-rust/blob/main/skills/should-i-rewrite-it-in-rust/SKILL.md): go/no-go and business case
+- [rust-ffi-boundary](https://github.com/luckberonne/rewrite-it-in-rust/blob/main/skills/rust-ffi-boundary/SKILL.md): Rust ↔ legacy boundary design
+- [rust-parity-testing](https://github.com/luckberonne/rewrite-it-in-rust/blob/main/skills/rust-parity-testing/SKILL.md): proving behaviour is unchanged
+- [idiomatic-rust-cleanup](https://github.com/luckberonne/rewrite-it-in-rust/blob/main/skills/idiomatic-rust-cleanup/SKILL.md): from transliterated code to idiomatic Rust
+- [rust-crate-equivalents](https://github.com/luckberonne/rewrite-it-in-rust/blob/main/skills/rust-crate-equivalents/SKILL.md): library → crate mapping
+- [c-to-rust](https://github.com/luckberonne/rewrite-it-in-rust/blob/main/skills/c-to-rust/SKILL.md)
+- [cpp-to-rust](https://github.com/luckberonne/rewrite-it-in-rust/blob/main/skills/cpp-to-rust/SKILL.md)
+- [python-to-rust](https://github.com/luckberonne/rewrite-it-in-rust/blob/main/skills/python-to-rust/SKILL.md)
+- [js-ts-to-rust](https://github.com/luckberonne/rewrite-it-in-rust/blob/main/skills/js-ts-to-rust/SKILL.md)
+- [go-to-rust](https://github.com/luckberonne/rewrite-it-in-rust/blob/main/skills/go-to-rust/SKILL.md)
+- [java-kotlin-to-rust](https://github.com/luckberonne/rewrite-it-in-rust/blob/main/skills/java-kotlin-to-rust/SKILL.md)
+- [other-languages-to-rust](https://github.com/luckberonne/rewrite-it-in-rust/blob/main/skills/other-languages-to-rust/SKILL.md)
+
+## Reference
+
+- [Crate map](https://github.com/luckberonne/rewrite-it-in-rust/blob/main/skills/rust-crate-equivalents/references/crate-map.md): Python, npm, Go, Maven, NuGet, Ruby, PHP, C/C++ and concepts → Rust crates
+- [README](https://github.com/luckberonne/rewrite-it-in-rust/blob/main/README.md)

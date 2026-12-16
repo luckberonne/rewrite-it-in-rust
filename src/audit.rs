@@ -1,0 +1,481 @@
+//! `cargo riir audit`: is this Rust, or C wearing a crab costume?
+//!
+//! A fast, dependency-free heuristic over the source text. It complements
+//! (never replaces) clippy, Miri and code review.
+
+use anyhow::{Context, Result};
+use regex::Regex;
+use serde::Serialize;
+use std::path::Path;
+use std::sync::LazyLock;
+
+#[derive(Debug, Clone, Copy, Default, Serialize, PartialEq, Eq)]
+pub struct Counts {
+    pub unsafe_kw: usize,
+    pub static_mut: usize,
+    pub transmute: usize,
+    pub raw_pointers: usize,
+    pub libc_calls: usize,
+    pub unwrap_expect: usize,
+    pub clones: usize,
+    pub numeric_casts: usize,
+    pub panics_todos: usize,
+    pub rc_refcell: usize,
+}
+
+impl Counts {
+    fn add(&mut self, o: &Counts) {
+        self.unsafe_kw += o.unsafe_kw;
+        self.static_mut += o.static_mut;
+        self.transmute += o.transmute;
+        self.raw_pointers += o.raw_pointers;
+        self.libc_calls += o.libc_calls;
+        self.unwrap_expect += o.unwrap_expect;
+        self.clones += o.clones;
+        self.numeric_casts += o.numeric_casts;
+        self.panics_todos += o.panics_todos;
+        self.rc_refcell += o.rc_refcell;
+    }
+
+    fn total(&self) -> usize {
+        self.unsafe_kw
+            + self.static_mut
+            + self.transmute
+            + self.raw_pointers
+            + self.libc_calls
+            + self.unwrap_expect
+            + self.clones
+            + self.numeric_casts
+            + self.panics_todos
+            + self.rc_refcell
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct FileAudit {
+    pub path: String,
+    pub code_lines: usize,
+    /// Declares `extern "C"` / `no_mangle`: unsafe here is expected and weighed less.
+    pub ffi_boundary: bool,
+    pub counts: Counts,
+    pub weight: f64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct AuditReport {
+    pub files: usize,
+    pub code_lines: usize,
+    pub test_files_skipped: usize,
+    pub counts: Counts,
+    /// `unsafe` occurrences outside FFI-boundary files.
+    pub unsafe_outside_ffi: usize,
+    pub score: u8,
+    pub grade: String,
+    pub advice: Vec<String>,
+    pub worst: Vec<FileAudit>,
+}
+
+static RE_UNSAFE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\bunsafe\b").unwrap());
+static RE_STATIC_MUT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\bstatic\s+mut\b").unwrap());
+static RE_TRANSMUTE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\btransmute(?:_copy)?\s*(?:\(|::\s*<)").unwrap());
+/// `Regex::new("literal").unwrap()` can't fail at runtime once `clippy::invalid_regex` passes.
+static RE_LITERAL_REGEX: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r##"Regex::new\(\s*r?#*""##).unwrap());
+static RE_RAW_PTR: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\*(?:mut|const)\s").unwrap());
+static RE_LIBC: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\blibc::").unwrap());
+static RE_UNWRAP: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\.(?:unwrap\(\s*\)|expect\()").unwrap());
+static RE_CLONE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\.clone\(\s*\)").unwrap());
+static RE_CAST: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"\bas\s+(?:u8|u16|u32|u64|u128|usize|i8|i16|i32|i64|i128|isize|f32|f64)\b").unwrap()
+});
+static RE_PANIC: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\b(?:panic|todo|unimplemented)!").unwrap());
+static RE_RC_REFCELL: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\b(?:Rc|Arc)<\s*(?:RefCell|Mutex|RwLock)<").unwrap());
+/// Runs on stripped code, where the ABI string `"C"` has been blanked to `" "`.
+static RE_FFI: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r#"\bextern\s+"[^"]*"|\bno_mangle\b"#).unwrap());
+
+fn is_ident(c: char) -> bool {
+    c.is_alphanumeric() || c == '_'
+}
+
+/// Replace comments and the contents of string/char literals with spaces,
+/// keeping newlines so line numbers survive.
+pub fn strip_comments_and_strings(src: &str) -> String {
+    let s: Vec<char> = src.chars().collect();
+    let mut out = String::with_capacity(src.len());
+    let blank = |c: char| if c == '\n' { '\n' } else { ' ' };
+    let mut i = 0;
+    while i < s.len() {
+        let c = s[i];
+        let next = s.get(i + 1).copied();
+        // Line comment
+        if c == '/' && next == Some('/') {
+            while i < s.len() && s[i] != '\n' {
+                i += 1;
+            }
+            continue;
+        }
+        // Block comment (nestable)
+        if c == '/' && next == Some('*') {
+            let mut depth = 0;
+            while i < s.len() {
+                if s[i] == '/' && s.get(i + 1) == Some(&'*') {
+                    depth += 1;
+                    out.push_str("  ");
+                    i += 2;
+                } else if s[i] == '*' && s.get(i + 1) == Some(&'/') {
+                    depth -= 1;
+                    out.push_str("  ");
+                    i += 2;
+                    if depth == 0 {
+                        break;
+                    }
+                } else {
+                    out.push(blank(s[i]));
+                    i += 1;
+                }
+            }
+            continue;
+        }
+        // Raw strings: r"..", r#".."#, br"..", cr".."
+        if c == 'r' {
+            let prev = if i > 0 { Some(s[i - 1]) } else { None };
+            let prev2 = if i > 1 { Some(s[i - 2]) } else { None };
+            let prefix_ok = match prev {
+                None => true,
+                Some('b' | 'c') => !prev2.is_some_and(is_ident),
+                Some(p) => !is_ident(p),
+            };
+            let mut j = i + 1;
+            while j < s.len() && s[j] == '#' {
+                j += 1;
+            }
+            if prefix_ok && j < s.len() && s[j] == '"' {
+                let hashes = j - i - 1;
+                out.extend(&s[i..=j]);
+                i = j + 1;
+                while i < s.len() {
+                    if s[i] == '"' && (0..hashes).all(|h| s.get(i + 1 + h) == Some(&'#')) {
+                        out.push('"');
+                        for _ in 0..hashes {
+                            out.push('#');
+                        }
+                        i += 1 + hashes;
+                        break;
+                    }
+                    out.push(blank(s[i]));
+                    i += 1;
+                }
+                continue;
+            }
+        }
+        // Normal strings
+        if c == '"' {
+            out.push('"');
+            i += 1;
+            while i < s.len() {
+                if s[i] == '\\' {
+                    out.push(' ');
+                    if let Some(&e) = s.get(i + 1) {
+                        out.push(blank(e));
+                    }
+                    i += 2;
+                    continue;
+                }
+                if s[i] == '"' {
+                    out.push('"');
+                    i += 1;
+                    break;
+                }
+                out.push(blank(s[i]));
+                i += 1;
+            }
+            continue;
+        }
+        // Char literals vs lifetimes
+        if c == '\'' {
+            if next == Some('\\') {
+                // '\n', '\x7f', '\u{1F980}'
+                let mut j = i + 3;
+                while j < s.len() && s[j] != '\'' && j - i < 12 {
+                    j += 1;
+                }
+                if s.get(j) == Some(&'\'') {
+                    for _ in i..=j {
+                        out.push(' ');
+                    }
+                    i = j + 1;
+                    continue;
+                }
+            } else if s.get(i + 2) == Some(&'\'') {
+                out.push_str("   ");
+                i += 3;
+                continue;
+            }
+        }
+        out.push(c);
+        i += 1;
+    }
+    out
+}
+
+/// Audit one Rust source file. Lines after `#[cfg(test)]` are treated as tests and skipped.
+pub fn audit_source(path: &str, src: &str) -> FileAudit {
+    let stripped = strip_comments_and_strings(src);
+    let mut counts = Counts::default();
+    let mut code_lines = 0;
+    let mut ffi_boundary = false;
+    for line in stripped.lines() {
+        if line.contains("#[cfg(test)]") {
+            break;
+        }
+        if line.trim().is_empty() {
+            continue;
+        }
+        code_lines += 1;
+        ffi_boundary |= RE_FFI.is_match(line);
+        let n = |re: &Regex| re.find_iter(line).count();
+        counts.unsafe_kw += n(&RE_UNSAFE);
+        counts.static_mut += n(&RE_STATIC_MUT);
+        counts.transmute += n(&RE_TRANSMUTE);
+        counts.raw_pointers += n(&RE_RAW_PTR);
+        counts.libc_calls += n(&RE_LIBC);
+        if !RE_LITERAL_REGEX.is_match(line) {
+            counts.unwrap_expect += n(&RE_UNWRAP);
+        }
+        counts.clones += n(&RE_CLONE);
+        counts.numeric_casts += n(&RE_CAST);
+        counts.panics_todos += n(&RE_PANIC);
+        counts.rc_refcell += n(&RE_RC_REFCELL);
+    }
+    let weight = penalty_points(&counts, ffi_boundary);
+    FileAudit {
+        path: path.to_string(),
+        code_lines,
+        ffi_boundary,
+        counts,
+        weight,
+    }
+}
+
+/// Raw "badness" points for a set of counts (before normalising by size).
+fn penalty_points(c: &Counts, ffi: bool) -> f64 {
+    let ffi_factor = if ffi { 0.25 } else { 1.0 };
+    5.0 * c.unsafe_kw as f64 * ffi_factor
+        + 10.0 * c.static_mut as f64
+        + 8.0 * c.transmute as f64
+        + 2.0 * c.raw_pointers as f64 * ffi_factor
+        + 1.0 * c.libc_calls as f64 * ffi_factor
+        + 0.8 * c.unwrap_expect as f64
+        + 0.3 * c.clones as f64
+        + 0.2 * c.numeric_casts as f64
+        + 1.0 * c.panics_todos as f64
+        + 0.5 * c.rc_refcell as f64
+}
+
+fn is_test_file(rel: &str) -> bool {
+    rel.split('/')
+        .any(|seg| matches!(seg, "tests" | "benches" | "examples" | "fuzz"))
+}
+
+pub fn grade(score: u8) -> &'static str {
+    match score {
+        90..=100 => "🦀 CERTIFIED CRAB",
+        75..=89 => "🦀 MOSTLY OXIDIZED",
+        50..=74 => "🟠 C WEARING A CRAB COSTUME",
+        _ => "☢️ C WITH EXTRA STEPS",
+    }
+}
+
+pub fn audit(root: &Path) -> Result<AuditReport> {
+    let root = root
+        .canonicalize()
+        .with_context(|| format!("cannot open {}", root.display()))?;
+    let mut builder = ignore::WalkBuilder::new(&root);
+    builder.hidden(true).require_git(false);
+    builder.filter_entry(|e| {
+        !(e.file_type().is_some_and(|t| t.is_dir()) && e.file_name() == "target")
+    });
+
+    let mut files = Vec::new();
+    let mut skipped = 0;
+    for entry in builder.build().flatten() {
+        let path = entry.path();
+        if !entry.file_type().is_some_and(|t| t.is_file())
+            || path.extension().and_then(|e| e.to_str()) != Some("rs")
+        {
+            continue;
+        }
+        let rel = path
+            .strip_prefix(&root)
+            .unwrap_or(path)
+            .to_string_lossy()
+            .replace('\\', "/");
+        if is_test_file(&rel) {
+            skipped += 1;
+            continue;
+        }
+        let Ok(src) = std::fs::read_to_string(path) else {
+            continue;
+        };
+        files.push(audit_source(&rel, &src));
+    }
+
+    let audited = files.len();
+    let mut counts = Counts::default();
+    let mut points = 0.0;
+    let mut code_lines = 0;
+    let mut unsafe_outside_ffi = 0;
+    for f in &files {
+        counts.add(&f.counts);
+        points += f.weight;
+        code_lines += f.code_lines;
+        if !f.ffi_boundary {
+            unsafe_outside_ffi += f.counts.unsafe_kw;
+        }
+    }
+    let kloc = (code_lines as f64 / 1000.0).max(0.2);
+    let density = points / kloc;
+    // 0 points/kLOC = 100. ~40 points per kLOC (e.g. 8 unsafe per 1k lines) ≈ 50.
+    let score = (100.0 * (-density / 58.0).exp()).round().clamp(0.0, 100.0) as u8;
+
+    let per_k = |n: usize| n as f64 / kloc;
+    let mut advice = Vec::new();
+    if unsafe_outside_ffi > 0 {
+        advice.push(format!(
+            "{unsafe_outside_ffi} `unsafe` outside FFI-boundary files: wrap them in safe APIs at the boundary and document each block with `// SAFETY:` (clippy::undocumented_unsafe_blocks)."
+        ));
+    }
+    if counts.static_mut > 0 {
+        advice.push("`static mut`: use OnceLock/LazyLock, atomics or a Mutex (references to static mut are denied by default in edition 2024).".to_string());
+    }
+    if counts.transmute > 0 {
+        advice.push(
+            "`transmute`: prefer from_ne_bytes/to_bits, `bytemuck` or `zerocopy`.".to_string(),
+        );
+    }
+    if per_k(counts.raw_pointers + counts.libc_calls) > 2.0 {
+        advice.push("Raw pointers and `libc::` beyond the boundary smell like transliterated C (c2rust-style): use references, slices, Box/Vec and std APIs.".to_string());
+    }
+    if per_k(counts.unwrap_expect) > 5.0 {
+        advice.push("Many `unwrap()/expect()` in non-test code: return errors with `?` and a `thiserror`/`anyhow` error type.".to_string());
+    }
+    if per_k(counts.clones) > 10.0 {
+        advice.push(
+            "Lots of `.clone()`: borrow (`&T`, `&str`, `Cow`) or restructure ownership."
+                .to_string(),
+        );
+    }
+    if per_k(counts.numeric_casts) > 10.0 {
+        advice.push(
+            "Many `as` casts: prefer From/TryFrom (clippy::cast_possible_truncation).".to_string(),
+        );
+    }
+    if counts.panics_todos > 0 {
+        advice.push(
+            "`panic!/todo!/unimplemented!` in non-test code: finish it or return an error."
+                .to_string(),
+        );
+    }
+    if per_k(counts.rc_refcell) > 3.0 {
+        advice.push("Many `Rc<RefCell<…>>`/`Arc<Mutex<…>>`: consider ownership trees, indices/arenas (`slotmap`) or message passing.".to_string());
+    }
+    advice.push("Next: `cargo clippy --all-targets -- -W clippy::pedantic`, `cargo +nightly miri test` for FFI code, `cargo fuzz` for parsers.".to_string());
+
+    let mut worst: Vec<FileAudit> = files.into_iter().filter(|f| f.counts.total() > 0).collect();
+    worst.sort_by(|a, b| b.weight.total_cmp(&a.weight));
+    worst.truncate(15);
+
+    Ok(AuditReport {
+        files: audited,
+        code_lines,
+        test_files_skipped: skipped,
+        counts,
+        unsafe_outside_ffi,
+        score,
+        grade: grade(score).to_string(),
+        advice,
+        worst,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn strips_comments_and_literals() {
+        let src = "let a = \"unsafe { }\"; // unsafe\n/* unsafe /* nested */ unsafe */ let c = '\"'; let r = r#\"unsafe\"#; fn f<'a>(x: &'a str) {}";
+        let out = strip_comments_and_strings(src);
+        assert!(!out.contains("unsafe"), "{out}");
+        assert!(out.contains("fn f<'a>(x: &'a str)"), "{out}");
+        assert_eq!(out.lines().count(), src.lines().count());
+    }
+
+    #[test]
+    fn counts_smells_and_skips_tests() {
+        let src = r#"
+use std::mem;
+static mut COUNTER: u32 = 0;
+pub fn f(p: *mut u8) -> u8 {
+    let v = vec![1u8].clone();
+    let x = unsafe { *p } as u32;
+    unsafe { COUNTER += 1 };
+    v.first().copied().unwrap() + x as u8
+}
+#[cfg(test)]
+mod tests { fn t() { None::<u8>.unwrap(); } }
+"#;
+        let f = audit_source("src/lib.rs", src);
+        assert_eq!(f.counts.unsafe_kw, 2);
+        assert_eq!(f.counts.static_mut, 1);
+        assert_eq!(f.counts.raw_pointers, 1);
+        assert_eq!(f.counts.clones, 1);
+        assert_eq!(f.counts.unwrap_expect, 1);
+        assert_eq!(f.counts.numeric_casts, 2);
+        assert!(!f.ffi_boundary);
+    }
+
+    #[test]
+    fn ffi_files_are_weighed_less() {
+        let src =
+            "#[unsafe(no_mangle)]\npub extern \"C\" fn f(p: *const u8) -> u8 { unsafe { *p } }\n";
+        let ffi = audit_source("src/ffi.rs", src);
+        let plain = audit_source(
+            "src/x.rs",
+            "pub fn f(p: *const u8) -> u8 { unsafe { *p } }\n",
+        );
+        assert!(ffi.ffi_boundary);
+        assert!(ffi.weight < plain.weight);
+    }
+
+    #[test]
+    fn no_false_positives_from_names_strings_or_literal_regexes() {
+        let src = r##"
+struct Counts { transmute: usize }
+fn f(c: &Counts) -> usize { c.transmute }
+static RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"extern\s+"C"|no_mangle"#).unwrap());
+fn g() -> &'static str { "unsafe { transmute(x) } extern \"C\"" }
+"##;
+        let f = audit_source("src/a.rs", src);
+        assert_eq!(f.counts.transmute, 0);
+        assert_eq!(f.counts.unsafe_kw, 0);
+        assert_eq!(f.counts.unwrap_expect, 0);
+        assert!(!f.ffi_boundary);
+        let t = audit_source(
+            "src/b.rs",
+            "fn h(x: u32) -> f32 { unsafe { std::mem::transmute::<u32, f32>(x) } }\n",
+        );
+        assert_eq!(t.counts.transmute, 1);
+    }
+
+    #[test]
+    fn grades() {
+        assert_eq!(grade(100), "🦀 CERTIFIED CRAB");
+        assert_eq!(grade(10), "☢️ C WITH EXTRA STEPS");
+    }
+}

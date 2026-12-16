@@ -1,0 +1,20 @@
+{
+  "name": "riir",
+  "owner": {
+    "name": "luckberonne"
+  },
+  "metadata": {
+    "description": "The Rust Evangelism Strike Force marketplace: one plugin to migrate any codebase to Rust, one wave at a time."
+  },
+  "plugins": [
+    {
+      "name": "riir",
+      "source": "./",
+      "description": "Migrate any codebase to Rust incrementally: honest go/no-go, wave plans, crate equivalents, FFI boundaries, parity testing and unsafe audits. Have you considered rewriting it in Rust? 🦀",
+      "category": "development",
+      "tags": ["rust", "migration", "refactoring", "ffi", "legacy-code"],
+      "homepage": "https://github.com/luckberonne/rewrite-it-in-rust",
+      "license": "MIT"
+    }
+  ]
+}

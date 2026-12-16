@@ -1,0 +1,67 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  test:
+    name: fmt, clippy, test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo fmt --check
+      - run: cargo clippy --all-targets --locked -- -D warnings
+      - run: cargo test --locked
+      - name: cargo riir audits itself
+        run: cargo run --quiet --locked -- audit . --fail-under 90
+
+  example:
+    name: wordfreq parity
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            .
+            examples/wordfreq
+      - run: cargo build --release --locked
+      - name: Correct port matches the Python original on every input
+        working-directory: examples/wordfreq
+        run: |
+          cargo build --release --locked
+          ../../target/release/cargo-riir diff \
+            --old 'python3 legacy/wordfreq.py {}' \
+            --new './target/release/wordfreq {}' \
+            --inputs tests/parity/
+      - name: Naive port is caught
+        working-directory: examples/wordfreq
+        run: |
+          if ../../target/release/cargo-riir diff \
+            --old 'python3 legacy/wordfreq.py {}' \
+            --new './target/release/wordfreq-naive {}' \
+            --inputs tests/parity/ > /dev/null; then
+            echo "expected the naive port to fail parity" >&2
+            exit 1
+          fi
+
+  msrv:
+    name: MSRV (1.88)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@1.88
+      - run: cargo check --locked

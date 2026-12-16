@@ -1,0 +1,692 @@
+//! Command-line interface for `cargo riir`.
+
+use crate::audit::{self, AuditReport};
+use crate::cratemap::{self, ECOSYSTEMS};
+use crate::diff::{self, DiffOptions, DiffReport};
+use crate::plan::{self, PlanOptions};
+use crate::scan::{self, ScanOptions, ScanReport};
+use crate::ui::{self, bold, cyan, dim, green, orange, pct, red, thousands, yellow};
+use crate::verdict::Tier;
+use anyhow::{Result, bail};
+use clap::{Parser, Subcommand, ValueEnum};
+use std::path::PathBuf;
+use std::process::ExitCode;
+use std::time::Duration;
+
+#[derive(Parser, Debug)]
+#[command(
+    name = "cargo-riir",
+    bin_name = "cargo riir",
+    version,
+    about = "🦀 Have you considered rewriting it in Rust? Scan, plan, map crates, diff and audit a migration to Rust.",
+    after_help = "Examples:\n  cargo riir scan ./legacy-app\n  cargo riir plan ./legacy-app -o RIIR_PLAN.md\n  cargo riir crates requests numpy express\n  cargo riir diff --old 'python3 old.py {}' --new './target/release/new {}' --inputs tests/parity\n  cargo riir audit --fail-under 75"
+)]
+pub struct Cli {
+    /// Disable colored output (also honours NO_COLOR).
+    #[arg(long, global = true)]
+    pub no_color: bool,
+
+    #[command(subcommand)]
+    pub command: Command,
+}
+
+#[derive(Subcommand, Debug)]
+pub enum Command {
+    /// Inventory a codebase: languages, dependencies, leaf-first targets and a crab score.
+    Scan {
+        /// Project root.
+        #[arg(default_value = ".")]
+        path: PathBuf,
+        /// Machine-readable output for agents and scripts.
+        #[arg(long)]
+        json: bool,
+        /// How many first targets to show.
+        #[arg(long, default_value_t = 8)]
+        top: usize,
+        /// Also walk vendored/generated dirs (node_modules, vendor, build, dist…).
+        #[arg(long)]
+        all_dirs: bool,
+    },
+    /// Write a leaf-first migration plan in Markdown.
+    Plan {
+        #[arg(default_value = ".")]
+        path: PathBuf,
+        /// Write to a file instead of stdout (e.g. RIIR_PLAN.md).
+        #[arg(short, long)]
+        output: Option<PathBuf>,
+        /// Max modules listed per wave (0 = all).
+        #[arg(long, default_value_t = 15)]
+        per_wave: usize,
+        #[arg(long)]
+        all_dirs: bool,
+    },
+    /// Find Rust equivalents for libraries or concepts (requests, express, libcurl, fuzzing…).
+    Crates {
+        /// Library or concept names.
+        names: Vec<String>,
+        /// Restrict to one ecosystem: python, npm, go, maven, nuget, ruby, php, c, concept.
+        #[arg(long)]
+        from: Option<String>,
+        /// Print the whole table.
+        #[arg(long)]
+        all: bool,
+        #[arg(long, value_enum, default_value_t = Format::Text)]
+        format: Format,
+    },
+    /// Differential testing: run old and new on the same inputs and compare the outputs.
+    Diff {
+        /// Original program. `{}` = input file path; without `{}` the file is piped to stdin.
+        #[arg(long)]
+        old: String,
+        /// Rust port, same convention.
+        #[arg(long)]
+        new: String,
+        /// Input files or directories (walked recursively).
+        #[arg(long, num_args = 1.., required = true)]
+        inputs: Vec<PathBuf>,
+        /// Also require identical stderr.
+        #[arg(long)]
+        compare_stderr: bool,
+        /// Ignore trailing whitespace, CRLF and trailing blank lines.
+        #[arg(long)]
+        ignore_trailing_whitespace: bool,
+        /// Per-run timeout in seconds.
+        #[arg(long, default_value_t = 10.0)]
+        timeout: f64,
+        /// How many failing cases to print.
+        #[arg(long, default_value_t = 5)]
+        show: usize,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Audit Rust code for unsafe, unwrap, clone and transliterated-C smells.
+    Audit {
+        #[arg(default_value = ".")]
+        path: PathBuf,
+        #[arg(long)]
+        json: bool,
+        /// Exit with an error when the score is below this (CI gate).
+        #[arg(long)]
+        fail_under: Option<u8>,
+        /// Exit with an error when there are more `unsafe` outside FFI files (CI gate).
+        #[arg(long)]
+        max_unsafe: Option<usize>,
+        #[arg(long, default_value_t = 8)]
+        top: usize,
+    },
+    /// 🦀
+    Ferris,
+}
+
+#[derive(Clone, Copy, Debug, ValueEnum, PartialEq, Eq)]
+pub enum Format {
+    Text,
+    Markdown,
+    Json,
+}
+
+/// Entry point used by main.rs. Accepts both `cargo riir <cmd>` and `cargo-riir <cmd>`.
+pub fn main() -> ExitCode {
+    let mut args: Vec<String> = std::env::args().collect();
+    if args.get(1).map(String::as_str) == Some("riir") {
+        args.remove(1);
+    }
+    let cli = Cli::parse_from(args);
+    if cli.no_color {
+        ui::set_color(false);
+    }
+    match run(cli.command) {
+        Ok(code) => code,
+        Err(e) => {
+            eprintln!("{} {e:#}", red("error:"));
+            ExitCode::from(2)
+        }
+    }
+}
+
+pub fn run(cmd: Command) -> Result<ExitCode> {
+    match cmd {
+        Command::Scan {
+            path,
+            json,
+            top,
+            all_dirs,
+        } => {
+            let report = scan::scan(&path, &ScanOptions { all_dirs })?;
+            if json {
+                println!("{}", serde_json::to_string_pretty(&report)?);
+            } else {
+                print_scan(&report, top);
+            }
+            Ok(ExitCode::SUCCESS)
+        }
+        Command::Plan {
+            path,
+            output,
+            per_wave,
+            all_dirs,
+        } => {
+            let report = scan::scan(&path, &ScanOptions { all_dirs })?;
+            let md = plan::render(&report, &PlanOptions { per_wave });
+            match output {
+                Some(out) => {
+                    std::fs::write(&out, md)?;
+                    eprintln!(
+                        "🦀 Wrote {} — crab score {}/100, {}",
+                        out.display(),
+                        report.verdict.score,
+                        report.verdict.title
+                    );
+                }
+                None => print!("{md}"),
+            }
+            Ok(ExitCode::SUCCESS)
+        }
+        Command::Crates {
+            names,
+            from,
+            all,
+            format,
+        } => crates_cmd(&names, from.as_deref(), all, format),
+        Command::Diff {
+            old,
+            new,
+            inputs,
+            compare_stderr,
+            ignore_trailing_whitespace,
+            timeout,
+            show,
+            json,
+        } => {
+            if timeout.is_nan() || timeout <= 0.0 {
+                bail!("--timeout must be positive");
+            }
+            let report = diff::run(&DiffOptions {
+                old,
+                new,
+                inputs,
+                compare_stderr,
+                ignore_trailing_whitespace,
+                timeout: Duration::from_secs_f64(timeout),
+            })?;
+            if json {
+                println!("{}", serde_json::to_string_pretty(&report)?);
+            } else {
+                print_diff(&report, show);
+            }
+            Ok(if report.failed == 0 {
+                ExitCode::SUCCESS
+            } else {
+                ExitCode::from(1)
+            })
+        }
+        Command::Audit {
+            path,
+            json,
+            fail_under,
+            max_unsafe,
+            top,
+        } => {
+            let report = audit::audit(&path)?;
+            if json {
+                println!("{}", serde_json::to_string_pretty(&report)?);
+            } else {
+                print_audit(&report, top);
+            }
+            let mut failed = false;
+            if let Some(min) = fail_under
+                && report.score < min
+            {
+                eprintln!(
+                    "{} crab score {} is below --fail-under {min}",
+                    red("gate failed:"),
+                    report.score
+                );
+                failed = true;
+            }
+            if let Some(max) = max_unsafe
+                && report.unsafe_outside_ffi > max
+            {
+                eprintln!(
+                    "{} {} unsafe outside FFI files (max {max})",
+                    red("gate failed:"),
+                    report.unsafe_outside_ffi
+                );
+                failed = true;
+            }
+            Ok(if failed {
+                ExitCode::from(1)
+            } else {
+                ExitCode::SUCCESS
+            })
+        }
+        Command::Ferris => {
+            print_ferris();
+            Ok(ExitCode::SUCCESS)
+        }
+    }
+}
+
+fn crates_cmd(names: &[String], from: Option<&str>, all: bool, format: Format) -> Result<ExitCode> {
+    let map = cratemap::map();
+    if let Some(eco) = from
+        && !ECOSYSTEMS.iter().any(|(e, _)| *e == eco)
+    {
+        let valid: Vec<&str> = ECOSYSTEMS.iter().map(|(e, _)| *e).collect();
+        bail!(
+            "unknown ecosystem '{eco}'. Use one of: {}",
+            valid.join(", ")
+        );
+    }
+    if all {
+        match format {
+            Format::Markdown => print!("{}", map.to_markdown()),
+            Format::Json => println!("{}", serde_json::to_string_pretty(map.entries())?),
+            Format::Text => {
+                for (eco, title) in ECOSYSTEMS {
+                    if from.is_some_and(|f| f != eco) {
+                        continue;
+                    }
+                    println!("{}", bold(title));
+                    for e in map.entries().iter().filter(|e| e.from == eco) {
+                        println!(
+                            "  {} → {}",
+                            e.names.join(", "),
+                            orange(&crates_text(&e.crates))
+                        );
+                    }
+                    println!();
+                }
+            }
+        }
+        return Ok(ExitCode::SUCCESS);
+    }
+    if names.is_empty() {
+        bail!("give one or more names (e.g. `cargo riir crates requests express`) or use --all");
+    }
+    let mut json_out = Vec::new();
+    let mut missing = false;
+    for name in names {
+        let found: Vec<&cratemap::Entry> = match from {
+            Some(eco) => map.lookup(eco, name).into_iter().collect(),
+            None => map.lookup_any(name),
+        };
+        if format == Format::Json {
+            json_out.push(serde_json::json!({ "query": name, "matches": found }));
+            missing |= found.is_empty();
+            continue;
+        }
+        if found.is_empty() {
+            missing = true;
+            println!("{} {}", yellow("?"), bold(name));
+            let similar = map.search(name);
+            if !similar.is_empty() {
+                let hints: Vec<String> = similar.iter().map(|e| e.names[0].clone()).collect();
+                println!("  did you mean: {}", hints.join(", "));
+            }
+            println!(
+                "  no mapping yet → https://lib.rs/search?q={} (PRs to data/crate-map.toml welcome)",
+                name.replace(' ', "+")
+            );
+            continue;
+        }
+        for e in found {
+            println!(
+                "{} {} {}",
+                green("✓"),
+                bold(name),
+                dim(&format!("({})", eco_title(&e.from)))
+            );
+            println!("  → {}", orange(&crates_text(&e.crates)));
+            if !e.note.is_empty() {
+                println!("  {}", dim(&e.note));
+            }
+        }
+    }
+    if format == Format::Json {
+        println!("{}", serde_json::to_string_pretty(&json_out)?);
+    }
+    Ok(if missing {
+        ExitCode::from(1)
+    } else {
+        ExitCode::SUCCESS
+    })
+}
+
+fn crates_text(crates: &[String]) -> String {
+    if crates.is_empty() {
+        "(nothing to add)".to_string()
+    } else {
+        crates.join(", ")
+    }
+}
+
+fn eco_title(eco: &str) -> &'static str {
+    ECOSYSTEMS
+        .iter()
+        .find(|(e, _)| *e == eco)
+        .map(|(_, t)| *t)
+        .unwrap_or("unknown")
+}
+
+fn tier_color(tier: Tier, s: &str) -> String {
+    match tier {
+        Tier::BlazinglyJustified | Tier::Approved | Tier::AlreadyRust => green(s),
+        Tier::HotPathsOnly => yellow(s),
+        Tier::PleaseDont | Tier::NothingToScan => red(s),
+    }
+}
+
+fn print_scan(r: &ScanReport, top: usize) {
+    println!(
+        "{} {}",
+        orange("🦀 cargo riir scan"),
+        dim(&format!("— {}", r.root))
+    );
+    println!();
+    if r.files == 0 {
+        println!("  No source files found. {}", r.verdict.summary);
+        return;
+    }
+    println!(
+        "  {:<14} {:>7} {:>10} {:>10}",
+        bold("Language"),
+        bold("Files"),
+        bold("Code"),
+        bold("Tests")
+    );
+    for l in r.languages.iter().take(8) {
+        println!(
+            "  {:<14} {:>7} {:>10} {:>10}",
+            l.language,
+            l.files,
+            thousands(l.code),
+            thousands(l.test_code)
+        );
+    }
+    if r.languages.len() > 8 {
+        println!("  {}", dim(&format!("…and {} more", r.languages.len() - 8)));
+    }
+    println!();
+    if !r.build_systems.is_empty() {
+        println!("  Build:  {}", r.build_systems.join(", "));
+    }
+    let runtime: Vec<_> = r.runtime_deps().collect();
+    if !r.dependencies.is_empty() {
+        let mapped = runtime.iter().filter(|d| d.mapped).count();
+        let dev = r
+            .dependencies
+            .iter()
+            .filter(|d| d.declared && d.dev)
+            .count();
+        let guessed = r.dependencies.iter().filter(|d| !d.declared).count();
+        let mut extra = Vec::new();
+        if dev > 0 {
+            extra.push(format!("{dev} dev-only"));
+        }
+        if guessed > 0 {
+            extra.push(format!("{guessed} seen in imports"));
+        }
+        println!(
+            "  Deps:   {} runtime, {} with known Rust equivalents ({}){}",
+            runtime.len(),
+            mapped,
+            pct(mapped, runtime.len()),
+            if extra.is_empty() {
+                String::new()
+            } else {
+                format!(" · {}", extra.join(", "))
+            }
+        );
+    }
+    if let Some(d) = r.dominant() {
+        let i = d.lang.interop();
+        println!("  Route:  {} → {}", d.language, i.tools.join(", "));
+    }
+    println!();
+
+    let v = &r.verdict;
+    println!(
+        "  {} {}",
+        bold(&format!("Crab score: {}/100", v.score)),
+        tier_color(v.tier, &v.title)
+    );
+    println!("  {}", dim(&v.summary));
+    for p in &v.pros {
+        println!("   {} {p}", green("+"));
+    }
+    for c in &v.cons {
+        println!("   {} {c}", red("−"));
+    }
+
+    let firsts: Vec<_> = r.units.iter().filter(|u| !u.tangled).take(top).collect();
+    if !firsts.is_empty() {
+        println!();
+        println!("  {}", bold("First targets (leaf-first):"));
+        for (n, u) in firsts.iter().enumerate() {
+            println!(
+                "   {:>2}. {} {}",
+                n + 1,
+                cyan(&u.id),
+                dim(&format!(
+                    "wave {} · {} lines · used by {}",
+                    u.wave,
+                    thousands(u.code),
+                    u.used_by
+                ))
+            );
+            if let Some(reason) = u.reasons.first() {
+                println!("       {}", dim(reason));
+            }
+        }
+    }
+    if !r.cycles.is_empty() {
+        println!();
+        println!(
+            "  {} {} dependency cycle(s) to break first, e.g. {}",
+            yellow("!"),
+            r.cycles.len(),
+            r.cycles[0].join(" ↔ ")
+        );
+    }
+    println!();
+    println!(
+        "  Next: {}  {}",
+        bold("cargo riir plan -o RIIR_PLAN.md"),
+        dim("· the /riir:plan command does this inside Claude Code")
+    );
+}
+
+fn print_diff(r: &DiffReport, show: usize) {
+    println!(
+        "{} {}",
+        orange("🦀 cargo riir diff"),
+        dim(&format!("— {} inputs", r.total))
+    );
+    println!();
+    println!(
+        "  {} {} match   {} {} differ",
+        green("✓"),
+        r.matched,
+        red("✗"),
+        r.failed
+    );
+    for c in r.cases.iter().filter(|c| !c.ok).take(show) {
+        println!();
+        println!("  {} {}", red("✗"), bold(&c.input));
+        for p in &c.problems {
+            println!("     {p}");
+        }
+        if let Some(d) = &c.first_diff {
+            println!("       {} {}", dim("old:"), d.old);
+            println!("       {} {}", dim("new:"), d.new);
+        }
+    }
+    if r.failed > show {
+        println!(
+            "\n  {}",
+            dim(&format!(
+                "…{} more failing inputs (use --show or --json)",
+                r.failed - show
+            ))
+        );
+    }
+    println!();
+    if let Some(s) = r.speedup {
+        let verdict = if s >= 1.05 {
+            green(&format!("🚀 {s:.1}x faster"))
+        } else if s > 0.95 {
+            yellow("≈ same speed")
+        } else {
+            yellow(&format!(
+                "🐢 {:.1}x slower — blazingly not fast yet (release build?)",
+                1.0 / s
+            ))
+        };
+        println!(
+            "  ⏱  old {:.2}s · new {:.2}s → {verdict}",
+            r.old_total_ms / 1000.0,
+            r.new_total_ms / 1000.0
+        );
+        println!(
+            "  {}",
+            dim("(wall time incl. process start-up; use hyperfine/criterion for real benchmarks)")
+        );
+    }
+    if r.total < 30 {
+        println!();
+        println!(
+            "  {} Only {} inputs. Parity over a handful of cases proves very little: add edge cases, \
+real-world samples, and generated inputs (proptest, cargo fuzz).",
+            yellow("!"),
+            r.total
+        );
+    }
+    println!();
+    if r.failed == 0 {
+        println!(
+            "  {}",
+            green("Parity holds on every input. Ship the PR, keep the corpus. 🦀")
+        );
+    } else if r.speedup.is_some_and(|s| s >= 1.05) {
+        println!(
+            "  {}",
+            red("Blazingly fast and blazingly wrong. Fix the diffs before you post the benchmark.")
+        );
+    } else {
+        println!(
+            "  {}",
+            red("Not a port yet: fix the diffs (or mark intended quirks with // PARITY:).")
+        );
+    }
+}
+
+fn print_audit(r: &AuditReport, top: usize) {
+    println!(
+        "{} {}",
+        orange("🦀 cargo riir audit"),
+        dim(&format!(
+            "— {} files, {} lines",
+            r.files,
+            thousands(r.code_lines)
+        ))
+    );
+    println!();
+    let colored = if r.score >= 75 {
+        green(&r.grade)
+    } else if r.score >= 50 {
+        yellow(&r.grade)
+    } else {
+        red(&r.grade)
+    };
+    println!(
+        "  {} {colored}",
+        bold(&format!("Crab purity: {}/100", r.score))
+    );
+    println!();
+    let c = &r.counts;
+    let rows = [
+        ("unsafe", c.unsafe_kw),
+        ("  … outside FFI files", r.unsafe_outside_ffi),
+        ("static mut", c.static_mut),
+        ("transmute", c.transmute),
+        ("raw pointers", c.raw_pointers),
+        ("libc::", c.libc_calls),
+        ("unwrap/expect", c.unwrap_expect),
+        (".clone()", c.clones),
+        ("`as` casts", c.numeric_casts),
+        ("panic!/todo!", c.panics_todos),
+        ("Rc<RefCell<…>>", c.rc_refcell),
+    ];
+    for (name, n) in rows {
+        let value = if n == 0 { dim("0") } else { n.to_string() };
+        println!("  {name:<22} {value:>6}");
+    }
+    if !r.worst.is_empty() {
+        println!();
+        println!("  {}", bold("Hotspots:"));
+        for f in r.worst.iter().take(top) {
+            println!(
+                "   {} {}",
+                cyan(&f.path),
+                dim(&format!(
+                    "{}unsafe {} · unwrap {} · clone {} · raw ptr {}",
+                    if f.ffi_boundary { "FFI · " } else { "" },
+                    f.counts.unsafe_kw,
+                    f.counts.unwrap_expect,
+                    f.counts.clones,
+                    f.counts.raw_pointers
+                ))
+            );
+        }
+    }
+    println!();
+    for a in &r.advice {
+        println!("  • {a}");
+    }
+    if r.test_files_skipped > 0 {
+        println!(
+            "  {}",
+            dim(&format!(
+                "({} files under tests/benches/examples skipped)",
+                r.test_files_skipped
+            ))
+        );
+    }
+}
+
+const QUOTES: &[&str] = &[
+    "Have you considered rewriting it in Rust?",
+    "Blazingly fast™ — once it compiles.",
+    "Fearless concurrency. Fearful borrow checker.",
+    "It compiles, therefore it ships. (Run the parity tests anyway.)",
+    "unsafe { trust_me_bro() }",
+    "Zero-cost abstractions. Non-zero-cost rewrites.",
+    "The best time to rewrite it in Rust was 2015. The second best time is one leaf module at a time.",
+    "We don't do big-bang rewrites here. We do small, parity-tested PRs.",
+    "Segfaults are a skill issue. Rust removed the skill.",
+    "Memory safety without garbage collection. Opinions not included.",
+    "Fighting the borrow checker is just pair programming with a very strict senior.",
+];
+
+fn print_ferris() {
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.subsec_nanos() as usize)
+        .unwrap_or(0);
+    let quote = QUOTES[nanos % QUOTES.len()];
+    let bubble = "─".repeat(quote.chars().count() + 2);
+    println!("  ╭{bubble}╮");
+    println!("  │ {quote} │");
+    println!("  ╰{bubble}╯");
+    println!(
+        "{}",
+        orange(
+            r"       \
+        \   _~^~^~_
+         \) /  o o  \ (/
+           '_   -   _'
+           / '-----' \"
+        )
+    );
+}

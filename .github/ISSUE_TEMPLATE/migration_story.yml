@@ -1,0 +1,17 @@
+name: Migration story or behaviour trap
+description: Share something that silently changed when you ported real code to Rust
+labels: [trap]
+body:
+  - type: input
+    id: from
+    attributes:
+      label: Source language
+    validations:
+      required: true
+  - type: textarea
+    id: trap
+    attributes:
+      label: What changed?
+      description: Minimal input, old output, new output, and how you fixed it.
+    validations:
+      required: true

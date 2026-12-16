@@ -1,0 +1,147 @@
+<p align="center">
+  <img src="assets/banner.svg" alt="¿Consideraste reescribirlo en Rust? Skills, plugin y CLI para migrar cualquier código a Rust" width="100%">
+</p>
+
+<p align="center">
+  <a href="https://github.com/luckberonne/rewrite-it-in-rust/actions/workflows/ci.yml"><img src="https://github.com/luckberonne/rewrite-it-in-rust/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/licencia-MIT-blue" alt="Licencia MIT"></a>
+  <img src="https://img.shields.io/badge/Claude_Code-plugin-f74c00" alt="Plugin de Claude Code">
+  <img src="https://img.shields.io/badge/Agent_Skills-13-f74c00" alt="13 Agent Skills">
+  <img src="https://img.shields.io/badge/unsafe-prohibido-success" alt="unsafe prohibido">
+</p>
+
+<p align="center"><a href="README.md">English</a> · <b>Español</b></p>
+
+> **¿Consideraste reescribirlo en Rust?**
+> — alguien, en cada hilo de comentarios, desde siempre
+
+Ahora tu agente de código también lo puede decir, pero **este viene con un plan, una batería de
+tests de paridad y una estrategia de salida**.
+
+**rewrite-it-in-rust** es un kit para migrar *cualquier* código a Rust — C, C++, Python,
+JavaScript/TypeScript, Go, Java/Kotlin, C#, Ruby, PHP, Elixir, scripts de shell, hasta COBOL — **de a
+poco**, un módulo por vez, con pruebas de que nada se rompió. Trae:
+
+- 🧠 **13 Agent Skills** (funcionan en Claude Code, Codex, Cursor, Gemini CLI, Copilot, OpenCode,
+  Windsurf y cualquier agente que lea `SKILL.md`)
+- 🔌 **Un plugin de Claude Code** con comandos (`/riir:scan`, `/riir:plan`, `/riir:port`, …) y tres
+  subagentes (porter, verificador de paridad, auditor de `unsafe`)
+- 🦀 **`cargo riir`**, una CLI chiquita que escanea el código, arma las olas de migración, mapea más de
+  1.200 librerías a crates de Rust, compara el comportamiento viejo contra el nuevo y califica tu `unsafe`
+
+Es un meme por fuera y un manual de migración por dentro.
+
+## El meme vs. el método
+
+| El meme | Lo que hace este repo |
+|---|---|
+| "Reescribilo en Rust" 🦀 | Reescribir *las partes correctas*, empezando por las hojas, detrás de la misma interfaz |
+| "Lo reescribimos todo este finde" | Olas. Cada una se despliega y se puede revertir |
+| "Blazingly fast 🚀" | `cargo riir diff` corre viejo y nuevo con las mismas entradas: primero salida idéntica, después velocidad |
+| "Concurrencia sin miedo" | Tests de paridad *con* miedo: golden files, property tests, fuzzing diferencial |
+| "Memory safe por defecto" | `cargo riir audit` cuenta el `unsafe` que se coló |
+| "Rust siempre es la respuesta" | `/riir:should-i` dice **que no** cuando es que no |
+| "Convencé a tu jefe" | `/riir:convince-my-boss` escribe un caso de negocio sobrio, con fuentes y sin memes |
+
+## Instalación
+
+**Claude Code (plugin: skills + comandos + agentes)**
+
+```text
+/plugin marketplace add luckberonne/rewrite-it-in-rust
+/plugin install riir@riir
+```
+
+**Cualquier agente ([skills.sh](https://skills.sh))**
+
+```bash
+npx skills add luckberonne/rewrite-it-in-rust
+```
+
+**Pedíselo a tu agente**
+
+```text
+Instalá las Agent Skills de https://github.com/luckberonne/rewrite-it-in-rust (instrucciones en AGENTS.md)
+```
+
+**A mano**
+
+```bash
+git clone https://github.com/luckberonne/rewrite-it-in-rust
+cp -r rewrite-it-in-rust/skills/* ~/.claude/skills/      # o la carpeta de skills de tu agente
+```
+
+**La CLI** (opcional: las skills funcionan sin ella, pero con ella van más rápido)
+
+```bash
+cargo install --locked --git https://github.com/luckberonne/rewrite-it-in-rust
+cargo riir --help
+```
+
+## Recorrido de 60 segundos
+
+```console
+$ cargo riir scan ./mi-proyecto        # lenguajes, dependencias, veredicto, primeros objetivos
+$ cargo riir plan -o RIIR_PLAN.md      # olas, fronteras, crates, checklist
+$ cargo riir crates requests express github.com/spf13/cobra libcurl
+$ cargo riir diff --old 'python3 viejo.py {}' --new './target/release/nuevo {}' --inputs tests/parity/
+$ cargo riir audit --fail-under 75     # puntaje de "pureza de cangrejo"
+```
+
+Los veredictos van de `🦀🦀🦀 BLAZINGLY JUSTIFIED` a `🛑 PLEASE DON'T (yet)`. Un servicio en Go prolijo y
+con tests **no** recibe luz verde solo por no estar en Rust.
+
+En [`examples/wordfreq`](examples/wordfreq) hay un script de Python y dos ports a Rust. El correcto
+coincide en las 42 entradas. El ingenuo asumió ASCII, pasó la prueba manual en inglés y falló con la
+primera palabra con tilde:
+
+```console
+  ✓ 9 match   ✗ 33 differ
+
+  ✗ tests/parity/gen-01-es.txt
+     stdout differs at line 1
+       old:     143 corazón
+       new:     529 n
+
+  Blazingly fast and blazingly wrong. Fix the diffs before you post the benchmark.
+```
+
+Para eso existe este repo.
+
+## Qué trae
+
+Skills: `rewrite-it-in-rust` (orquestador), `should-i-rewrite-it-in-rust`, `rust-ffi-boundary`,
+`rust-parity-testing`, `idiomatic-rust-cleanup`, `rust-crate-equivalents`, `c-to-rust`, `cpp-to-rust`,
+`python-to-rust`, `js-ts-to-rust`, `go-to-rust`, `java-kotlin-to-rust`, `other-languages-to-rust`.
+El detalle de cada una está en el [README en inglés](README.md#whats-inside).
+
+Comandos: `/riir:scan`, `/riir:plan`, `/riir:port`, `/riir:verify`, `/riir:audit`, `/riir:crates`,
+`/riir:should-i`, `/riir:convince-my-boss` y `/riir:evangelize` (la Rust Evangelism Strike Force
+revisa tu repo en personaje… y después te dice la verdad).
+
+## Las reglas
+
+1. **Nunca reescribir todo de golpe.** El sistema viejo sigue andando hasta que cada parte esté probada.
+2. **Primero las hojas.** Portar módulos de los que no depende nada, así cada paso es chico y reversible.
+3. **Primero el comportamiento, después lo idiomático.** Los bugs también se portan (`// PARITY:`) y se
+   arreglan en un cambio aparte.
+4. **Evidencia, no sensaciones.** Cada PR lleva números de paridad. "Compila" no es un test.
+5. **Fronteras angostas.** Un solo dueño por cada asignación de memoria, ningún panic cruza el FFI,
+   headers generados.
+6. **Saber cuándo parar.** "Solo las partes calientes" y "no lo hagas" son resultados válidos.
+
+## Preguntas frecuentes
+
+**¿Es un chiste?** El README sí. Las skills no: se basan en experiencias de migración publicadas y te
+dicen cuándo *no* migrar.
+
+**¿Reescribe todo mi proyecto solo?** No, y no deberías querer eso.
+
+**¿`cargo riir` manda mi código a algún lado?** No. Sin red, sin telemetría.
+
+**¿Está afiliado al proyecto Rust o a la Rust Foundation?** No. Es un proyecto comunitario
+independiente. "Rust" es una marca de la Rust Foundation. El cangrejo es un dibujo propio.
+
+## Licencia
+
+[MIT](LICENSE)

@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1280" height="320" viewBox="0 0 1280 320" role="img" aria-label="Have you considered REWRITE IT IN RUST">
+  <defs>
+  <g id="crab">
+    <g stroke="#b83a00" stroke-width="11" stroke-linecap="round" fill="none">
+      <path d="M-70 20 L-118 38 L-132 70"/><path d="M-62 34 L-100 62 L-108 92"/><path d="M-48 44 L-74 80 L-76 108"/>
+      <path d="M70 20 L118 38 L132 70"/><path d="M62 34 L100 62 L108 92"/><path d="M48 44 L74 80 L76 108"/>
+      <path d="M-78 -8 L-118 -46"/><path d="M78 -8 L118 -46"/>
+      <path d="M-26 -44 L-32 -78"/><path d="M26 -44 L32 -78"/>
+    </g>
+    <path d="M0 0 L8.9 -24.4 A26 26 0 1 1 -8.9 -24.4 Z" transform="translate(-128 -52) rotate(-35) translate(0 12)" fill="#f74c00" stroke="#b83a00" stroke-width="5"/>
+    <path d="M0 0 L8.9 -24.4 A26 26 0 1 1 -8.9 -24.4 Z" transform="translate(128 -52) rotate(35) translate(0 12)" fill="#f74c00" stroke="#b83a00" stroke-width="5"/>
+    <path d="M-92 6 C-92 -40 -50 -62 0 -62 C50 -62 92 -40 92 6 C92 44 50 60 0 60 C-50 60 -92 44 -92 6 Z" fill="#f74c00" stroke="#b83a00" stroke-width="5"/>
+    <path d="M-66 -36 l11 -14 l11 14 l11 -14 l11 14 l11 -14 l11 14 l11 -14 l11 14 l11 -14 l11 14 l11 -14 l11 14" fill="none" stroke="#b83a00" stroke-width="5" stroke-linejoin="round"/>
+    <circle cx="-32" cy="-84" r="15" fill="#fff" stroke="#b83a00" stroke-width="4"/><circle cx="-29" cy="-82" r="7" fill="#111"/>
+    <circle cx="32" cy="-84" r="15" fill="#fff" stroke="#b83a00" stroke-width="4"/><circle cx="35" cy="-82" r="7" fill="#111"/>
+    <path d="M-26 14 Q0 38 26 14" fill="none" stroke="#5a1a00" stroke-width="6" stroke-linecap="round"/>
+  </g>
+  </defs>
+  <rect width="1280" height="320" rx="28" fill="#0f1117"/>
+  <use xlink:href="#crab" href="#crab" transform="translate(190 170) scale(0.95)"/>
+  <g font-family="Inter, Segoe UI, Helvetica Neue, Helvetica, Arial, sans-serif">
+    <text x="370" y="105" font-size="34" fill="#9aa0ad" font-weight="500">Have you considered…</text>
+    <text x="368" y="185" font-size="74" fill="#f74c00" font-weight="900" letter-spacing="1">REWRITE IT IN RUST</text>
+    <text x="370" y="240" font-size="25" fill="#e8e8ea">Skills, plugin &amp; CLI to migrate any codebase to Rust:</text>
+    <text x="370" y="275" font-size="25" fill="#e8e8ea">incrementally, honestly, with proof.</text>
+  </g>
+</svg>

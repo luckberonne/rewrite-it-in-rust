@@ -1,0 +1,21 @@
+---
+description: Write RIIR_PLAN.md - an incremental, wave-by-wave plan to migrate this codebase to Rust
+argument-hint: "[path] [extra instructions]"
+allowed-tools: Bash(cargo riir:*), Bash(cargo-riir:*), Read, Grep, Glob, Write, Edit
+---
+
+Create a migration plan for `$ARGUMENTS` (default: the current directory). Follow the
+`rewrite-it-in-rust` skill.
+
+1. Generate the skeleton: `cargo riir plan <path> -o RIIR_PLAN.md` (install hint if missing:
+   `cargo install --locked --git https://github.com/luckberonne/rewrite-it-in-rust`; without the CLI,
+   write the same sections by hand).
+2. Read the generated plan and the code it points at, then refine `RIIR_PLAN.md` in place:
+   - confirm or reorder wave 0 using what you learn from the code (I/O boundaries, global state,
+     untrusted input, hot paths from profiles if available);
+   - choose the boundary per unit (FFI, native extension, process boundary) and name the tools;
+   - mark dependencies that need a decision (no crate, partial equivalent, keep calling the old one);
+   - list the behaviour traps that apply to this codebase (from the language skill);
+   - define parity evidence per wave and the rollback switch.
+3. Keep the plan honest: if parts should stay in the original language, say so.
+4. Finish with a short summary and the first unit to port (`/riir:port <unit>`).

@@ -1,0 +1,50 @@
+# Contributing
+
+Thanks for joining the Strike Force. 🦀 Small, focused PRs are easiest to review.
+
+## Good first contributions
+
+- **Crate mappings** — add or fix an `[[entry]]` in `data/crate-map.toml`:
+
+  ```toml
+  [[entry]]
+  from = "python"            # python | npm | go | maven | nuget | ruby | php | c | concept
+  names = ["requests", "httpx"]
+  crates = ["reqwest", "ureq"]   # best default first; [] means "not needed in Rust"
+  note = "reqwest for async/full-featured clients, ureq for simple blocking calls"
+  ```
+
+  Then regenerate the table the skill reads (CI fails if you forget):
+
+  ```bash
+  cargo run -- crates --all --format markdown > skills/rust-crate-equivalents/references/crate-map.md
+  ```
+
+- **Behaviour traps** — something that silently changed when you ported real code. Add it to the
+  language skill with a minimal example of the difference.
+- **Language routes** — a better bridge or tool for a language in `other-languages-to-rust`.
+- **Examples** — a small, real before/after port with a parity corpus under `examples/`.
+
+## Writing skills
+
+- Follow the [Agent Skills spec](https://agentskills.io): `name` equals the folder name, a
+  `description` that says what the skill does **and when to use it**, body under 500 lines,
+  supporting files one level deep (`references/`).
+- Be precise: verify commands, flags and APIs against current docs. Prefer "scaffold with the tool's
+  generator" over version-specific snippets that rot.
+- Skills stay serious. The jokes live in the README and the CLI.
+
+## Development
+
+```bash
+cargo fmt
+cargo clippy --all-targets -- -D warnings
+cargo test                  # includes tests/repo.rs: skills, commands, agents, manifests, generated table
+claude plugin validate .    # optional, needs the claude CLI
+```
+
+The CLI must keep `#![forbid(unsafe_code)]` and must not use the network.
+
+## Commit messages
+
+One short line in the imperative mood, e.g. `Add PHP Composer mappings for Laravel packages`.

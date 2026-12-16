@@ -1,0 +1,2201 @@
+# Rust equivalents for popular libraries and concepts.
+#
+# This file is the single source of truth for `cargo riir crates` and for
+# skills/rust-crate-equivalents/references/crate-map.md (regenerate it with
+# `cargo run -- crates --all --format markdown > skills/rust-crate-equivalents/references/crate-map.md`).
+#
+# from: python | npm | go | maven | nuget | ruby | php | c | concept
+# names: package names as they appear in manifests/imports (case-insensitive,
+#        "_" and "." are treated like "-"; npm scopes may end in "/*").
+# crates: Rust crates, best default first.
+# note: one short line. Honest caveats welcome.
+
+# ───────────────────────────── Python ─────────────────────────────
+
+[[entry]]
+from = "python"
+names = ["requests", "httpx", "urllib3", "aiohttp"]
+crates = ["reqwest", "ureq"]
+note = "reqwest for async/full-featured clients, ureq for simple blocking calls"
+
+[[entry]]
+from = "python"
+names = ["flask", "fastapi", "starlette", "django", "sanic", "bottle", "tornado", "litestar"]
+crates = ["axum", "actix-web"]
+note = "axum (tokio + tower) is the common default; Django's admin/ORM have no 1:1 equivalent"
+
+[[entry]]
+from = "python"
+names = ["uvicorn", "gunicorn", "hypercorn"]
+crates = ["tokio", "hyper"]
+note = "not needed: a Rust web server is its own production binary"
+
+[[entry]]
+from = "python"
+names = ["sqlalchemy", "psycopg2", "psycopg2-binary", "psycopg", "asyncpg", "peewee", "tortoise-orm", "sqlmodel"]
+crates = ["sqlx", "diesel", "sea-orm", "tokio-postgres"]
+note = "sqlx = compile-time checked SQL; diesel/sea-orm = ORM style"
+
+[[entry]]
+from = "python"
+names = ["pymysql", "mysqlclient", "mysql-connector-python"]
+crates = ["sqlx", "mysql_async"]
+note = ""
+
+[[entry]]
+from = "python"
+names = ["sqlite3"]
+crates = ["rusqlite", "sqlx"]
+note = "rusqlite is the closest to Python's sqlite3 module"
+
+[[entry]]
+from = "python"
+names = ["redis", "aioredis"]
+crates = ["redis", "fred"]
+note = ""
+
+[[entry]]
+from = "python"
+names = ["pymongo", "motor"]
+crates = ["mongodb"]
+note = "official MongoDB driver"
+
+[[entry]]
+from = "python"
+names = ["numpy"]
+crates = ["ndarray", "nalgebra", "faer"]
+note = "ndarray for n-dim arrays; nalgebra/faer for linear algebra; numpy crate to share arrays with PyO3"
+
+[[entry]]
+from = "python"
+names = ["pandas", "polars", "pyarrow", "dask"]
+crates = ["polars", "arrow", "datafusion"]
+note = "polars is written in Rust; datafusion for SQL over Arrow"
+
+[[entry]]
+from = "python"
+names = ["scipy"]
+crates = ["statrs", "nalgebra", "faer", "rustfft"]
+note = "no single equivalent: pick per submodule (stats, linalg, fft)"
+
+[[entry]]
+from = "python"
+names = ["scikit-learn", "sklearn"]
+crates = ["linfa", "smartcore"]
+note = "coverage is narrower than scikit-learn; keep training in Python if you depend on many estimators"
+
+[[entry]]
+from = "python"
+names = ["torch", "pytorch", "tensorflow", "keras", "jax"]
+crates = ["burn", "candle-core", "tch"]
+note = "candle/burn for inference and training in Rust; tch binds libtorch; often keep training in Python"
+
+[[entry]]
+from = "python"
+names = ["onnxruntime", "onnx"]
+crates = ["ort", "tract-onnx"]
+note = "ort wraps ONNX Runtime; tract is pure Rust"
+
+[[entry]]
+from = "python"
+names = ["transformers", "tokenizers"]
+crates = ["tokenizers", "candle-transformers"]
+note = "Hugging Face tokenizers is a Rust crate already"
+
+[[entry]]
+from = "python"
+names = ["pillow", "pil"]
+crates = ["image", "fast_image_resize"]
+note = ""
+
+[[entry]]
+from = "python"
+names = ["opencv-python", "cv2", "opencv-contrib-python"]
+crates = ["opencv", "image", "imageproc"]
+note = "opencv crate binds the C++ library; imageproc is pure Rust but smaller"
+
+[[entry]]
+from = "python"
+names = ["matplotlib", "seaborn", "plotly"]
+crates = ["plotters"]
+note = ""
+
+[[entry]]
+from = "python"
+names = ["click", "typer", "argparse", "docopt", "fire"]
+crates = ["clap"]
+note = "clap derive is the de-facto standard"
+
+[[entry]]
+from = "python"
+names = ["pydantic", "marshmallow", "attrs", "dataclasses", "cattrs"]
+crates = ["serde", "validator", "garde"]
+note = "structs + #[derive(Deserialize)] + a validation crate"
+
+[[entry]]
+from = "python"
+names = ["json", "orjson", "ujson", "simplejson", "rapidjson"]
+crates = ["serde_json", "simd-json", "sonic-rs"]
+note = ""
+
+[[entry]]
+from = "python"
+names = ["pyyaml", "yaml", "ruamel-yaml"]
+crates = ["serde_norway", "serde_yaml_ng"]
+note = "serde_yaml is archived; check lib.rs for the currently maintained fork"
+
+[[entry]]
+from = "python"
+names = ["toml", "tomli", "tomllib", "tomlkit"]
+crates = ["toml", "toml_edit"]
+note = "toml_edit preserves formatting like tomlkit"
+
+[[entry]]
+from = "python"
+names = ["msgpack"]
+crates = ["rmp-serde"]
+note = ""
+
+[[entry]]
+from = "python"
+names = ["csv"]
+crates = ["csv"]
+note = ""
+
+[[entry]]
+from = "python"
+names = ["logging", "loguru", "structlog"]
+crates = ["tracing", "tracing-subscriber", "log"]
+note = "tracing for structured logs and spans"
+
+[[entry]]
+from = "python"
+names = ["asyncio", "trio", "anyio", "uvloop", "gevent"]
+crates = ["tokio"]
+note = "tokio is the default async runtime"
+
+[[entry]]
+from = "python"
+names = ["multiprocessing", "concurrent", "concurrent-futures", "threading", "joblib"]
+crates = ["rayon", "crossbeam", "tokio"]
+note = "rayon for data parallelism (no GIL!); std::thread for plain threads"
+
+[[entry]]
+from = "python"
+names = ["re", "regex"]
+crates = ["regex", "fancy-regex"]
+note = "regex has no backreferences/lookaround (linear time); fancy-regex adds them"
+
+[[entry]]
+from = "python"
+names = ["datetime", "arrow", "pendulum", "python-dateutil", "dateutil", "pytz", "zoneinfo"]
+crates = ["jiff", "chrono", "time"]
+note = "jiff has first-class time zones; chrono is the most widespread"
+
+[[entry]]
+from = "python"
+names = ["subprocess", "sh", "plumbum"]
+crates = ["std::process", "duct"]
+note = ""
+
+[[entry]]
+from = "python"
+names = ["pathlib", "os-path", "shutil", "glob"]
+crates = ["std::path", "std::fs", "walkdir", "glob"]
+note = ""
+
+[[entry]]
+from = "python"
+names = ["pytest", "unittest", "nose", "nose2"]
+crates = ["built-in #[test]", "rstest", "insta"]
+note = "rstest = fixtures/parametrize, insta = snapshot tests"
+
+[[entry]]
+from = "python"
+names = ["hypothesis"]
+crates = ["proptest", "quickcheck"]
+note = ""
+
+[[entry]]
+from = "python"
+names = ["mock", "pytest-mock", "unittest-mock"]
+crates = ["mockall"]
+note = "prefer trait-based seams over mocking"
+
+[[entry]]
+from = "python"
+names = ["celery", "rq", "dramatiq", "huey"]
+crates = ["apalis", "lapin"]
+note = "apalis for background jobs; lapin for raw RabbitMQ"
+
+[[entry]]
+from = "python"
+names = ["boto3", "botocore", "aiobotocore"]
+crates = ["aws-sdk-s3", "aws-config"]
+note = "official AWS SDK for Rust, one crate per service"
+
+[[entry]]
+from = "python"
+names = ["jinja2", "mako", "chameleon"]
+crates = ["minijinja", "askama", "tera"]
+note = "minijinja is by the author of Jinja2; askama checks templates at compile time"
+
+[[entry]]
+from = "python"
+names = ["beautifulsoup4", "bs4", "lxml", "html5lib"]
+crates = ["scraper", "quick-xml", "roxmltree"]
+note = ""
+
+[[entry]]
+from = "python"
+names = ["cryptography", "pycryptodome", "pycryptodomex", "pynacl", "pyopenssl"]
+crates = ["rustls", "ring", "aes-gcm", "chacha20poly1305", "ed25519-dalek"]
+note = "RustCrypto crates per primitive; rustls for TLS"
+
+[[entry]]
+from = "python"
+names = ["hashlib", "xxhash", "blake3"]
+crates = ["sha2", "md-5", "blake3", "xxhash-rust"]
+note = ""
+
+[[entry]]
+from = "python"
+names = ["bcrypt", "argon2-cffi", "passlib"]
+crates = ["argon2", "bcrypt", "password-hash"]
+note = ""
+
+[[entry]]
+from = "python"
+names = ["pyjwt", "jwt", "python-jose"]
+crates = ["jsonwebtoken"]
+note = ""
+
+[[entry]]
+from = "python"
+names = ["uuid"]
+crates = ["uuid"]
+note = ""
+
+[[entry]]
+from = "python"
+names = ["rich", "colorama", "termcolor", "blessed"]
+crates = ["owo-colors", "anstream", "console"]
+note = ""
+
+[[entry]]
+from = "python"
+names = ["tqdm", "alive-progress"]
+crates = ["indicatif"]
+note = ""
+
+[[entry]]
+from = "python"
+names = ["textual", "curses", "urwid", "prompt-toolkit"]
+crates = ["ratatui", "crossterm", "reedline"]
+note = ""
+
+[[entry]]
+from = "python"
+names = ["questionary", "inquirer", "pyinquirer"]
+crates = ["inquire", "dialoguer"]
+note = ""
+
+[[entry]]
+from = "python"
+names = ["python-dotenv", "dotenv"]
+crates = ["dotenvy"]
+note = ""
+
+[[entry]]
+from = "python"
+names = ["grpcio", "grpcio-tools"]
+crates = ["tonic"]
+note = ""
+
+[[entry]]
+from = "python"
+names = ["protobuf"]
+crates = ["prost"]
+note = ""
+
+[[entry]]
+from = "python"
+names = ["websockets", "websocket-client"]
+crates = ["tokio-tungstenite"]
+note = ""
+
+[[entry]]
+from = "python"
+names = ["paramiko", "asyncssh", "fabric"]
+crates = ["russh", "ssh2"]
+note = "russh is pure Rust; ssh2 binds libssh2"
+
+[[entry]]
+from = "python"
+names = ["zipfile", "zlib", "gzip", "tarfile", "lzma", "zstandard", "lz4", "brotli"]
+crates = ["zip", "flate2", "tar", "xz2", "zstd", "lz4_flex", "brotli"]
+note = ""
+
+[[entry]]
+from = "python"
+names = ["tkinter", "pyqt5", "pyqt6", "pyside2", "pyside6", "wxpython", "kivy", "dearpygui", "pysimplegui"]
+crates = ["egui", "iced", "slint", "tauri"]
+note = "GUI ports are expensive; consider keeping the UI and moving the core to Rust"
+
+[[entry]]
+from = "python"
+names = ["pygame", "arcade", "pyglet"]
+crates = ["bevy", "macroquad"]
+note = ""
+
+[[entry]]
+from = "python"
+names = ["networkx", "igraph"]
+crates = ["petgraph"]
+note = ""
+
+[[entry]]
+from = "python"
+names = ["sympy"]
+crates = []
+note = "no mature equivalent: keep symbolic math in Python"
+
+[[entry]]
+from = "python"
+names = ["watchdog"]
+crates = ["notify"]
+note = ""
+
+[[entry]]
+from = "python"
+names = ["schedule", "apscheduler"]
+crates = ["tokio-cron-scheduler"]
+note = ""
+
+[[entry]]
+from = "python"
+names = ["smtplib", "yagmail", "email"]
+crates = ["lettre", "mail-parser"]
+note = ""
+
+[[entry]]
+from = "python"
+names = ["markdown", "mistune", "markdown-it-py", "commonmark"]
+crates = ["pulldown-cmark", "comrak"]
+note = ""
+
+[[entry]]
+from = "python"
+names = ["pyinstaller", "nuitka", "cx-freeze", "py2exe"]
+crates = ["cargo build --release"]
+note = "not needed: Rust produces a single native binary"
+
+[[entry]]
+from = "python"
+names = ["cachetools", "functools-lru-cache", "diskcache"]
+crates = ["moka", "lru", "cached"]
+note = ""
+
+[[entry]]
+from = "python"
+names = ["decimal", "fractions"]
+crates = ["rust_decimal", "num-rational", "num-bigint"]
+note = ""
+
+[[entry]]
+from = "python"
+names = ["prometheus-client", "opentelemetry-api", "opentelemetry-sdk"]
+crates = ["prometheus", "metrics", "opentelemetry"]
+note = ""
+
+[[entry]]
+from = "python"
+names = ["kafka-python", "confluent-kafka", "aiokafka"]
+crates = ["rdkafka"]
+note = ""
+
+[[entry]]
+from = "python"
+names = ["pika", "aio-pika"]
+crates = ["lapin"]
+note = ""
+
+[[entry]]
+from = "python"
+names = ["elasticsearch", "opensearch-py"]
+crates = ["elasticsearch", "opensearch"]
+note = ""
+
+[[entry]]
+from = "python"
+names = ["selenium", "playwright", "pyppeteer"]
+crates = ["chromiumoxide", "fantoccini", "headless_chrome"]
+note = "fantoccini speaks WebDriver; chromiumoxide speaks CDP"
+
+[[entry]]
+from = "python"
+names = ["openpyxl", "xlrd", "xlsxwriter"]
+crates = ["calamine", "rust_xlsxwriter"]
+note = "calamine reads, rust_xlsxwriter writes"
+
+[[entry]]
+from = "python"
+names = ["pypdf", "pypdf2", "reportlab", "pdfminer-six", "pymupdf"]
+crates = ["lopdf", "printpdf", "pdf-extract"]
+note = ""
+
+[[entry]]
+from = "python"
+names = ["cython", "cffi", "ctypes", "pybind11"]
+crates = ["pyo3", "maturin"]
+note = "PyO3 + maturin replace C extensions; see the python-to-rust skill"
+
+[[entry]]
+from = "python"
+names = ["werkzeug", "wsgiref", "asgiref"]
+crates = ["axum", "hyper", "http", "tower"]
+note = "request/response types live in the http crate; middleware in tower"
+
+[[entry]]
+from = "python"
+names = ["itsdangerous"]
+crates = ["cookie", "hmac", "sha2"]
+note = "cookie's signed/private jars cover the common case"
+
+[[entry]]
+from = "python"
+names = ["blinker", "pydispatcher"]
+crates = ["tokio::sync::broadcast", "crossbeam-channel"]
+note = "signals become channels or plain callbacks"
+
+[[entry]]
+from = "python"
+names = ["markupsafe", "html"]
+crates = ["askama", "html-escape"]
+note = "template engines escape by default"
+
+[[entry]]
+from = "python"
+names = ["certifi"]
+crates = ["webpki-roots", "rustls-native-certs"]
+note = ""
+
+[[entry]]
+from = "python"
+names = ["charset-normalizer", "chardet", "cchardet"]
+crates = ["chardetng", "encoding_rs"]
+note = ""
+
+[[entry]]
+from = "python"
+names = ["idna"]
+crates = ["idna", "url"]
+note = ""
+
+[[entry]]
+from = "python"
+names = ["packaging", "semver"]
+crates = ["semver", "pep440_rs"]
+note = ""
+
+[[entry]]
+from = "python"
+names = ["pyparsing", "lark", "ply", "parsimonious"]
+crates = ["winnow", "nom", "pest", "chumsky"]
+note = ""
+
+[[entry]]
+from = "python"
+names = ["more-itertools", "toolz", "itertools", "functools", "collections"]
+crates = ["itertools", "std::collections"]
+note = ""
+
+[[entry]]
+from = "python"
+names = ["tenacity", "retrying", "backoff"]
+crates = ["backon", "tokio-retry"]
+note = ""
+
+[[entry]]
+from = "python"
+names = ["psutil", "py-cpuinfo"]
+crates = ["sysinfo", "raw-cpuid"]
+note = ""
+
+[[entry]]
+from = "python"
+names = ["tabulate", "prettytable", "texttable"]
+crates = ["comfy-table", "tabled"]
+note = ""
+
+[[entry]]
+from = "python"
+names = ["humanize"]
+crates = ["humansize", "humantime"]
+note = ""
+
+[[entry]]
+from = "python"
+names = ["filelock", "portalocker"]
+crates = ["fs4", "fd-lock"]
+note = ""
+
+[[entry]]
+from = "python"
+names = ["platformdirs", "appdirs"]
+crates = ["directories", "dirs"]
+note = ""
+
+[[entry]]
+from = "python"
+names = ["pexpect"]
+crates = ["rexpect"]
+note = ""
+
+[[entry]]
+from = "python"
+names = ["docker"]
+crates = ["bollard"]
+note = ""
+
+[[entry]]
+from = "python"
+names = ["kubernetes"]
+crates = ["kube", "k8s-openapi"]
+note = ""
+
+[[entry]]
+from = "python"
+names = ["pygments"]
+crates = ["syntect", "tree-sitter-highlight"]
+note = ""
+
+[[entry]]
+from = "python"
+names = ["pydantic-settings", "dynaconf", "configparser", "configobj"]
+crates = ["figment", "config"]
+note = ""
+
+[[entry]]
+from = "python"
+names = ["six", "typing-extensions", "typing", "future", "importlib-metadata", "importlib-resources", "setuptools-scm", "mypy-extensions", "types-requests", "types-pyyaml"]
+crates = []
+note = "compatibility/typing shims: not needed in Rust"
+
+[[entry]]
+from = "python"
+names = ["pytest-asyncio", "pytest-trio", "anyio-pytest"]
+crates = ["#[tokio::test]"]
+note = ""
+
+[[entry]]
+from = "python"
+names = ["pytest-xdist", "pytest-randomly", "pytest-timeout", "pytest-benchmark"]
+crates = ["cargo-nextest", "criterion"]
+note = ""
+
+[[entry]]
+from = "python"
+names = ["coverage", "pytest-cov"]
+crates = ["cargo-llvm-cov"]
+note = ""
+
+[[entry]]
+from = "python"
+names = ["black", "ruff", "flake8", "pylint", "mypy", "pyright", "isort", "autopep8", "yapf", "bandit", "pre-commit", "tox", "nox", "pip-tools", "setuptools", "wheel", "pip", "build", "twine", "hatchling", "flit-core", "poetry-core", "pdm-backend"]
+crates = []
+note = "dev/build tooling: rustfmt, clippy and cargo replace it; nothing to port"
+
+[[entry]]
+from = "python"
+names = ["sphinx", "mkdocs", "mkdocs-material", "furo", "sphinx-rtd-theme", "myst-parser", "sphinx-autodoc-typehints", "pallets-sphinx-themes", "sphinxcontrib-log-cabinet", "sphinx-tabs"]
+crates = []
+note = "docs tooling: keep it, or use rustdoc + mdBook"
+
+# ───────────────────────────── JavaScript / TypeScript (npm) ─────────────────────────────
+
+[[entry]]
+from = "npm"
+names = ["express", "koa", "fastify", "hapi", "@hapi/hapi", "@nestjs/core", "restify", "hono", "polka"]
+crates = ["axum", "actix-web"]
+note = ""
+
+[[entry]]
+from = "npm"
+names = ["axios", "node-fetch", "got", "superagent", "undici", "ky", "request"]
+crates = ["reqwest", "ureq"]
+note = ""
+
+[[entry]]
+from = "npm"
+names = ["lodash", "underscore", "ramda", "lodash-es"]
+crates = ["itertools", "std::iter"]
+note = "most helpers are iterator adapters already"
+
+[[entry]]
+from = "npm"
+names = ["moment", "dayjs", "date-fns", "luxon", "moment-timezone"]
+crates = ["jiff", "chrono", "time"]
+note = ""
+
+[[entry]]
+from = "npm"
+names = ["zod", "yup", "joi", "class-validator", "io-ts", "valibot", "superstruct"]
+crates = ["serde", "validator", "garde"]
+note = "parse, don't validate: types + #[derive(Deserialize)]"
+
+[[entry]]
+from = "npm"
+names = ["ajv", "jsonschema"]
+crates = ["jsonschema"]
+note = ""
+
+[[entry]]
+from = "npm"
+names = ["typeorm", "prisma", "@prisma/client", "sequelize", "knex", "drizzle-orm", "mikro-orm", "kysely", "objection"]
+crates = ["sqlx", "diesel", "sea-orm"]
+note = ""
+
+[[entry]]
+from = "npm"
+names = ["pg", "postgres", "pg-promise"]
+crates = ["tokio-postgres", "sqlx"]
+note = ""
+
+[[entry]]
+from = "npm"
+names = ["mysql", "mysql2"]
+crates = ["sqlx", "mysql_async"]
+note = ""
+
+[[entry]]
+from = "npm"
+names = ["sqlite3", "better-sqlite3"]
+crates = ["rusqlite", "sqlx"]
+note = ""
+
+[[entry]]
+from = "npm"
+names = ["mongoose", "mongodb"]
+crates = ["mongodb"]
+note = ""
+
+[[entry]]
+from = "npm"
+names = ["redis", "ioredis"]
+crates = ["redis", "fred"]
+note = ""
+
+[[entry]]
+from = "npm"
+names = ["commander", "yargs", "minimist", "oclif", "meow", "cac", "citty"]
+crates = ["clap"]
+note = ""
+
+[[entry]]
+from = "npm"
+names = ["chalk", "kleur", "picocolors", "colors", "ansi-colors"]
+crates = ["owo-colors", "anstream"]
+note = ""
+
+[[entry]]
+from = "npm"
+names = ["ora", "cli-progress", "listr2", "progress"]
+crates = ["indicatif"]
+note = ""
+
+[[entry]]
+from = "npm"
+names = ["inquirer", "prompts", "enquirer", "@clack/prompts"]
+crates = ["inquire", "dialoguer", "cliclack"]
+note = ""
+
+[[entry]]
+from = "npm"
+names = ["dotenv"]
+crates = ["dotenvy"]
+note = ""
+
+[[entry]]
+from = "npm"
+names = ["winston", "pino", "bunyan", "debug", "loglevel"]
+crates = ["tracing", "tracing-subscriber"]
+note = ""
+
+[[entry]]
+from = "npm"
+names = ["jest", "mocha", "vitest", "ava", "jasmine", "tap", "uvu"]
+crates = ["built-in #[test]", "rstest", "insta"]
+note = "jest snapshots -> insta"
+
+[[entry]]
+from = "npm"
+names = ["fast-check"]
+crates = ["proptest", "quickcheck"]
+note = ""
+
+[[entry]]
+from = "npm"
+names = ["sinon", "testdouble"]
+crates = ["mockall"]
+note = ""
+
+[[entry]]
+from = "npm"
+names = ["ws", "socket.io", "isomorphic-ws"]
+crates = ["tokio-tungstenite", "axum", "socketioxide"]
+note = "axum has a ws feature; socketioxide speaks the socket.io protocol"
+
+[[entry]]
+from = "npm"
+names = ["uuid", "nanoid", "cuid"]
+crates = ["uuid", "nanoid"]
+note = ""
+
+[[entry]]
+from = "npm"
+names = ["jsonwebtoken", "jose", "passport-jwt"]
+crates = ["jsonwebtoken"]
+note = ""
+
+[[entry]]
+from = "npm"
+names = ["bcrypt", "bcryptjs", "argon2"]
+crates = ["argon2", "bcrypt"]
+note = ""
+
+[[entry]]
+from = "npm"
+names = ["sharp", "jimp"]
+crates = ["image", "fast_image_resize"]
+note = ""
+
+[[entry]]
+from = "npm"
+names = ["marked", "markdown-it", "remark", "showdown", "micromark"]
+crates = ["pulldown-cmark", "comrak", "markdown"]
+note = ""
+
+[[entry]]
+from = "npm"
+names = ["handlebars", "ejs", "pug", "nunjucks", "mustache", "eta", "liquidjs"]
+crates = ["minijinja", "askama", "tera", "handlebars"]
+note = ""
+
+[[entry]]
+from = "npm"
+names = ["cheerio", "jsdom", "htmlparser2", "parse5"]
+crates = ["scraper", "html5ever", "lol_html"]
+note = "lol_html for streaming HTML rewriting"
+
+[[entry]]
+from = "npm"
+names = ["puppeteer", "playwright", "@playwright/test", "selenium-webdriver"]
+crates = ["chromiumoxide", "fantoccini", "headless_chrome"]
+note = ""
+
+[[entry]]
+from = "npm"
+names = ["graphql", "apollo-server", "@apollo/server", "graphql-yoga", "type-graphql"]
+crates = ["async-graphql", "juniper"]
+note = ""
+
+[[entry]]
+from = "npm"
+names = ["@grpc/grpc-js", "grpc"]
+crates = ["tonic"]
+note = ""
+
+[[entry]]
+from = "npm"
+names = ["protobufjs", "google-protobuf", "@bufbuild/protobuf"]
+crates = ["prost"]
+note = ""
+
+[[entry]]
+from = "npm"
+names = ["rxjs"]
+crates = ["futures", "tokio-stream"]
+note = "streams + combinators"
+
+[[entry]]
+from = "npm"
+names = ["electron"]
+crates = ["tauri"]
+note = "tauri keeps your web UI and swaps the Node backend for Rust"
+
+[[entry]]
+from = "npm"
+names = ["react", "react-dom", "vue", "svelte", "@angular/core", "solid-js", "preact", "next", "nuxt"]
+crates = ["leptos", "dioxus", "yew"]
+note = "honest take: frontends usually stay in TS; move logic to Rust/WASM only where it pays"
+
+[[entry]]
+from = "npm"
+names = ["webpack", "esbuild", "rollup", "vite", "parcel", "babel", "@babel/core", "terser", "eslint", "prettier", "typescript", "tsc"]
+crates = []
+note = "build tooling, not runtime code: don't port it (Rust-based options exist: rspack, rolldown, oxc, biome, swc)"
+
+[[entry]]
+from = "npm"
+names = ["csv-parse", "papaparse", "fast-csv", "csv-parser"]
+crates = ["csv"]
+note = ""
+
+[[entry]]
+from = "npm"
+names = ["js-yaml", "yaml"]
+crates = ["serde_norway", "serde_yaml_ng"]
+note = "serde_yaml is archived; check lib.rs for the maintained fork"
+
+[[entry]]
+from = "npm"
+names = ["xml2js", "fast-xml-parser", "xmldom", "sax"]
+crates = ["quick-xml", "roxmltree"]
+note = ""
+
+[[entry]]
+from = "npm"
+names = ["nodemailer"]
+crates = ["lettre"]
+note = ""
+
+[[entry]]
+from = "npm"
+names = ["node-cron", "cron", "node-schedule", "agenda"]
+crates = ["tokio-cron-scheduler"]
+note = ""
+
+[[entry]]
+from = "npm"
+names = ["chokidar"]
+crates = ["notify"]
+note = ""
+
+[[entry]]
+from = "npm"
+names = ["glob", "fast-glob", "globby", "minimatch", "micromatch"]
+crates = ["glob", "globset", "ignore"]
+note = ""
+
+[[entry]]
+from = "npm"
+names = ["semver"]
+crates = ["semver"]
+note = ""
+
+[[entry]]
+from = "npm"
+names = ["bullmq", "bull", "bee-queue"]
+crates = ["apalis"]
+note = ""
+
+[[entry]]
+from = "npm"
+names = ["kafkajs", "node-rdkafka"]
+crates = ["rdkafka"]
+note = ""
+
+[[entry]]
+from = "npm"
+names = ["amqplib"]
+crates = ["lapin"]
+note = ""
+
+[[entry]]
+from = "npm"
+names = ["aws-sdk", "@aws-sdk/*"]
+crates = ["aws-sdk-s3", "aws-config"]
+note = "one aws-sdk-<service> crate per service"
+
+[[entry]]
+from = "npm"
+names = ["stripe"]
+crates = ["async-stripe"]
+note = "community-maintained"
+
+[[entry]]
+from = "npm"
+names = ["three", "babylonjs", "pixi.js"]
+crates = ["wgpu", "bevy", "three-d"]
+note = ""
+
+[[entry]]
+from = "npm"
+names = ["immutable", "immer"]
+crates = ["im", "rpds"]
+note = "ownership often removes the need for immutable collections"
+
+[[entry]]
+from = "npm"
+names = ["lru-cache", "node-cache", "keyv"]
+crates = ["moka", "lru"]
+note = ""
+
+[[entry]]
+from = "npm"
+names = ["p-limit", "p-queue", "async", "bluebird"]
+crates = ["tokio", "futures"]
+note = "tokio::sync::Semaphore, futures::stream::buffer_unordered"
+
+[[entry]]
+from = "npm"
+names = ["big.js", "decimal.js", "bignumber.js", "bn.js"]
+crates = ["rust_decimal", "num-bigint"]
+note = ""
+
+[[entry]]
+from = "npm"
+names = ["crypto-js", "node-forge", "tweetnacl", "@noble/hashes", "@noble/curves"]
+crates = ["sha2", "aes-gcm", "ed25519-dalek", "ring"]
+note = ""
+
+[[entry]]
+from = "npm"
+names = ["@opentelemetry/api", "@opentelemetry/sdk-node", "prom-client"]
+crates = ["opentelemetry", "prometheus", "metrics"]
+note = ""
+
+[[entry]]
+from = "npm"
+names = ["@napi-rs/cli", "neon-cli", "node-gyp", "node-addon-api", "nan"]
+crates = ["napi", "napi-derive"]
+note = "native addons -> napi-rs; see the js-ts-to-rust skill"
+
+[[entry]]
+from = "npm"
+names = ["@types/*"]
+crates = []
+note = "type stubs: not needed, Rust types are the source of truth"
+
+[[entry]]
+from = "npm"
+names = ["nodemon", "ts-node", "tsx", "husky", "lint-staged", "concurrently", "cross-env", "rimraf", "npm-run-all", "dotenv-cli", "ts-jest", "@swc/core", "tsup", "turbo", "lerna", "nx", "changesets", "@changesets/cli", "typescript-eslint", "@typescript-eslint/parser", "@typescript-eslint/eslint-plugin", "eslint-config-prettier", "eslint-plugin-import"]
+crates = []
+note = "dev tooling: cargo, cargo-watch/bacon and just replace it; nothing to port"
+
+[[entry]]
+from = "npm"
+names = ["supertest", "nock", "msw"]
+crates = ["axum-test", "wiremock", "httpmock"]
+note = ""
+
+[[entry]]
+from = "npm"
+names = ["nyc", "c8", "istanbul"]
+crates = ["cargo-llvm-cov"]
+note = ""
+
+[[entry]]
+from = "npm"
+names = ["body-parser", "cors", "helmet", "morgan", "compression", "cookie-parser", "express-session", "multer", "express-rate-limit"]
+crates = ["axum", "tower-http", "tower-sessions", "tower_governor"]
+note = "Express middleware maps to axum extractors + tower-http layers"
+
+[[entry]]
+from = "npm"
+names = ["passport", "passport-local", "next-auth", "@auth/core"]
+crates = ["axum-login", "oauth2", "openidconnect"]
+note = ""
+
+[[entry]]
+from = "npm"
+names = ["uuidv4", "short-uuid"]
+crates = ["uuid"]
+note = ""
+
+[[entry]]
+from = "npm"
+names = ["fs-extra", "graceful-fs", "mkdirp", "del", "tmp", "tempy"]
+crates = ["std::fs", "tempfile", "walkdir"]
+note = ""
+
+[[entry]]
+from = "npm"
+names = ["execa", "cross-spawn", "shelljs", "zx"]
+crates = ["std::process", "duct", "xshell"]
+note = ""
+
+[[entry]]
+from = "npm"
+names = ["eventemitter3", "events", "mitt"]
+crates = ["tokio::sync::broadcast", "crossbeam-channel"]
+note = ""
+
+[[entry]]
+from = "npm"
+names = ["openai", "langchain", "@langchain/core", "ai"]
+crates = ["reqwest", "serde_json"]
+note = "LLM SDKs: check lib.rs for current community clients, or call the HTTP API with reqwest"
+
+[[entry]]
+from = "npm"
+names = ["accepts", "content-disposition", "content-type", "cookie", "cookie-signature", "encodeurl", "escape-html", "etag", "finalhandler", "fresh", "http-errors", "mime", "mime-types", "on-finished", "parseurl", "proxy-addr", "qs", "range-parser", "router", "send", "serve-static", "statuses", "type-is", "vary", "raw-body", "negotiator", "path-to-regexp", "querystring"]
+crates = ["http", "headers", "tower-http", "mime_guess", "serde_urlencoded", "cookie"]
+note = "HTTP plumbing micro-packages: typed headers, ServeDir, status codes and routing ship with the axum/tower stack"
+
+[[entry]]
+from = "npm"
+names = ["once", "inherits", "safe-buffer", "setprototypeof", "merge-descriptors", "depd", "ee-first", "destroy", "unpipe", "util-deprecate", "object-assign", "core-js", "regenerator-runtime", "tslib", "@babel/runtime", "es6-promise", "util"]
+crates = []
+note = "JavaScript language shims/polyfills: not needed in Rust (#[deprecated] replaces depd)"
+
+# ───────────────────────────── Go ─────────────────────────────
+
+[[entry]]
+from = "go"
+names = ["github.com/gin-gonic/gin", "github.com/labstack/echo", "github.com/go-chi/chi", "github.com/gofiber/fiber", "github.com/gorilla/mux", "net/http-server"]
+crates = ["axum", "actix-web"]
+note = ""
+
+[[entry]]
+from = "go"
+names = ["net/http", "github.com/go-resty/resty"]
+crates = ["reqwest", "hyper", "axum"]
+note = "client -> reqwest; server -> axum/hyper"
+
+[[entry]]
+from = "go"
+names = ["github.com/spf13/cobra", "github.com/urfave/cli", "flag", "github.com/alecthomas/kong"]
+crates = ["clap"]
+note = ""
+
+[[entry]]
+from = "go"
+names = ["github.com/spf13/viper", "github.com/kelseyhightower/envconfig", "github.com/caarlos0/env"]
+crates = ["figment", "config", "envy"]
+note = ""
+
+[[entry]]
+from = "go"
+names = ["github.com/sirupsen/logrus", "go.uber.org/zap", "github.com/rs/zerolog", "log/slog", "log"]
+crates = ["tracing", "tracing-subscriber"]
+note = ""
+
+[[entry]]
+from = "go"
+names = ["gorm.io/gorm", "github.com/jmoiron/sqlx", "database/sql", "github.com/jackc/pgx", "github.com/lib/pq", "entgo.io/ent", "github.com/sqlc-dev/sqlc"]
+crates = ["sqlx", "diesel", "sea-orm", "tokio-postgres"]
+note = "sqlc users will feel at home with sqlx's checked queries"
+
+[[entry]]
+from = "go"
+names = ["github.com/redis/go-redis", "github.com/go-redis/redis", "github.com/gomodule/redigo"]
+crates = ["redis", "fred"]
+note = ""
+
+[[entry]]
+from = "go"
+names = ["go.mongodb.org/mongo-driver"]
+crates = ["mongodb"]
+note = ""
+
+[[entry]]
+from = "go"
+names = ["github.com/stretchr/testify", "testing"]
+crates = ["built-in #[test]", "pretty_assertions", "rstest"]
+note = ""
+
+[[entry]]
+from = "go"
+names = ["github.com/golang/mock", "go.uber.org/mock", "github.com/vektra/mockery"]
+crates = ["mockall"]
+note = ""
+
+[[entry]]
+from = "go"
+names = ["google.golang.org/grpc"]
+crates = ["tonic"]
+note = ""
+
+[[entry]]
+from = "go"
+names = ["google.golang.org/protobuf", "github.com/golang/protobuf"]
+crates = ["prost"]
+note = ""
+
+[[entry]]
+from = "go"
+names = ["encoding/json", "github.com/json-iterator/go", "github.com/goccy/go-json", "github.com/tidwall/gjson"]
+crates = ["serde_json", "sonic-rs"]
+note = ""
+
+[[entry]]
+from = "go"
+names = ["gopkg.in/yaml.v2", "gopkg.in/yaml.v3", "sigs.k8s.io/yaml"]
+crates = ["serde_norway", "serde_yaml_ng"]
+note = ""
+
+[[entry]]
+from = "go"
+names = ["github.com/BurntSushi/toml", "github.com/pelletier/go-toml"]
+crates = ["toml"]
+note = ""
+
+[[entry]]
+from = "go"
+names = ["encoding/csv"]
+crates = ["csv"]
+note = ""
+
+[[entry]]
+from = "go"
+names = ["context"]
+crates = ["tokio-util"]
+note = "tokio_util::sync::CancellationToken + explicit timeouts"
+
+[[entry]]
+from = "go"
+names = ["sync", "golang.org/x/sync", "golang.org/x/sync/errgroup"]
+crates = ["tokio", "rayon", "crossbeam"]
+note = "errgroup -> tokio::task::JoinSet; sync.WaitGroup -> std::thread::scope"
+
+[[entry]]
+from = "go"
+names = ["github.com/google/uuid", "github.com/gofrs/uuid"]
+crates = ["uuid"]
+note = ""
+
+[[entry]]
+from = "go"
+names = ["github.com/gorilla/websocket", "nhooyr.io/websocket", "github.com/coder/websocket"]
+crates = ["tokio-tungstenite"]
+note = ""
+
+[[entry]]
+from = "go"
+names = ["github.com/charmbracelet/bubbletea", "github.com/rivo/tview", "github.com/charmbracelet/lipgloss"]
+crates = ["ratatui", "crossterm"]
+note = ""
+
+[[entry]]
+from = "go"
+names = ["github.com/prometheus/client_golang", "go.opentelemetry.io/otel"]
+crates = ["prometheus", "metrics", "opentelemetry"]
+note = ""
+
+[[entry]]
+from = "go"
+names = ["github.com/golang-jwt/jwt", "github.com/dgrijalva/jwt-go"]
+crates = ["jsonwebtoken"]
+note = ""
+
+[[entry]]
+from = "go"
+names = ["golang.org/x/crypto", "crypto/tls", "crypto/sha256"]
+crates = ["rustls", "sha2", "argon2", "bcrypt", "chacha20poly1305"]
+note = ""
+
+[[entry]]
+from = "go"
+names = ["github.com/aws/aws-sdk-go", "github.com/aws/aws-sdk-go-v2"]
+crates = ["aws-sdk-s3", "aws-config"]
+note = ""
+
+[[entry]]
+from = "go"
+names = ["github.com/segmentio/kafka-go", "github.com/IBM/sarama", "github.com/Shopify/sarama", "github.com/confluentinc/confluent-kafka-go"]
+crates = ["rdkafka"]
+note = ""
+
+[[entry]]
+from = "go"
+names = ["github.com/nats-io/nats.go"]
+crates = ["async-nats"]
+note = ""
+
+[[entry]]
+from = "go"
+names = ["k8s.io/client-go", "sigs.k8s.io/controller-runtime"]
+crates = ["kube", "k8s-openapi"]
+note = ""
+
+[[entry]]
+from = "go"
+names = ["github.com/fsnotify/fsnotify"]
+crates = ["notify"]
+note = ""
+
+[[entry]]
+from = "go"
+names = ["golang.org/x/time/rate"]
+crates = ["governor"]
+note = ""
+
+[[entry]]
+from = "go"
+names = ["github.com/shopspring/decimal"]
+crates = ["rust_decimal"]
+note = ""
+
+[[entry]]
+from = "go"
+names = ["regexp"]
+crates = ["regex"]
+note = "both are linear-time RE2-style engines"
+
+[[entry]]
+from = "go"
+names = ["time"]
+crates = ["std::time", "jiff", "chrono"]
+note = ""
+
+[[entry]]
+from = "go"
+names = ["os/exec"]
+crates = ["std::process", "duct"]
+note = ""
+
+[[entry]]
+from = "go"
+names = ["html/template", "text/template"]
+crates = ["askama", "minijinja", "tera"]
+note = ""
+
+[[entry]]
+from = "go"
+names = ["github.com/spf13/pflag"]
+crates = ["clap"]
+note = ""
+
+[[entry]]
+from = "go"
+names = ["github.com/cpuguy83/go-md2man"]
+crates = ["clap_mangen"]
+note = "generates man pages from your clap definition"
+
+[[entry]]
+from = "go"
+names = ["github.com/inconshreveable/mousetrap"]
+crates = []
+note = "Windows double-click detection: rarely needed"
+
+[[entry]]
+from = "go"
+names = ["go.yaml.in/yaml"]
+crates = ["serde_norway", "serde_yaml_ng"]
+note = ""
+
+[[entry]]
+from = "go"
+names = ["github.com/stretchr/objx", "github.com/davecgh/go-spew", "github.com/pmezard/go-difflib", "github.com/google/go-cmp"]
+crates = ["pretty_assertions", "similar"]
+note = "test helpers"
+
+# ───────────────────────────── Java / Kotlin (Maven/Gradle) ─────────────────────────────
+
+[[entry]]
+from = "maven"
+names = ["spring-boot-starter-web", "spring-webmvc", "spring-boot-starter-webflux", "spring-boot", "quarkus-resteasy", "micronaut-http-server", "jakarta.servlet-api", "javax.servlet-api", "javalin", "ktor-server-core", "ktor-server-netty", "spark-core"]
+crates = ["axum", "actix-web"]
+note = "no DI container needed: pass state explicitly (axum State)"
+
+[[entry]]
+from = "maven"
+names = ["jackson-databind", "jackson-core", "gson", "moshi", "kotlinx-serialization-json"]
+crates = ["serde", "serde_json"]
+note = ""
+
+[[entry]]
+from = "maven"
+names = ["hibernate-core", "spring-boot-starter-data-jpa", "jakarta.persistence-api", "mybatis", "jooq", "exposed-core", "postgresql", "mysql-connector-java", "mysql-connector-j"]
+crates = ["sqlx", "diesel", "sea-orm"]
+note = ""
+
+[[entry]]
+from = "maven"
+names = ["slf4j-api", "logback-classic", "log4j-core", "log4j-api", "kotlin-logging", "kotlin-logging-jvm"]
+crates = ["tracing", "tracing-subscriber"]
+note = ""
+
+[[entry]]
+from = "maven"
+names = ["junit", "junit-jupiter", "junit-jupiter-api", "testng", "kotest-runner-junit5", "assertj-core", "hamcrest"]
+crates = ["built-in #[test]", "rstest", "pretty_assertions"]
+note = ""
+
+[[entry]]
+from = "maven"
+names = ["mockito-core", "mockk", "mockito-kotlin"]
+crates = ["mockall"]
+note = ""
+
+[[entry]]
+from = "maven"
+names = ["guava", "commons-lang3", "commons-collections4", "commons-io"]
+crates = ["std", "itertools"]
+note = "most of it is in std"
+
+[[entry]]
+from = "maven"
+names = ["caffeine"]
+crates = ["moka"]
+note = "moka is modeled after Caffeine"
+
+[[entry]]
+from = "maven"
+names = ["okhttp", "httpclient", "httpclient5", "retrofit", "ktor-client-core", "feign-core"]
+crates = ["reqwest"]
+note = ""
+
+[[entry]]
+from = "maven"
+names = ["netty-all", "netty-handler", "vertx-core"]
+crates = ["tokio", "hyper", "tower"]
+note = ""
+
+[[entry]]
+from = "maven"
+names = ["lombok"]
+crates = ["#[derive(...)]"]
+note = "derive macros cover it"
+
+[[entry]]
+from = "maven"
+names = ["picocli", "jcommander", "commons-cli", "clikt"]
+crates = ["clap"]
+note = ""
+
+[[entry]]
+from = "maven"
+names = ["kafka-clients", "spring-kafka"]
+crates = ["rdkafka"]
+note = ""
+
+[[entry]]
+from = "maven"
+names = ["grpc-netty", "grpc-protobuf", "grpc-stub", "grpc-kotlin-stub"]
+crates = ["tonic"]
+note = ""
+
+[[entry]]
+from = "maven"
+names = ["protobuf-java", "protobuf-kotlin"]
+crates = ["prost"]
+note = ""
+
+[[entry]]
+from = "maven"
+names = ["jjwt", "jjwt-api", "java-jwt", "nimbus-jose-jwt"]
+crates = ["jsonwebtoken"]
+note = ""
+
+[[entry]]
+from = "maven"
+names = ["reactor-core", "rxjava", "kotlinx-coroutines-core"]
+crates = ["tokio", "futures"]
+note = ""
+
+[[entry]]
+from = "maven"
+names = ["javafx-controls", "javafx", "swing", "compose-desktop"]
+crates = ["egui", "iced", "slint"]
+note = ""
+
+[[entry]]
+from = "maven"
+names = ["jsoup"]
+crates = ["scraper"]
+note = ""
+
+[[entry]]
+from = "maven"
+names = ["poi", "poi-ooxml"]
+crates = ["calamine", "rust_xlsxwriter"]
+note = ""
+
+[[entry]]
+from = "maven"
+names = ["pdfbox", "itextpdf", "itext7-core"]
+crates = ["lopdf", "printpdf"]
+note = ""
+
+[[entry]]
+from = "maven"
+names = ["bcprov-jdk18on", "bcprov-jdk15on"]
+crates = ["rustls", "ring", "aes-gcm"]
+note = ""
+
+[[entry]]
+from = "maven"
+names = ["joda-time", "threetenbp", "kotlinx-datetime"]
+crates = ["jiff", "chrono"]
+note = ""
+
+[[entry]]
+from = "maven"
+names = ["jedis", "lettuce-core", "redisson"]
+crates = ["redis", "fred"]
+note = ""
+
+[[entry]]
+from = "maven"
+names = ["elasticsearch-java", "elasticsearch-rest-high-level-client"]
+crates = ["elasticsearch"]
+note = ""
+
+[[entry]]
+from = "maven"
+names = ["resilience4j-core", "resilience4j-retry", "failsafe"]
+crates = ["tower", "backon"]
+note = "tower middleware: retry, timeout, rate limit"
+
+# ───────────────────────────── C# / .NET (NuGet) ─────────────────────────────
+
+[[entry]]
+from = "nuget"
+names = ["newtonsoft.json", "system.text.json"]
+crates = ["serde", "serde_json"]
+note = ""
+
+[[entry]]
+from = "nuget"
+names = ["microsoft.aspnetcore.app", "microsoft.aspnetcore.mvc", "microsoft.aspnetcore.openapi", "swashbuckle.aspnetcore"]
+crates = ["axum", "utoipa"]
+note = "utoipa generates OpenAPI from Rust types"
+
+[[entry]]
+from = "nuget"
+names = ["microsoft.entityframeworkcore", "microsoft.entityframeworkcore.sqlserver", "npgsql.entityframeworkcore.postgresql", "dapper", "npgsql"]
+crates = ["sqlx", "diesel", "sea-orm", "tiberius"]
+note = "tiberius for SQL Server"
+
+[[entry]]
+from = "nuget"
+names = ["serilog", "nlog", "microsoft.extensions.logging", "log4net"]
+crates = ["tracing", "tracing-subscriber"]
+note = ""
+
+[[entry]]
+from = "nuget"
+names = ["xunit", "nunit", "mstest.testframework", "fluentassertions"]
+crates = ["built-in #[test]", "rstest"]
+note = ""
+
+[[entry]]
+from = "nuget"
+names = ["moq", "nsubstitute", "fakeiteasy"]
+crates = ["mockall"]
+note = ""
+
+[[entry]]
+from = "nuget"
+names = ["automapper", "mapster"]
+crates = ["From/Into impls"]
+note = "explicit From impls are idiomatic"
+
+[[entry]]
+from = "nuget"
+names = ["polly"]
+crates = ["tower", "backon"]
+note = ""
+
+[[entry]]
+from = "nuget"
+names = ["commandlineparser", "system.commandline", "spectre.console.cli"]
+crates = ["clap"]
+note = ""
+
+[[entry]]
+from = "nuget"
+names = ["grpc.net.client", "grpc.aspnetcore", "google.protobuf"]
+crates = ["tonic", "prost"]
+note = ""
+
+[[entry]]
+from = "nuget"
+names = ["avalonia", "microsoft.maui.controls", "wpf", "winforms"]
+crates = ["slint", "egui", "iced", "tauri"]
+note = ""
+
+[[entry]]
+from = "nuget"
+names = ["hangfire.core", "quartz"]
+crates = ["apalis", "tokio-cron-scheduler"]
+note = ""
+
+[[entry]]
+from = "nuget"
+names = ["stackexchange.redis"]
+crates = ["redis", "fred"]
+note = ""
+
+[[entry]]
+from = "nuget"
+names = ["fluentvalidation"]
+crates = ["validator", "garde"]
+note = ""
+
+[[entry]]
+from = "nuget"
+names = ["mediatr"]
+crates = []
+note = "not needed: plain traits and functions"
+
+# ───────────────────────────── Ruby ─────────────────────────────
+
+[[entry]]
+from = "ruby"
+names = ["rails", "sinatra", "rack", "hanami", "roda", "grape"]
+crates = ["axum", "loco-rs", "actix-web"]
+note = "loco is a Rails-inspired framework"
+
+[[entry]]
+from = "ruby"
+names = ["activerecord", "sequel", "pg", "mysql2", "sqlite3"]
+crates = ["sqlx", "diesel", "sea-orm"]
+note = ""
+
+[[entry]]
+from = "ruby"
+names = ["rspec", "minitest", "test-unit"]
+crates = ["built-in #[test]", "rstest"]
+note = ""
+
+[[entry]]
+from = "ruby"
+names = ["sidekiq", "resque", "good_job", "delayed_job"]
+crates = ["apalis"]
+note = ""
+
+[[entry]]
+from = "ruby"
+names = ["nokogiri"]
+crates = ["scraper", "quick-xml"]
+note = ""
+
+[[entry]]
+from = "ruby"
+names = ["faraday", "httparty", "rest-client", "typhoeus"]
+crates = ["reqwest"]
+note = ""
+
+[[entry]]
+from = "ruby"
+names = ["thor", "optparse", "dry-cli"]
+crates = ["clap"]
+note = ""
+
+[[entry]]
+from = "ruby"
+names = ["redis"]
+crates = ["redis"]
+note = ""
+
+[[entry]]
+from = "ruby"
+names = ["puma", "unicorn", "falcon"]
+crates = ["tokio", "hyper"]
+note = "not needed: the Rust server is the binary"
+
+[[entry]]
+from = "ruby"
+names = ["rb-sys", "ffi", "magnus"]
+crates = ["magnus", "rb-sys"]
+note = "native gems -> magnus; see other-languages-to-rust"
+
+# ───────────────────────────── PHP (Composer) ─────────────────────────────
+
+[[entry]]
+from = "php"
+names = ["laravel/framework", "symfony/http-kernel", "symfony/framework-bundle", "slim/slim", "laminas/laminas-mvc"]
+crates = ["axum", "loco-rs", "actix-web"]
+note = ""
+
+[[entry]]
+from = "php"
+names = ["guzzlehttp/guzzle", "symfony/http-client"]
+crates = ["reqwest"]
+note = ""
+
+[[entry]]
+from = "php"
+names = ["doctrine/orm", "doctrine/dbal", "illuminate/database"]
+crates = ["sqlx", "diesel", "sea-orm"]
+note = ""
+
+[[entry]]
+from = "php"
+names = ["monolog/monolog"]
+crates = ["tracing"]
+note = ""
+
+[[entry]]
+from = "php"
+names = ["phpunit/phpunit", "pestphp/pest"]
+crates = ["built-in #[test]", "rstest"]
+note = ""
+
+[[entry]]
+from = "php"
+names = ["twig/twig", "illuminate/view"]
+crates = ["minijinja", "askama", "tera"]
+note = ""
+
+[[entry]]
+from = "php"
+names = ["symfony/console"]
+crates = ["clap"]
+note = ""
+
+[[entry]]
+from = "php"
+names = ["firebase/php-jwt", "lcobucci/jwt"]
+crates = ["jsonwebtoken"]
+note = ""
+
+[[entry]]
+from = "php"
+names = ["predis/predis", "phpredis"]
+crates = ["redis"]
+note = ""
+
+# ───────────────────────────── C / C++ libraries (headers, CMake packages, link names) ─────────────────────────────
+
+[[entry]]
+from = "c"
+names = ["curl", "libcurl", "cpr"]
+crates = ["reqwest", "ureq", "curl"]
+note = "curl crate if you must keep libcurl behaviour"
+
+[[entry]]
+from = "c"
+names = ["openssl", "libssl", "libcrypto", "boringssl", "mbedtls", "wolfssl", "gnutls"]
+crates = ["rustls", "ring", "aws-lc-rs", "openssl"]
+note = "rustls for TLS; openssl crate only when you need exact OpenSSL behaviour"
+
+[[entry]]
+from = "c"
+names = ["zlib", "libz", "miniz"]
+crates = ["flate2", "zlib-rs"]
+note = "flate2 defaults to a pure-Rust backend"
+
+[[entry]]
+from = "c"
+names = ["bzlib", "bzip2"]
+crates = ["bzip2"]
+note = ""
+
+[[entry]]
+from = "c"
+names = ["lz4"]
+crates = ["lz4_flex"]
+note = ""
+
+[[entry]]
+from = "c"
+names = ["zstd"]
+crates = ["zstd"]
+note = ""
+
+[[entry]]
+from = "c"
+names = ["lzma", "liblzma", "xz"]
+crates = ["xz2", "lzma-rs"]
+note = ""
+
+[[entry]]
+from = "c"
+names = ["sqlite3", "sqlite"]
+crates = ["rusqlite"]
+note = "bundled feature compiles SQLite for you"
+
+[[entry]]
+from = "c"
+names = ["pthread", "threads", "openmp", "omp", "tbb"]
+crates = ["std::thread", "rayon", "crossbeam"]
+note = "rayon replaces OpenMP parallel-for; std::thread::scope for structured threads"
+
+[[entry]]
+from = "c"
+names = ["libuv", "uv", "libevent", "event2", "asio", "boost/asio", "libev"]
+crates = ["tokio", "mio"]
+note = ""
+
+[[entry]]
+from = "c"
+names = ["boost"]
+crates = ["std", "itertools", "petgraph", "tokio"]
+note = "map per Boost library: asio->tokio, graph->petgraph, program_options->clap, filesystem->std::fs"
+
+[[entry]]
+from = "c"
+names = ["boost/program_options", "getopt", "argp", "cxxopts", "cli", "cli11", "gflags", "argparse"]
+crates = ["clap"]
+note = ""
+
+[[entry]]
+from = "c"
+names = ["boost/filesystem"]
+crates = ["std::fs", "std::path", "walkdir"]
+note = ""
+
+[[entry]]
+from = "c"
+names = ["boost/graph"]
+crates = ["petgraph"]
+note = ""
+
+[[entry]]
+from = "c"
+names = ["nlohmann", "nlohmann_json", "rapidjson", "cjson", "jansson", "json-c", "simdjson", "jsoncpp", "json"]
+crates = ["serde_json", "simd-json", "sonic-rs"]
+note = ""
+
+[[entry]]
+from = "c"
+names = ["yaml-cpp", "yaml", "libyaml"]
+crates = ["serde_norway", "serde_yaml_ng"]
+note = ""
+
+[[entry]]
+from = "c"
+names = ["libxml", "libxml2", "tinyxml2", "pugixml", "expat", "rapidxml", "xerces"]
+crates = ["quick-xml", "roxmltree", "xml-rs"]
+note = ""
+
+[[entry]]
+from = "c"
+names = ["fmt", "spdlog", "glog", "log4cxx", "log4cplus", "plog", "loguru", "syslog"]
+crates = ["tracing", "log", "format! (std)"]
+note = "fmt's syntax inspired Rust's format! – it's built in"
+
+[[entry]]
+from = "c"
+names = ["gtest", "googletest", "catch", "catch2", "doctest", "check", "cmocka", "unity", "cunit", "boost/test", "cppunit"]
+crates = ["built-in #[test]", "rstest", "insta"]
+note = "keep the old suite as the parity oracle while porting"
+
+[[entry]]
+from = "c"
+names = ["gmock", "fff", "trompeloeil", "fakeit"]
+crates = ["mockall"]
+note = ""
+
+[[entry]]
+from = "c"
+names = ["google/protobuf", "protobuf", "protobuf-c", "nanopb"]
+crates = ["prost", "protobuf"]
+note = ""
+
+[[entry]]
+from = "c"
+names = ["grpc", "grpcpp", "grpc++"]
+crates = ["tonic"]
+note = ""
+
+[[entry]]
+from = "c"
+names = ["png", "libpng", "jpeglib", "libjpeg", "jpeg", "turbojpeg", "stb", "stb_image", "stb_image_write", "tiff", "tiffio", "webp", "gif_lib"]
+crates = ["image", "png", "zune-jpeg"]
+note = ""
+
+[[entry]]
+from = "c"
+names = ["libavcodec", "libavformat", "libavutil", "libswscale", "ffmpeg"]
+crates = ["ffmpeg-next", "symphonia"]
+note = "ffmpeg-next binds FFmpeg; symphonia is pure-Rust audio decoding"
+
+[[entry]]
+from = "c"
+names = ["sdl", "sdl2", "sdl3"]
+crates = ["sdl2", "sdl3", "winit", "macroquad"]
+note = ""
+
+[[entry]]
+from = "c"
+names = ["gl", "glew", "glad", "glfw", "glfw3", "opengl", "glut", "freeglut"]
+crates = ["glow", "glutin", "winit", "wgpu"]
+note = "wgpu if you can leave raw OpenGL behind"
+
+[[entry]]
+from = "c"
+names = ["vulkan", "volk"]
+crates = ["ash", "vulkano", "wgpu"]
+note = ""
+
+[[entry]]
+from = "c"
+names = ["qt", "qt5", "qt6", "qtcore", "qtgui", "qtwidgets", "qtquick", "qtqml", "qtnetwork", "qapplication", "qwidget", "qobject", "qstring", "qcoreapplication", "qmainwindow"]
+crates = ["cxx-qt", "slint"]
+note = "keep Qt and bridge with CXX-Qt, or rewrite the UI in slint"
+
+[[entry]]
+from = "c"
+names = ["gtk", "gtk3", "gtk4", "glib", "gio"]
+crates = ["gtk4", "glib", "gio"]
+note = "gtk-rs bindings"
+
+[[entry]]
+from = "c"
+names = ["imgui", "dear-imgui"]
+crates = ["egui", "imgui"]
+note = ""
+
+[[entry]]
+from = "c"
+names = ["eigen", "eigen3", "blas", "cblas", "lapack", "lapacke", "armadillo", "openblas", "mkl"]
+crates = ["nalgebra", "faer", "ndarray"]
+note = ""
+
+[[entry]]
+from = "c"
+names = ["fftw", "fftw3", "kissfft"]
+crates = ["rustfft", "realfft"]
+note = ""
+
+[[entry]]
+from = "c"
+names = ["regex", "pcre", "pcre2", "re2", "boost/regex", "oniguruma"]
+crates = ["regex", "fancy-regex", "pcre2"]
+note = ""
+
+[[entry]]
+from = "c"
+names = ["readline", "editline", "linenoise", "libedit", "replxx"]
+crates = ["rustyline", "reedline"]
+note = ""
+
+[[entry]]
+from = "c"
+names = ["ncurses", "curses", "ncursesw", "notcurses", "ftxui"]
+crates = ["ratatui", "crossterm"]
+note = ""
+
+[[entry]]
+from = "c"
+names = ["sodium", "libsodium", "nacl"]
+crates = ["dryoc", "chacha20poly1305", "x25519-dalek", "ed25519-dalek"]
+note = "RustCrypto crates per primitive, or dryoc for a libsodium-like API"
+
+[[entry]]
+from = "c"
+names = ["git2", "libgit2"]
+crates = ["gix", "git2"]
+note = "gix (gitoxide) is pure Rust; git2 binds libgit2"
+
+[[entry]]
+from = "c"
+names = ["libssh", "libssh2"]
+crates = ["russh", "ssh2"]
+note = ""
+
+[[entry]]
+from = "c"
+names = ["hiredis", "redis-plus-plus"]
+crates = ["redis"]
+note = ""
+
+[[entry]]
+from = "c"
+names = ["libpq", "libpq-fe", "pqxx", "libpqxx", "postgresql"]
+crates = ["tokio-postgres", "postgres", "sqlx"]
+note = ""
+
+[[entry]]
+from = "c"
+names = ["mysql", "mysqlclient", "mariadb"]
+crates = ["mysql", "mysql_async", "sqlx"]
+note = ""
+
+[[entry]]
+from = "c"
+names = ["libusb", "libusb-1.0", "hidapi"]
+crates = ["nusb", "rusb", "hidapi"]
+note = "nusb is pure Rust"
+
+[[entry]]
+from = "c"
+names = ["pcap", "libpcap"]
+crates = ["pcap", "pnet"]
+note = ""
+
+[[entry]]
+from = "c"
+names = ["lua", "lauxlib", "lualib", "luajit"]
+crates = ["mlua"]
+note = ""
+
+[[entry]]
+from = "c"
+names = ["jemalloc", "mimalloc", "tcmalloc"]
+crates = ["tikv-jemallocator", "mimalloc"]
+note = ""
+
+[[entry]]
+from = "c"
+names = ["archive", "libarchive", "minizip", "libzip"]
+crates = ["zip", "tar", "compress-tools"]
+note = ""
+
+[[entry]]
+from = "c"
+names = ["iconv", "uchardet"]
+crates = ["encoding_rs", "chardetng"]
+note = ""
+
+[[entry]]
+from = "c"
+names = ["unicode", "icu", "icu-uc", "icu-i18n"]
+crates = ["icu"]
+note = "ICU4X"
+
+[[entry]]
+from = "c"
+names = ["uuid", "libuuid"]
+crates = ["uuid"]
+note = ""
+
+[[entry]]
+from = "c"
+names = ["uthash", "khash", "klib", "glib-hash", "sys/queue"]
+crates = ["std::collections"]
+note = "HashMap, BTreeMap, Vec, VecDeque; intrusive lists become Vec/indices"
+
+[[entry]]
+from = "c"
+names = ["cairo", "skia", "agg"]
+crates = ["tiny-skia", "vello", "cairo-rs"]
+note = ""
+
+[[entry]]
+from = "c"
+names = ["freetype", "freetype2", "ft2build", "harfbuzz", "hb", "fontconfig"]
+crates = ["swash", "rustybuzz", "fontdb", "cosmic-text"]
+note = ""
+
+[[entry]]
+from = "c"
+names = ["portaudio", "alsa", "pulseaudio", "jack", "openal", "miniaudio"]
+crates = ["cpal", "rodio"]
+note = ""
+
+[[entry]]
+from = "c"
+names = ["zeromq", "zmq", "nanomsg", "nng"]
+crates = ["zeromq", "zmq"]
+note = ""
+
+[[entry]]
+from = "c"
+names = ["mosquitto", "paho-mqtt"]
+crates = ["rumqttc"]
+note = ""
+
+[[entry]]
+from = "c"
+names = ["libmodbus", "modbus"]
+crates = ["tokio-modbus"]
+note = ""
+
+[[entry]]
+from = "c"
+names = ["freertos", "zephyr", "cmsis", "hal", "stm32", "arduino"]
+crates = ["embassy-executor", "embedded-hal", "rtic"]
+note = "see the embedded Rust book; check your chip's HAL crate"
+
+[[entry]]
+from = "c"
+names = ["llvm", "clang"]
+crates = ["inkwell", "cranelift"]
+note = ""
+
+# ───────────────────────────── Concepts (any language) ─────────────────────────────
+
+[[entry]]
+from = "concept"
+names = ["error-handling", "exceptions", "try-catch", "errors"]
+crates = ["thiserror", "anyhow", "miette"]
+note = "thiserror for library error enums, anyhow for applications"
+
+[[entry]]
+from = "concept"
+names = ["unit-testing", "testing", "tests"]
+crates = ["built-in #[test]", "rstest", "insta", "pretty_assertions"]
+note = ""
+
+[[entry]]
+from = "concept"
+names = ["property-testing", "property-based-testing", "fuzz-testing-light"]
+crates = ["proptest", "quickcheck"]
+note = ""
+
+[[entry]]
+from = "concept"
+names = ["fuzzing", "fuzz", "libfuzzer", "afl"]
+crates = ["cargo-fuzz", "libfuzzer-sys", "afl", "arbitrary"]
+note = "cargo fuzz init; seed the corpus with your old test inputs"
+
+[[entry]]
+from = "concept"
+names = ["snapshot-testing", "golden-files", "approval-testing"]
+crates = ["insta"]
+note = ""
+
+[[entry]]
+from = "concept"
+names = ["benchmarking", "benchmarks", "bench"]
+crates = ["criterion", "divan", "hyperfine (CLI)"]
+note = ""
+
+[[entry]]
+from = "concept"
+names = ["mocking", "mocks", "test-doubles"]
+crates = ["mockall"]
+note = ""
+
+[[entry]]
+from = "concept"
+names = ["undefined-behavior-detection", "ub", "sanitizers", "valgrind", "memory-checker"]
+crates = ["miri (cargo +nightly miri test)", "-Zsanitizer=address"]
+note = "run FFI tests under Miri and ASan"
+
+[[entry]]
+from = "concept"
+names = ["async", "async-runtime", "event-loop", "coroutines", "green-threads"]
+crates = ["tokio", "smol"]
+note = ""
+
+[[entry]]
+from = "concept"
+names = ["data-parallelism", "parallel-for", "thread-pool"]
+crates = ["rayon"]
+note = ""
+
+[[entry]]
+from = "concept"
+names = ["serialization", "serde", "marshalling"]
+crates = ["serde", "serde_json", "bincode", "postcard", "rmp-serde"]
+note = ""
+
+[[entry]]
+from = "concept"
+names = ["cli", "argument-parsing", "command-line"]
+crates = ["clap"]
+note = ""
+
+[[entry]]
+from = "concept"
+names = ["configuration", "config", "settings"]
+crates = ["figment", "config", "serde"]
+note = ""
+
+[[entry]]
+from = "concept"
+names = ["logging", "tracing", "observability"]
+crates = ["tracing", "tracing-subscriber", "opentelemetry"]
+note = ""
+
+[[entry]]
+from = "concept"
+names = ["http-server", "web-framework", "rest-api"]
+crates = ["axum", "actix-web"]
+note = ""
+
+[[entry]]
+from = "concept"
+names = ["http-client"]
+crates = ["reqwest", "ureq"]
+note = ""
+
+[[entry]]
+from = "concept"
+names = ["orm", "database", "sql"]
+crates = ["sqlx", "diesel", "sea-orm"]
+note = ""
+
+[[entry]]
+from = "concept"
+names = ["gui", "desktop-app"]
+crates = ["slint", "egui", "iced", "tauri"]
+note = ""
+
+[[entry]]
+from = "concept"
+names = ["tui", "terminal-ui"]
+crates = ["ratatui", "crossterm"]
+note = ""
+
+[[entry]]
+from = "concept"
+names = ["game-engine", "games"]
+crates = ["bevy", "macroquad", "fyrox"]
+note = ""
+
+[[entry]]
+from = "concept"
+names = ["embedded", "microcontroller", "firmware", "rtos"]
+crates = ["embassy-executor", "embedded-hal", "rtic", "probe-rs"]
+note = ""
+
+[[entry]]
+from = "concept"
+names = ["wasm", "webassembly", "browser"]
+crates = ["wasm-bindgen", "wasm-pack", "web-sys"]
+note = ""
+
+[[entry]]
+from = "concept"
+names = ["python-bindings", "python-extension"]
+crates = ["pyo3", "maturin"]
+note = ""
+
+[[entry]]
+from = "concept"
+names = ["node-bindings", "node-addon", "nodejs-native"]
+crates = ["napi", "napi-derive"]
+note = ""
+
+[[entry]]
+from = "concept"
+names = ["c-bindings", "c-ffi", "c-abi"]
+crates = ["bindgen", "cbindgen", "cc"]
+note = "bindgen: C headers -> Rust; cbindgen: Rust -> C headers; cc: compile C from build.rs"
+
+[[entry]]
+from = "concept"
+names = ["cpp-bindings", "cpp-ffi", "c++-interop"]
+crates = ["cxx", "autocxx"]
+note = ""
+
+[[entry]]
+from = "concept"
+names = ["mobile-bindings", "kotlin-bindings", "swift-bindings"]
+crates = ["uniffi", "swift-bridge"]
+note = ""
+
+[[entry]]
+from = "concept"
+names = ["java-bindings", "jni"]
+crates = ["jni", "uniffi"]
+note = ""
+
+[[entry]]
+from = "concept"
+names = ["dotnet-bindings", "csharp-bindings", "pinvoke"]
+crates = ["csbindgen"]
+note = ""
+
+[[entry]]
+from = "concept"
+names = ["c-to-rust-transpiler", "transpiler", "transpile"]
+crates = ["c2rust"]
+note = "output is unsafe Rust that mirrors C: a starting point, not the destination"
+
+[[entry]]
+from = "concept"
+names = ["dependency-injection", "di", "ioc-container"]
+crates = []
+note = "not needed: pass dependencies explicitly, use traits for seams"
+
+[[entry]]
+from = "concept"
+names = ["inheritance", "class-hierarchy", "oop"]
+crates = []
+note = "traits + composition; closed hierarchies become enums"
+
+[[entry]]
+from = "concept"
+names = ["garbage-collection", "gc", "shared-mutable-graph"]
+crates = ["Rc/Arc", "slotmap", "typed-arena", "petgraph"]
+note = "prefer ownership trees and indices; arenas for graphs"

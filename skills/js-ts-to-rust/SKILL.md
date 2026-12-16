@@ -1,0 +1,116 @@
+---
+name: js-ts-to-rust
+description: Migrate JavaScript or TypeScript code to Rust - native Node.js addons with napi-rs (also loaded by Bun and Deno), WebAssembly with wasm-bindgen for browsers and edge runtimes, or full rewrites of Node CLIs and Express/Fastify/Nest services in Rust (axum), with npm-to-crate mapping and the JS behaviours that change in a port (f64 numbers, UTF-16 strings, default sort, object key order, Date months). Use when speeding up a Node/TS project with Rust, replacing an npm package with a native module, compiling Rust to WASM, or when cargo riir recommends the js-ts-to-rust skill.
+license: MIT
+metadata:
+  version: "0.1.0"
+  repository: "https://github.com/luckberonne/rewrite-it-in-rust"
+---
+
+# JavaScript / TypeScript → Rust
+
+Three routes; pick per module:
+
+| Route | Use when | Tooling |
+|---|---|---|
+| **Native addon** | Node/Bun/Deno server or CLI, CPU-bound hot path | `napi-rs` (Node-API), prebuilt binaries per platform |
+| **WebAssembly** | Browser, edge workers, or one portable artifact | `wasm-bindgen` (+ `wasm-pack` or `wasm-bindgen-cli`) |
+| **Full rewrite** | Small CLI or service where Node's memory/startup/latency is the problem | `clap`, `axum`, `tokio`, `serde` |
+
+The JS tooling ecosystem itself shows the pattern: SWC, Rspack, Rolldown, Biome, Oxc, Turbopack and
+Lightning CSS are Rust cores exposed to JS.
+
+## Route A — napi-rs addon
+
+```bash
+npx @napi-rs/cli new        # scaffolds Cargo.toml, package.json, CI for prebuilt binaries
+npm run build               # napi build --platform --release → index.js + index.d.ts + .node
+```
+
+```rust
+use napi::bindgen_prelude::*;
+use napi_derive::napi;
+
+/// Exposed as slugify(text: string, sep?: string): string — types are generated into index.d.ts
+#[napi]
+pub fn slugify(text: String, sep: Option<String>) -> Result<String> {
+    let sep = sep.unwrap_or_else(|| "-".into());
+    if sep.is_empty() {
+        return Err(Error::new(Status::InvalidArg, "sep must not be empty"));
+    }
+    Ok(text.to_lowercase().split_whitespace().collect::<Vec<_>>().join(&sep))
+}
+
+/// Buffer/Uint8Array avoid per-element conversion: prefer them for bulk data.
+#[napi]
+pub fn checksum(data: Buffer) -> u32 {
+    data.iter().fold(0u32, |acc, b| acc.wrapping_mul(31).wrapping_add(*b as u32))
+}
+```
+
+- CPU-heavy work must not block the event loop: implement napi's `Task` trait and return an
+  `AsyncTask` (runs on the libuv pool), or use `#[napi] async fn` with napi's tokio support.
+- Callbacks from other threads into JS: `ThreadsafeFunction`.
+- Classes: `#[napi]` on a struct + `#[napi] impl` with `#[napi(constructor)]`.
+- Ship prebuilt binaries as per-platform optional dependencies (the scaffold's CI does this), so users
+  never need a Rust toolchain.
+- Keep the JS facade: `module.exports = require('./native')` behind the same API, with a JS fallback
+  during the transition. Run the existing Jest/Vitest/Mocha suite against both.
+
+## Route B — WebAssembly
+
+```rust
+use wasm_bindgen::prelude::*;
+
+#[wasm_bindgen]
+pub fn slugify(text: &str) -> String { text.to_lowercase().replace(' ', "-") }
+```
+
+```bash
+wasm-pack build --target web      # or --target bundler / nodejs
+```
+
+- Crossing JS ↔ WASM copies strings (UTF-16 ↔ UTF-8); batch work per call.
+- `serde-wasm-bindgen` for structured data; `js-sys`/`web-sys` for JS and DOM APIs.
+- No threads or filesystem by default in browsers; keep the core free of I/O.
+- Measure: for small functions, a JIT-ed JS function can be as fast as WASM plus marshalling.
+
+## Route C — full rewrite
+
+| npm | Rust |
+|---|---|
+| `express` / `fastify` / `koa` / Nest | `axum` + `tower-http` (cors, compression, tracing, static files) |
+| `commander` / `yargs` | `clap` |
+| `axios` / `node-fetch` / `got` | `reqwest` |
+| `zod` / `joi` / `yup` | `serde` + `garde`/`validator` |
+| `prisma` / `typeorm` / `knex` / `sequelize` | `sqlx`, `sea-orm`, `diesel` |
+| `ws` / `socket.io` | `tokio-tungstenite`, axum WebSockets, `socketioxide` |
+| `dotenv` | `dotenvy` |
+| `winston` / `pino` | `tracing` + `tracing-subscriber` |
+| `lodash` | std iterators + `itertools` |
+| `moment` / `dayjs` / `date-fns` | `jiff` or `chrono` |
+| `jest` / `vitest` | `#[test]`, `insta`, `proptest` |
+| `chalk` / `ora` / `inquirer` | `owo-colors`/`anstyle`, `indicatif`, `inquire`/`dialoguer` |
+
+`cargo riir crates <package>` covers many more; `@types/*` packages need no equivalent.
+
+TypeScript maps well: interfaces/type aliases → structs/enums; discriminated unions → `enum` with
+`#[serde(tag = "type")]`; `T | undefined` → `Option<T>`; `Promise<T>` → `async fn` / `Future`;
+generics → generics; `any` → a real type (or `serde_json::Value` at the edges).
+
+## Behaviour traps (mark kept quirks with `// PARITY:`)
+
+- **Numbers are f64:** integers above 2^53 lose precision; `0.1 + 0.2` semantics; `-0`; `NaN !== NaN`.
+  Bitwise operators coerce to **i32** (`x | 0`, `>>>` to u32). Choose Rust types per variable deliberately.
+- **Strings are UTF-16:** `length`, `charCodeAt`, `slice` and regex positions count UTF-16 code units;
+  emoji are 2 units. Rust indexes UTF-8 bytes. Port index arithmetic carefully (`encode_utf16`).
+- **`Array.prototype.sort()`** without a comparator sorts as **strings** (`[10, 9, 1] → [1, 10, 9]`).
+- **Object key order:** integer-like keys come first in ascending order, then string keys in insertion
+  order — affects `JSON.stringify`, `Object.keys`, `for…in`.
+- **`Date`:** months are 0-based; parsing is engine-lenient; local time zone by default.
+- **`parseInt("12px") === 12`**, `Number("") === 0`, `==` coercions, `undefined` vs `null` vs missing.
+- **`toFixed`, `toString()` and `JSON.stringify` number formatting** differ from Rust's `format!`.
+- **Regex:** JS `\w`, `\d`, `\b` are ASCII-only without the `u`/`v` flag; Rust `regex` is Unicode by
+  default — use `(?-u:\w)` to match JS.
+- **Truthiness:** `0`, `""`, `NaN`, `null`, `undefined` are falsy.
+- **Event loop ordering** (microtasks vs timers) may be part of observable behaviour in servers.

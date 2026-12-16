@@ -1,0 +1,150 @@
+//! Repository consistency checks: skills, commands, agents, plugin manifests and generated files.
+use std::fs;
+use std::path::{Path, PathBuf};
+
+fn root() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+}
+
+/// Split `---\n<frontmatter>\n---\n<body>` and return the top-level `key: value` pairs and the body.
+fn frontmatter(path: &Path) -> (Vec<(String, String)>, String) {
+    let text = fs::read_to_string(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+    let rest = text
+        .strip_prefix("---\n")
+        .unwrap_or_else(|| panic!("{}: must start with ---", path.display()));
+    let end = rest
+        .find("\n---\n")
+        .unwrap_or_else(|| panic!("{}: unterminated frontmatter", path.display()));
+    let keys = rest[..end]
+        .lines()
+        .filter(|l| !l.starts_with([' ', '\t']) && !l.trim().is_empty())
+        .map(|l| {
+            let (k, v) = l
+                .split_once(':')
+                .unwrap_or_else(|| panic!("{}: bad frontmatter line {l:?}", path.display()));
+            (k.trim().to_string(), v.trim().to_string())
+        })
+        .collect();
+    (keys, rest[end + 5..].to_string())
+}
+
+fn get<'a>(keys: &'a [(String, String)], key: &str) -> Option<&'a str> {
+    keys.iter().find(|(k, _)| k == key).map(|(_, v)| v.as_str())
+}
+
+fn md_files(dir: &str) -> Vec<PathBuf> {
+    let mut v: Vec<PathBuf> = fs::read_dir(root().join(dir))
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .filter(|p| p.extension().is_some_and(|e| e == "md"))
+        .collect();
+    v.sort();
+    v
+}
+
+#[test]
+fn skills_follow_the_agent_skills_spec() {
+    let allowed = [
+        "name",
+        "description",
+        "license",
+        "metadata",
+        "allowed-tools",
+        "compatibility",
+    ];
+    let mut count = 0;
+    for entry in fs::read_dir(root().join("skills")).unwrap() {
+        let dir = entry.unwrap().path();
+        if !dir.is_dir() {
+            continue;
+        }
+        count += 1;
+        let dir_name = dir.file_name().unwrap().to_str().unwrap().to_string();
+        let skill = dir.join("SKILL.md");
+        assert!(skill.exists(), "{dir_name}: missing SKILL.md");
+        let (keys, body) = frontmatter(&skill);
+        for (k, _) in &keys {
+            assert!(
+                allowed.contains(&k.as_str()),
+                "{dir_name}: unexpected frontmatter key {k}"
+            );
+        }
+        let name = get(&keys, "name").expect("name");
+        assert_eq!(name, dir_name, "skill name must match its directory");
+        assert!(name.len() <= 64);
+        assert!(
+            name.split('-').all(|p| !p.is_empty()
+                && p.chars()
+                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit())),
+            "{name}: lowercase letters, digits and single hyphens only"
+        );
+        let description = get(&keys, "description").expect("description");
+        assert!(
+            !description.is_empty() && description.chars().count() <= 1024,
+            "{name}: description length"
+        );
+        assert!(
+            body.lines().count() < 500,
+            "{name}: keep SKILL.md under 500 lines"
+        );
+        // Relative links inside the skill must resolve.
+        for (i, _) in body.match_indices("](") {
+            let target = &body[i + 2..];
+            let target = &target[..target.find(')').unwrap()];
+            if target.starts_with("http") || target.starts_with('#') {
+                continue;
+            }
+            assert!(dir.join(target).exists(), "{name}: broken link {target}");
+        }
+    }
+    assert_eq!(count, 13, "README advertises 13 skills");
+}
+
+#[test]
+fn commands_and_agents_have_frontmatter() {
+    for cmd in md_files("commands") {
+        let (keys, body) = frontmatter(&cmd);
+        assert!(
+            get(&keys, "description").is_some_and(|d| !d.is_empty()),
+            "{}",
+            cmd.display()
+        );
+        assert!(!body.trim().is_empty());
+    }
+    for agent in md_files("agents") {
+        let (keys, _) = frontmatter(&agent);
+        let stem = agent.file_stem().unwrap().to_str().unwrap();
+        assert_eq!(get(&keys, "name"), Some(stem), "{}", agent.display());
+        assert!(get(&keys, "description").is_some_and(|d| !d.is_empty()));
+    }
+}
+
+#[test]
+fn plugin_and_marketplace_agree() {
+    let read = |p: &str| -> serde_json::Value {
+        serde_json::from_str(&fs::read_to_string(root().join(p)).unwrap()).unwrap()
+    };
+    let plugin = read(".claude-plugin/plugin.json");
+    let market = read(".claude-plugin/marketplace.json");
+    let entry = &market["plugins"][0];
+    assert_eq!(entry["name"], plugin["name"]);
+    assert_eq!(entry["source"], "./");
+    assert_eq!(
+        plugin["version"].as_str(),
+        Some(env!("CARGO_PKG_VERSION")),
+        "bump plugin.json with Cargo.toml"
+    );
+}
+
+#[test]
+fn crate_map_reference_is_up_to_date() {
+    let on_disk =
+        fs::read_to_string(root().join("skills/rust-crate-equivalents/references/crate-map.md"))
+            .unwrap();
+    let generated = cargo_riir::cratemap::map().to_markdown();
+    assert!(
+        on_disk == generated,
+        "skills/rust-crate-equivalents/references/crate-map.md is stale: run \
+         `cargo run -- crates --all --format markdown > skills/rust-crate-equivalents/references/crate-map.md`"
+    );
+}
