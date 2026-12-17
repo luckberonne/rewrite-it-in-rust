@@ -22,9 +22,9 @@ jobs:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      # Prebuilt binary from the GitHub release, checked against its SHA256SUMS.
-      # Pin a release tag (luckberonne/rewrite-it-in-rust@vX.Y.Z) for a reproducible gate.
-      - uses: luckberonne/rewrite-it-in-rust@main
+      # Prebuilt binary from the GitHub release, checked against its SHA256SUMS. It installs the
+      # latest release; add `with: { version: v0.5.0 }` to pin the binary too.
+      - uses: luckberonne/rewrite-it-in-rust@v0.5.0
 
       # - uses: actions/setup-python@v6     # whatever the original needs to run
       - name: Build the port
