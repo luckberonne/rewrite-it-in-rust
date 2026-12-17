@@ -3,7 +3,7 @@
   "name": "io.github.luckberonne/riir",
   "title": "cargo riir",
   "description": "Should you rewrite it in Rust? Scan a codebase, plan the migration, map crates, audit unsafe.",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "websiteUrl": "https://luckberonne.github.io/rewrite-it-in-rust/",
   "repository": {
     "url": "https://github.com/luckberonne/rewrite-it-in-rust",
@@ -13,7 +13,7 @@
     {
       "registryType": "npm",
       "identifier": "cargo-riir",
-      "version": "0.5.0",
+      "version": "0.5.1",
       "transport": {
         "type": "stdio"
       },

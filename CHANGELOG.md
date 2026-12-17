@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.1 — 2026-12-17
 
 - `scan` counts block comments properly: the lines inside `/* … */` are no longer code, and a `/*`
   inside a string does not open one. C-like line counts drop (GNU coreutils: 81k → 72k lines);
@@ -11,6 +11,8 @@
 - `crates`: `--from` also applies to `--all --format json|markdown`, and `--format markdown` works
   with names.
 - `setup --client cursor`: the snippet includes `"type": "stdio"`, as Cursor's field table asks.
+- npm: the Windows binary is published as `@luckb/cargo-riir-win32-x64`; installing `cargo-riir`
+  is unchanged.
 - Arguments that are not UTF-8 no longer crash the CLI.
 
 ## 0.5.0 — 2026-12-17

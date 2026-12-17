@@ -3,10 +3,9 @@ name: Publish to npm and the MCP Registry
 # Builds the npm packages from a release's archives (checked against SHA256SUMS by
 # npm/build.mjs), publishes them, then publishes server.json to the MCP Registry.
 #
-# Skipped until the repository variable NPM_PUBLISH is "true". The first publish needs an
-# NPM_TOKEN secret (a granular token that can publish new packages). Once the five packages
-# exist, set up Trusted Publishing for each on npmjs.com (this repository, this workflow) and
-# delete the secret: npm then signs in with this workflow's OIDC token.
+# Skipped until the repository variable NPM_PUBLISH is "true". npm signs in with this workflow's
+# OIDC token (Trusted Publishing, configured on npmjs.com for each of the five packages, with
+# `npm publish` allowed). A new package needs a first publish with an NPM_TOKEN secret.
 # The MCP Registry step also needs MCP_REGISTRY_PUBLISH set to "true".
 
 on:
@@ -108,4 +107,12 @@ jobs:
           tar xzf "$archive" mcp-publisher
           rm -f "$archive" "$archive.sigstore.json"
       - run: ./mcp-publisher login github-oidc
-      - run: ./mcp-publisher publish
+      # The registry looks the package up on npm, which takes a moment to show a new version.
+      - name: Publish server.json
+        run: |
+          for attempt in 1 2 3 4 5 6; do
+            ./mcp-publisher publish && exit 0
+            echo "attempt $attempt failed, retrying in 30 s"
+            sleep 30
+          done
+          exit 1
