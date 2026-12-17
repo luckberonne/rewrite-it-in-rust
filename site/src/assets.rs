@@ -262,6 +262,8 @@ code {
 
 .hero {
   padding: clamp(48px, 8vw, 100px) 0 clamp(40px, 6vw, 72px);
+  /* The card's glow and tilt reach past the edge; on a phone that made the page scroll sideways. */
+  overflow-x: clip;
 }
 
 .hero-grid {
@@ -481,6 +483,7 @@ code {
 
 .hero-card figcaption {
   margin-top: 16px;
+  overflow-wrap: anywhere;
   text-align: center;
   font-family: var(--mono);
   font-size: 0.76rem;
@@ -721,8 +724,9 @@ code {
   tab-size: 2;
 }
 
+/* Inline: the <pre> already breaks lines at the newline after each one. As blocks, every
+   line was followed by an empty one. */
 .ln {
-  display: block;
   white-space: pre;
 }
 
@@ -1079,6 +1083,7 @@ td a:hover {
 .card {
   display: flex;
   flex-direction: column;
+  min-width: 0;
   padding: 22px;
   border: 1px solid var(--line);
   border-radius: var(--radius);
@@ -1113,6 +1118,7 @@ td a:hover {
 .code {
   display: flex;
   align-items: flex-start;
+  min-width: 0;
   gap: 8px;
   margin-top: auto;
   padding: 12px 12px 12px 14px;
@@ -1208,6 +1214,9 @@ td a:hover {
   font-size: clamp(1.7rem, 3.6vw, 2.6rem);
   letter-spacing: -0.03em;
   line-height: 1.1;
+}
+
+.closing h2 .accent {
   background: linear-gradient(94deg, #ff9a5c, var(--orange) 60%, #ff5a1f);
   -webkit-background-clip: text;
   background-clip: text;
@@ -1315,7 +1324,7 @@ td a:hover {
 
 @media (max-width: 1000px) {
   .hero-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   .hero-card {
     max-width: 620px;
@@ -1325,7 +1334,7 @@ td a:hover {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .cards {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   .footer-grid {
     grid-template-columns: 1fr 1fr;
@@ -1368,7 +1377,7 @@ td a:hover {
     display: none;
   }
   .compare-rows li {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     gap: 6px;
     padding: 14px 18px;
   }
@@ -1381,10 +1390,10 @@ td a:hover {
   }
   .tiers,
   .rules {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   .footer-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     gap: 30px;
   }
   .footer-bottom {
@@ -1400,6 +1409,57 @@ td a:hover {
   }
   .install-line code {
     font-size: 0.78rem;
+  }
+  /* Tables become one card per row: the verdict must not hide behind a sideways scroll. */
+  .table-wrap {
+    overflow-x: visible;
+  }
+  .tribunal,
+  .languages {
+    min-width: 0;
+  }
+  .tribunal thead,
+  .languages thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+  .tribunal tbody,
+  .languages tbody {
+    display: block;
+  }
+  .tribunal tr,
+  .languages tr {
+    display: grid;
+    gap: 6px 12px;
+    padding: 14px 16px;
+    border-top: 1px solid var(--line-soft);
+  }
+  .tribunal tr {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .languages tr {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .tribunal tbody tr:first-child,
+  .languages tbody tr:first-child {
+    border-top: 0;
+  }
+  .tribunal td,
+  .languages td {
+    display: block;
+    padding: 0;
+    border: 0;
+  }
+  .tribunal td.mono,
+  .tribunal td.verdict {
+    grid-column: 1 / -1;
+  }
+  .verdict .pill {
+    white-space: normal;
   }
 }
 
