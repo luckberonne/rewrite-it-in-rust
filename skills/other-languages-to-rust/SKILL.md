@@ -3,7 +3,7 @@ name: other-languages-to-rust
 description: Migrate code from C#/.NET, Ruby, PHP, Elixir/Erlang, Swift/Objective-C, Dart/Flutter, Lua, R, Fortran, Zig, Perl, shell scripts, COBOL and other languages to Rust - the binding tool for each runtime (csbindgen, magnus/rb-sys, ext-php-rs, rustler, UniFFI/swift-bridge, flutter_rust_bridge, mlua, extendr, iso_c_binding), when to use a process boundary instead, and language-specific behaviour traps. Use when the source language is not C, C++, Python, JS/TS, Go, Java or Kotlin, or when cargo riir recommends the other-languages-to-rust skill.
 license: MIT
 metadata:
-  version: "0.3.0"
+  version: "0.3.1"
   repository: "https://github.com/luckberonne/rewrite-it-in-rust"
 ---
 

@@ -3,7 +3,7 @@ name: python-to-rust
 description: Migrate Python code to Rust - accelerate hot paths with PyO3 and maturin native extensions (keeping the Python API), or port whole CLIs and services, with Python-to-Rust type and library mapping, releasing the GIL, packaging wheels, and the Python behaviours that change in a port (big ints, floor division, round half-to-even, float repr, str indexing, dict order). Use when speeding up Python with Rust, writing a Rust extension module, replacing a Python package with Rust, or when cargo riir recommends the python-to-rust skill.
 license: MIT
 metadata:
-  version: "0.3.0"
+  version: "0.3.1"
   repository: "https://github.com/luckberonne/rewrite-it-in-rust"
 ---
 

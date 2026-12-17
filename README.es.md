@@ -84,6 +84,8 @@ cargo riir --help
 
 O bajá un binario precompilado para Linux (x86_64, ARM64), macOS (Apple Silicon) o Windows desde
 [Releases](https://github.com/luckberonne/rewrite-it-in-rust/releases/latest) y poné `cargo-riir` en tu `PATH`.
+Los binarios de Linux requieren glibc 2.34 o superior (Ubuntu 22.04+, Debian 12+); en distribuciones
+más viejas, usá `cargo install`.
 
 ## Recorrido de 60 segundos
 
@@ -133,17 +135,17 @@ juicio: un clon superficial de cada rama principal, un `cargo riir scan`, sin ap
 
 | Acusado | Denuncia | Commit | Código | Veredicto |
 |---|---|---|---|---|
-| GNU coreutils | [#156](https://github.com/ansuz/RIIR/issues/156) | `ea11dff` | 82k líneas · C 100% | 🦀🦀🦀 BLAZINGLY JUSTIFIED (90) |
+| GNU coreutils | [#156](https://github.com/ansuz/RIIR/issues/156) | `a817979` | 82k líneas · C 100% | 🦀🦀🦀 BLAZINGLY JUSTIFIED (90) |
 | atop | [#155](https://github.com/ansuz/RIIR/issues/155) | `2d4efb8` | 42k · C 100%, sin tests | 🦀🦀 STRIKE FORCE APPROVED (65) |
 | Git | [#174](https://github.com/ansuz/RIIR/issues/174) | `2b8f67c` | 337k · C 91% | 🦀🦀 STRIKE FORCE APPROVED (62) |
-| CPython | [#178](https://github.com/ansuz/RIIR/issues/178) | `58b776b` | 1.1M · C 70%, Python 29% | 🦀🦀 STRIKE FORCE APPROVED (61) |
+| CPython | [#178](https://github.com/ansuz/RIIR/issues/178) | `fd72cec` | 1.1M · C 70%, Python 29% | 🦀🦀 STRIKE FORCE APPROVED (61) |
 | Neovim | [#173](https://github.com/ansuz/RIIR/issues/173) | `f56f10f` | 368k · C 76%, Lua 23% | 🦀 HOT PATHS ONLY (58) |
 | pytest | [#176](https://github.com/ansuz/RIIR/issues/176) | `49ea458` | 32k · Python 100% | 🦀 HOT PATHS ONLY (50) |
 | Homebrew | [#157](https://github.com/ansuz/RIIR/issues/157) | `7aec2e5` | 135k · Ruby 96% | 🦀 HOT PATHS ONLY (40) |
 | Kubernetes | [#168](https://github.com/ansuz/RIIR/issues/168) | `0e296041` | 1.14M · Go 98% | 🛑 PLEASE DON'T (yet) (30) |
 | mold | [#192](https://github.com/ansuz/RIIR/issues/192) | `84882dc` | 67k · casi todo Rust | ✅ ALREADY RUST |
 | pnpm | [#191](https://github.com/ansuz/RIIR/issues/191) | `a58cffb` | 846k · casi todo Rust | ✅ ALREADY RUST |
-| Codex CLI | [#166](https://github.com/ansuz/RIIR/issues/166) | `6cabb05` | 1,27M · casi todo Rust | ✅ ALREADY RUST |
+| Codex CLI | [#166](https://github.com/ansuz/RIIR/issues/166) | `16dc7ef` | 1,27M · casi todo Rust | ✅ ALREADY RUST |
 | librsvg | [#146](https://github.com/ansuz/RIIR/issues/146) | `96cfcc3` | 40k · casi todo Rust | ✅ ALREADY RUST |
 | el propio ansuz/RIIR | [#165](https://github.com/ansuz/RIIR/issues/165) | `202710a` | un README y un PNG | 🤷 NOTHING TO OXIDIZE |
 

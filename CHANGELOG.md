@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.1 — 2026-12-16
+
+- Release workflow: refuse tags that do not match `Cargo.toml`, and publish `SHA256SUMS` with the
+  binaries.
+- READMEs: document the glibc 2.34 requirement for Linux binaries and refresh the tribunal commits.
+
 ## 0.3.0 — 2026-12-16
 
 - `diff`: speed is measured over several runs (`--runs`, default 3; median, alternating order) and
