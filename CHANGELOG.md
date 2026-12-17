@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- `cargo riir audit`: hotspot paths are aligned, and each line shows its `as` casts, so files that
+  are there only for casts no longer look clean.
+- Site: `riir.toml` and `cargo riir status` tabs, a FAQ entry on mutation testing, the current
+  `audit` output, and copy buttons that copy commands without the `$ ` prompt.
+
 ## 0.4.0 — 2026-12-17
 
 - `riir.toml`, the parity contract: `cargo riir diff` without `--old`/`--new` reads it (`--config FILE`

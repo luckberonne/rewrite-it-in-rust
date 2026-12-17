@@ -11,7 +11,7 @@ Install: `npx skills add luckberonne/rewrite-it-in-rust` (any agent) or, in Clau
 - [rewrite-it-in-rust](https://github.com/luckberonne/rewrite-it-in-rust/blob/main/skills/rewrite-it-in-rust/SKILL.md): orchestrator for a whole migration
 - [should-i-rewrite-it-in-rust](https://github.com/luckberonne/rewrite-it-in-rust/blob/main/skills/should-i-rewrite-it-in-rust/SKILL.md): go/no-go and business case
 - [rust-ffi-boundary](https://github.com/luckberonne/rewrite-it-in-rust/blob/main/skills/rust-ffi-boundary/SKILL.md): Rust ↔ legacy boundary design
-- [rust-parity-testing](https://github.com/luckberonne/rewrite-it-in-rust/blob/main/skills/rust-parity-testing/SKILL.md): proving behaviour is unchanged
+- [rust-parity-testing](https://github.com/luckberonne/rewrite-it-in-rust/blob/main/skills/rust-parity-testing/SKILL.md): proving behaviour is unchanged (differential tests, the `riir.toml` parity contract, mutation testing, fuzzing)
 - [idiomatic-rust-cleanup](https://github.com/luckberonne/rewrite-it-in-rust/blob/main/skills/idiomatic-rust-cleanup/SKILL.md): from transliterated code to idiomatic Rust
 - [rust-crate-equivalents](https://github.com/luckberonne/rewrite-it-in-rust/blob/main/skills/rust-crate-equivalents/SKILL.md): library → crate mapping
 - [c-to-rust](https://github.com/luckberonne/rewrite-it-in-rust/blob/main/skills/c-to-rust/SKILL.md)

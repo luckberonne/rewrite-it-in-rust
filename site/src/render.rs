@@ -367,8 +367,8 @@ fn panel(p: &Page, tab: &Tab, active: bool) -> String {
         tab.id,
         tab.id,
     );
-    h.push_str("            <div class=\"term\">\n              <div class=\"term-bar\">\n                <span class=\"dots\" aria-hidden=\"true\"><i></i><i></i><i></i></span>\n                <span class=\"term-title\">cargo riir ");
-    h.push_str(tab.label);
+    h.push_str("            <div class=\"term\">\n              <div class=\"term-bar\">\n                <span class=\"dots\" aria-hidden=\"true\"><i></i><i></i><i></i></span>\n                <span class=\"term-title\">");
+    h.push_str(&term_title(tab.label));
     h.push_str(
         "</span>\n                <button class=\"copy copy-term\" type=\"button\" data-copy=\"",
     );
@@ -388,15 +388,31 @@ fn panel(p: &Page, tab: &Tab, active: bool) -> String {
     h
 }
 
-/// The command(s) at the top of a transcript, for the copy button.
+/// `cargo riir diff ✓` for a subcommand tab, the plain label (a file name) otherwise.
+fn term_title(label: &str) -> String {
+    const SUBCOMMANDS: [&str; 6] = ["scan", "plan", "crates", "diff", "audit", "status"];
+    let first = label.split(' ').next().unwrap_or_default();
+    if SUBCOMMANDS.contains(&first) {
+        format!("cargo riir {label}")
+    } else {
+        label.to_string()
+    }
+}
+
+/// Every command in a transcript, with its continuation lines and without the `$ ` prompt,
+/// so that what the copy button puts on the clipboard runs as pasted.
 fn command_of(lines: &[&str]) -> String {
     let mut out: Vec<&str> = Vec::new();
+    let mut continued = false;
     for line in lines {
-        if line.starts_with("$ ") || (line.starts_with("    ") && !out.is_empty()) {
+        if let Some(command) = line.strip_prefix("$ ") {
+            out.push(command);
+        } else if continued {
             out.push(line);
         } else {
-            break;
+            continue;
         }
+        continued = line.ends_with('\\');
     }
     out.join("\n")
 }
@@ -444,8 +460,14 @@ fn line_class(line: &str) -> &'static str {
         "bad"
     } else if t.starts_with('→') {
         "arrow"
-    } else if t.starts_with("Hotspots:") {
+    } else if t.starts_with("Hotspots:") || t.starts_with("When (UTC)") {
         "label"
+    } else if t.starts_with(['▁', '▂', '▃', '▄', '▅', '▆', '▇', '█']) {
+        "score"
+    } else if t.starts_with("# ") || t.starts_with("recorded in ") {
+        "dim"
+    } else if t.starts_with("Parity broke") || t.starts_with("Never fully matched") {
+        "bad"
     } else if t.starts_with('•') || t.starts_with('(') || t.starts_with("Next:") {
         "dim"
     } else if line.contains("Crab score")
@@ -887,16 +909,25 @@ mod tests {
             "score"
         );
         assert_eq!(line_class("  Next: cargo riir plan"), "dim");
+        assert_eq!(line_class("# Parity contract for this port."), "dim");
+        assert_eq!(line_class("  Parity broke at d8e7eb4"), "bad");
+        assert_eq!(line_class("  ██▄▃  44/44 → 11/44 match"), "score");
         assert_eq!(line_class(""), "");
     }
 
     #[test]
     fn copy_text_is_the_command_only() {
-        assert_eq!(command_of(&["$ ls", "🦀 out"]), "$ ls");
+        assert_eq!(command_of(&["$ ls", "🦀 out"]), "ls");
         assert_eq!(
             command_of(&["$ cargo riir diff --old 'x' \\", "    --new 'y'", "🦀 out"]),
-            "$ cargo riir diff --old 'x' \\\n    --new 'y'"
+            "cargo riir diff --old 'x' \\\n    --new 'y'"
         );
+        assert_eq!(
+            command_of(&["$ cat riir.toml", "[diff]", "$ cargo riir diff", "🦀 out"]),
+            "cat riir.toml\ncargo riir diff"
+        );
+        assert_eq!(term_title("diff ✓"), "cargo riir diff ✓");
+        assert_eq!(term_title("riir.toml"), "riir.toml");
     }
 
     #[test]
