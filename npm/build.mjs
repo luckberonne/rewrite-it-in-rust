@@ -30,24 +30,25 @@ function die(message) {
 
 function extract(archive, into) {
   fs.mkdirSync(into, { recursive: true });
-  // Relative paths from the archive's directory: GNU tar reads `D:\...` as a remote host.
+  // On Windows, Git Bash puts GNU tar first on PATH: it reads `D:\\...` as a remote host and
+  // backslashes as escapes, and can't open zip. Windows' own tar.exe (bsdtar) does all three.
+  const tar =
+    process.platform === "win32"
+      ? path.join(process.env.SystemRoot || "C:\\Windows", "System32", "tar.exe")
+      : "tar";
   const cwd = path.dirname(archive);
   const file = path.basename(archive);
-  const dest = path.relative(cwd, into) || ".";
+  const dest = (path.relative(cwd, into) || ".").split(path.sep).join("/");
   const run = (cmd, args) => execFileSync(cmd, args, { cwd, stdio: "inherit" });
-  if (archive.endsWith(".zip")) {
-    // bsdtar reads zip (macOS, and Windows' own tar.exe); GNU tar, first on PATH in Git Bash, does not.
-    const bsdtar =
-      process.platform === "win32"
-        ? path.join(process.env.SystemRoot || "C:\\Windows", "System32", "tar.exe")
-        : "tar";
+  if (archive.endsWith(".zip") && process.platform !== "win32") {
+    // GNU tar (Linux) can't read zip either; macOS tar can.
     try {
       run("unzip", ["-q", "-o", file, "-d", dest]);
     } catch {
-      run(bsdtar, ["-xf", file, "-C", dest]);
+      run(tar, ["-xf", file, "-C", dest]);
     }
   } else {
-    run("tar", ["-xzf", file, "-C", dest]);
+    run(tar, ["-xf", file, "-C", dest]);
   }
 }
 
