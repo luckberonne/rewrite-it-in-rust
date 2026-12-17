@@ -267,28 +267,78 @@ pub mod shared {
 
     pub const AUDIT: &[&str] = &[
         "$ cargo riir audit --fail-under 90",
-        "🦀 cargo riir audit — 14 files, 6,510 lines",
+        "🦀 cargo riir audit — 20 files, 7,988 lines",
         "",
-        "  Crab purity: 94/100 🦀 CERTIFIED CRAB",
+        "  Crab purity: 95/100 🦀 CERTIFIED CRAB",
         "",
-        "  unsafe                     0",
-        "    … outside FFI files      0",
-        "  static mut                 0",
-        "  transmute                  0",
-        "  raw pointers               0",
-        "  libc::                     0",
-        "  unwrap/expect              2",
-        "  .clone()                   3",
-        "  `as` casts                11",
-        "  panic!/todo!               0",
-        "  Rc<RefCell<…>>             0",
+        "  unsafe                      0",
+        "    … outside FFI files       0",
+        "  static mut                  0",
+        "  transmute                   0",
+        "  raw pointers                0",
+        "  libc::                      0",
+        "  unwrap/expect              10",
+        "  .clone()                   30",
+        "  `as` casts                 34",
+        "  panic!/todo!                0",
+        "  Rc<RefCell<…>>              0",
         "",
         "  Hotspots:",
-        "   src/graph.rs           unsafe 0 · unwrap 0 · clone 1 · raw ptr 0",
-        "   src/cli.rs             unsafe 0 · unwrap 0 · clone 1 · raw ptr 0",
+        "   src/graph.rs    unsafe 0 · unwrap 4 · clone 6 · as 0 · raw ptr 0",
+        "   src/scan.rs     unsafe 0 · unwrap 1 · clone 9 · as 2 · raw ptr 0",
+        "   src/deps.rs     unsafe 0 · unwrap 4 · clone 1 · as 0 · raw ptr 0",
+        "   …",
         "",
-        "  • Lots of `.clone()`: borrow (`&T`, `&str`, `Cow`) or restructure ownership.",
         "  • Next: `cargo clippy --all-targets -- -W clippy::pedantic`, `cargo +nightly miri test` for FFI code, `cargo fuzz` for parsers.",
+        "  (5 files under tests/benches/examples skipped)",
+    ];
+
+    pub const CONTRACT: &[&str] = &[
+        "$ cat riir.toml",
+        "# Parity contract for this port. `cargo riir diff` run from this directory reads it.",
+        "[diff]",
+        "old = \"python3 legacy/wordfreq.py {}\"",
+        "new = \"./target/release/wordfreq {}\"",
+        "inputs = [\"tests/parity\"]",
+        "",
+        "# Cases that are not a corpus file. Without an input, `{}` is dropped and `args` follow the command.",
+        "[[diff.case]]",
+        "name = \"no arguments\"",
+        "",
+        "[[diff.case]]",
+        "name = \"missing file\"",
+        "args = \"does-not-exist.txt\"",
+        "",
+        "# A difference you choose to keep goes here, with the reason. It stops failing the run,",
+        "# and `cargo riir diff` warns as soon as it no longer differs.",
+        "# [[diff.accept]]",
+        "# case = \"tests/parity/gen-06-ja.txt\"",
+        "# reason = \"…\"",
+        "$ cargo riir diff --record",
+        "🦀 cargo riir diff — 44 inputs",
+        "",
+        "  ✓ 44 match   ✗ 0 differ",
+        "",
+        "  ⏱  old 0.79s · new 0.13s → 🚀 5.9x faster",
+        "  (median of 3 run(s), wall time incl. process start-up; use hyperfine/criterion for real benchmarks)",
+        "",
+        "  Parity holds on every input. Ship the PR, keep the corpus. 🦀",
+        "recorded in .riir/history.jsonl",
+    ];
+
+    pub const STATUS: &[&str] = &[
+        "$ cargo riir status",
+        "🦀 cargo riir status — 4 recorded run(s)",
+        "",
+        "  ██▄▃  44/44 → 11/44 match",
+        "",
+        "  When (UTC)        Commit              Match  Accepted  Differ  Speed",
+        "  2026-12-17 12:26  a7edb41             44/44         0       0  6.2x faster",
+        "  2026-12-17 12:27  63d83c1             44/44         0       0  5.8x faster",
+        "  2026-12-17 12:28  d8e7eb4             20/44         0      24  6.6x faster",
+        "  2026-12-17 12:29  69bd9e2             11/44         0      33  6.8x faster",
+        "",
+        "  Parity broke at d8e7eb4 (2026-12-17 12:28), and 33 input(s) still differ.",
     ];
 
     pub const CRATES: &[&str] = &[
@@ -451,7 +501,7 @@ pub mod shared {
     ];
 }
 
-use shared::{AUDIT, CRATES, DIFF_BAD, DIFF_OK, LANG_ROWS, SCAN};
+use shared::{AUDIT, CONTRACT, CRATES, DIFF_BAD, DIFF_OK, LANG_ROWS, SCAN, STATUS};
 
 pub static EN: Page = Page {
     code: "en",
@@ -565,9 +615,21 @@ pub static EN: Page = Page {
                 lines: DIFF_BAD,
             },
             Tab {
+                id: "contract",
+                label: "riir.toml",
+                caption: "The check, written down once: commands, corpus and cases that are not files. CI, the PR and every laptop run the same thing; <code>--markdown</code> writes the PR summary.",
+                lines: CONTRACT,
+            },
+            Tab {
+                id: "status",
+                label: "status",
+                caption: "Each <code>diff --record</code> adds a line to <code>.riir/history.jsonl</code>. This history comes from a scratch copy of the example, where two “speed-ups” brought the ASCII bug back. <code>status</code> names the commit.",
+                lines: STATUS,
+            },
+            Tab {
                 id: "audit",
                 label: "audit",
-                caption: "Crab purity score, unsafe hotspots and a CI gate. Yes, we ran it on ourselves: 94/100, zero unsafe.",
+                caption: "Crab purity score, unsafe hotspots and a CI gate. Yes, we ran it on ourselves: 95/100, zero unsafe.",
                 lines: AUDIT,
             },
             Tab {
@@ -741,6 +803,10 @@ pub static EN: Page = Page {
                 "If it can call C or talk over stdin/HTTP, there is a route — see <code>other-languages-to-rust</code>, and open an issue or PR.",
             ),
             (
+                "My tests pass. Are they good enough?",
+                "Run <code>cargo mutants</code>: it plants small bugs and checks that a test fails for each. Then read the score with care. In our example, the naive ASCII-only port, tested on an English sample only, scores 7 of 7 caught and still fails 35 of 44 parity cases. Mutants change your code, not your inputs: you need a varied corpus too.",
+            ),
+            (
                 "Is this affiliated with the Rust project?",
                 "No. This is an independent community project. “Rust” is a trademark of the Rust Foundation. The crab is our own drawing.",
             ),
@@ -877,9 +943,21 @@ pub static ES: Page = Page {
                 lines: DIFF_BAD,
             },
             Tab {
+                id: "contract",
+                label: "riir.toml",
+                caption: "El chequeo, escrito una vez: comandos, corpus y casos que no son archivos. CI, el PR y cada máquina corren lo mismo; <code>--markdown</code> arma el resumen para el PR.",
+                lines: CONTRACT,
+            },
+            Tab {
+                id: "status",
+                label: "status",
+                caption: "Cada <code>diff --record</code> agrega una línea a <code>.riir/history.jsonl</code>. Este historial sale de una copia de prueba del ejemplo, donde dos “optimizaciones” trajeron de vuelta el bug de ASCII. <code>status</code> señala el commit.",
+                lines: STATUS,
+            },
+            Tab {
                 id: "audit",
                 label: "audit",
-                caption: "Puntaje de pureza, hotspots de unsafe y un gate para CI. Sí, lo corrimos sobre nosotros: 94/100, cero unsafe.",
+                caption: "Puntaje de pureza, hotspots de unsafe y un gate para CI. Sí, lo corrimos sobre nosotros: 95/100, cero unsafe.",
                 lines: AUDIT,
             },
             Tab {
@@ -1053,6 +1131,10 @@ pub static ES: Page = Page {
                 "Si puede llamar a C o hablar por stdin/HTTP, hay un camino — mirá <code>other-languages-to-rust</code> y abrí un issue o un PR.",
             ),
             (
+                "Mis tests pasan. ¿Alcanzan?",
+                "Corré <code>cargo mutants</code>: siembra errores chicos y mira que algún test falle con cada uno. Después leé el puntaje con cuidado. En nuestro ejemplo, el port ingenuo que solo entiende ASCII, probado con una muestra en inglés, atrapa 7 de 7 y aun así falla en 35 de 44 casos de paridad. Los mutantes cambian el código, no las entradas: también hace falta un corpus variado.",
+            ),
+            (
                 "¿Tiene relación con el proyecto Rust?",
                 "No. Es un proyecto comunitario independiente. “Rust” es una marca de la Rust Foundation. El cangrejo es un dibujo propio.",
             ),
@@ -1189,9 +1271,21 @@ pub static ZH: Page = Page {
                 lines: DIFF_BAD,
             },
             Tab {
+                id: "contract",
+                label: "riir.toml",
+                caption: "把检查写下来一次：命令、语料，以及不是文件的用例。CI、PR 和每台机器运行的都是同一个检查；<code>--markdown</code> 生成 PR 摘要。",
+                lines: CONTRACT,
+            },
+            Tab {
+                id: "status",
+                label: "status",
+                caption: "每次 <code>diff --record</code> 都会在 <code>.riir/history.jsonl</code> 里追加一行。这段历史来自示例的一个测试副本：两次“提速”把 ASCII 错误又带了回来，<code>status</code> 指出是哪个提交。",
+                lines: STATUS,
+            },
+            Tab {
                 id: "audit",
                 label: "audit",
-                caption: "螃蟹纯度评分、unsafe 热点和 CI 门禁。是的，我们把它跑在了自己身上：94/100，零 unsafe。",
+                caption: "螃蟹纯度评分、unsafe 热点和 CI 门禁。是的，我们把它跑在了自己身上：95/100，零 unsafe。",
                 lines: AUDIT,
             },
             Tab {
@@ -1357,6 +1451,10 @@ pub static ZH: Page = Page {
             (
                 "我的语言不在列表里。",
                 "只要能调用 C 或通过 stdin/HTTP 通信，就有路 —— 看 <code>other-languages-to-rust</code>，然后开 issue 或 PR。",
+            ),
+            (
+                "我的测试都通过了，够了吗？",
+                "运行 <code>cargo mutants</code>：它会植入小错误，检查每个错误是否都有测试失败。然后谨慎看待分数。在我们的示例里，只认 ASCII 的草率版本只用一份英文样本测试，7 个变异全部被捕获，却仍在 44 个一致性用例中错了 35 个。变异测试改的是代码，不是输入：你还需要一份多样的语料。",
             ),
             (
                 "这和 Rust 官方有关吗？",

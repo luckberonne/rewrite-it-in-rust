@@ -936,16 +936,23 @@ fn print_audit(r: &AuditReport, top: usize) {
     if !r.worst.is_empty() {
         println!();
         println!("  {}", bold("Hotspots:"));
-        for f in r.worst.iter().take(top) {
+        let shown: Vec<_> = r.worst.iter().take(top).collect();
+        let width = shown
+            .iter()
+            .map(|f| f.path.chars().count())
+            .max()
+            .unwrap_or(0);
+        for f in shown {
             println!(
                 "   {} {}",
-                cyan(&f.path),
+                cyan(&format!("{:<width$}", f.path)),
                 dim(&format!(
-                    "{}unsafe {} · unwrap {} · clone {} · raw ptr {}",
+                    "{}unsafe {} · unwrap {} · clone {} · as {} · raw ptr {}",
                     if f.ffi_boundary { "FFI · " } else { "" },
                     f.counts.unsafe_kw,
                     f.counts.unwrap_expect,
                     f.counts.clones,
+                    f.counts.numeric_casts,
                     f.counts.raw_pointers
                 ))
             );
