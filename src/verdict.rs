@@ -104,6 +104,25 @@ fn verdict(score: u8, tier: Tier, pros: Vec<String>, cons: Vec<String>) -> Verdi
 /// From this share on, the rewrite has happened; what is left is detail.
 const ALREADY_RUST: f64 = 0.8;
 
+/// What the memory-unsafe share is made of. The C family goes by its usual name; with Zig or
+/// Pascal in it, the languages actually present are listed, biggest first.
+fn unsafe_names(langs: &[(Lang, usize)]) -> String {
+    let mut found: Vec<(Lang, usize)> = langs
+        .iter()
+        .copied()
+        .filter(|(l, code)| l.family() == Family::MemoryUnsafe && *code > 0)
+        .collect();
+    if found
+        .iter()
+        .all(|(l, _)| matches!(l, Lang::C | Lang::Cpp | Lang::ObjectiveC))
+    {
+        return "C/C++/Objective-C".to_string();
+    }
+    found.sort_by(|a, b| b.1.cmp(&a.1));
+    let names: Vec<&str> = found.iter().map(|(l, _)| l.name()).collect();
+    names.join("/")
+}
+
 pub fn evaluate(i: &Inputs) -> Verdict {
     let total = i.total_code;
     if total == 0 {
@@ -146,8 +165,9 @@ pub fn evaluate(i: &Inputs) -> Verdict {
     if unsafe_share >= 0.1 {
         score += 30.0 * unsafe_share;
         pros.push(format!(
-            "{} of the code is C/C++/Objective-C: memory-safety bugs are the textbook reason to rewrite it in Rust",
-            p(unsafe_share)
+            "{} of the code is {}: memory-safety bugs are the textbook reason to rewrite it in Rust",
+            p(unsafe_share),
+            unsafe_names(langs)
         ));
     }
     if rust >= 0.1 {
