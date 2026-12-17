@@ -30,15 +30,24 @@ function die(message) {
 
 function extract(archive, into) {
   fs.mkdirSync(into, { recursive: true });
+  // Relative paths from the archive's directory: GNU tar reads `D:\...` as a remote host.
+  const cwd = path.dirname(archive);
+  const file = path.basename(archive);
+  const dest = path.relative(cwd, into) || ".";
+  const run = (cmd, args) => execFileSync(cmd, args, { cwd, stdio: "inherit" });
   if (archive.endsWith(".zip")) {
-    // bsdtar (macOS, Windows) reads zip; GNU tar (Linux) does not.
+    // bsdtar reads zip (macOS, and Windows' own tar.exe); GNU tar, first on PATH in Git Bash, does not.
+    const bsdtar =
+      process.platform === "win32"
+        ? path.join(process.env.SystemRoot || "C:\\Windows", "System32", "tar.exe")
+        : "tar";
     try {
-      execFileSync("unzip", ["-q", "-o", archive, "-d", into], { stdio: "inherit" });
+      run("unzip", ["-q", "-o", file, "-d", dest]);
     } catch {
-      execFileSync("tar", ["-xf", archive, "-C", into], { stdio: "inherit" });
+      run(bsdtar, ["-xf", file, "-C", dest]);
     }
   } else {
-    execFileSync("tar", ["-xzf", archive, "-C", into], { stdio: "inherit" });
+    run("tar", ["-xzf", file, "-C", dest]);
   }
 }
 
