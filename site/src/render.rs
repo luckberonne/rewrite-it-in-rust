@@ -1,0 +1,869 @@
+//! Renders the three pages, the stylesheet, the script and the shared assets.
+
+use crate::content::{self, Card, Page, Tab, Tier};
+use std::fs;
+use std::path::Path;
+
+/// Hand-written, no framework: these two files ship as-is.
+const STYLE: &str = include_str!("static/style.css");
+const APP: &str = include_str!("static/app.js");
+
+/// Assets shared with the README, copied next to the pages.
+const ASSETS: [&str; 3] = ["icon.svg", "card-example.svg", "social-preview.png"];
+
+type Result<T> = std::result::Result<T, String>;
+
+fn io<T>(result: std::io::Result<T>, what: &str) -> Result<T> {
+    result.map_err(|e| format!("{what}: {e}"))
+}
+
+/// Writes the whole site to `out` and returns how many files it produced.
+pub fn build(out: &Path, assets: &Path, base: &str) -> Result<usize> {
+    let assets_out = out.join("assets");
+    io(fs::create_dir_all(&assets_out), "create output directory")?;
+
+    let mut files = 0;
+    for page in content::PAGES {
+        let dir = out.join(page.dir);
+        if !page.dir.is_empty() {
+            io(fs::create_dir_all(&dir), "create language directory")?;
+        }
+        io(
+            fs::write(dir.join("index.html"), page_html(page, base)),
+            "write index.html",
+        )?;
+        files += 1;
+    }
+
+    io(
+        fs::write(assets_out.join("style.css"), STYLE),
+        "write style.css",
+    )?;
+    io(fs::write(assets_out.join("app.js"), APP), "write app.js")?;
+    files += 2;
+
+    for asset in ASSETS {
+        let target = assets_out.join(asset);
+        io(fs::copy(assets.join(asset), &target), "copy asset")?;
+        files += 1;
+    }
+
+    io(
+        fs::write(out.join("sitemap.xml"), sitemap(base)),
+        "write sitemap.xml",
+    )?;
+    io(
+        fs::write(out.join("robots.txt"), robots(base)),
+        "write robots.txt",
+    )?;
+    io(fs::write(out.join(".nojekyll"), ""), "write .nojekyll")?;
+    Ok(files + 3)
+}
+
+fn sitemap(base: &str) -> String {
+    let mut xml = String::from(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
+         <urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">\n",
+    );
+    for page in content::PAGES {
+        xml.push_str(&format!("  <url><loc>{base}{}</loc></url>\n", page.dir));
+    }
+    xml.push_str("</urlset>\n");
+    xml
+}
+
+fn robots(base: &str) -> String {
+    format!("User-agent: *\nAllow: /\nSitemap: {base}sitemap.xml\n")
+}
+
+fn page_html(p: &Page, base: &str) -> String {
+    let prefix = if p.dir.is_empty() { "" } else { "../" };
+    let canonical = format!("{base}{}", p.dir);
+    let mut h = String::with_capacity(64 * 1024);
+
+    h.push_str("<!doctype html>\n<html lang=\"");
+    h.push_str(p.html_lang);
+    h.push_str("\">\n<head>\n");
+    h.push_str("<meta charset=\"utf-8\">\n");
+    h.push_str("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n");
+    h.push_str("<meta name=\"color-scheme\" content=\"dark\">\n");
+    h.push_str("<meta name=\"theme-color\" content=\"#0b0d12\">\n");
+    h.push_str("<title>");
+    h.push_str(&escape(p.title));
+    h.push_str("</title>\n<meta name=\"description\" content=\"");
+    h.push_str(&escape(p.description));
+    h.push_str("\">\n");
+    h.push_str("<link rel=\"canonical\" href=\"");
+    h.push_str(&canonical);
+    h.push_str("\">\n");
+
+    for other in content::PAGES {
+        h.push_str("<link rel=\"alternate\" hreflang=\"");
+        h.push_str(other.html_lang);
+        h.push_str("\" href=\"");
+        h.push_str(&format!("{base}{}", other.dir));
+        h.push_str("\">\n");
+    }
+    h.push_str(&format!(
+        "<link rel=\"alternate\" hreflang=\"x-default\" href=\"{base}\">\n"
+    ));
+
+    h.push_str("<meta property=\"og:type\" content=\"website\">\n<meta property=\"og:site_name\" content=\"rewrite-it-in-rust\">\n");
+    h.push_str("<meta property=\"og:title\" content=\"");
+    h.push_str(&escape(p.title));
+    h.push_str("\">\n<meta property=\"og:description\" content=\"");
+    h.push_str(&escape(p.description));
+    h.push_str("\">\n<meta property=\"og:url\" content=\"");
+    h.push_str(&canonical);
+    h.push_str("\">\n<meta property=\"og:image\" content=\"");
+    h.push_str(&format!("{base}assets/social-preview.png"));
+    h.push_str("\">\n<meta property=\"og:image:alt\" content=\"rewrite-it-in-rust\">\n");
+    h.push_str("<meta property=\"og:locale\" content=\"");
+    h.push_str(&locale(p.html_lang));
+    h.push_str("\">\n");
+    h.push_str("<meta name=\"twitter:card\" content=\"summary_large_image\">\n");
+
+    h.push_str("<link rel=\"icon\" href=\"");
+    h.push_str(prefix);
+    h.push_str("assets/icon.svg\" type=\"image/svg+xml\">\n<link rel=\"apple-touch-icon\" href=\"");
+    h.push_str(prefix);
+    h.push_str("assets/icon.svg\">\n<link rel=\"stylesheet\" href=\"");
+    h.push_str(prefix);
+    h.push_str(
+        "assets/style.css\">\n<script>document.documentElement.classList.add('js')</script>\n",
+    );
+    h.push_str("<script src=\"");
+    h.push_str(prefix);
+    h.push_str("assets/app.js\" defer></script>\n");
+    h.push_str(&json_ld(p, &canonical));
+    h.push_str("</head>\n<body id=\"top\">\n");
+
+    h.push_str("<a class=\"skip-link\" href=\"#main\">");
+    h.push_str(p.nav.skip);
+    h.push_str("</a>\n");
+
+    h.push_str(&header(p, prefix));
+    h.push_str("<main id=\"main\">\n");
+    h.push_str(&hero(p, prefix));
+    h.push_str(&meme(p, "01"));
+    h.push_str(&tour(p, "02"));
+    h.push_str(&verdicts(p, "03"));
+    h.push_str(&tribunal(p, "04"));
+    h.push_str(&method(p, "05"));
+    h.push_str(&install(p, "06"));
+    h.push_str(&languages(p, "07"));
+    h.push_str(&faq(p, "08"));
+    h.push_str(&closing(p));
+    h.push_str("</main>\n");
+    h.push_str(&footer(p, prefix));
+    h.push_str("</body>\n</html>\n");
+    h
+}
+
+fn locale(lang: &str) -> &'static str {
+    match lang {
+        "es" => "es_ES",
+        "zh-CN" => "zh_CN",
+        _ => "en_US",
+    }
+}
+
+fn json_ld(p: &Page, canonical: &str) -> String {
+    format!(
+        "<script type=\"application/ld+json\">\
+         {{\"@context\":\"https://schema.org\",\"@type\":\"SoftwareSourceCode\",\
+         \"name\":\"rewrite-it-in-rust\",\"description\":\"{}\",\
+         \"codeRepository\":\"{}\",\"programmingLanguage\":\"Rust\",\
+         \"license\":\"https://opensource.org/licenses/MIT\",\"url\":\"{}\",\
+         \"inLanguage\":\"{}\"}}\
+         </script>\n",
+        json_escape(p.description),
+        content::GITHUB,
+        canonical,
+        p.html_lang
+    )
+}
+
+fn header(p: &Page, prefix: &str) -> String {
+    let mut h = String::new();
+    h.push_str("<header class=\"site-header\">\n  <div class=\"wrap header-inner\">\n    <a class=\"brand\" href=\"");
+    h.push_str(prefix);
+    h.push_str("index.html\" aria-label=\"rewrite-it-in-rust\">\n      <img src=\"");
+    h.push_str(prefix);
+    h.push_str("assets/icon.svg\" alt=\"\" width=\"36\" height=\"36\">\n      <span class=\"brand-name\">rewrite-it-in-rust</span>\n    </a>\n");
+
+    h.push_str("    <button class=\"nav-toggle\" type=\"button\" aria-expanded=\"false\" aria-controls=\"site-nav\" aria-label=\"");
+    h.push_str(&escape(p.nav.menu));
+    h.push_str("\">\n      <span></span><span></span><span></span>\n    </button>\n");
+
+    h.push_str("    <nav class=\"site-nav\" id=\"site-nav\" aria-label=\"Main\">\n");
+    for (href, label) in [
+        ("#method", p.nav.method),
+        ("#tour", p.nav.tour),
+        ("#tribunal", p.nav.tribunal),
+        ("#install", p.nav.install),
+    ] {
+        h.push_str(&format!(
+            "      <a class=\"nav-link\" href=\"{href}\">{label}</a>\n"
+        ));
+    }
+    h.push_str(&format!(
+        "      <a class=\"nav-gh\" href=\"{}\" rel=\"noopener\">{} <span aria-hidden=\"true\">↗</span></a>\n",
+        content::GITHUB,
+        p.nav.github
+    ));
+    h.push_str("      <div class=\"langs\" role=\"group\" aria-label=\"");
+    h.push_str(&escape(p.nav.language));
+    h.push_str("\">\n");
+    for other in content::PAGES {
+        h.push_str(&format!(
+            "        <a href=\"{prefix}{}index.html\" hreflang=\"{}\" lang=\"{}\"{}>{}</a>\n",
+            other.dir,
+            other.html_lang,
+            other.html_lang,
+            if other.code == p.code {
+                " class=\"on\" aria-current=\"page\""
+            } else {
+                ""
+            },
+            other.short
+        ));
+    }
+    h.push_str("      </div>\n    </nav>\n  </div>\n</header>\n");
+    h
+}
+
+fn hero(p: &Page, prefix: &str) -> String {
+    let mut h = String::from(
+        "<section class=\"hero\">\n  <div class=\"wrap hero-grid\">\n    <div class=\"hero-copy\">\n",
+    );
+    h.push_str("      <p class=\"kicker\">");
+    h.push_str(p.hero.kicker);
+    h.push_str("</p>\n      <h1>");
+    h.push_str(p.hero.title_a);
+    h.push_str(" <span class=\"accent\">");
+    h.push_str(p.hero.title_b);
+    h.push_str("</span></h1>\n      <p class=\"lede\">");
+    h.push_str(p.hero.lede);
+    h.push_str("</p>\n      <p class=\"body\">");
+    h.push_str(p.hero.body);
+    h.push_str(
+        "</p>\n      <div class=\"cta-row\">\n        <a class=\"btn primary\" href=\"#install\">",
+    );
+    h.push_str(p.hero.cta_primary);
+    h.push_str("</a>\n        <a class=\"btn ghost\" href=\"#tour\">");
+    h.push_str(p.hero.cta_secondary);
+    h.push_str("</a>\n        <a class=\"btn link\" href=\"");
+    h.push_str(content::GITHUB);
+    h.push_str("\" rel=\"noopener\">");
+    h.push_str(p.hero.github);
+    h.push_str(" <span aria-hidden=\"true\">↗</span></a>\n      </div>\n");
+
+    h.push_str("      <div class=\"install-line\">\n        <code>");
+    h.push_str(&escape(content::INSTALL_CMD));
+    h.push_str("</code>\n        <button class=\"copy\" type=\"button\" data-copy=\"");
+    h.push_str(&escape(content::INSTALL_CMD));
+    h.push_str("\" data-copied=\"");
+    h.push_str(&escape(p.hero.copied));
+    h.push_str("\">");
+    h.push_str(p.hero.copy);
+    h.push_str("</button>\n      </div>\n");
+
+    h.push_str("      <ul class=\"stats\">\n");
+    for stat in p.stats {
+        h.push_str(&format!(
+            "        <li><span class=\"stat-value\">{}</span><span class=\"stat-label\">{}</span></li>\n",
+            stat.value, stat.label
+        ));
+    }
+    h.push_str("      </ul>\n    </div>\n");
+
+    h.push_str("    <figure class=\"hero-card\">\n      <img src=\"");
+    h.push_str(prefix);
+    h.push_str("assets/card-example.svg\" alt=\"");
+    h.push_str(&escape(p.hero.card_alt));
+    h.push_str("\" width=\"800\" height=\"420\" loading=\"eager\">\n      <figcaption>");
+    h.push_str(p.hero.card_caption);
+    h.push_str("</figcaption>\n    </figure>\n  </div>\n</section>\n");
+    h
+}
+
+fn section_head(h: &mut String, num: &str, label: &str, title: &str, intro: &str) {
+    h.push_str("      <header class=\"section-head\">\n        <p class=\"kicker\">");
+    h.push_str(num);
+    h.push_str(" — ");
+    h.push_str(label);
+    h.push_str("</p>\n        <h2>");
+    h.push_str(title);
+    h.push_str("</h2>\n        <p class=\"section-intro\">");
+    h.push_str(intro);
+    h.push_str("</p>\n      </header>\n");
+}
+
+fn open_section(h: &mut String, id: &str) {
+    h.push_str("<section class=\"section\" id=\"");
+    h.push_str(id);
+    h.push_str("\">\n  <div class=\"wrap\">\n");
+}
+
+fn close_section(h: &mut String) {
+    h.push_str("  </div>\n</section>\n");
+}
+
+fn meme(p: &Page, num: &str) -> String {
+    let mut h = String::new();
+    open_section(&mut h, "meme");
+    section_head(&mut h, num, p.labels.pitch, p.meme.title, p.meme.intro);
+    h.push_str("      <div class=\"compare\">\n        <div class=\"compare-head\"><span>");
+    h.push_str(p.meme.col_meme);
+    h.push_str("</span><span>");
+    h.push_str(p.meme.col_real);
+    h.push_str("</span></div>\n        <ul class=\"compare-rows\">\n");
+    for (meme, real) in p.meme.rows {
+        h.push_str(&format!(
+            "          <li><span class=\"meme-cell\">{meme}</span><span class=\"real-cell\">{real}</span></li>\n"
+        ));
+    }
+    h.push_str("        </ul>\n      </div>\n");
+    close_section(&mut h);
+    h
+}
+
+fn tour(p: &Page, num: &str) -> String {
+    let mut h = String::new();
+    open_section(&mut h, "tour");
+    section_head(&mut h, num, p.labels.tour, p.tour.title, p.tour.intro);
+    h.push_str("      <div class=\"tour\">\n        <div class=\"tabbar\" role=\"tablist\" aria-label=\"cargo riir\">\n");
+    for (i, tab) in p.tour.tabs.iter().enumerate() {
+        h.push_str(&format!(
+            "          <button class=\"tab{}\" type=\"button\" role=\"tab\" id=\"tab-{}\" aria-controls=\"panel-{}\" aria-selected=\"{}\" tabindex=\"{}\">{}</button>\n",
+            if i == 0 { " on" } else { "" },
+            tab.id,
+            tab.id,
+            if i == 0 { "true" } else { "false" },
+            if i == 0 { "0" } else { "-1" },
+            tab.label
+        ));
+    }
+    h.push_str("        </div>\n        <div class=\"panels\">\n");
+    for (i, tab) in p.tour.tabs.iter().enumerate() {
+        h.push_str(&panel(p, tab, i == 0));
+    }
+    h.push_str("        </div>\n      </div>\n      <p class=\"footnote\">");
+    h.push_str(p.tour.footnote);
+    h.push_str("</p>\n");
+    close_section(&mut h);
+    h
+}
+
+fn panel(p: &Page, tab: &Tab, active: bool) -> String {
+    let command = command_of(tab.lines);
+    let mut h = format!(
+        "          <section class=\"panel{}\" role=\"tabpanel\" id=\"panel-{}\" aria-labelledby=\"tab-{}\" tabindex=\"0\"{}>",
+        if active { " on" } else { "" },
+        tab.id,
+        tab.id,
+        if active { "" } else { " hidden" }
+    );
+    h.push_str("            <div class=\"term\">\n              <div class=\"term-bar\">\n                <span class=\"dots\" aria-hidden=\"true\"><i></i><i></i><i></i></span>\n                <span class=\"term-title\">cargo riir ");
+    h.push_str(tab.label);
+    h.push_str(
+        "</span>\n                <button class=\"copy copy-term\" type=\"button\" data-copy=\"",
+    );
+    h.push_str(&escape(&command));
+    h.push_str("\" data-copied=\"");
+    h.push_str(&escape(p.hero.copied));
+    h.push_str("\">");
+    h.push_str(p.hero.copy);
+    h.push_str("</button>\n              </div>\n              <pre class=\"term-body\">");
+    for line in tab.lines {
+        h.push_str(&term_line(line));
+        h.push('\n');
+    }
+    h.push_str("</pre>\n            </div>\n            <p class=\"panel-caption\">");
+    h.push_str(tab.caption);
+    h.push_str("</p>\n          </section>\n");
+    h
+}
+
+/// The command(s) at the top of a transcript, for the copy button.
+fn command_of(lines: &[&str]) -> String {
+    let mut out: Vec<&str> = Vec::new();
+    for line in lines {
+        if line.starts_with("$ ") || (line.starts_with("    ") && !out.is_empty()) {
+            out.push(line);
+        } else {
+            break;
+        }
+    }
+    out.join("\n")
+}
+
+fn term_line(line: &str) -> String {
+    let class = line_class(line);
+    if class == "mixed" {
+        if let Some(i) = line.find('✗') {
+            return format!(
+                "<span class=\"ln\"><span class=\"ok\">{}</span><span class=\"bad\">{}</span></span>",
+                escape(&line[..i]),
+                escape(&line[i..])
+            );
+        }
+    }
+    if class == "cmd" {
+        let rest = line.strip_prefix("$ ").unwrap_or(line);
+        return format!(
+            "<span class=\"ln cmd\"><span class=\"p\">$</span> {}</span>",
+            escape(rest)
+        );
+    }
+    if class.is_empty() {
+        format!("<span class=\"ln\">{}</span>", escape(line))
+    } else {
+        format!("<span class=\"ln {class}\">{}</span>", escape(line))
+    }
+}
+
+fn line_class(line: &str) -> &'static str {
+    let t = line.trim_start();
+    if line.starts_with("$ ") {
+        "cmd"
+    } else if t.starts_with("🦀 ") {
+        "head"
+    } else if t.starts_with('✓') {
+        if t.contains('✗') { "mixed" } else { "ok" }
+    } else if t.starts_with('✗') {
+        "bad"
+    } else if t.starts_with("! ") {
+        "warn"
+    } else if t.starts_with("+ ") {
+        "ok"
+    } else if t.starts_with("− ") {
+        "bad"
+    } else if t.starts_with('→') {
+        "arrow"
+    } else if t.starts_with("Hotspots:") {
+        "label"
+    } else if t.starts_with('•') {
+        "dim"
+    } else if t.starts_with('(') {
+        "dim"
+    } else if t.starts_with("Next:") {
+        "dim"
+    } else if line.contains("Crab score")
+        || line.contains("Crab purity")
+        || line.contains("BLAZINGLY")
+    {
+        "score"
+    } else if line.contains("PLEASE DON'T") {
+        "bad"
+    } else if line.contains("ALREADY RUST") {
+        "ok"
+    } else if t.starts_with('⏱') {
+        "time"
+    } else {
+        ""
+    }
+}
+
+fn verdicts(p: &Page, num: &str) -> String {
+    let mut h = String::new();
+    open_section(&mut h, "verdicts");
+    section_head(
+        &mut h,
+        num,
+        p.labels.verdicts,
+        p.verdicts.title,
+        p.verdicts.intro,
+    );
+    h.push_str("      <div class=\"tiers\">\n");
+    for tier in p.verdicts.tiers {
+        h.push_str(&tier_card(tier));
+    }
+    h.push_str("      </div>\n      <p class=\"footnote\">");
+    h.push_str(p.verdicts.note);
+    h.push_str("</p>\n");
+    close_section(&mut h);
+    h
+}
+
+fn tier_card(tier: &Tier) -> String {
+    format!(
+        "        <article class=\"tier {}\">\n          <span class=\"range\">{}</span>\n          <h3>{}</h3>\n          <p>{}</p>\n        </article>\n",
+        tier.tone, tier.range, tier.name, tier.desc
+    )
+}
+
+fn tribunal(p: &Page, num: &str) -> String {
+    let mut h = String::new();
+    open_section(&mut h, "tribunal");
+    section_head(
+        &mut h,
+        num,
+        p.labels.tribunal,
+        p.tribunal.title,
+        p.tribunal.intro,
+    );
+    h.push_str("      <div class=\"table-wrap\">\n        <table class=\"tribunal\">\n          <thead><tr>");
+    for head in [
+        p.tribunal.defendant,
+        p.tribunal.charge,
+        p.tribunal.code,
+        p.tribunal.verdict,
+    ] {
+        h.push_str(&format!("<th scope=\"col\">{head}</th>"));
+    }
+    h.push_str("</tr></thead>\n          <tbody>\n");
+    for row in content::shared::TRIBUNAL {
+        h.push_str(&format!(
+            "            <tr><td class=\"defendant\">{}</td><td><a href=\"{}/issues/{}\" rel=\"noopener\">#{}</a></td><td class=\"mono\">{}</td><td class=\"verdict {}\"><span class=\"pill\">{}</span><span class=\"score\">{}</span></td></tr>\n",
+            row.name,
+            content::TRIBUNAL_REPO,
+            row.issue,
+            row.issue,
+            row.code,
+            row.tone,
+            row.verdict,
+            row.score
+        ));
+    }
+    h.push_str("          </tbody>\n        </table>\n      </div>\n");
+    h.push_str("      <h3 class=\"subhead\">");
+    h.push_str(p.tribunal.findings_title);
+    h.push_str("</h3>\n      <ul class=\"findings\">\n");
+    for finding in p.tribunal.findings {
+        h.push_str(&format!("        <li>{finding}</li>\n"));
+    }
+    h.push_str("      </ul>\n      <p class=\"outro\">");
+    h.push_str(p.tribunal.outro);
+    h.push_str("</p>\n");
+    close_section(&mut h);
+    h
+}
+
+fn method(p: &Page, num: &str) -> String {
+    let mut h = String::new();
+    open_section(&mut h, "method");
+    section_head(&mut h, num, p.labels.method, p.method.title, p.method.intro);
+    h.push_str("      <h3 class=\"subhead\">");
+    h.push_str(p.method.flow_title);
+    h.push_str("</h3>\n      <ol class=\"flow\">\n");
+    for step in p.method.flow {
+        h.push_str(&format!("        <li>{step}</li>\n"));
+    }
+    h.push_str("      </ol>\n      <h3 class=\"subhead\">");
+    h.push_str(p.method.rules_title);
+    h.push_str("</h3>\n      <ol class=\"rules\">\n");
+    for (title, body) in p.method.rules {
+        h.push_str(&format!("        <li><h4>{title}</h4><p>{body}</p></li>\n"));
+    }
+    h.push_str("      </ol>\n");
+    close_section(&mut h);
+    h
+}
+
+fn install(p: &Page, num: &str) -> String {
+    let mut h = String::new();
+    open_section(&mut h, "install");
+    section_head(
+        &mut h,
+        num,
+        p.labels.install,
+        p.install.title,
+        p.install.intro,
+    );
+    h.push_str("      <div class=\"cards\">\n");
+    for card in p.install.cards {
+        h.push_str(&install_card(p, card));
+    }
+    h.push_str("      </div>\n");
+    close_section(&mut h);
+    h
+}
+
+fn install_card(p: &Page, card: &Card) -> String {
+    let mut h = String::from("        <article class=\"card\">\n          <span class=\"tag\">");
+    h.push_str(card.tag);
+    h.push_str("</span>\n          <h3>");
+    h.push_str(card.title);
+    h.push_str("</h3>\n          <p>");
+    h.push_str(card.body);
+    h.push_str("</p>\n          <div class=\"code\">\n            <pre>");
+    h.push_str(&escape(card.code));
+    h.push_str("</pre>\n            <button class=\"copy\" type=\"button\" data-copy=\"");
+    h.push_str(&escape(card.code));
+    h.push_str("\" data-copied=\"");
+    h.push_str(&escape(p.hero.copied));
+    h.push_str("\">");
+    h.push_str(p.hero.copy);
+    h.push_str("</button>\n          </div>\n          <p class=\"note\">");
+    h.push_str(card.note);
+    h.push_str("</p>\n        </article>\n");
+    h
+}
+
+fn languages(p: &Page, num: &str) -> String {
+    let mut h = String::new();
+    open_section(&mut h, "languages");
+    section_head(
+        &mut h,
+        num,
+        p.labels.languages,
+        p.languages.title,
+        p.languages.intro,
+    );
+    h.push_str("      <div class=\"table-wrap\">\n        <table class=\"languages\">\n          <thead><tr>");
+    for head in [p.languages.from, p.languages.bridge, p.languages.skill] {
+        h.push_str(&format!("<th scope=\"col\">{head}</th>"));
+    }
+    h.push_str("</tr></thead>\n          <tbody>\n");
+    for row in p.languages.rows {
+        h.push_str(&format!(
+            "            <tr><td class=\"from\">{}</td><td>{}</td><td class=\"mono\">{}</td></tr>\n",
+            row.from, row.bridge, row.skill
+        ));
+    }
+    h.push_str("          </tbody>\n        </table>\n      </div>\n");
+    close_section(&mut h);
+    h
+}
+
+fn faq(p: &Page, num: &str) -> String {
+    let mut h = String::new();
+    open_section(&mut h, "faq");
+    section_head(&mut h, num, p.labels.faq, p.faq.title, p.faq.intro);
+    h.push_str("      <div class=\"faq\">\n");
+    for (question, answer) in p.faq.items {
+        h.push_str(&format!(
+            "        <details><summary>{question}</summary><div class=\"answer\"><p>{answer}</p></div></details>\n"
+        ));
+    }
+    h.push_str("      </div>\n");
+    close_section(&mut h);
+    h
+}
+
+fn closing(p: &Page) -> String {
+    format!(
+        "<section class=\"closing\">\n  <div class=\"wrap closing-inner\">\n    <h2>{}</h2>\n    <div class=\"install-line\">\n      <code>{}</code>\n      <button class=\"copy\" type=\"button\" data-copy=\"{}\" data-copied=\"{}\">{}</button>\n    </div>\n    <div class=\"cta-row\">\n      <a class=\"btn primary\" href=\"#install\">{}</a>\n      <a class=\"btn ghost\" href=\"{}\" rel=\"noopener\">{} <span aria-hidden=\"true\">↗</span></a>\n    </div>\n  </div>\n</section>\n",
+        p.hero.title_b,
+        escape(content::INSTALL_CMD),
+        escape(content::INSTALL_CMD),
+        escape(p.hero.copied),
+        p.hero.copy,
+        p.hero.cta_primary,
+        content::GITHUB,
+        p.hero.github
+    )
+}
+
+fn footer(p: &Page, prefix: &str) -> String {
+    let mut h = String::from(
+        "<footer class=\"site-footer\">\n  <div class=\"wrap footer-grid\">\n    <div class=\"footer-brand\">\n      <img src=\"",
+    );
+    h.push_str(prefix);
+    h.push_str("assets/icon.svg\" alt=\"\" width=\"40\" height=\"40\">\n      <p class=\"footer-tagline\">");
+    h.push_str(p.footer.tagline);
+    h.push_str("</p>\n      <p class=\"footer-built\">");
+    h.push_str(p.footer.built);
+    h.push_str("</p>\n    </div>\n    <nav class=\"footer-col\" aria-label=\"");
+    h.push_str(&escape(p.footer.project));
+    h.push_str("\">\n      <h2>");
+    h.push_str(p.footer.project);
+    h.push_str("</h2>\n");
+    for (href, label) in [
+        (content::GITHUB.to_string(), "GitHub".to_string()),
+        (
+            format!("{}/blob/main/README.md", content::GITHUB),
+            "README".to_string(),
+        ),
+        (content::CHANGELOG.to_string(), "CHANGELOG".to_string()),
+        (content::LLMS.to_string(), "llms.txt".to_string()),
+    ] {
+        h.push_str(&format!(
+            "      <a href=\"{href}\" rel=\"noopener\">{label}</a>\n"
+        ));
+    }
+    h.push_str("    </nav>\n    <nav class=\"footer-col\" aria-label=\"");
+    h.push_str(&escape(p.footer.resources));
+    h.push_str("\">\n      <h2>");
+    h.push_str(p.footer.resources);
+    h.push_str("</h2>\n");
+    for (href, label) in [
+        (content::CRATE_MAP.to_string(), "Crate map".to_string()),
+        (content::RELEASES.to_string(), "Releases".to_string()),
+        (content::SKILLS_SH.to_string(), "skills.sh".to_string()),
+        (
+            content::AGENT_SKILLS.to_string(),
+            "Agent Skills".to_string(),
+        ),
+        (content::LICENSE.to_string(), "MIT".to_string()),
+    ] {
+        h.push_str(&format!(
+            "      <a href=\"{href}\" rel=\"noopener\">{label}</a>\n"
+        ));
+    }
+    h.push_str("    </nav>\n  </div>\n  <div class=\"wrap footer-bottom\">\n    <p>");
+    h.push_str(p.footer.disclaimer);
+    h.push_str("</p>\n    <a class=\"to-top\" href=\"#top\">");
+    h.push_str(p.nav.top);
+    h.push_str(" <span aria-hidden=\"true\">↑</span></a>\n  </div>\n</footer>\n");
+    h
+}
+
+fn escape(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() + 16);
+    for c in s.chars() {
+        match c {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&#39;"),
+            _ => out.push(c),
+        }
+    }
+    out
+}
+
+fn json_escape(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for c in s.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '<' => out.push_str("\\u003c"),
+            '>' => out.push_str("\\u003e"),
+            '&' => out.push_str("\\u0026"),
+            '\n' => out.push_str("\\n"),
+            _ => out.push(c),
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::PathBuf;
+
+    fn scratch(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("riir-site-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        dir
+    }
+
+    fn assets() -> PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .expect("repo root")
+            .join("assets")
+    }
+
+    fn build_sample() -> (PathBuf, usize) {
+        let out = scratch("build");
+        let files = build(&out, &assets(), "https://example.test/riir/").expect("build");
+        (out, files)
+    }
+
+    #[test]
+    fn writes_every_page_and_asset() {
+        let (out, files) = build_sample();
+        assert_eq!(files, 11);
+        for page in content::PAGES {
+            let html = fs::read_to_string(out.join(page.dir).join("index.html")).expect("page");
+            assert!(html.contains(&format!("<html lang=\"{}\">", page.html_lang)));
+            assert!(html.contains(&format!(
+                "<link rel=\"canonical\" href=\"https://example.test/riir/{}\">",
+                page.dir
+            )));
+            assert!(html.contains("<h1>"), "{}: no headline", page.code);
+            assert!(
+                !html.contains("{{"),
+                "{}: unrendered placeholder",
+                page.code
+            );
+            assert!(html.contains(&format!("hreflang=\"{}\"", page.html_lang)));
+        }
+        for asset in ASSETS.iter().copied().chain(["style.css", "app.js"]) {
+            assert!(out.join("assets").join(asset).exists(), "{asset} missing");
+        }
+        assert!(out.join("sitemap.xml").exists());
+        assert!(out.join("robots.txt").exists());
+        assert!(out.join(".nojekyll").exists());
+        fs::remove_dir_all(&out).ok();
+    }
+
+    #[test]
+    fn languages_link_to_each_other() {
+        let (out, _) = build_sample();
+        let en = fs::read_to_string(out.join("index.html")).expect("en");
+        let es = fs::read_to_string(out.join("es/index.html")).expect("es");
+        let zh = fs::read_to_string(out.join("zh-CN/index.html")).expect("zh");
+        assert!(en.contains("href=\"es/index.html\""));
+        assert!(en.contains("href=\"zh-CN/index.html\""));
+        assert!(es.contains("href=\"../index.html\""));
+        assert!(zh.contains("href=\"../es/index.html\""));
+        assert!(es.contains("<link rel=\"stylesheet\" href=\"../assets/style.css\">"));
+        assert!(en.contains("<link rel=\"stylesheet\" href=\"assets/style.css\">"));
+        fs::remove_dir_all(&out).ok();
+    }
+
+    #[test]
+    fn shared_transcripts_land_on_every_page() {
+        let (out, _) = build_sample();
+        for page in content::PAGES {
+            let html = fs::read_to_string(out.join(page.dir).join("index.html")).expect("page");
+            assert!(html.contains("Crab score: 84/100"), "{}", page.code);
+            assert!(
+                html.contains("Blazingly fast and blazingly wrong"),
+                "{}",
+                page.code
+            );
+            assert_eq!(html.matches("class=\"tier ").count(), 6, "{}", page.code);
+            assert_eq!(html.matches("<tr><td class=\"defendant\">").count(), 13);
+        }
+        fs::remove_dir_all(&out).ok();
+    }
+
+    #[test]
+    fn terminal_text_is_escaped() {
+        let line = term_line("$ echo <script>alert(1)</script> & \"x\"");
+        assert!(line.contains("&lt;script&gt;"), "{line}");
+        assert!(!line.contains("<script>"), "{line}");
+        assert!(line.contains("class=\"p\">$</span>"));
+    }
+
+    #[test]
+    fn lines_are_classified_for_colour() {
+        assert_eq!(line_class("$ cargo riir scan ."), "cmd");
+        assert_eq!(line_class("  ✓ 42 match   ✗ 0 differ"), "mixed");
+        assert_eq!(line_class("  ✗ tests/parity/x.txt"), "bad");
+        assert_eq!(line_class("   + 98% of the code is C"), "ok");
+        assert_eq!(line_class("   − Large (22,606 lines)"), "bad");
+        assert_eq!(
+            line_class("  Crab score: 84/100 🦀🦀🦀 BLAZINGLY JUSTIFIED"),
+            "score"
+        );
+        assert_eq!(line_class("  Next: cargo riir plan"), "dim");
+        assert_eq!(line_class(""), "");
+    }
+
+    #[test]
+    fn copy_text_is_the_command_only() {
+        assert_eq!(command_of(&["$ ls", "🦀 out"]), "$ ls");
+        assert_eq!(
+            command_of(&["$ cargo riir diff --old 'x' \\", "    --new 'y'", "🦀 out"]),
+            "$ cargo riir diff --old 'x' \\\n    --new 'y'"
+        );
+    }
+
+    #[test]
+    fn escaping_covers_markup_and_json() {
+        assert_eq!(
+            escape("<a href=\"x\">&</a>"),
+            "&lt;a href=&quot;x&quot;&gt;&amp;&lt;/a&gt;"
+        );
+        assert_eq!(json_escape("a \"b\" <c>"), "a \\\"b\\\" \\u003cc\\u003e");
+    }
+}

@@ -1,0 +1,1378 @@
+//! Every string on the site, in English, Spanish and Simplified Chinese.
+//!
+//! Terminal transcripts are real `cargo riir` output and stay in English on all
+//! three pages: they are the product, not the marketing. Everything authored
+//! here is trusted HTML, so it is inserted as-is; only terminal text and
+//! `data-copy` values are escaped by the renderer.
+
+pub const GITHUB: &str = "https://github.com/luckberonne/rewrite-it-in-rust";
+pub const RELEASES: &str = "https://github.com/luckberonne/rewrite-it-in-rust/releases/latest";
+pub const CHANGELOG: &str =
+    "https://github.com/luckberonne/rewrite-it-in-rust/blob/main/CHANGELOG.md";
+pub const CRATE_MAP: &str = "https://github.com/luckberonne/rewrite-it-in-rust/blob/main/skills/rust-crate-equivalents/references/crate-map.md";
+pub const LLMS: &str = "https://github.com/luckberonne/rewrite-it-in-rust/blob/main/llms.txt";
+pub const LICENSE: &str = "https://github.com/luckberonne/rewrite-it-in-rust/blob/main/LICENSE";
+pub const TRIBUNAL_REPO: &str = "https://github.com/ansuz/RIIR";
+pub const SKILLS_SH: &str = "https://skills.sh";
+pub const AGENT_SKILLS: &str = "https://agentskills.io";
+pub const INSTALL_CMD: &str = "npx skills add luckberonne/rewrite-it-in-rust";
+pub const PLUGIN_CMD: &str =
+    "/plugin marketplace add luckberonne/rewrite-it-in-rust\n/plugin install riir@riir";
+pub const CLI_CMD: &str =
+    "cargo install --locked --git https://github.com/luckberonne/rewrite-it-in-rust cargo-riir";
+
+pub struct Page {
+    pub code: &'static str,
+    pub html_lang: &'static str,
+    pub dir: &'static str,
+    pub name: &'static str,
+    pub short: &'static str,
+    pub title: &'static str,
+    pub description: &'static str,
+    pub nav: Nav,
+    pub hero: Hero,
+    pub stats: &'static [Stat],
+    pub meme: Meme,
+    pub tour: Tour,
+    pub verdicts: Verdicts,
+    pub tribunal: Tribunal,
+    pub method: Method,
+    pub install: Install,
+    pub languages: Languages,
+    pub faq: Faq,
+    pub footer: Footer,
+    pub labels: Labels,
+}
+
+pub struct Nav {
+    pub method: &'static str,
+    pub tour: &'static str,
+    pub tribunal: &'static str,
+    pub install: &'static str,
+    pub github: &'static str,
+    pub menu: &'static str,
+    pub skip: &'static str,
+    pub language: &'static str,
+    pub top: &'static str,
+}
+
+pub struct Hero {
+    pub kicker: &'static str,
+    pub title_a: &'static str,
+    pub title_b: &'static str,
+    pub lede: &'static str,
+    pub body: &'static str,
+    pub cta_primary: &'static str,
+    pub cta_secondary: &'static str,
+    pub github: &'static str,
+    pub copy: &'static str,
+    pub copied: &'static str,
+    pub card_alt: &'static str,
+    pub card_caption: &'static str,
+}
+
+pub struct Stat {
+    pub value: &'static str,
+    pub label: &'static str,
+}
+
+pub struct Meme {
+    pub title: &'static str,
+    pub intro: &'static str,
+    pub col_meme: &'static str,
+    pub col_real: &'static str,
+    pub rows: &'static [(&'static str, &'static str)],
+}
+
+pub struct Tour {
+    pub title: &'static str,
+    pub intro: &'static str,
+    pub tabs: &'static [Tab],
+    pub footnote: &'static str,
+}
+
+pub struct Tab {
+    pub id: &'static str,
+    pub label: &'static str,
+    pub caption: &'static str,
+    pub lines: &'static [&'static str],
+}
+
+pub struct Verdicts {
+    pub title: &'static str,
+    pub intro: &'static str,
+    pub tiers: &'static [Tier],
+    pub note: &'static str,
+}
+
+pub struct Tier {
+    pub range: &'static str,
+    pub name: &'static str,
+    pub desc: &'static str,
+    pub tone: &'static str,
+}
+
+pub struct Tribunal {
+    pub title: &'static str,
+    pub intro: &'static str,
+    pub defendant: &'static str,
+    pub charge: &'static str,
+    pub code: &'static str,
+    pub verdict: &'static str,
+    pub findings_title: &'static str,
+    pub findings: &'static [&'static str],
+    pub outro: &'static str,
+}
+
+pub struct Method {
+    pub title: &'static str,
+    pub intro: &'static str,
+    pub flow: &'static [&'static str],
+    pub flow_title: &'static str,
+    pub rules_title: &'static str,
+    pub rules: &'static [(&'static str, &'static str)],
+}
+
+pub struct Install {
+    pub title: &'static str,
+    pub intro: &'static str,
+    pub cards: &'static [Card],
+}
+
+pub struct Card {
+    pub tag: &'static str,
+    pub title: &'static str,
+    pub body: &'static str,
+    pub code: &'static str,
+    pub note: &'static str,
+}
+
+pub struct Languages {
+    pub title: &'static str,
+    pub intro: &'static str,
+    pub from: &'static str,
+    pub bridge: &'static str,
+    pub skill: &'static str,
+    pub rows: &'static [LangRow],
+}
+
+pub struct LangRow {
+    pub from: &'static str,
+    pub bridge: &'static str,
+    pub skill: &'static str,
+}
+
+pub struct Faq {
+    pub title: &'static str,
+    pub intro: &'static str,
+    pub items: &'static [(&'static str, &'static str)],
+}
+
+pub struct Footer {
+    pub tagline: &'static str,
+    pub built: &'static str,
+    pub project: &'static str,
+    pub resources: &'static str,
+    pub disclaimer: &'static str,
+}
+
+pub struct Labels {
+    pub pitch: &'static str,
+    pub tour: &'static str,
+    pub verdicts: &'static str,
+    pub tribunal: &'static str,
+    pub method: &'static str,
+    pub install: &'static str,
+    pub languages: &'static str,
+    pub faq: &'static str,
+}
+
+pub struct Row {
+    pub name: &'static str,
+    pub issue: &'static str,
+    pub code: &'static str,
+    pub verdict: &'static str,
+    pub score: &'static str,
+    pub tone: &'static str,
+}
+
+/// Content shared by all three languages: CLI output and product names.
+pub mod shared {
+    use super::{LangRow, Row};
+
+    pub const SCAN: &[&str] = &[
+        "$ cargo riir scan ./jq",
+        "🦀 cargo riir scan — ./jq",
+        "",
+        "  Language         Files       Code      Tests",
+        "  C                   49     22,183        719",
+        "  C++                  2          0        319",
+        "  Python               5        315          0",
+        "  Shell                2         74          2",
+        "  JavaScript           1         34          0",
+        "",
+        "  Build:  Autotools, Pipenv",
+        "  Deps:   0 runtime, 0 with known Rust equivalents (0%) · 6 dev-only, 6 seen in imports",
+        "  Route:  C → bindgen, cbindgen, cc, corrosion (CMake), c2rust (first draft only)",
+        "",
+        "  Crab score: 84/100 🦀🦀🦀 BLAZINGLY JUSTIFIED",
+        "  Strong case for Rust. Go incremental anyway: seam first, leaf modules, parity at every step.",
+        "   + 98% of the code is C/C++/Objective-C: memory-safety bugs are the textbook reason to rewrite it in Rust",
+        "   + Some tests (4%): grow them into characterization tests before porting",
+        "   − Large (22,606 lines): incremental only, no big-bang rewrite",
+        "",
+        "  First targets (leaf-first):",
+        "    1. src/iso8601 wave 0 · 239 lines · used by 1",
+        "    2. src/inject_errors wave 0 · 97 lines · used by 0",
+        "    3. scripts/gen_utf8_tables wave 0 · 20 lines · used by 0",
+        "    …",
+        "",
+        "  ! 2 dependency cycle(s) to break first, e.g. src/jq ↔ src/jv ↔ src/jv_alloc ↔ src/jv_dtoa ↔ src/jv_dtoa_tsd ↔ src/util",
+        "",
+        "  Next: cargo riir plan -o RIIR_PLAN.md  · the /riir:plan command does this inside Claude Code",
+    ];
+
+    pub const DIFF_OK: &[&str] = &[
+        "$ cargo riir diff --old 'python3 legacy/wordfreq.py {}' \\",
+        "    --new './target/release/wordfreq {}' --inputs tests/parity/",
+        "🦀 cargo riir diff — 42 inputs",
+        "",
+        "  ✓ 42 match   ✗ 0 differ",
+        "",
+        "  ⏱  old 0.67s · new 0.12s → 🚀 5.5x faster",
+        "  (median of 3 run(s), wall time incl. process start-up; use hyperfine/criterion for real benchmarks)",
+        "",
+        "  Parity holds on every input. Ship the PR, keep the corpus. 🦀",
+    ];
+
+    pub const DIFF_BAD: &[&str] = &[
+        "$ cargo riir diff --old 'python3 legacy/wordfreq.py {}' \\",
+        "    --new './target/release/wordfreq-naive {}' --inputs tests/parity/",
+        "🦀 cargo riir diff — 42 inputs",
+        "",
+        "  ✓ 9 match   ✗ 33 differ",
+        "",
+        "  ✗ tests/parity/gen-01-es.txt",
+        "     stdout differs at line 1",
+        "       old:     143 corazón",
+        "       new:     529 n",
+        "  …",
+        "  ⏱  old 0.67s · new 0.10s → 🚀 6.5x faster",
+        "  (median of 3 run(s), wall time incl. process start-up; use hyperfine/criterion for real benchmarks)",
+        "",
+        "  Blazingly fast and blazingly wrong. Fix the diffs before you post the benchmark.",
+    ];
+
+    pub const AUDIT: &[&str] = &[
+        "$ cargo riir audit --fail-under 90",
+        "🦀 cargo riir audit — 14 files, 6,510 lines",
+        "",
+        "  Crab purity: 94/100 🦀 CERTIFIED CRAB",
+        "",
+        "  unsafe                     0",
+        "    … outside FFI files      0",
+        "  static mut                 0",
+        "  transmute                  0",
+        "  raw pointers               0",
+        "  libc::                     0",
+        "  unwrap/expect              2",
+        "  .clone()                   3",
+        "  `as` casts                11",
+        "  panic!/todo!               0",
+        "  Rc<RefCell<…>>             0",
+        "",
+        "  Hotspots:",
+        "   src/graph.rs           unsafe 0 · unwrap 0 · clone 1 · raw ptr 0",
+        "   src/cli.rs             unsafe 0 · unwrap 0 · clone 1 · raw ptr 0",
+        "",
+        "  • Lots of `.clone()`: borrow (`&T`, `&str`, `Cow`) or restructure ownership.",
+        "  • Next: `cargo clippy --all-targets -- -W clippy::pedantic`, `cargo +nightly miri test` for FFI code, `cargo fuzz` for parsers.",
+    ];
+
+    pub const CRATES: &[&str] = &[
+        "$ cargo riir crates requests express github.com/spf13/cobra libcurl",
+        "✓ requests (Python (PyPI))",
+        "  → reqwest, ureq",
+        "✓ express (JavaScript / TypeScript (npm))",
+        "  → axum, actix-web",
+        "✓ github.com/spf13/cobra (Go)",
+        "  → clap",
+        "✓ libcurl (C / C++ libraries)",
+        "  → reqwest, ureq, curl",
+        "",
+        "More than 1,200 library names mapped. The whole table lives in the repo.",
+    ];
+
+    pub const TRIBUNAL: &[Row] = &[
+        Row {
+            name: "GNU coreutils",
+            issue: "156",
+            code: "82k lines · C 100%",
+            verdict: "🦀🦀🦀 BLAZINGLY JUSTIFIED",
+            score: "90",
+            tone: "great",
+        },
+        Row {
+            name: "atop",
+            issue: "155",
+            code: "42k · C 100%, no test suite found",
+            verdict: "🦀🦀 STRIKE FORCE APPROVED",
+            score: "65",
+            tone: "good",
+        },
+        Row {
+            name: "Git",
+            issue: "174",
+            code: "337k · C 91%",
+            verdict: "🦀🦀 STRIKE FORCE APPROVED",
+            score: "62",
+            tone: "good",
+        },
+        Row {
+            name: "CPython",
+            issue: "178",
+            code: "1.1M · C 70%, Python 29%",
+            verdict: "🦀🦀 STRIKE FORCE APPROVED",
+            score: "61",
+            tone: "good",
+        },
+        Row {
+            name: "Neovim",
+            issue: "173",
+            code: "368k · C 76%, Lua 23%",
+            verdict: "🦀 HOT PATHS ONLY",
+            score: "58",
+            tone: "meh",
+        },
+        Row {
+            name: "pytest",
+            issue: "176",
+            code: "32k · Python 100%",
+            verdict: "🦀 HOT PATHS ONLY",
+            score: "50",
+            tone: "meh",
+        },
+        Row {
+            name: "Homebrew",
+            issue: "157",
+            code: "135k · Ruby 96%",
+            verdict: "🦀 HOT PATHS ONLY",
+            score: "40",
+            tone: "meh",
+        },
+        Row {
+            name: "Kubernetes",
+            issue: "168",
+            code: "1.14M · Go 98%",
+            verdict: "🛑 PLEASE DON'T (yet)",
+            score: "30",
+            tone: "no",
+        },
+        Row {
+            name: "mold",
+            issue: "192",
+            code: "67k · mostly Rust",
+            verdict: "✅ ALREADY RUST",
+            score: "—",
+            tone: "rust",
+        },
+        Row {
+            name: "pnpm",
+            issue: "191",
+            code: "846k · mostly Rust",
+            verdict: "✅ ALREADY RUST",
+            score: "—",
+            tone: "rust",
+        },
+        Row {
+            name: "Codex CLI",
+            issue: "166",
+            code: "1.27M · mostly Rust",
+            verdict: "✅ ALREADY RUST",
+            score: "—",
+            tone: "rust",
+        },
+        Row {
+            name: "librsvg",
+            issue: "146",
+            code: "40k · mostly Rust",
+            verdict: "✅ ALREADY RUST",
+            score: "—",
+            tone: "rust",
+        },
+        Row {
+            name: "ansuz/RIIR itself",
+            issue: "165",
+            code: "a README and a PNG",
+            verdict: "🤷 NOTHING TO OXIDIZE",
+            score: "—",
+            tone: "none",
+        },
+    ];
+
+    pub const LANG_ROWS: &[LangRow] = &[
+        LangRow {
+            from: "C",
+            bridge: "Rust `staticlib` behind the C header, cbindgen/bindgen, corrosion, c2rust as a first draft",
+            skill: "c-to-rust",
+        },
+        LangRow {
+            from: "C++",
+            bridge: "cxx / autocxx, corrosion, cxx-qt for Qt",
+            skill: "cpp-to-rust",
+        },
+        LangRow {
+            from: "Python",
+            bridge: "PyO3 + maturin native extension",
+            skill: "python-to-rust",
+        },
+        LangRow {
+            from: "JavaScript / TypeScript",
+            bridge: "napi-rs addon, wasm-bindgen",
+            skill: "js-ts-to-rust",
+        },
+        LangRow {
+            from: "Go",
+            bridge: "gRPC/HTTP strangler fig (tonic, axum), cgo",
+            skill: "go-to-rust",
+        },
+        LangRow {
+            from: "Java / Kotlin",
+            bridge: "UniFFI, Panama FFM + jextract, JNI",
+            skill: "java-kotlin-to-rust",
+        },
+        LangRow {
+            from: "C#, Ruby, PHP, Elixir, Swift, Dart, Lua, R, Fortran, Zig, shell, COBOL…",
+            bridge: "csbindgen, magnus, ext-php-rs, rustler, UniFFI, flutter_rust_bridge, mlua, extendr, C ABI, process boundary",
+            skill: "other-languages-to-rust",
+        },
+    ];
+}
+
+use shared::{AUDIT, CRATES, DIFF_BAD, DIFF_OK, LANG_ROWS, SCAN, TRIBUNAL};
+
+pub static EN: Page = Page {
+    code: "en",
+    html_lang: "en",
+    dir: "",
+    name: "English",
+    short: "EN",
+    title: "rewrite-it-in-rust — have you considered rewriting it in Rust?",
+    description: "Agent Skills, a Claude Code plugin and a `cargo riir` CLI to migrate any codebase to Rust one module at a time, with proof that nothing broke — and an honest answer when you shouldn't.",
+    nav: Nav {
+        method: "Method",
+        tour: "Tour",
+        tribunal: "Tribunal",
+        install: "Install",
+        github: "GitHub",
+        menu: "Menu",
+        skip: "Skip to content",
+        language: "Language",
+        top: "Back to top",
+    },
+    hero: Hero {
+        kicker: r##"Agent Skills · Claude Code plugin · <code>cargo riir</code>"##,
+        title_a: "Have you considered",
+        title_b: "rewriting it in Rust?",
+        lede: "Now your coding agent can say it too. Except this one brings a plan, a parity test suite and an exit strategy.",
+        body: "A field kit for moving any codebase to Rust — C, C++, Python, JavaScript/TypeScript, Go, Java/Kotlin, C#, Ruby, PHP, Elixir, shell, even COBOL — one module at a time, with proof that nothing broke. It also tells you when not to.",
+        cta_primary: "Install in 60 seconds",
+        cta_secondary: "See it scan jq",
+        github: "Star on GitHub",
+        copy: "Copy",
+        copied: "Copied",
+        card_alt: "Crab score card for jq: 84 out of 100, blazingly justified",
+        card_caption: r##"<code>cargo riir scan ./jq --card crab.svg</code> — drawn on your machine, no image service."##,
+    },
+    stats: &[
+        Stat {
+            value: "13",
+            label: "agent skills",
+        },
+        Stat {
+            value: "9",
+            label: "slash commands",
+        },
+        Stat {
+            value: "1,200+",
+            label: "library → crate mappings",
+        },
+        Stat {
+            value: "0",
+            label: "unsafe, audited by itself",
+        },
+    ],
+    meme: Meme {
+        title: "The meme vs. the method",
+        intro: "It is a meme on the outside and a migration playbook on the inside.",
+        col_meme: "The meme",
+        col_real: "What this repo actually does",
+        rows: &[
+            (
+                "“Rewrite it in Rust” 🦀",
+                "Rewrite <em>the right parts</em>, leaf-first, behind the existing interface.",
+            ),
+            (
+                "“Just rewrite everything this weekend”",
+                "Waves. Each one ships, each one can be rolled back.",
+            ),
+            (
+                "“Blazingly fast” 🚀",
+                "<code>cargo riir diff</code> runs old and new on the same inputs: identical output first, speed second.",
+            ),
+            (
+                "“Fearless concurrency”",
+                "<em>Fearful</em> parity testing: golden files, property tests, differential fuzzing.",
+            ),
+            (
+                "“Memory safe by default”",
+                "<code>cargo riir audit</code> counts the <code>unsafe</code> you smuggled in.",
+            ),
+            (
+                "“Rust is always the answer”",
+                "<code>/riir:should-i</code> says <strong>no</strong> when the answer is no.",
+            ),
+            (
+                "“Convince your boss”",
+                "<code>/riir:convince-my-boss</code> writes a sober business case — with sources, no memes.",
+            ),
+        ],
+    },
+    tour: Tour {
+        title: "60-second tour",
+        intro: "Point it at a codebase. This one is jq: 22k lines of C, 719 tests, a dependency cycle or two.",
+        tabs: &[
+            Tab {
+                id: "scan",
+                label: "scan",
+                caption: "Languages, dependencies, a verdict and the first leaf modules worth porting. The CLI writes the plan; the skill executes it.",
+                lines: SCAN,
+            },
+            Tab {
+                id: "diff",
+                label: "diff ✓",
+                caption: "Differential testing: the Python original and the Rust port on the same 42 inputs, output first, speed second.",
+                lines: DIFF_OK,
+            },
+            Tab {
+                id: "caught",
+                label: "diff ✗",
+                caption: "The naive port assumed ASCII. It passed the author's manual test in English and failed on the first accented word. That is the whole point.",
+                lines: DIFF_BAD,
+            },
+            Tab {
+                id: "audit",
+                label: "audit",
+                caption: "Crab purity score, unsafe hotspots and a CI gate. Yes, we ran it on ourselves: 94/100, zero unsafe.",
+                lines: AUDIT,
+            },
+            Tab {
+                id: "crates",
+                label: "crates",
+                caption: "More than 1,200 library names from pip, npm, Go, Maven, NuGet, gems, Composer and C/C++ mapped to crates.",
+                lines: CRATES,
+            },
+        ],
+        footnote: "Every verdict is a heuristic over languages, tests, size, dependencies and the import graph: a conversation starter, not legal advice.",
+    },
+    verdicts: Verdicts {
+        title: "It says no",
+        intro: "Verdicts range from BLAZINGLY JUSTIFIED to PLEASE DON'T. A tidy, well-tested Go service does not get a green light just because it is not Rust.",
+        tiers: &[
+            Tier {
+                range: "80–100",
+                name: "🦀🦀🦀 BLAZINGLY JUSTIFIED",
+                desc: "Memory-unsafe code, thin test suite, real risk. Strong case — go incremental anyway.",
+                tone: "great",
+            },
+            Tier {
+                range: "60–79",
+                name: "🦀🦀 STRIKE FORCE APPROVED",
+                desc: "Worth it with a plan: fix the cons, then port leaf-first behind a stable boundary.",
+                tone: "good",
+            },
+            Tier {
+                range: "40–59",
+                name: "🦀 HOT PATHS ONLY",
+                desc: "Do not rewrite everything. Profile, then move the hot or risky parts behind a binding.",
+                tone: "meh",
+            },
+            Tier {
+                range: "0–39",
+                name: "🛑 PLEASE DON'T (yet)",
+                desc: "A rewrite would cost more than it fixes. Write tests, or leave it alone.",
+                tone: "no",
+            },
+            Tier {
+                range: "—",
+                name: "✅ ALREADY RUST",
+                desc: "Nothing to port. Enjoy your compile times.",
+                tone: "rust",
+            },
+            Tier {
+                range: "—",
+                name: "🤷 NOTHING TO OXIDIZE",
+                desc: "No code worth scanning. A README is not a codebase.",
+                tone: "none",
+            },
+        ],
+        note: "The score is explainable: every point comes with a reason, pros and cons, and the first targets to touch.",
+    },
+    tribunal: Tribunal {
+        title: "The RIIR Tribunal",
+        intro: r##"Since 2016, <a href="https://github.com/ansuz/RIIR">ansuz/RIIR</a> has collected reports from victims of the “RIIR agenda”: about 190 issues, most titled <em>Rewrite X in Rust</em>. We took the defendants to court: a shallow clone of each default branch, one <code>cargo riir scan</code>, no appeals."##,
+        defendant: "Defendant",
+        charge: "Charges filed",
+        code: "Code",
+        verdict: "Verdict",
+        findings_title: "Findings of the court",
+        findings: &[
+            "Being written in C is not a crime, but it is a motive. coreutils has the strongest case, and uutils is already rewriting it.",
+            "Git did not wait for the verdict: there is Rust in its tree, and gitoxide reimplements it separately.",
+            "A 42k-line C program with no test suite should start by writing tests, not Rust.",
+            "A well-tested Go monolith with 139 declared dependencies is not improved by a rewrite. Case dismissed.",
+            "Four defendants had already confessed. ansuz/RIIR itself could not be tried: there is nothing to oxidize.",
+        ],
+        outro: r##"Scanned on 2026-12-16. Reproduce any verdict: <code>git clone --depth 1 https://github.com/git/git &amp;&amp; cargo riir scan git</code>. Know another defendant? Send a PR."##,
+    },
+    method: Method {
+        title: "The method",
+        intro: "Six rules the skills enforce, and the loop every port follows.",
+        flow: &[
+            "Should I?",
+            "Scan &amp; plan waves",
+            "Pin behaviour",
+            "Seam / boundary",
+            "Port one leaf unit",
+            "Parity?",
+            "Ship behind a switch",
+            "Clean up &amp; audit",
+        ],
+        flow_title: "One unit at a time",
+        rules_title: "Ground rules",
+        rules: &[
+            (
+                "Never a big-bang rewrite",
+                "The old system keeps running until each piece is proven.",
+            ),
+            (
+                "Leaf-first",
+                "Port modules nothing else depends on, so every step is small and reversible.",
+            ),
+            (
+                "Behaviour first, idioms later",
+                "Port bugs too; mark them <code>// PARITY:</code> and fix them in a separate change.",
+            ),
+            (
+                "Evidence, not vibes",
+                "Every PR carries parity numbers. “It compiles” is not a test.",
+            ),
+            (
+                "Narrow boundaries",
+                "One owner per allocation, no panics across FFI, generated headers.",
+            ),
+            (
+                "Know when to stop",
+                "“Hot paths only” and “don't” are valid outcomes.",
+            ),
+        ],
+    },
+    install: Install {
+        title: "Install",
+        intro: "Pick your agent. The skills work without the CLI — they are just faster with it.",
+        cards: &[
+            Card {
+                tag: "Claude Code",
+                title: "Plugin: skills, commands and agents",
+                body: "13 skills, 9 <code>/riir:*</code> commands and 3 subagents. Start with <code>/riir:scan</code>.",
+                code: PLUGIN_CMD,
+                note: "Inside a Claude Code session.",
+            },
+            Card {
+                tag: "Any agent",
+                title: "skills.sh",
+                body: "Claude Code, Codex, Cursor, Gemini CLI, Copilot, OpenCode, Windsurf and anything that reads <code>SKILL.md</code>. Skills only.",
+                code: INSTALL_CMD,
+                note: "Installs the 13 skills where your agent looks for them.",
+            },
+            Card {
+                tag: "CLI",
+                title: "cargo riir",
+                body: "Scans, plans, maps crates, diffs behaviour and grades <code>unsafe</code>. No network, no telemetry.",
+                code: CLI_CMD,
+                note: r##"Or grab a prebuilt binary for Linux, macOS or Windows from <a href="https://github.com/luckberonne/rewrite-it-in-rust/releases/latest">Releases</a>."##,
+            },
+        ],
+    },
+    languages: Languages {
+        title: "Languages",
+        intro: "If it can call C or talk over stdin/HTTP, there is a route.",
+        from: "From",
+        bridge: "Usual bridge",
+        skill: "Skill",
+        rows: LANG_ROWS,
+    },
+    faq: Faq {
+        title: "FAQ",
+        intro: "The honest answers.",
+        items: &[
+            (
+                "Is this a joke?",
+                "The README is. The skills are not: they cover incremental replacement, FFI ownership rules, differential testing and c2rust cleanup — and they tell you when not to migrate.",
+            ),
+            (
+                "Will it rewrite my whole project automatically?",
+                "No, and you should not want that. It helps you and your agent decide, plan, port one unit at a time and prove each step.",
+            ),
+            (
+                "Does <code>cargo riir</code> send my code anywhere?",
+                "No. No network access, no telemetry. It reads files locally and prints text. This site is generated offline by a Rust binary in <code>site/</code>.",
+            ),
+            (
+                "Is <code>cargo riir</code> written in Rust?",
+                "Obviously. <code>#![forbid(unsafe_code)]</code>, and it audits itself.",
+            ),
+            (
+                "My language is not listed.",
+                "If it can call C or talk over stdin/HTTP, there is a route — see <code>other-languages-to-rust</code>, and open an issue or PR.",
+            ),
+            (
+                "Is this affiliated with the Rust project?",
+                "No. This is an independent community project. “Rust” is a trademark of the Rust Foundation. The crab is our own drawing.",
+            ),
+        ],
+    },
+    footer: Footer {
+        tagline: "Have you considered rewriting it in Rust?",
+        built: r##"This site is generated by a dependency-free Rust binary (<code>site/</code>) and deployed to GitHub Pages by Actions. The whole repo is Rust: skills, plugin, CLI and site."##,
+        project: "Project",
+        resources: "Resources",
+        disclaimer: "Not affiliated with the Rust project or the Rust Foundation. “Rust” is a trademark of the Rust Foundation. The crab is our own drawing.",
+    },
+    labels: Labels {
+        pitch: "the pitch",
+        tour: "60 seconds",
+        verdicts: "verdicts",
+        tribunal: "the tribunal",
+        method: "the method",
+        install: "install",
+        languages: "languages",
+        faq: "questions",
+    },
+};
+
+pub static ES: Page = Page {
+    code: "es",
+    html_lang: "es",
+    dir: "es/",
+    name: "Español",
+    short: "ES",
+    title: "rewrite-it-in-rust — ¿has considerado reescribirlo en Rust?",
+    description: "Agent Skills, un plugin de Claude Code y un CLI `cargo riir` para migrar cualquier código a Rust módulo a módulo, con pruebas de que nada se rompió — y una respuesta honesta cuando no conviene.",
+    nav: Nav {
+        method: "Método",
+        tour: "Tour",
+        tribunal: "Tribunal",
+        install: "Instalar",
+        github: "GitHub",
+        menu: "Menú",
+        skip: "Saltar al contenido",
+        language: "Idioma",
+        top: "Volver arriba",
+    },
+    hero: Hero {
+        kicker: r##"Agent Skills · plugin de Claude Code · <code>cargo riir</code>"##,
+        title_a: "¿Has considerado",
+        title_b: "reescribirlo en Rust?",
+        lede: "Ahora tu agente de código puede decirlo también. Solo que este trae un plan, una suite de paridad y una estrategia de salida.",
+        body: "Un kit de campo para mover cualquier código a Rust — C, C++, Python, JavaScript/TypeScript, Go, Java/Kotlin, C#, Ruby, PHP, Elixir, shell, incluso COBOL — módulo a módulo, con pruebas de que nada se rompió. Y te dice cuándo no hacerlo.",
+        cta_primary: "Instalar en 60 segundos",
+        cta_secondary: "Verlo escanear jq",
+        github: "Estrella en GitHub",
+        copy: "Copiar",
+        copied: "Copiado",
+        card_alt: "Tarjeta de puntaje para jq: 84 sobre 100, blazingly justified",
+        card_caption: r##"<code>cargo riir scan ./jq --card crab.svg</code> — se dibuja en tu máquina, sin servicios de imágenes."##,
+    },
+    stats: &[
+        Stat {
+            value: "13",
+            label: "agent skills",
+        },
+        Stat {
+            value: "9",
+            label: "comandos slash",
+        },
+        Stat {
+            value: "1.200+",
+            label: "mapeos librería → crate",
+        },
+        Stat {
+            value: "0",
+            label: "unsafe, auditado por sí mismo",
+        },
+    ],
+    meme: Meme {
+        title: "El meme vs. el método",
+        intro: "Por fuera es un meme; por dentro, un manual de migración.",
+        col_meme: "El meme",
+        col_real: "Lo que este repo hace de verdad",
+        rows: &[
+            (
+                "“Reescríbelo en Rust” 🦀",
+                "Reescribe <em>las partes correctas</em>, hoja primero, detrás de la interfaz existente.",
+            ),
+            (
+                "“Reescribamos todo este fin de semana”",
+                "Olas. Cada una se publica y se puede revertir.",
+            ),
+            (
+                "“Blazingly fast” 🚀",
+                "<code>cargo riir diff</code> corre lo viejo y lo nuevo con las mismas entradas: primero salida idéntica, después velocidad.",
+            ),
+            (
+                "“Concurrencia sin miedo”",
+                "Pruebas de paridad <em>con miedo</em>: golden files, property tests, fuzzing diferencial.",
+            ),
+            (
+                "“Seguro por defecto”",
+                "<code>cargo riir audit</code> cuenta el <code>unsafe</code> que colaste.",
+            ),
+            (
+                "“Rust es siempre la respuesta”",
+                "<code>/riir:should-i</code> dice <strong>no</strong> cuando la respuesta es no.",
+            ),
+            (
+                "“Convence a tu jefe”",
+                "<code>/riir:convince-my-boss</code> escribe un caso de negocio sobrio — con fuentes, sin memes.",
+            ),
+        ],
+    },
+    tour: Tour {
+        title: "Tour de 60 segundos",
+        intro: "Apunta la herramienta a un codebase. Este es jq: 22k líneas de C, 719 tests, un ciclo de dependencias o dos.",
+        tabs: &[
+            Tab {
+                id: "scan",
+                label: "scan",
+                caption: "Lenguajes, dependencias, un veredicto y los primeros módulos hoja que vale la pena portar. El CLI escribe el plan; la skill lo ejecuta.",
+                lines: SCAN,
+            },
+            Tab {
+                id: "diff",
+                label: "diff ✓",
+                caption: "Pruebas diferenciales: el Python original y el port en Rust con las mismas 42 entradas, primero la salida, después la velocidad.",
+                lines: DIFF_OK,
+            },
+            Tab {
+                id: "caught",
+                label: "diff ✗",
+                caption: "El port ingenuo asumió ASCII. Pasó la prueba manual del autor en inglés y falló en la primera palabra con acento. De eso se trata.",
+                lines: DIFF_BAD,
+            },
+            Tab {
+                id: "audit",
+                label: "audit",
+                caption: "Puntaje de pureza, hotspots de unsafe y un gate para CI. Sí, lo corrimos sobre nosotros: 94/100, cero unsafe.",
+                lines: AUDIT,
+            },
+            Tab {
+                id: "crates",
+                label: "crates",
+                caption: "Más de 1.200 librerías de pip, npm, Go, Maven, NuGet, gems, Composer y C/C++ mapeadas a crates.",
+                lines: CRATES,
+            },
+        ],
+        footnote: "Cada veredicto es una heurística sobre lenguajes, tests, tamaño, dependencias y el grafo de imports: para abrir la conversación, no es asesoría legal.",
+    },
+    verdicts: Verdicts {
+        title: "También dice que no",
+        intro: "Los veredictos van de BLAZINGLY JUSTIFIED a PLEASE DON'T. Un servicio Go ordenado y bien testeado no recibe luz verde solo por no ser Rust.",
+        tiers: &[
+            Tier {
+                range: "80–100",
+                name: "🦀🦀🦀 BLAZINGLY JUSTIFIED",
+                desc: "Código con memoria insegura, pocos tests, riesgo real. Hay caso — igual hacelo incremental.",
+                tone: "great",
+            },
+            Tier {
+                range: "60–79",
+                name: "🦀🦀 STRIKE FORCE APPROVED",
+                desc: "Vale la pena con un plan: resolvé los contras y portá hoja primero detrás de un límite estable.",
+                tone: "good",
+            },
+            Tier {
+                range: "40–59",
+                name: "🦀 HOT PATHS ONLY",
+                desc: "No reescribas todo. Perfilá y mové a Rust solo las partes calientes o riesgosas, detrás de un binding.",
+                tone: "meh",
+            },
+            Tier {
+                range: "0–39",
+                name: "🛑 PLEASE DON'T (yet)",
+                desc: "La reescritura costaría más de lo que arregla. Escribí tests, o dejalo así.",
+                tone: "no",
+            },
+            Tier {
+                range: "—",
+                name: "✅ ALREADY RUST",
+                desc: "No hay nada que portar. Disfrutá los tiempos de compilación.",
+                tone: "rust",
+            },
+            Tier {
+                range: "—",
+                name: "🤷 NOTHING TO OXIDIZE",
+                desc: "No hay código que valga la pena escanear. Un README no es un codebase.",
+                tone: "none",
+            },
+        ],
+        note: "El puntaje se explica: cada punto viene con un motivo, pros y contras, y los primeros objetivos a tocar.",
+    },
+    tribunal: Tribunal {
+        title: "El Tribunal RIIR",
+        intro: r##"Desde 2016, <a href="https://github.com/ansuz/RIIR">ansuz/RIIR</a> junta denuncias de víctimas de la “agenda RIIR”: unos 190 issues, casi todos titulados <em>Rewrite X in Rust</em>. Llevamos a los acusados a juicio: clon superficial de cada rama por defecto, un <code>cargo riir scan</code>, sin apelaciones."##,
+        defendant: "Acusado",
+        charge: "Denuncias",
+        code: "Código",
+        verdict: "Veredicto",
+        findings_title: "Lo que dictaminó el tribunal",
+        findings: &[
+            "Estar escrito en C no es un delito, pero es un motivo. coreutils tiene el caso más fuerte, y uutils ya lo está reescribiendo.",
+            "Git no esperó el veredicto: hay Rust en su árbol, y gitoxide lo reimplementa por separado.",
+            "Un programa C de 42k líneas sin suite de tests debería empezar escribiendo tests, no Rust.",
+            "Un monolito Go bien testeado con 139 dependencias declaradas no mejora con una reescritura. Causa desestimada.",
+            "Cuatro acusados ya se habían confesado. ansuz/RIIR no pudo ser juzgado: no hay nada que oxidar.",
+        ],
+        outro: r##"Escaneado el 2026-12-16. Reproducí cualquier veredicto: <code>git clone --depth 1 https://github.com/git/git &amp;&amp; cargo riir scan git</code>. ¿Conocés otro acusado? Mandá un PR."##,
+    },
+    method: Method {
+        title: "El método",
+        intro: "Seis reglas que aplican las skills, y el ciclo que sigue cada port.",
+        flow: &[
+            "¿Debería?",
+            "Escanear y planificar olas",
+            "Fijar comportamiento",
+            "Costura / límite",
+            "Portar una unidad hoja",
+            "¿Paridad?",
+            "Publicar detrás de un switch",
+            "Limpiar y auditar",
+        ],
+        flow_title: "Una unidad a la vez",
+        rules_title: "Reglas de juego",
+        rules: &[
+            (
+                "Nunca una reescritura big-bang",
+                "El sistema viejo sigue corriendo hasta que cada pieza esté probada.",
+            ),
+            (
+                "Hoja primero",
+                "Portá módulos de los que nada más depende: cada paso es chico y reversible.",
+            ),
+            (
+                "Primero comportamiento, después idiomas",
+                "Portá también los bugs; marcalos <code>// PARITY:</code> y arreglalos en otro cambio.",
+            ),
+            (
+                "Evidencia, no intuición",
+                "Cada PR lleva números de paridad. “Compila” no es un test.",
+            ),
+            (
+                "Límites angostos",
+                "Un dueño por asignación, sin panics cruzando FFI, headers generados.",
+            ),
+            (
+                "Saber cuándo parar",
+                "“Solo hot paths” y “no” son resultados válidos.",
+            ),
+        ],
+    },
+    install: Install {
+        title: "Instalar",
+        intro: "Elegí tu agente. Las skills funcionan sin el CLI; con el CLI son más rápidas.",
+        cards: &[
+            Card {
+                tag: "Claude Code",
+                title: "Plugin: skills, comandos y agentes",
+                body: "13 skills, 9 comandos <code>/riir:*</code> y 3 subagentes. Empezá con <code>/riir:scan</code>.",
+                code: PLUGIN_CMD,
+                note: "Dentro de una sesión de Claude Code.",
+            },
+            Card {
+                tag: "Cualquier agente",
+                title: "skills.sh",
+                body: "Claude Code, Codex, Cursor, Gemini CLI, Copilot, OpenCode, Windsurf y todo lo que lea <code>SKILL.md</code>. Solo las skills.",
+                code: INSTALL_CMD,
+                note: "Instala las 13 skills donde tu agente las busca.",
+            },
+            Card {
+                tag: "CLI",
+                title: "cargo riir",
+                body: "Escanea, planifica, mapea crates, compara comportamiento y puntúa el <code>unsafe</code>. Sin red, sin telemetría.",
+                code: CLI_CMD,
+                note: r##"O bajá un binario ya compilado para Linux, macOS o Windows desde <a href="https://github.com/luckberonne/rewrite-it-in-rust/releases/latest">Releases</a>."##,
+            },
+        ],
+    },
+    languages: Languages {
+        title: "Lenguajes",
+        intro: "Si puede llamar a C o hablar por stdin/HTTP, hay un camino.",
+        from: "Desde",
+        bridge: "Puente habitual",
+        skill: "Skill",
+        rows: LANG_ROWS,
+    },
+    faq: Faq {
+        title: "Preguntas frecuentes",
+        intro: "Las respuestas honestas.",
+        items: &[
+            (
+                "¿Es un chiste?",
+                "El README sí. Las skills no: cubren reemplazo incremental, reglas de ownership en FFI, pruebas diferenciales y limpieza de c2rust — y te dicen cuándo no migrar.",
+            ),
+            (
+                "¿Reescribe todo mi proyecto automáticamente?",
+                "No, y no deberías quererlo. Te ayuda a vos y a tu agente a decidir, planificar, portar una unidad a la vez y probar cada paso.",
+            ),
+            (
+                "¿<code>cargo riir</code> manda mi código a algún lado?",
+                "No. Sin acceso a red, sin telemetría. Lee archivos locales e imprime texto. Este sitio lo genera offline un binario Rust en <code>site/</code>.",
+            ),
+            (
+                "¿<code>cargo riir</code> está escrito en Rust?",
+                "Obvio. <code>#![forbid(unsafe_code)]</code>, y se audita a sí mismo.",
+            ),
+            (
+                "Mi lenguaje no está en la lista.",
+                "Si puede llamar a C o hablar por stdin/HTTP, hay un camino — mirá <code>other-languages-to-rust</code> y abrí un issue o un PR.",
+            ),
+            (
+                "¿Tiene relación con el proyecto Rust?",
+                "No. Es un proyecto comunitario independiente. “Rust” es una marca de la Rust Foundation. El cangrejo es un dibujo propio.",
+            ),
+        ],
+    },
+    footer: Footer {
+        tagline: "¿Has considerado reescribirlo en Rust?",
+        built: r##"Este sitio lo genera un binario Rust sin dependencias (<code>site/</code>) y lo despliega GitHub Pages con Actions. Todo el repo es Rust: skills, plugin, CLI y sitio."##,
+        project: "Proyecto",
+        resources: "Recursos",
+        disclaimer: "Sin relación con el proyecto Rust ni con la Rust Foundation. “Rust” es una marca de la Rust Foundation. El cangrejo es un dibujo propio.",
+    },
+    labels: Labels {
+        pitch: "el pitch",
+        tour: "60 segundos",
+        verdicts: "veredictos",
+        tribunal: "el tribunal",
+        method: "el método",
+        install: "instalar",
+        languages: "lenguajes",
+        faq: "preguntas",
+    },
+};
+
+pub static ZH: Page = Page {
+    code: "zh-CN",
+    html_lang: "zh-CN",
+    dir: "zh-CN/",
+    name: "中文",
+    short: "中文",
+    title: "rewrite-it-in-rust — 你有没有考虑过用 Rust 重写它？",
+    description: "Agent Skills、Claude Code 插件和 `cargo riir` 命令行工具：把任何代码库一次一个模块地迁移到 Rust，并证明什么都没坏 —— 也会在你不该迁移时说实话。",
+    nav: Nav {
+        method: "方法",
+        tour: "导览",
+        tribunal: "审判庭",
+        install: "安装",
+        github: "GitHub",
+        menu: "菜单",
+        skip: "跳到正文",
+        language: "语言",
+        top: "回到顶部",
+    },
+    hero: Hero {
+        kicker: r##"Agent Skills · Claude Code 插件 · <code>cargo riir</code>"##,
+        title_a: "你有没有考虑过",
+        title_b: "用 Rust 重写它？",
+        lede: "现在你的编码代理也可以这么说了。只不过这一位会带来计划、一致性测试套件和退出策略。",
+        body: "一套把任何代码库迁移到 Rust 的工具箱 —— C、C++、Python、JavaScript/TypeScript、Go、Java/Kotlin、C#、Ruby、PHP、Elixir、shell，甚至 COBOL —— 一次一个模块，并证明什么都没坏。它也会告诉你什么时候不该做。",
+        cta_primary: "60 秒安装",
+        cta_secondary: "看它扫描 jq",
+        github: "在 GitHub 上加星",
+        copy: "复制",
+        copied: "已复制",
+        card_alt: "jq 的评分卡：84 分（满分 100），blazingly justified",
+        card_caption: r##"<code>cargo riir scan ./jq --card crab.svg</code> —— 在你自己的机器上绘制，不依赖图片服务。"##,
+    },
+    stats: &[
+        Stat {
+            value: "13",
+            label: "个 agent skills",
+        },
+        Stat {
+            value: "9",
+            label: "个斜杠命令",
+        },
+        Stat {
+            value: "1,200+",
+            label: "个库 → crate 映射",
+        },
+        Stat {
+            value: "0",
+            label: "处 unsafe（自我审计）",
+        },
+    ],
+    meme: Meme {
+        title: "梗 vs. 方法",
+        intro: "外面是个梗，里面是迁移手册。",
+        col_meme: "梗",
+        col_real: "这个仓库实际做的事",
+        rows: &[
+            (
+                "“用 Rust 重写它” 🦀",
+                "只重写<em>该重写的部分</em>，从叶子模块开始，藏在现有接口后面。",
+            ),
+            (
+                "“这个周末全部重写”",
+                "分波次。每一波都能发布，每一波都能回滚。",
+            ),
+            (
+                "“Blazingly fast” 🚀",
+                "<code>cargo riir diff</code> 用同一批输入跑旧代码和新代码：先求输出一致，再谈速度。",
+            ),
+            (
+                "“无惧并发”",
+                "<em>提心吊胆</em>的一致性测试：黄金文件、属性测试、差分模糊测试。",
+            ),
+            (
+                "“默认内存安全”",
+                "<code>cargo riir audit</code> 数出你夹带进来的 <code>unsafe</code>。",
+            ),
+            (
+                "“Rust 永远是答案”",
+                "当答案是“不”时，<code>/riir:should-i</code> 会说 <strong>不</strong>。",
+            ),
+            (
+                "“说服你的老板”",
+                "<code>/riir:convince-my-boss</code> 写一份冷静的商业论证 —— 有出处，没有梗。",
+            ),
+        ],
+    },
+    tour: Tour {
+        title: "60 秒导览",
+        intro: "把它指向一个代码库。这是 jq：2.2 万行 C，719 个测试，还有一两个依赖环。",
+        tabs: &[
+            Tab {
+                id: "scan",
+                label: "scan",
+                caption: "语言、依赖、结论，以及最该先移植的叶子模块。CLI 写计划，skill 执行计划。",
+                lines: SCAN,
+            },
+            Tab {
+                id: "diff",
+                label: "diff ✓",
+                caption: "差分测试：Python 原版和 Rust 移植版跑同样的 42 个输入，先看输出，再看速度。",
+                lines: DIFF_OK,
+            },
+            Tab {
+                id: "caught",
+                label: "diff ✗",
+                caption: "天真的移植假设了 ASCII。它通过了作者用英文做的手动测试，却在第一个带重音的单词上失败。这就是重点。",
+                lines: DIFF_BAD,
+            },
+            Tab {
+                id: "audit",
+                label: "audit",
+                caption: "螃蟹纯度评分、unsafe 热点和 CI 门禁。是的，我们把它跑在了自己身上：94/100，零 unsafe。",
+                lines: AUDIT,
+            },
+            Tab {
+                id: "crates",
+                label: "crates",
+                caption: "来自 pip、npm、Go、Maven、NuGet、gems、Composer 和 C/C++ 的 1,200 多个库名映射到 crate。",
+                lines: CRATES,
+            },
+        ],
+        footnote: "每个结论都是基于语言、测试、规模、依赖和导入图的启发式判断：用来开启对话，不是法律意见。",
+    },
+    verdicts: Verdicts {
+        title: "它也会说不",
+        intro: "结论从 BLAZINGLY JUSTIFIED 到 PLEASE DON'T。一个整洁、测试良好的 Go 服务不会仅仅因为不是 Rust 就拿到绿灯。",
+        tiers: &[
+            Tier {
+                range: "80–100",
+                name: "🦀🦀🦀 BLAZINGLY JUSTIFIED",
+                desc: "内存不安全的代码、薄弱的测试、真实的风险。理由充分 —— 但仍然要增量进行。",
+                tone: "great",
+            },
+            Tier {
+                range: "60–79",
+                name: "🦀🦀 STRIKE FORCE APPROVED",
+                desc: "有计划的迁移值得做：先解决缺点，再从叶子模块开始，藏在稳定的边界后面。",
+                tone: "good",
+            },
+            Tier {
+                range: "40–59",
+                name: "🦀 HOT PATHS ONLY",
+                desc: "不要全部重写。先做性能分析，再把热点或高风险部分移到绑定后面的 Rust。",
+                tone: "meh",
+            },
+            Tier {
+                range: "0–39",
+                name: "🛑 PLEASE DON'T (yet)",
+                desc: "重写的代价高于收益。先写测试，或者放着别动。",
+                tone: "no",
+            },
+            Tier {
+                range: "—",
+                name: "✅ ALREADY RUST",
+                desc: "没什么可移植的。享受编译时间吧。",
+                tone: "rust",
+            },
+            Tier {
+                range: "—",
+                name: "🤷 NOTHING TO OXIDIZE",
+                desc: "没有值得扫描的代码。一个 README 不算代码库。",
+                tone: "none",
+            },
+        ],
+        note: "评分是可解释的：每一分都附带理由、优缺点，以及第一批该动手的目标。",
+    },
+    tribunal: Tribunal {
+        title: "RIIR 审判庭",
+        intro: r##"自 2016 年以来，<a href="https://github.com/ansuz/RIIR">ansuz/RIIR</a> 收集了“RIIR 议程”受害者的控诉：大约 190 个 issue，大多标题是 <em>Rewrite X in Rust</em>。我们把被告带上法庭：浅克隆每个默认分支，跑一次 <code>cargo riir scan</code>，不接受上诉。"##,
+        defendant: "被告",
+        charge: "指控",
+        code: "代码",
+        verdict: "判决",
+        findings_title: "法庭认定",
+        findings: &[
+            "用 C 写不是罪，但它是动机。coreutils 的案子最有力，而 uutils 已经在重写它了。",
+            "Git 没有等判决：它的树里已经有 Rust，gitoxide 还另外重新实现了它。",
+            "一个 4.2 万行、没有测试套件的 C 程序，应该先写测试，而不是先写 Rust。",
+            "一个有 139 个声明依赖、测试良好的 Go 单体，不会因为重写而变好。驳回起诉。",
+            "四名被告早已认罪。ansuz/RIIR 本身无法受审：没有任何东西可以氧化。",
+        ],
+        outro: r##"扫描于 2026-12-16。任何判决都可以复现：<code>git clone --depth 1 https://github.com/git/git &amp;&amp; cargo riir scan git</code>。还知道别的被告？发个 PR。"##,
+    },
+    method: Method {
+        title: "方法",
+        intro: "技能强制执行的六条规则，以及每次移植遵循的循环。",
+        flow: &[
+            "该不该？",
+            "扫描并规划波次",
+            "固定行为",
+            "接缝 / 边界",
+            "移植一个叶子单元",
+            "一致吗？",
+            "藏在开关后发布",
+            "清理与审计",
+        ],
+        flow_title: "一次一个单元",
+        rules_title: "基本规则",
+        rules: &[
+            ("绝不搞大爆炸式重写", "旧系统一直运行，直到每一块都被证明。"),
+            (
+                "叶子优先",
+                "先移植没有别人依赖的模块，让每一步都小且可回滚。",
+            ),
+            (
+                "先行为，后风格",
+                "连 bug 一起移植；标上 <code>// PARITY:</code>，在另一个改动里修。",
+            ),
+            (
+                "证据，而不是感觉",
+                "每个 PR 都带上一致性数字。“能编译”不是测试。",
+            ),
+            (
+                "狭窄的边界",
+                "每块分配只有一个所有者，跨 FFI 不 panic，头文件生成。",
+            ),
+            ("知道何时停下", "“只做热点路径”和“不做”都是有效结果。"),
+        ],
+    },
+    install: Install {
+        title: "安装",
+        intro: "选你的代理。没有 CLI 也能用这些技能 —— 有 CLI 只是更快。",
+        cards: &[
+            Card {
+                tag: "Claude Code",
+                title: "插件：技能、命令和代理",
+                body: "13 个技能、9 个 <code>/riir:*</code> 命令和 3 个子代理。从 <code>/riir:scan</code> 开始。",
+                code: PLUGIN_CMD,
+                note: "在 Claude Code 会话里执行。",
+            },
+            Card {
+                tag: "任何代理",
+                title: "skills.sh",
+                body: "Claude Code、Codex、Cursor、Gemini CLI、Copilot、OpenCode、Windsurf，以及任何能读 <code>SKILL.md</code> 的工具。只安装技能。",
+                code: INSTALL_CMD,
+                note: "把 13 个技能安装到你的代理查找它们的位置。",
+            },
+            Card {
+                tag: "CLI",
+                title: "cargo riir",
+                body: "扫描、规划、映射 crate、比较行为，并给 <code>unsafe</code> 打分。不联网，无遥测。",
+                code: CLI_CMD,
+                note: r##"或者从 <a href="https://github.com/luckberonne/rewrite-it-in-rust/releases/latest">Releases</a> 下载 Linux、macOS 或 Windows 的预编译二进制。"##,
+            },
+        ],
+    },
+    languages: Languages {
+        title: "语言",
+        intro: "只要能调用 C 或通过 stdin/HTTP 通信，就有路可走。",
+        from: "从",
+        bridge: "常用桥接",
+        skill: "技能",
+        rows: LANG_ROWS,
+    },
+    faq: Faq {
+        title: "常见问题",
+        intro: "诚实的回答。",
+        items: &[
+            (
+                "这是个玩笑吗？",
+                "README 是。技能不是：它们涵盖增量替换、FFI 所有权规则、差分测试和 c2rust 清理 —— 并且会告诉你什么时候不该迁移。",
+            ),
+            (
+                "它会自动重写我的整个项目吗？",
+                "不会，你也不该希望如此。它帮你和你的代理做决定、做计划、一次移植一个单元，并证明每一步。",
+            ),
+            (
+                "<code>cargo riir</code> 会把我的代码发到哪里吗？",
+                "不会。不联网，无遥测。它只在本地读文件并打印文本。这个网站也是由 <code>site/</code> 里一个 Rust 二进制离线生成的。",
+            ),
+            (
+                "<code>cargo riir</code> 是用 Rust 写的吗？",
+                "当然。<code>#![forbid(unsafe_code)]</code>，而且它会审计自己。",
+            ),
+            (
+                "我的语言不在列表里。",
+                "只要能调用 C 或通过 stdin/HTTP 通信，就有路 —— 看 <code>other-languages-to-rust</code>，然后开 issue 或 PR。",
+            ),
+            (
+                "这和 Rust 官方有关吗？",
+                "没有。这是一个独立的社区项目。“Rust” 是 Rust Foundation 的商标。螃蟹是我们自己画的。",
+            ),
+        ],
+    },
+    footer: Footer {
+        tagline: "你有没有考虑过用 Rust 重写它？",
+        built: r##"这个网站由一个无依赖的 Rust 二进制（<code>site/</code>）生成，并由 Actions 部署到 GitHub Pages。整个仓库都是 Rust：技能、插件、CLI 和网站。"##,
+        project: "项目",
+        resources: "资源",
+        disclaimer: "与 Rust 项目或 Rust Foundation 无关。“Rust” 是 Rust Foundation 的商标。螃蟹是我们自己画的。",
+    },
+    labels: Labels {
+        pitch: "开场",
+        tour: "60 秒",
+        verdicts: "结论",
+        tribunal: "审判庭",
+        method: "方法",
+        install: "安装",
+        languages: "语言",
+        faq: "问题",
+    },
+};
+
+pub static PAGES: [&Page; 3] = [&EN, &ES, &ZH];

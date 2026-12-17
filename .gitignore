@@ -1,5 +1,6 @@
 /target/
 /examples/*/target/
+/site/dist/
 RIIR_PLAN.md
 *.swp
 .DS_Store

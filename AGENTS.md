@@ -35,17 +35,23 @@ Layout:
 | `data/crate-map.toml` | single source of truth for library → crate mappings |
 | `skills/rust-crate-equivalents/references/crate-map.md` | generated from the TOML — never edit by hand |
 | `examples/wordfreq/` | Python → Rust example with a parity corpus |
+| `site/` | `riir-site`, a dependency-free Rust binary that generates the GitHub Pages site (en, es, zh-CN) into `site/dist/` |
 | `tests/repo.rs` | checks skills, commands, agents, manifests and the generated table |
 
 Commands:
 
 ```bash
-cargo fmt
-cargo clippy --all-targets -- -D warnings
-cargo test
+cargo fmt --all --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
 cargo run -- crates --all --format markdown > skills/rust-crate-equivalents/references/crate-map.md
+cargo run -p riir-site              # regenerate the website into site/dist/ (gitignored)
 claude plugin validate .            # if the claude CLI is installed
 ```
+
+The site is plain static HTML written by `site/` (no JS framework, no external fonts, no
+build-time downloads). `.github/workflows/pages.yml` runs `riir-site` on pushes to `main` and
+deploys `site/dist/`; repository Settings → Pages must use **GitHub Actions** as the source.
 
 Rules:
 

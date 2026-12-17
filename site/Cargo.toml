@@ -1,0 +1,12 @@
+[package]
+name = "riir-site"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+description = "Dependency-free static site generator for the rewrite-it-in-rust GitHub Pages site."
+license = "MIT"
+publish = false
+
+[[bin]]
+name = "riir-site"
+path = "src/main.rs"
