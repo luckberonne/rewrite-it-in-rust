@@ -655,7 +655,7 @@ fn faq(p: &Page, num: &str) -> String {
     h.push_str("      <div class=\"faq\">\n");
     for (question, answer) in p.faq.items {
         h.push_str(&format!(
-            "        <details><summary>{question}</summary><div class=\"answer\"><p>{answer}</p></div></details>\n"
+            "        <details><summary><span>{question}</span></summary><div class=\"answer\"><p>{answer}</p></div></details>\n"
         ));
     }
     h.push_str("      </div>\n");
@@ -665,7 +665,8 @@ fn faq(p: &Page, num: &str) -> String {
 
 fn closing(p: &Page) -> String {
     format!(
-        "<section class=\"closing\">\n  <div class=\"wrap closing-inner\">\n    <h2>{}</h2>\n    <div class=\"install-line\">\n      <code>{}</code>\n      <button class=\"copy\" type=\"button\" data-copy=\"{}\" data-copied=\"{}\">{}</button>\n    </div>\n    <div class=\"cta-row\">\n      <a class=\"btn primary\" href=\"#install\">{}</a>\n      <a class=\"btn ghost\" href=\"{}\" rel=\"noopener\">{} <span aria-hidden=\"true\">↗</span></a>\n    </div>\n  </div>\n</section>\n",
+        "<section class=\"closing\">\n  <div class=\"wrap closing-inner\">\n    <h2>{} <span class=\"accent\">{}</span></h2>\n    <div class=\"install-line\">\n      <code>{}</code>\n      <button class=\"copy\" type=\"button\" data-copy=\"{}\" data-copied=\"{}\">{}</button>\n    </div>\n    <div class=\"cta-row\">\n      <a class=\"btn primary\" href=\"#install\">{}</a>\n      <a class=\"btn ghost\" href=\"{}\" rel=\"noopener\">{} <span aria-hidden=\"true\">↗</span></a>\n    </div>\n  </div>\n</section>\n",
+        p.hero.title_a,
         p.hero.title_b,
         escape(content::INSTALL_CMD),
         escape(content::INSTALL_CMD),
@@ -886,6 +887,23 @@ mod tests {
             assert_eq!(html.matches("class=\"tier ").count(), 6, "{}", page.code);
             assert_eq!(html.matches("<tr><td class=\"defendant\">").count(), 13);
         }
+        fs::remove_dir_all(&out).ok();
+    }
+
+    #[test]
+    fn phones_get_a_layout_that_fits() {
+        let (out, _) = build_sample();
+        let html = fs::read_to_string(out.join("index.html")).expect("en");
+        // Inline code in a question stays inside the question, not a column of its own.
+        assert!(html.contains("<summary><span>Does <code>cargo riir</code>"));
+        assert!(html.contains("<h2>Have you considered <span class=\"accent\">"));
+        let css = fs::read_to_string(out.join("assets/style.css")).expect("css");
+        // A plain `1fr` track grows to its widest command and pushes the page sideways.
+        assert!(
+            !css.contains("grid-template-columns: 1fr;"),
+            "use minmax(0, 1fr)"
+        );
+        assert!(css.contains(".tribunal tr {\n    grid-template-columns"));
         fs::remove_dir_all(&out).ok();
     }
 
