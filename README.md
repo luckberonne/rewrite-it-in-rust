@@ -178,6 +178,34 @@ $ cargo riir diff --old 'python3 legacy/wordfreq.py {}' --new './target/release/
 The naive port assumed ASCII. It passed the author's quick manual test in English. It failed on the
 first accented word. That's the whole point of this repo.
 
+Write the check down once, next to the code, so CI, the PR and every laptop run the same thing.
+`cargo riir diff` with no `--old`/`--new` reads `riir.toml`:
+
+```toml
+[diff]
+old = "python3 legacy/wordfreq.py {}"
+new = "./target/release/wordfreq {}"
+inputs = ["tests/parity"]
+
+[[diff.case]]                  # not a file: args, stdin and env vars
+name = "missing file"
+args = "does-not-exist.txt"
+
+[[diff.accept]]                # a difference you keep, and why
+case = "tests/parity/legacy-bug.txt"
+reason = "the original counts hyphens twice (#12); the port fixes it"
+```
+
+It also takes `[[diff.replace]]` regexes for timestamps and temp paths, and `float_tolerance`.
+`--markdown` prints a summary for the PR. `--record` saves each run, and `cargo riir status` shows
+parity over time and the commit where it broke.
+
+Parity only proves as much as the tests notice. [cargo-mutants](https://mutants.rs) plants small bugs
+in the port and checks that a test fails for each one; the example's parity test catches 9 of 9.
+Then the catch: tested on an English sample only, the naive port *also* scores 7 of 7 while failing
+35 of 44 cases. Mutants change your code, not your inputs. You need both, and the
+[parity skill](skills/rust-parity-testing/SKILL.md) shows how.
+
 Finally, grade the result:
 
 ```console

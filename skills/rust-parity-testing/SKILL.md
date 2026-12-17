@@ -1,9 +1,9 @@
 ---
 name: rust-parity-testing
-description: Prove that a Rust port behaves exactly like the program it replaces - characterization and golden tests, differential testing (cargo riir diff for CLIs, proptest/hypothesis/fast-check for libraries), differential fuzzing with cargo-fuzz, snapshot tests with insta, shadow traffic, float tolerances, normalising non-determinism, and performance parity with hyperfine/criterion. Use whenever porting code to Rust, reviewing a port, or when someone claims a port "works" without evidence.
+description: Prove that a Rust port behaves exactly like the program it replaces - characterization and golden tests, differential testing (cargo riir diff and a riir.toml parity contract for CLIs, proptest/hypothesis/fast-check for libraries), mutation testing with cargo-mutants, differential fuzzing with cargo-fuzz, snapshot tests with insta, shadow traffic, float tolerances, normalising non-determinism, and performance parity with hyperfine/criterion. Use whenever porting code to Rust, reviewing a port, or when someone claims a port "works" without evidence.
 license: MIT
 metadata:
-  version: "0.3.2"
+  version: "0.4.0"
   repository: "https://github.com/luckberonne/rewrite-it-in-rust"
 ---
 
@@ -48,6 +48,46 @@ noise; use `--runs 1` if the commands have side effects), and exits 1 on any mis
 Without the CLI, a shell loop over inputs can approximate it, but it must compare exit codes (and
 stderr) as well as stdout.
 
+### Write the contract down: `riir.toml`
+
+Once the comparison is settled, put it in `riir.toml` next to the code, so CI, the PR and every
+laptop run the same check. `cargo riir diff` with no `--old`/`--new` reads `./riir.toml`
+(`--config FILE` for another); flags given on the command line override it. Commands run, and
+paths start, in the file's directory. Unknown keys are an error, so a typo can't weaken the check.
+
+```toml
+[diff]
+old = "python3 legacy/tool.py {}"
+new = "./target/release/tool {}"
+inputs = ["tests/parity"]
+compare_stderr = true
+# ignore_trailing_whitespace = true    timeout = 10    runs = 3
+float_tolerance = 1e-9                 # relative; absolute below 1. Only if the algorithm changed
+
+[[diff.replace]]                       # regex applied to both outputs before comparing
+pattern = '\d{4}-\d{2}-\d{2}T[\d:.]+Z'
+with = "<timestamp>"
+
+[[diff.case]]                          # cases that are not a corpus file
+name = "reads stdin, honours LANG"
+args = "--verbose -"                   # appended to the command; no input, so no {}
+stdin = "tests/parity/big.csv"
+env = { LANG = "C" }
+
+[[diff.accept]]                        # a difference kept on purpose
+case = "tests/parity/legacy-bug.txt"
+reason = "the original counts hyphens twice (issue #12); the port fixes it"
+```
+
+An accepted difference needs a reason, no longer fails the run, and is reported (with the reason)
+on every run; once it stops differing, `cargo riir diff` asks you to remove the entry. Accept
+sparingly: each entry is a behaviour change that someone downstream may notice.
+
+- `cargo riir diff --markdown` prints a summary to paste into the PR.
+- `cargo riir diff --record` appends the result, with the git commit, to `.riir/history.jsonl`;
+  `cargo riir status` shows parity over time and the commit where it broke (`--json` for scripts).
+  Commit the history to share it, or add `.riir/` to `.gitignore`.
+
 ## Library-level differential property test (Rust calling both)
 
 ```rust
@@ -81,6 +121,33 @@ def test_same(s):
 fc.assert(fc.property(fc.string(), s => legacy.slugify(s) === native.slugify(s)));
 ```
 
+## Do the tests catch bugs? Mutation testing
+
+A green run says the outputs matched on *these* inputs. [cargo-mutants](https://mutants.rs) asks the
+other question: if the port's code were wrong, would a test fail? It plants one small bug at a time
+(`>` becomes `>=`, `&&` becomes `||`, a function returns `Default::default()`) and runs the tests.
+
+```bash
+cargo install --locked cargo-mutants
+cargo mutants --list            # what it will try
+cargo mutants                   # or: -f src/parse.rs (one file), -p mycrate, -j 4, --in-diff git.diff
+```
+
+- **caught**: a test failed. **missed**: no test noticed; look at `mutants.out/missed.txt` and add the
+  input that exposes it to the corpus (or accept that the mutant is equivalent). **unviable**: did not
+  compile. **timeout**: the tests hung. Exit code 2 means something was missed; 0, all caught.
+- It only sees Rust tests, so turn the parity corpus into one: an integration test that runs the
+  original and the port on every file in `tests/parity/` and asserts equal stdout and exit code
+  (see `examples/wordfreq/tests/parity.rs`). Without it, every mutant is "missed".
+- Exclude code no test should defend (generated code, a deliberately wrong demo) with
+  `exclude_globs` in `.cargo/mutants.toml`, or `#[mutants::skip]` on one function.
+
+Read the score with care. In `examples/wordfreq`, the correct port has 9 of 9 mutants caught. But the
+naive ASCII-only port, tested only on an English sample, *also* scores 7 of 7, while it fails 35 of
+44 parity cases. Mutants change the code you wrote; they never invent the input your code didn't
+consider. Use mutation testing to find blind spots in the tests, and a diverse corpus to find the
+inputs. A port needs both.
+
 ## Differential fuzzing
 
 ```rust
@@ -110,6 +177,8 @@ Decide explicitly, write it down, normalise in the comparison — never "eyeball
 - Error messages → decide whether text is part of the contract (it often is for CLIs and logs that
   someone parses).
 - Trailing whitespace / CRLF → `cargo riir diff --ignore-trailing-whitespace` if not part of the contract.
+- In `riir.toml`: `[[diff.replace]]` masks, `float_tolerance` compares numbers, and `[[diff.accept]]`
+  records each difference you keep, with its reason. Never mask what the contract covers.
 
 ## When a diff shows up
 
@@ -130,6 +199,7 @@ Decide explicitly, write it down, normalise in the comparison — never "eyeball
 Parity: 2,314 inputs (tests/parity + 10k proptest cases), 0 diffs
 Fuzz: parse_parity 15 min, 0 crashes, 0 divergences
 Coverage of ported module: 94% lines (cargo llvm-cov)
+Mutants: 212 caught, 3 missed (equivalent, listed in the PR), 9 unviable (cargo mutants)
 Perf: hyperfine median 41 ms → 6 ms (6.8x) on tests/parity/large.json
 unsafe added: 0 (boundary unchanged)
 ```

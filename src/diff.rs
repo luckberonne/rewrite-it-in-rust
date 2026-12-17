@@ -1,29 +1,85 @@
 //! `cargo riir diff`: differential testing. Run the old and the new program on
-//! the same inputs and compare exit codes, stdout and (optionally) stderr.
+//! the same cases and compare exit codes, stdout and (optionally) stderr.
+//!
+//! A case is a corpus file, or an entry of a `riir.toml` contract with its own
+//! arguments, environment and stdin (see [`crate::contract`]).
 
 use anyhow::{Context, Result, bail};
-use serde::Serialize;
+use regex::bytes::Regex;
+use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
+use std::fmt::Write as _;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
+use std::sync::LazyLock;
 use std::sync::mpsc::{self, Receiver};
 use std::thread;
 use std::time::{Duration, Instant};
+
+/// One comparison: the same input, arguments and environment for both programs.
+#[derive(Debug, Clone, Default)]
+pub struct CaseSpec {
+    /// Shown in reports and matched by [`Accept`] entries.
+    pub name: String,
+    /// Appended to both commands.
+    pub args: String,
+    /// Replaces `{}`, or is piped to stdin when the command has no `{}`. Without it, `{}` is dropped.
+    pub input: Option<PathBuf>,
+    /// Piped to stdin, whatever the command looks like.
+    pub stdin: Option<PathBuf>,
+    pub env: Vec<(String, String)>,
+}
+
+/// A difference kept on purpose. It is counted apart, never hidden.
+#[derive(Debug, Clone)]
+pub struct Accept {
+    pub case: String,
+    pub reason: String,
+}
 
 #[derive(Debug, Clone)]
 pub struct DiffOptions {
     /// Command for the original program. `{}` is replaced by the input path; without `{}` the input is piped to stdin.
     pub old: String,
     pub new: String,
+    /// Corpus files or directories: one case per file.
     pub inputs: Vec<PathBuf>,
+    pub cases: Vec<CaseSpec>,
     pub compare_stderr: bool,
     pub ignore_trailing_whitespace: bool,
     pub timeout: Duration,
-    /// Times each side runs on each input when measuring speed. Outputs come from the first.
+    /// Times each side runs on each case when measuring speed. Outputs come from the first.
     pub runs: usize,
+    /// Applied to both outputs before comparing (a timestamp, a temp path…).
+    pub replace: Vec<(Regex, String)>,
+    /// Numbers that differ by at most this much are equal (relative; absolute below 1).
+    pub float_tolerance: Option<f64>,
+    pub accept: Vec<Accept>,
+    /// Commands run here, and relative paths start here. `None`: the current directory.
+    pub dir: Option<PathBuf>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+impl Default for DiffOptions {
+    fn default() -> Self {
+        DiffOptions {
+            old: String::new(),
+            new: String::new(),
+            inputs: Vec::new(),
+            cases: Vec::new(),
+            compare_stderr: false,
+            ignore_trailing_whitespace: false,
+            timeout: Duration::from_secs(10),
+            runs: 3,
+            replace: Vec::new(),
+            float_tolerance: None,
+            accept: Vec::new(),
+            dir: None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Speed {
     Faster,
@@ -42,8 +98,12 @@ pub struct FirstDiff {
 
 #[derive(Debug, Clone, Serialize)]
 pub struct CaseResult {
+    /// The case name: the input path for corpus files.
     pub input: String,
+    /// Same exit status and output.
     pub ok: bool,
+    /// Why the difference is accepted, when it is.
+    pub accepted: Option<String>,
     pub problems: Vec<String>,
     pub first_diff: Option<FirstDiff>,
     pub old_ms: f64,
@@ -52,9 +112,16 @@ pub struct CaseResult {
 
 #[derive(Debug, Clone, Serialize)]
 pub struct DiffReport {
+    pub old: String,
+    pub new: String,
     pub total: usize,
     pub matched: usize,
+    /// Cases that differ in a way the contract accepts.
+    pub accepted: usize,
+    /// Cases that differ. The command fails when this is not zero.
     pub failed: usize,
+    /// Accept entries that no longer match a difference.
+    pub stale_accepts: Vec<String>,
     pub old_total_ms: f64,
     pub new_total_ms: f64,
     /// old / new wall time. > 1 means the new program is faster.
@@ -134,18 +201,41 @@ fn quoted_placeholder(template: &str) -> bool {
     false
 }
 
-/// The path travels in an environment variable, so a hostile file name is never parsed by the shell.
-fn shell_command(template: &str, input: &Path) -> Command {
-    let mut command = if cfg!(windows) {
-        let mut c = Command::new("cmd");
-        c.args(["/C", &template.replace("{}", "\"%RIIR_INPUT%\"")]);
-        c
+/// `path` as seen from where the commands run.
+fn at(dir: Option<&Path>, path: &Path) -> PathBuf {
+    dir.map_or_else(|| path.to_path_buf(), |d| d.join(path))
+}
+
+/// The shell line for one case. A case without an input drops `{}`; `args` go at the end.
+fn command_line(template: &str, case: &CaseSpec) -> String {
+    let base = if case.input.is_some() {
+        template.to_string()
     } else {
-        let mut c = Command::new("sh");
-        c.args(["-c", &template.replace("{}", "\"$RIIR_INPUT\"")]);
-        c
+        template.replace("{}", "")
     };
-    command.env("RIIR_INPUT", input);
+    if case.args.is_empty() {
+        base
+    } else {
+        format!("{} {}", base.trim_end(), case.args)
+    }
+}
+
+/// The path travels in an environment variable, so a hostile file name is never parsed by the shell.
+fn shell_command(line: &str, case: &CaseSpec, dir: Option<&Path>) -> Command {
+    let (shell, flag, var) = if cfg!(windows) {
+        ("cmd", "/C", "\"%RIIR_INPUT%\"")
+    } else {
+        ("sh", "-c", "\"$RIIR_INPUT\"")
+    };
+    let mut command = Command::new(shell);
+    command.args([flag, &line.replace("{}", var)]);
+    if let Some(input) = &case.input {
+        command.env("RIIR_INPUT", input);
+    }
+    command.envs(case.env.iter().map(|(k, v)| (k, v)));
+    if let Some(dir) = dir {
+        command.current_dir(dir);
+    }
     // A group of its own, so a timeout can kill grandchildren too.
     #[cfg(unix)]
     std::os::unix::process::CommandExt::process_group(&mut command, 0);
@@ -203,11 +293,19 @@ fn exit_signal(status: &ExitStatus) -> Option<i32> {
     }
 }
 
-fn run_one(template: &str, input: &Path, timeout: Duration) -> RunOutput {
-    let use_stdin = !template.contains("{}");
-    let mut command = shell_command(template, input);
+fn run_one(template: &str, case: &CaseSpec, opts: &DiffOptions) -> RunOutput {
+    let dir = opts.dir.as_deref();
+    let line = command_line(template, case);
+    let stdin_from = case.stdin.clone().or_else(|| {
+        if line.contains("{}") {
+            None
+        } else {
+            case.input.clone()
+        }
+    });
+    let mut command = shell_command(&line, case, dir);
     command
-        .stdin(if use_stdin {
+        .stdin(if stdin_from.is_some() {
             Stdio::piped()
         } else {
             Stdio::null()
@@ -215,6 +313,7 @@ fn run_one(template: &str, input: &Path, timeout: Duration) -> RunOutput {
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
 
+    let timeout = opts.timeout;
     let start = Instant::now();
     let mut child = match command.spawn() {
         Ok(c) => c,
@@ -231,8 +330,8 @@ fn run_one(template: &str, input: &Path, timeout: Duration) -> RunOutput {
             };
         }
     };
-    if use_stdin && let Some(mut stdin) = child.stdin.take() {
-        let data = std::fs::read(input).unwrap_or_default();
+    if let (Some(path), Some(mut stdin)) = (stdin_from, child.stdin.take()) {
+        let data = std::fs::read(at(dir, &path)).unwrap_or_default();
         thread::spawn(move || {
             let _ = stdin.write_all(&data);
         });
@@ -346,11 +445,69 @@ fn clip(s: &str) -> String {
     }
 }
 
-fn first_diff(stream: &str, old: &[Vec<u8>], new: &[Vec<u8>]) -> Option<FirstDiff> {
+/// Output lines after the contract's replacements and whitespace rules.
+fn prepare(bytes: &[u8], opts: &DiffOptions) -> Vec<Vec<u8>> {
+    let mut bytes = bytes.to_vec();
+    for (pattern, with) in &opts.replace {
+        bytes = pattern.replace_all(&bytes, with.as_bytes()).into_owned();
+    }
+    normalize(&bytes, opts.ignore_trailing_whitespace)
+}
+
+static NUMBER: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?").unwrap());
+
+/// The text around the numbers of a line, with runs of spaces collapsed, and the numbers.
+fn split_numbers(line: &[u8]) -> (Vec<Vec<u8>>, Vec<f64>) {
+    let squash = |gap: &[u8]| -> Vec<u8> {
+        gap.split(u8::is_ascii_whitespace)
+            .filter(|w| !w.is_empty())
+            .collect::<Vec<_>>()
+            .join(&b' ')
+    };
+    let mut gaps = Vec::new();
+    let mut numbers = Vec::new();
+    let mut last = 0;
+    for m in NUMBER.find_iter(line) {
+        gaps.push(squash(&line[last..m.start()]));
+        let text = std::str::from_utf8(m.as_bytes()).unwrap_or("");
+        numbers.push(text.parse().unwrap_or(f64::NAN));
+        last = m.end();
+    }
+    gaps.push(squash(&line[last..]));
+    (gaps, numbers)
+}
+
+/// Equal lines, or lines whose numbers are within the tolerance and whose words match.
+fn same_line(a: &[u8], b: &[u8], tolerance: Option<f64>) -> bool {
+    if a == b {
+        return true;
+    }
+    let Some(tolerance) = tolerance else {
+        return false;
+    };
+    let ((gaps_a, nums_a), (gaps_b, nums_b)) = (split_numbers(a), split_numbers(b));
+    gaps_a == gaps_b
+        && nums_a.len() == nums_b.len()
+        && nums_a.iter().zip(&nums_b).all(|(x, y)| {
+            (x.is_nan() && y.is_nan()) || (x - y).abs() <= tolerance * x.abs().max(y.abs()).max(1.0)
+        })
+}
+
+fn first_diff(
+    stream: &str,
+    old: &[Vec<u8>],
+    new: &[Vec<u8>],
+    tolerance: Option<f64>,
+) -> Option<FirstDiff> {
     let n = old.len().max(new.len());
     (0..n).find_map(|i| {
         let (a, b) = (old.get(i), new.get(i));
-        (a != b).then(|| FirstDiff {
+        let same = match (a, b) {
+            (Some(a), Some(b)) => same_line(a, b, tolerance),
+            _ => false,
+        };
+        (!same).then(|| FirstDiff {
             stream: stream.to_string(),
             line: i + 1,
             old: show_line(a),
@@ -389,30 +546,84 @@ fn judge(rounds: &[(Duration, Duration)], inputs: usize) -> Speed {
     }
 }
 
+fn clean(name: &str) -> &str {
+    name.trim_start_matches("./")
+}
+
+/// Corpus files first, then the contract's own cases. Everything checked before anything runs.
+fn build_cases(opts: &DiffOptions) -> Result<Vec<CaseSpec>> {
+    let dir = opts.dir.as_deref();
+    let mut cases = Vec::new();
+    if !opts.inputs.is_empty() {
+        let roots: Vec<PathBuf> = opts.inputs.iter().map(|p| at(dir, p)).collect();
+        for file in collect_inputs(&roots)? {
+            // Relative to where the commands run, so names and paths stay short and portable.
+            let rel = dir
+                .and_then(|d| file.strip_prefix(d).ok())
+                .map_or_else(|| file.clone(), Path::to_path_buf);
+            cases.push(CaseSpec {
+                name: rel.display().to_string(),
+                input: Some(rel),
+                ..CaseSpec::default()
+            });
+        }
+    }
+    cases.extend(opts.cases.iter().cloned());
+    if cases.is_empty() {
+        bail!(
+            "nothing to compare: give --inputs, or add inputs or [[diff.case]] entries to riir.toml"
+        );
+    }
+
+    let mut seen = HashSet::new();
+    for case in &cases {
+        if !seen.insert(clean(&case.name).to_string()) {
+            bail!(
+                "two cases are called `{}`: give each case its own name",
+                case.name
+            );
+        }
+        if quoted_placeholder(&case.args) {
+            bail!("case `{}`: don't put quotes around {{}}", case.name);
+        }
+        if case.input.is_none() && case.args.contains("{}") {
+            bail!("case `{}` uses {{}} but has no input", case.name);
+        }
+        for path in case.input.iter().chain(&case.stdin) {
+            if !at(dir, path).is_file() {
+                bail!("case `{}`: file not found: {}", case.name, path.display());
+            }
+        }
+    }
+    Ok(cases)
+}
+
 pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
     if quoted_placeholder(&opts.old) || quoted_placeholder(&opts.new) {
         bail!("don't put quotes around {{}}: the input path is already passed safely quoted");
     }
-    let inputs = collect_inputs(&opts.inputs)?;
-    let mut cases = Vec::with_capacity(inputs.len());
+    let specs = build_cases(opts)?;
+    let mut cases = Vec::with_capacity(specs.len());
     let (mut old_total, mut new_total) = (Duration::ZERO, Duration::ZERO);
     let runs = opts.runs.max(1);
     let mut rounds = vec![(Duration::ZERO, Duration::ZERO); runs];
     let mut timed = 0;
+    let accept_for = |name: &str| opts.accept.iter().find(|a| clean(&a.case) == clean(name));
+    let tolerance = opts.float_tolerance;
 
-    for (index, input) in inputs.iter().enumerate() {
+    for (index, case) in specs.iter().enumerate() {
         // Whoever goes second finds warmer caches, so take turns.
         let pair = |new_first: bool| {
             if new_first {
-                let new = run_one(&opts.new, input, opts.timeout);
-                (run_one(&opts.old, input, opts.timeout), new)
+                let new = run_one(&opts.new, case, opts);
+                (run_one(&opts.old, case, opts), new)
             } else {
-                let old = run_one(&opts.old, input, opts.timeout);
-                (old, run_one(&opts.new, input, opts.timeout))
+                let old = run_one(&opts.old, case, opts);
+                (old, run_one(&opts.new, case, opts))
             }
         };
         let (old, new) = pair(index % 2 == 1);
-        // Time only inputs where both programs ran to completion.
+        // Time only cases where both programs ran to completion.
         let complete = [("old", &old), ("new", &new)]
             .iter()
             .all(|(who, r)| broken(who, r, opts.timeout).is_none() && r.signal.is_none());
@@ -455,33 +666,28 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
                     exit_name(&new)
                 ));
             }
-            let trim = opts.ignore_trailing_whitespace;
-            let (so, sn) = (normalize(&old.stdout, trim), normalize(&new.stdout, trim));
-            if so != sn {
-                let d = first_diff("stdout", &so, &sn);
-                problems.push(format!(
-                    "stdout differs at line {}",
-                    d.as_ref().map_or(0, |d| d.line)
-                ));
-                diff = d;
+            let (so, sn) = (prepare(&old.stdout, opts), prepare(&new.stdout, opts));
+            if let Some(d) = first_diff("stdout", &so, &sn, tolerance) {
+                problems.push(format!("stdout differs at line {}", d.line));
+                diff = Some(d);
             }
             if opts.compare_stderr {
-                let (eo, en) = (normalize(&old.stderr, trim), normalize(&new.stderr, trim));
-                if eo != en {
-                    let d = first_diff("stderr", &eo, &en);
-                    problems.push(format!(
-                        "stderr differs at line {}",
-                        d.as_ref().map_or(0, |d| d.line)
-                    ));
-                    if diff.is_none() {
-                        diff = d;
-                    }
+                let (eo, en) = (prepare(&old.stderr, opts), prepare(&new.stderr, opts));
+                if let Some(d) = first_diff("stderr", &eo, &en, tolerance) {
+                    problems.push(format!("stderr differs at line {}", d.line));
+                    diff.get_or_insert(d);
                 }
             }
         }
+        let ok = problems.is_empty();
         cases.push(CaseResult {
-            input: input.display().to_string(),
-            ok: problems.is_empty(),
+            input: case.name.clone(),
+            ok,
+            accepted: if ok {
+                None
+            } else {
+                accept_for(&case.name).map(|a| a.reason.clone())
+            },
             problems,
             first_diff: diff,
             old_ms: old_time.as_secs_f64() * 1000.0,
@@ -489,12 +695,33 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
         });
     }
 
+    // An accepted difference that is gone, or that names no case, is a contract out of date.
+    let stale_accepts = opts
+        .accept
+        .iter()
+        .filter_map(
+            |a| match cases.iter().find(|c| clean(&c.input) == clean(&a.case)) {
+                None => Some(format!("`{}`: no case has this name", a.case)),
+                Some(c) if c.ok => Some(format!(
+                    "`{}`: no longer differs, remove the accept entry",
+                    a.case
+                )),
+                Some(_) => None,
+            },
+        )
+        .collect();
+
     let matched = cases.iter().filter(|c| c.ok).count();
+    let accepted = cases.iter().filter(|c| c.accepted.is_some()).count();
     let new_ms = new_total.as_secs_f64() * 1000.0;
     Ok(DiffReport {
+        old: opts.old.clone(),
+        new: opts.new.clone(),
         total: cases.len(),
         matched,
-        failed: cases.len() - matched,
+        accepted,
+        failed: cases.len() - matched - accepted,
+        stale_accepts,
         old_total_ms: old_total.as_secs_f64() * 1000.0,
         new_total_ms: new_ms,
         // Speed means nothing if not a single output matches.
@@ -505,6 +732,74 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
     })
 }
 
+/// How the speed claim reads in reports.
+pub fn speed_text(speedup: Option<f64>, speed: Option<Speed>) -> Option<String> {
+    let (s, speed) = (speedup?, speed?);
+    Some(match speed {
+        Speed::Faster => format!("{s:.1}x faster"),
+        Speed::Slower => format!("{:.1}x slower", 1.0 / s),
+        Speed::Inconclusive => "inconclusive".to_string(),
+    })
+}
+
+/// A summary to paste into a pull request.
+pub fn markdown(r: &DiffReport, show: usize) -> String {
+    let mut md = String::new();
+    let icon = if r.failed == 0 { "✅" } else { "❌" };
+    let _ = writeln!(
+        md,
+        "### {icon} Parity: {}/{} match · {} accepted · {} differ\n",
+        r.matched, r.total, r.accepted, r.failed
+    );
+    let _ = writeln!(md, "- old: `{}`\n- new: `{}`", r.old, r.new);
+    if let Some(speed) = speed_text(r.speedup, r.speed) {
+        let _ = writeln!(
+            md,
+            "- speed: {speed} (old {:.2}s, new {:.2}s, median of {} run(s) incl. process start-up)",
+            r.old_total_ms / 1000.0,
+            r.new_total_ms / 1000.0,
+            r.runs
+        );
+    }
+    let accepted: Vec<_> = r.cases.iter().filter(|c| c.accepted.is_some()).collect();
+    if !accepted.is_empty() {
+        let _ = writeln!(md, "\n**Accepted differences**\n");
+        for c in accepted {
+            let _ = writeln!(
+                md,
+                "- `{}`: {}",
+                c.input,
+                c.accepted.as_deref().unwrap_or("")
+            );
+        }
+    }
+    if !r.stale_accepts.is_empty() {
+        let _ = writeln!(md, "\n**Out-of-date accept entries**\n");
+        for s in &r.stale_accepts {
+            let _ = writeln!(md, "- {s}");
+        }
+    }
+    let failing: Vec<_> = r
+        .cases
+        .iter()
+        .filter(|c| !c.ok && c.accepted.is_none())
+        .collect();
+    if !failing.is_empty() {
+        let _ = writeln!(md, "\n**Differences**\n");
+        for c in failing.iter().take(show) {
+            let _ = writeln!(md, "- `{}`: {}", c.input, c.problems.join("; "));
+            if let Some(d) = &c.first_diff {
+                let _ = writeln!(md, "  ```\n  old: {}\n  new: {}\n  ```", d.old, d.new);
+            }
+        }
+        if failing.len() > show {
+            let _ = writeln!(md, "- …and {} more", failing.len() - show);
+        }
+    }
+    let _ = writeln!(md, "\n<sub>cargo riir diff</sub>");
+    md
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -513,10 +808,10 @@ mod tests {
     fn finds_first_difference() {
         let a = vec![b"x".to_vec(), b"y".to_vec()];
         let b = vec![b"x".to_vec()];
-        let d = first_diff("stdout", &a, &b).unwrap();
+        let d = first_diff("stdout", &a, &b, None).unwrap();
         assert_eq!(d.line, 2);
         assert_eq!(d.new, "<end of output>");
-        assert!(first_diff("stdout", &a, &a).is_none());
+        assert!(first_diff("stdout", &a, &a, None).is_none());
     }
 
     #[test]
@@ -540,9 +835,8 @@ mod tests {
             new: "tr 'A-Z' 'a-z' < {}".into(),
             inputs: vec![dir.clone()],
             compare_stderr: true,
-            ignore_trailing_whitespace: false,
-            timeout: Duration::from_secs(10),
             runs: 1,
+            ..DiffOptions::default()
         };
         let r = run(&opts).unwrap();
         std::fs::remove_dir_all(&dir).ok();
@@ -562,10 +856,8 @@ mod tests {
             old: old.into(),
             new: new.into(),
             inputs: vec![dir.clone()],
-            compare_stderr: false,
-            ignore_trailing_whitespace: false,
             timeout: Duration::from_secs(secs),
-            runs: 3,
+            ..DiffOptions::default()
         });
         std::fs::remove_dir_all(&dir).ok();
         report
@@ -627,5 +919,139 @@ mod tests {
         let r = one_case("same", "a.txt", "cat", "cat", 10).unwrap();
         assert_eq!(r.runs, 3);
         assert_eq!(r.speed, Some(Speed::Inconclusive));
+    }
+
+    #[test]
+    fn tolerates_float_noise_only_when_asked() {
+        assert!(same_line(b"pi = 3.14159", b"pi = 3.14160", Some(1e-5)));
+        assert!(!same_line(b"pi = 3.14159", b"pi = 3.14160", None));
+        assert!(!same_line(b"pi = 3.1", b"pi = 3.2", Some(1e-3)));
+        // Absolute below 1, relative above.
+        assert!(same_line(b"0.0000001", b"0", Some(1e-6)));
+        assert!(same_line(b"1000000.0", b"1000000.5", Some(1e-6)));
+        assert!(same_line(b"NaN inf", b"NaN inf", Some(0.1)));
+        assert!(!same_line(b"total 3", b"count 3", Some(0.1)));
+    }
+
+    #[cfg(unix)]
+    fn scratch(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("riir-contract-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn cases_carry_args_env_and_stdin() {
+        let dir = scratch("cases");
+        std::fs::write(dir.join("in.txt"), "piped\n").unwrap();
+        let opts = DiffOptions {
+            old: "sh -c 'echo \"$0 $GREETING\"; cat'".into(),
+            new: "sh -c 'echo \"$0 $GREETING\"; cat'".into(),
+            cases: vec![CaseSpec {
+                name: "greets".into(),
+                args: "--loud".into(),
+                stdin: Some("in.txt".into()),
+                env: vec![("GREETING".into(), "hola".into())],
+                ..CaseSpec::default()
+            }],
+            dir: Some(dir.clone()),
+            runs: 1,
+            ..DiffOptions::default()
+        };
+        let r = run(&opts).unwrap();
+        assert_eq!((r.matched, r.total), (1, 1), "{r:?}");
+
+        // The new side ignores the environment: the case must catch it.
+        let opts = DiffOptions {
+            new: "sh -c 'echo \"$0 hello\"; cat'".into(),
+            ..opts
+        };
+        let r = run(&opts).unwrap();
+        assert_eq!(r.failed, 1);
+        assert_eq!(r.cases[0].first_diff.as_ref().unwrap().old, "--loud hola");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn replace_and_accept_settle_known_differences() {
+        let dir = scratch("accept");
+        std::fs::write(dir.join("a.txt"), "x\n").unwrap();
+        std::fs::write(dir.join("b.txt"), "y\n").unwrap();
+        let mut opts = DiffOptions {
+            old: "echo \"run $$\"; cat".into(),
+            new: "echo \"run $$\"; tr x X".into(),
+            inputs: vec!["a.txt".into(), "b.txt".into()],
+            replace: vec![(Regex::new(r"run \d+").unwrap(), "run PID".into())],
+            dir: Some(dir.clone()),
+            runs: 1,
+            ..DiffOptions::default()
+        };
+        let r = run(&opts).unwrap();
+        assert_eq!((r.matched, r.failed), (1, 1), "{r:?}");
+
+        opts.accept = vec![
+            Accept {
+                case: "a.txt".into(),
+                reason: "the port shouts on purpose".into(),
+            },
+            Accept {
+                case: "./b.txt".into(),
+                reason: "fixed long ago".into(),
+            },
+            Accept {
+                case: "gone.txt".into(),
+                reason: "removed".into(),
+            },
+        ];
+        let r = run(&opts).unwrap();
+        assert_eq!((r.matched, r.accepted, r.failed), (1, 1, 0), "{r:?}");
+        assert_eq!(r.stale_accepts.len(), 2, "{:?}", r.stale_accepts);
+        assert!(r.stale_accepts[0].contains("no longer differs"));
+        assert!(r.stale_accepts[1].contains("no case"));
+        let md = markdown(&r, 5);
+        assert!(md.contains("1/2 match · 1 accepted · 0 differ"), "{md}");
+        assert!(md.contains("the port shouts on purpose"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn rejects_broken_case_lists() {
+        let dir = scratch("broken");
+        let base = DiffOptions {
+            old: "cat".into(),
+            new: "cat".into(),
+            dir: Some(dir.clone()),
+            ..DiffOptions::default()
+        };
+        let case = |name: &str, args: &str| CaseSpec {
+            name: name.into(),
+            args: args.into(),
+            ..CaseSpec::default()
+        };
+        let err = |opts: DiffOptions| run(&opts).unwrap_err().to_string();
+        assert!(err(base.clone()).contains("nothing to compare"));
+        let twice = DiffOptions {
+            cases: vec![case("a", ""), case("a", "-n")],
+            ..base.clone()
+        };
+        assert!(err(twice).contains("two cases"));
+        let placeholder = DiffOptions {
+            cases: vec![case("a", "{}")],
+            ..base.clone()
+        };
+        assert!(err(placeholder).contains("no input"));
+        let missing = DiffOptions {
+            cases: vec![CaseSpec {
+                stdin: Some("nope.txt".into()),
+                ..case("a", "")
+            }],
+            ..base
+        };
+        assert!(err(missing).contains("file not found"));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

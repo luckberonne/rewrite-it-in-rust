@@ -2,5 +2,8 @@
 /examples/*/target/
 /site/dist/
 RIIR_PLAN.md
+.riir/
 *.swp
 .DS_Store
+mutants.out/
+mutants.out.old/
