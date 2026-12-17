@@ -329,6 +329,10 @@ impl Server {
                                 "description": "Append the result to .riir/history.jsonl, for `status`." },
                     "show": { "type": "integer", "minimum": 0, "default": 20,
                               "description": "How many differing cases to include." },
+                    "fuzz": { "type": "integer", "minimum": 0, "default": 0,
+                              "description": "Also run this many inputs made by mutating the corpus; failing ones are saved in .riir/findings. The report gives the seed." },
+                    "seed": { "type": "integer", "minimum": 0,
+                              "description": "Seed for fuzz, to replay the same inputs." },
                 }),
                 &[],
             );
@@ -713,6 +717,9 @@ struct DiffArgs {
     record: bool,
     #[serde(default = "DiffArgs::show")]
     show: usize,
+    #[serde(default)]
+    fuzz: usize,
+    seed: Option<u64>,
 }
 
 impl DiffArgs {
@@ -735,6 +742,8 @@ fn diff_tool(a: DiffArgs) -> Result<Output> {
         ignore_trailing_whitespace: a.ignore_trailing_whitespace,
         timeout: a.timeout,
         runs: a.runs,
+        fuzz: a.fuzz,
+        seed: a.seed,
         ..Overrides::default()
     })?;
     let report = diff::run(&opts)?;

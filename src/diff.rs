@@ -58,6 +58,10 @@ pub struct DiffOptions {
     pub accept: Vec<Accept>,
     /// Commands run here, and relative paths start here. `None`: the current directory.
     pub dir: Option<PathBuf>,
+    /// Extra cases made by mutating the corpus (see [`crate::fuzz`]). 0: none.
+    pub fuzz: usize,
+    /// Seed for the mutations; `None` picks one, and the report says which.
+    pub seed: Option<u64>,
 }
 
 impl Default for DiffOptions {
@@ -75,6 +79,8 @@ impl Default for DiffOptions {
             float_tolerance: None,
             accept: Vec::new(),
             dir: None,
+            fuzz: 0,
+            seed: None,
         }
     }
 }
@@ -108,6 +114,33 @@ pub struct CaseResult {
     pub first_diff: Option<FirstDiff>,
     pub old_ms: f64,
     pub new_ms: f64,
+    /// Set for generated cases: where they came from and where a failing one was saved.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fuzz: Option<FuzzCase>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct FuzzCase {
+    /// The corpus case it was mutated from.
+    pub from: String,
+    pub mutations: Vec<String>,
+    /// The failing input, kept so it can join the corpus.
+    pub saved: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct FuzzSummary {
+    /// `--seed` with this value replays the same inputs.
+    pub seed: u64,
+    pub requested: usize,
+    /// Fewer than requested when the corpus is too small to yield that many distinct inputs.
+    pub generated: usize,
+    /// Corpus cases used as seeds.
+    pub seeds: usize,
+    pub matched: usize,
+    pub failed: usize,
+    /// Where failing inputs were saved, if any failed.
+    pub findings: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -129,6 +162,8 @@ pub struct DiffReport {
     pub speed: Option<Speed>,
     pub runs: usize,
     pub cases: Vec<CaseResult>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fuzz: Option<FuzzSummary>,
 }
 
 /// Captured bytes per stream. Anything longer fails the case instead of exhausting memory.
@@ -627,11 +662,129 @@ fn build_cases(opts: &DiffOptions) -> Result<Vec<CaseSpec>> {
     Ok(cases)
 }
 
+/// Where failing generated inputs are kept, inside the project.
+pub const FINDINGS: &str = ".riir/findings";
+
+/// Generated inputs live in a scratch directory that goes away with the run.
+struct Scratch(PathBuf);
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+struct Fuzzed {
+    seed: u64,
+    seeds: usize,
+    _scratch: Scratch,
+    /// The case to run, the seed case's name, the mutations and the bytes.
+    cases: Vec<(CaseSpec, String, Vec<String>, Vec<u8>)>,
+}
+
+/// Mutate the corpus into `opts.fuzz` new cases. A case seeds mutations through its input file
+/// or, without one, its stdin file; its arguments and environment carry over.
+fn fuzz_cases(opts: &DiffOptions, corpus: &[CaseSpec]) -> Result<Fuzzed> {
+    let dir = opts.dir.as_deref();
+    let seed = opts.seed.unwrap_or_else(crate::fuzz::fresh_seed);
+    let mut templates = Vec::new();
+    let mut contents = Vec::new();
+    for case in corpus {
+        let Some(path) = case.input.as_ref().or(case.stdin.as_ref()) else {
+            continue;
+        };
+        let full = at(dir, path);
+        let small = std::fs::metadata(&full).is_ok_and(|m| m.len() <= crate::fuzz::MAX_SEED as u64);
+        if !small {
+            continue;
+        }
+        let data =
+            std::fs::read(&full).with_context(|| format!("cannot read {}", full.display()))?;
+        templates.push(case);
+        contents.push(data);
+    }
+    if templates.is_empty() {
+        bail!(
+            "--fuzz mutates corpus files (or the stdin files of cases), and there are none of at most {} KiB",
+            crate::fuzz::MAX_SEED / 1024
+        );
+    }
+    let scratch =
+        Scratch(std::env::temp_dir().join(format!("riir-fuzz-{}-{seed}", std::process::id())));
+    let _ = std::fs::remove_dir_all(&scratch.0);
+    std::fs::create_dir_all(&scratch.0)
+        .with_context(|| format!("cannot create {}", scratch.0.display()))?;
+    let mut cases = Vec::new();
+    for (i, m) in crate::fuzz::generate(&contents, opts.fuzz, seed)
+        .into_iter()
+        .enumerate()
+    {
+        let template = templates[m.from];
+        let source = template.input.as_ref().or(template.stdin.as_ref());
+        let file = scratch
+            .0
+            .join(fuzz_file_name(seed, i, source.map(PathBuf::as_path)));
+        std::fs::write(&file, &m.data)
+            .with_context(|| format!("cannot write {}", file.display()))?;
+        let mut spec = template.clone();
+        spec.name = format!("fuzz:{seed}:{i}");
+        if spec.input.is_some() {
+            spec.input = Some(file);
+        } else {
+            spec.stdin = Some(file);
+        }
+        let ops = m.ops.iter().map(|o| o.to_string()).collect();
+        cases.push((spec, template.name.clone(), ops, m.data));
+    }
+    Ok(Fuzzed {
+        seed,
+        seeds: templates.len(),
+        _scratch: scratch,
+        cases,
+    })
+}
+
+/// `fuzz-<seed>-<n>`, with the seed file's extension: some programs look at it.
+fn fuzz_file_name(seed: u64, i: usize, source: Option<&Path>) -> String {
+    match source.and_then(Path::extension) {
+        Some(ext) => format!("fuzz-{seed}-{i}.{}", ext.to_string_lossy()),
+        None => format!("fuzz-{seed}-{i}"),
+    }
+}
+
+/// Keep a failing generated input. Returns its path as reported, or `None` if it can't be written.
+fn save_finding(
+    opts: &DiffOptions,
+    seed: u64,
+    i: usize,
+    spec: &CaseSpec,
+    data: &[u8],
+) -> Option<String> {
+    let rel = Path::new(FINDINGS).join(fuzz_file_name(
+        seed,
+        i,
+        spec.input.as_deref().or(spec.stdin.as_deref()),
+    ));
+    let full = at(opts.dir.as_deref(), &rel);
+    std::fs::create_dir_all(full.parent()?).ok()?;
+    std::fs::write(&full, data).ok()?;
+    Some(rel.display().to_string())
+}
+
 pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
     if quoted_placeholder(&opts.old) || quoted_placeholder(&opts.new) {
         bail!("don't put quotes around {{}}: the input path is already passed safely quoted");
     }
-    let specs = build_cases(opts)?;
+    let mut specs = build_cases(opts)?;
+    let corpus = specs.len();
+    let fuzzed = if opts.fuzz > 0 {
+        Some(fuzz_cases(opts, &specs)?)
+    } else {
+        None
+    };
+    if let Some(f) = &fuzzed {
+        specs.extend(f.cases.iter().map(|c| c.0.clone()));
+    }
     let mut cases = Vec::with_capacity(specs.len());
     let (mut old_total, mut new_total) = (Duration::ZERO, Duration::ZERO);
     let runs = opts.runs.max(1);
@@ -652,10 +805,13 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
             }
         };
         let (old, new) = pair(index % 2 == 1);
-        // Time only cases where both programs ran to completion.
-        let complete = [("old", &old), ("new", &new)]
-            .iter()
-            .all(|(who, r)| broken(who, r, opts.timeout).is_none() && r.signal.is_none());
+        // Time only corpus cases where both programs ran to completion. Generated cases run once:
+        // they are there to find differences, and would skew the speed with odd inputs.
+        let generated = index >= corpus;
+        let complete = !generated
+            && [("old", &old), ("new", &new)]
+                .iter()
+                .all(|(who, r)| broken(who, r, opts.timeout).is_none() && r.signal.is_none());
         let mut times = vec![(old.elapsed, new.elapsed)];
         if complete {
             for round in 1..runs {
@@ -709,6 +865,19 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
             }
         }
         let ok = problems.is_empty();
+        let fuzz = fuzzed.as_ref().filter(|_| generated).map(|f| {
+            let i = index - corpus;
+            let (spec, from, ops, data) = &f.cases[i];
+            FuzzCase {
+                from: from.clone(),
+                mutations: ops.clone(),
+                saved: if ok {
+                    None
+                } else {
+                    save_finding(opts, f.seed, i, spec, data)
+                },
+            }
+        });
         cases.push(CaseResult {
             input: case.name.clone(),
             ok,
@@ -721,6 +890,7 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
             first_diff: diff,
             old_ms: old_time.as_secs_f64() * 1000.0,
             new_ms: new_time.as_secs_f64() * 1000.0,
+            fuzz,
         });
     }
 
@@ -740,6 +910,25 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
         )
         .collect();
 
+    let fuzz = fuzzed.as_ref().map(|f| {
+        let generated = &cases[corpus..];
+        let failed: Vec<&CaseResult> = generated
+            .iter()
+            .filter(|c| !c.ok && c.accepted.is_none())
+            .collect();
+        FuzzSummary {
+            seed: f.seed,
+            requested: opts.fuzz,
+            generated: generated.len(),
+            seeds: f.seeds,
+            matched: generated.iter().filter(|c| c.ok).count(),
+            failed: failed.len(),
+            findings: failed
+                .iter()
+                .any(|c| c.fuzz.as_ref().is_some_and(|z| z.saved.is_some()))
+                .then(|| FINDINGS.to_string()),
+        }
+    });
     let matched = cases.iter().filter(|c| c.ok).count();
     let accepted = cases.iter().filter(|c| c.accepted.is_some()).count();
     let new_ms = new_total.as_secs_f64() * 1000.0;
@@ -758,6 +947,7 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
         speed: (matched > 0 && new_ms > 0.0).then(|| judge(&rounds, timed)),
         runs: rounds.len(),
         cases,
+        fuzz,
     })
 }
 
@@ -790,6 +980,13 @@ pub fn markdown(r: &DiffReport, show: usize) -> String {
             r.runs
         );
     }
+    if let Some(f) = &r.fuzz {
+        let _ = writeln!(
+            md,
+            "- fuzz: {} generated from {} corpus case(s), {} match, {} differ (replay: `--fuzz {} --seed {}`)",
+            f.generated, f.seeds, f.matched, f.failed, f.requested, f.seed
+        );
+    }
     let accepted: Vec<_> = r.cases.iter().filter(|c| c.accepted.is_some()).collect();
     if !accepted.is_empty() {
         let _ = writeln!(md, "\n**Accepted differences**\n");
@@ -817,6 +1014,18 @@ pub fn markdown(r: &DiffReport, show: usize) -> String {
         let _ = writeln!(md, "\n**Differences**\n");
         for c in failing.iter().take(show) {
             let _ = writeln!(md, "- `{}`: {}", c.input, c.problems.join("; "));
+            if let Some(z) = &c.fuzz {
+                let _ = writeln!(
+                    md,
+                    "  from `{}`: {}{}",
+                    z.from,
+                    z.mutations.join(", "),
+                    z.saved
+                        .as_deref()
+                        .map(|p| format!(" → `{p}`"))
+                        .unwrap_or_default()
+                );
+            }
             if let Some(d) = &c.first_diff {
                 let _ = writeln!(md, "  ```\n  old: {}\n  new: {}\n  ```", d.old, d.new);
             }

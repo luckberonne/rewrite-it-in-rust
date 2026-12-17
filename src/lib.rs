@@ -23,6 +23,7 @@ pub mod contract;
 pub mod cratemap;
 pub mod deps;
 pub mod diff;
+pub mod fuzz;
 pub mod graph;
 pub mod lang;
 pub mod mcp;

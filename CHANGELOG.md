@@ -10,6 +10,15 @@
   Without `--allow-diff` the server only reads files and opens no socket. `diff` always runs
   `./riir.toml` and is offered only with `--allow-diff`; the agent can pass comparison flags but no
   commands, inputs or contract path.
+- `cargo riir diff --fuzz N`: also runs N inputs made by mutating the corpus files (or the stdin
+  files of cases): bit flips, unicode and invalid UTF-8, deleted, duplicated and swapped lines, CRLF,
+  edge numbers, splices, repeats and the empty input. They run once and stay out of the speed
+  measurement; arguments and environment carry over from the case they came from. Failing inputs are
+  saved in `.riir/findings/`. Every input comes from one seed, printed in the report (`--seed N`
+  replays it). The report, `--json`, `--markdown` and the MCP `diff` tool show where each failing
+  input came from and how it was mutated.
+- A test plants a port that only replays the corpus outputs: it passes the corpus and must fail
+  under `--fuzz`. CI also runs the `wordfreq` example with 200 generated inputs.
 - `cargo riir setup`: prints how to register the server with Claude Code, Codex, Cursor, Gemini CLI
   and OpenCode, and how to add the skills. It writes nothing.
 

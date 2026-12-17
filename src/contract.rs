@@ -159,6 +159,9 @@ pub struct Overrides {
     pub ignore_trailing_whitespace: bool,
     pub timeout: Option<f64>,
     pub runs: Option<usize>,
+    /// Generated cases to add (`--fuzz`), and their seed.
+    pub fuzz: usize,
+    pub seed: Option<u64>,
 }
 
 /// The options a diff runs with: the contract, if any, with the overrides on top.
@@ -193,6 +196,8 @@ pub fn resolve(o: Overrides) -> Result<DiffOptions> {
     if let Some(runs) = o.runs {
         opts.runs = runs;
     }
+    opts.fuzz = o.fuzz;
+    opts.seed = o.seed;
     Ok(opts)
 }
 

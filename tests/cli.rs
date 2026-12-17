@@ -134,3 +134,96 @@ fn bad_contracts_say_what_is_wrong() {
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// The verifier's own test: a "port" that only replays the outputs of the corpus it was shown
+/// passes the corpus, and must fail on inputs nobody wrote down.
+#[test]
+fn fuzz_catches_a_port_that_memorized_the_corpus() {
+    let dir = project(
+        "trap",
+        r#"
+[diff]
+old = "tr a-z A-Z"
+new = "sh memorized.sh"
+inputs = ["corpus"]
+runs = 1
+"#,
+    );
+    std::fs::write(
+        dir.join("memorized.sh"),
+        "case \"$(cat)\" in\n  one) echo ONE ;;\n  two) echo TWO ;;\nesac\n",
+    )
+    .unwrap();
+
+    let out = riir(&dir, &["diff"]);
+    assert!(
+        out.status.success(),
+        "the trap passes the corpus: {}",
+        text(&out)
+    );
+
+    let out = riir(&dir, &["diff", "--fuzz", "40", "--seed", "7", "--json"]);
+    assert_eq!(out.status.code(), Some(1), "{}", text(&out));
+    let report: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    let fuzz = &report["fuzz"];
+    assert_eq!(fuzz["seed"], 7);
+    assert_eq!(fuzz["generated"], 40);
+    assert!(fuzz["failed"].as_u64().unwrap() >= 30, "{fuzz}");
+    assert_eq!(
+        report["matched"].as_u64().unwrap(),
+        2 + fuzz["matched"].as_u64().unwrap()
+    );
+    let failing: Vec<&serde_json::Value> = report["cases"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|c| c["ok"] == false)
+        .collect();
+    let saved = failing[0]["fuzz"]["saved"].as_str().unwrap();
+    assert!(saved.starts_with(".riir/findings/fuzz-7-"), "{saved}");
+    assert!(dir.join(saved).is_file());
+    assert!(
+        failing[0]["fuzz"]["from"]
+            .as_str()
+            .unwrap()
+            .starts_with("corpus/")
+    );
+
+    // The same seed replays the same inputs, so the same cases fail.
+    let again = riir(&dir, &["diff", "--fuzz", "40", "--seed", "7", "--json"]);
+    let again: serde_json::Value = serde_json::from_slice(&again.stdout).unwrap();
+    let names = |r: &serde_json::Value| -> Vec<String> {
+        r["cases"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|c| c["ok"] == false)
+            .map(|c| c["input"].as_str().unwrap().to_string())
+            .collect()
+    };
+    assert_eq!(names(&report), names(&again));
+
+    let out = riir(&dir, &["diff", "--fuzz", "5"]);
+    let shown = text(&out);
+    assert!(shown.contains("2 inputs + 5 generated"), "{shown}");
+    assert!(shown.contains("replay: --fuzz 5 --seed "), "{shown}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn fuzz_needs_files_to_mutate() {
+    let dir = project(
+        "nofiles",
+        "[diff]\nold = \"echo hi\"\nnew = \"echo hi\"\nruns = 1\n\n[[diff.case]]\nname = \"bare\"\n",
+    );
+    let out = riir(&dir, &["diff", "--fuzz", "10"]);
+    assert_eq!(out.status.code(), Some(2), "{}", text(&out));
+    assert!(
+        text(&out).contains("--fuzz mutates corpus files"),
+        "{}",
+        text(&out)
+    );
+    let out = riir(&dir, &["diff", "--seed", "3"]);
+    assert!(!out.status.success(), "--seed without --fuzz is an error");
+    let _ = std::fs::remove_dir_all(&dir);
+}

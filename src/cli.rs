@@ -21,7 +21,7 @@ use std::process::ExitCode;
     bin_name = "cargo riir",
     version,
     about = "🦀 Have you considered rewriting it in Rust? Scan, plan, map crates, diff and audit a migration to Rust.",
-    after_help = "Examples:\n  cargo riir scan ./legacy-app\n  cargo riir plan ./legacy-app -o RIIR_PLAN.md\n  cargo riir crates requests numpy express\n  cargo riir diff --old 'python3 old.py {}' --new './target/release/new {}' --inputs tests/parity\n  cargo riir diff --record   (reads ./riir.toml)\n  cargo riir status\n  cargo riir audit --fail-under 75"
+    after_help = "Examples:\n  cargo riir scan ./legacy-app\n  cargo riir plan ./legacy-app -o RIIR_PLAN.md\n  cargo riir crates requests numpy express\n  cargo riir diff --old 'python3 old.py {}' --new './target/release/new {}' --inputs tests/parity\n  cargo riir diff --record   (reads ./riir.toml)\n  cargo riir diff --fuzz 200 (plus 200 mutated inputs)\n  cargo riir status\n  cargo riir audit --fail-under 75"
 )]
 pub struct Cli {
     /// Disable colored output (also honours NO_COLOR).
@@ -118,6 +118,12 @@ pub enum Command {
         /// Append the result to .riir/history.jsonl, for `cargo riir status`.
         #[arg(long)]
         record: bool,
+        /// Also run N inputs made by mutating the corpus. Failing ones are saved in .riir/findings.
+        #[arg(long, value_name = "N", default_value_t = 0)]
+        fuzz: usize,
+        /// Seed for --fuzz, to replay the same inputs [default: a new one, printed in the report].
+        #[arg(long, requires = "fuzz")]
+        seed: Option<u64>,
     },
     /// Parity over time, from the runs saved by `cargo riir diff --record`.
     Status {
@@ -300,6 +306,8 @@ pub fn run(cmd: Command) -> Result<ExitCode> {
             json,
             markdown,
             record,
+            fuzz,
+            seed,
         } => {
             let opts = contract::resolve(contract::Overrides {
                 old,
@@ -310,6 +318,8 @@ pub fn run(cmd: Command) -> Result<ExitCode> {
                 ignore_trailing_whitespace,
                 timeout,
                 runs,
+                fuzz,
+                seed,
             })?;
             let report = diff::run(&opts)?;
             if json {
@@ -792,11 +802,15 @@ fn short_cycle(modules: &[String]) -> String {
 }
 
 fn print_diff(r: &DiffReport, show: usize) {
-    println!(
-        "{} {}",
-        orange("🦀 cargo riir diff"),
-        dim(&format!("— {} inputs", r.total))
-    );
+    let header = match &r.fuzz {
+        Some(f) => format!(
+            "— {} inputs + {} generated",
+            r.total - f.generated,
+            f.generated
+        ),
+        None => format!("— {} inputs", r.total),
+    };
+    println!("{} {}", orange("🦀 cargo riir diff"), dim(&header));
     println!();
     if r.accepted > 0 {
         println!(
@@ -836,6 +850,21 @@ fn print_diff(r: &DiffReport, show: usize) {
     {
         println!();
         println!("  {} {}", red("✗"), bold(&c.input));
+        if let Some(z) = &c.fuzz {
+            let saved = z
+                .saved
+                .as_deref()
+                .map(|p| format!(" → {p}"))
+                .unwrap_or_default();
+            println!(
+                "     {}",
+                dim(&format!(
+                    "from {}: {}{saved}",
+                    z.from,
+                    z.mutations.join(", ")
+                ))
+            );
+        }
         for p in &c.problems {
             println!("     {p}");
         }
@@ -880,13 +909,47 @@ fn print_diff(r: &DiffReport, show: usize) {
             ))
         );
     }
-    if r.total < 30 {
+    if let Some(f) = &r.fuzz {
         println!();
+        let tally = format!(
+            "🎲 {} generated from {} corpus case(s), seed {}: {} match, {} differ",
+            f.generated, f.seeds, f.seed, f.matched, f.failed
+        );
         println!(
-            "  {} Only {} inputs. Parity over a handful of cases proves very little: add edge cases, \
-real-world samples, and generated inputs (proptest, cargo fuzz).",
+            "  {}",
+            if f.failed == 0 {
+                green(&tally)
+            } else {
+                red(&tally)
+            }
+        );
+        if let Some(dir) = &f.findings {
+            println!(
+                "  {}",
+                dim(&format!(
+                    "failing inputs saved in {dir}/: fix them, then move them into the corpus"
+                ))
+            );
+        }
+        println!(
+            "  {}",
+            dim(&format!(
+                "replay: --fuzz {} --seed {} · a pass covers these inputs, not every input",
+                f.requested, f.seed
+            ))
+        );
+    }
+    let corpus = r.total - r.fuzz.as_ref().map_or(0, |f| f.generated);
+    if corpus < 30 {
+        println!();
+        let hint = if r.fuzz.is_some() {
+            "add edge cases and real-world samples."
+        } else {
+            "add edge cases, real-world samples, and generated inputs (--fuzz 200)."
+        };
+        println!(
+            "  {} Only {corpus} inputs. Parity over a handful of cases proves very little: {hint}",
             yellow("!"),
-            r.total
         );
     }
     println!();
