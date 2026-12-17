@@ -146,6 +146,56 @@ pub fn parse(text: &str, dir: PathBuf) -> Result<DiffOptions> {
     Ok(opts)
 }
 
+/// What `cargo riir diff` (or the MCP `diff` tool) was given on top of a contract.
+#[derive(Debug, Clone, Default)]
+pub struct Overrides {
+    pub old: Option<String>,
+    pub new: Option<String>,
+    /// Replace the contract's inputs. Relative paths start at the current directory.
+    pub inputs: Vec<PathBuf>,
+    /// The contract to read. Default: ./riir.toml, when `old` or `new` is missing.
+    pub config: Option<PathBuf>,
+    pub compare_stderr: bool,
+    pub ignore_trailing_whitespace: bool,
+    pub timeout: Option<f64>,
+    pub runs: Option<usize>,
+}
+
+/// The options a diff runs with: the contract, if any, with the overrides on top.
+pub fn resolve(o: Overrides) -> Result<DiffOptions> {
+    let config = o.config.or_else(|| {
+        (o.old.is_none() || o.new.is_none())
+            .then(|| PathBuf::from(FILE))
+            .filter(|p| p.is_file())
+    });
+    let mut opts = match &config {
+        Some(path) => load(path)?,
+        None => DiffOptions::default(),
+    };
+    opts.old = o.old.unwrap_or(opts.old);
+    opts.new = o.new.unwrap_or(opts.new);
+    if opts.old.is_empty() || opts.new.is_empty() {
+        bail!("give --old and --new (and --inputs), or put them in a {FILE}");
+    }
+    if !o.inputs.is_empty() {
+        // The contract's paths start at its directory; the command line's at ours.
+        opts.inputs = o
+            .inputs
+            .iter()
+            .map(|p| std::path::absolute(p).unwrap_or_else(|_| p.clone()))
+            .collect();
+    }
+    opts.compare_stderr |= o.compare_stderr;
+    opts.ignore_trailing_whitespace |= o.ignore_trailing_whitespace;
+    if let Some(t) = o.timeout {
+        opts.timeout = positive_seconds(t).context("--timeout")?;
+    }
+    if let Some(runs) = o.runs {
+        opts.runs = runs;
+    }
+    Ok(opts)
+}
+
 pub fn positive_seconds(seconds: f64) -> Result<Duration> {
     match Duration::try_from_secs_f64(seconds) {
         Ok(t) if !t.is_zero() => Ok(t),

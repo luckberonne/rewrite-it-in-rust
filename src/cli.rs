@@ -4,7 +4,7 @@ use crate::audit::{self, AuditReport};
 use crate::card::{self, Card};
 use crate::contract;
 use crate::cratemap::{self, ECOSYSTEMS};
-use crate::diff::{self, DiffOptions, DiffReport, Speed};
+use crate::diff::{self, DiffReport, Speed};
 use crate::plan::{self, PlanOptions};
 use crate::scan::{self, ScanOptions, ScanReport};
 use crate::status::{self, Record};
@@ -151,8 +151,36 @@ pub enum Command {
         #[arg(long, value_name = "FILE.svg")]
         badge: Option<PathBuf>,
     },
+    /// Serve scan, plan, crates, status and audit to coding agents (MCP over stdio).
+    #[command(
+        after_help = "Register it once with your agent; `cargo riir setup` prints the command for each one.\nThe server reads files and never opens a socket. `diff` runs ./riir.toml's commands, so it\nis left out unless you pass --allow-diff."
+    )]
+    Mcp {
+        /// Also offer the `diff` tool, which runs the commands of ./riir.toml.
+        #[arg(long)]
+        allow_diff: bool,
+        /// Bytes of text per tool result; longer results come in pages.
+        #[arg(long, value_name = "BYTES", default_value_t = crate::mcp::DEFAULT_MAX_OUTPUT,
+              value_parser = clap::builder::RangedU64ValueParser::<usize>::new().range(crate::mcp::MIN_MAX_OUTPUT as u64..))]
+        max_output: usize,
+    },
+    /// Print how to register the MCP server and the skills with your coding agent.
+    Setup {
+        /// Only this agent.
+        #[arg(long, value_enum)]
+        client: Option<Client>,
+    },
     /// 🦀
     Ferris,
+}
+
+#[derive(Clone, Copy, Debug, ValueEnum, PartialEq, Eq)]
+pub enum Client {
+    ClaudeCode,
+    Codex,
+    Cursor,
+    GeminiCli,
+    Opencode,
 }
 
 #[derive(Clone, Copy, Debug, ValueEnum, PartialEq, Eq)]
@@ -273,39 +301,16 @@ pub fn run(cmd: Command) -> Result<ExitCode> {
             markdown,
             record,
         } => {
-            let default = Path::new(contract::FILE);
-            let config = config.or_else(|| {
-                (old.is_none() || new.is_none())
-                    .then(|| default.to_path_buf())
-                    .filter(|p| p.is_file())
-            });
-            let mut opts = match &config {
-                Some(path) => contract::load(path)?,
-                None => DiffOptions::default(),
-            };
-            opts.old = old.unwrap_or(opts.old);
-            opts.new = new.unwrap_or(opts.new);
-            if opts.old.is_empty() || opts.new.is_empty() {
-                bail!(
-                    "give --old and --new (and --inputs), or put them in a {}",
-                    contract::FILE
-                );
-            }
-            if !inputs.is_empty() {
-                // The contract's paths start at its directory; the command line's at ours.
-                opts.inputs = inputs
-                    .iter()
-                    .map(|p| std::path::absolute(p).unwrap_or_else(|_| p.clone()))
-                    .collect();
-            }
-            opts.compare_stderr |= compare_stderr;
-            opts.ignore_trailing_whitespace |= ignore_trailing_whitespace;
-            if let Some(t) = timeout {
-                opts.timeout = contract::positive_seconds(t).context("--timeout")?;
-            }
-            if let Some(runs) = runs {
-                opts.runs = runs;
-            }
+            let opts = contract::resolve(contract::Overrides {
+                old,
+                new,
+                inputs,
+                config,
+                compare_stderr,
+                ignore_trailing_whitespace,
+                timeout,
+                runs,
+            })?;
             let report = diff::run(&opts)?;
             if json {
                 println!("{}", serde_json::to_string_pretty(&report)?);
@@ -400,11 +405,100 @@ pub fn run(cmd: Command) -> Result<ExitCode> {
                 ExitCode::SUCCESS
             })
         }
+        Command::Mcp {
+            allow_diff,
+            max_output,
+        } => {
+            let opts = crate::mcp::ServerOptions {
+                allow_diff,
+                max_output,
+            };
+            crate::mcp::serve(opts, std::io::stdin().lock(), std::io::stdout().lock())?;
+            Ok(ExitCode::SUCCESS)
+        }
+        Command::Setup { client } => {
+            print!("{}", setup_text(client));
+            Ok(ExitCode::SUCCESS)
+        }
         Command::Ferris => {
             print_ferris();
             Ok(ExitCode::SUCCESS)
         }
     }
+}
+
+/// How to register the MCP server with each agent. Nothing is written: each agent keeps its own
+/// config, and the command or snippet is easier to check than an edit made behind your back.
+pub fn setup_text(only: Option<Client>) -> String {
+    const SERVER: &str = "cargo-riir mcp";
+    let sections: [(Client, &str, String); 5] = [
+        (
+            Client::ClaudeCode,
+            "Claude Code",
+            format!(
+                "  claude mcp add --scope user riir -- {SERVER}\n  \
+                 # or install the plugin, which brings the skills, commands and agents:\n  \
+                 /plugin marketplace add luckberonne/rewrite-it-in-rust\n  \
+                 /plugin install riir@riir\n"
+            ),
+        ),
+        (
+            Client::Codex,
+            "Codex",
+            format!(
+                "  codex mcp add riir -- {SERVER}\n  \
+                 # or in ~/.codex/config.toml:\n  \
+                 [mcp_servers.riir]\n  command = \"cargo-riir\"\n  args = [\"mcp\"]\n"
+            ),
+        ),
+        (
+            Client::Cursor,
+            "Cursor",
+            "  # ~/.cursor/mcp.json (all projects) or .cursor/mcp.json (this one):\n  \
+             { \"mcpServers\": { \"riir\": { \"command\": \"cargo-riir\", \"args\": [\"mcp\"] } } }\n"
+                .to_string(),
+        ),
+        (
+            Client::GeminiCli,
+            "Gemini CLI",
+            format!(
+                "  gemini mcp add --scope user riir {SERVER}\n  \
+                 # or in ~/.gemini/settings.json:\n  \
+                 {{ \"mcpServers\": {{ \"riir\": {{ \"command\": \"cargo-riir\", \"args\": [\"mcp\"] }} }} }}\n"
+            ),
+        ),
+        (
+            Client::Opencode,
+            "OpenCode",
+            format!(
+                "  opencode mcp add --global riir -- {SERVER}\n  \
+                 # or in opencode.json:\n  \
+                 {{ \"mcp\": {{ \"servers\": {{ \"riir\": {{ \"type\": \"local\", \"command\": [\"cargo-riir\", \"mcp\"] }} }} }} }}\n"
+            ),
+        ),
+    ];
+    let mut out = String::new();
+    out.push_str(&format!(
+        "{}\n\nThe server gives your agent scan, plan, crates, status and audit as tools. Add\n\
+         --allow-diff to the command to also offer diff, which runs your riir.toml commands.\n\n",
+        orange("🦀 cargo riir setup — register the MCP server")
+    ));
+    for (client, name, text) in sections {
+        if only.is_none_or(|c| c == client) {
+            out.push_str(&format!("{}\n{text}\n", bold(name)));
+        }
+    }
+    if only.is_none() {
+        out.push_str(&format!(
+            "{}\n  npx skills add luckberonne/rewrite-it-in-rust\n\n\
+             {}\n",
+            bold("Skills (any agent)"),
+            dim(
+                "cargo-riir must be on the PATH the agent sees: check with `cargo-riir --version`."
+            )
+        ));
+    }
+    out
 }
 
 /// Write the requested images. Messages go to stderr so `--json` stays parseable.

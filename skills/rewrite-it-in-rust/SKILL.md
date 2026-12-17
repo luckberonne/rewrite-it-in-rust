@@ -36,6 +36,12 @@ if the user declines, do the same steps by hand as described below.
 | `cargo riir diff` (with a `riir.toml`) · `--record`, then `cargo riir status` | The same check from the project's parity contract; parity over time, per commit |
 | `cargo riir audit [path] --fail-under 75` | `unsafe`/`unwrap`/transliterated-C smells, CI gate |
 
+If the `riir` MCP server is connected (`cargo riir mcp`), its `scan`, `plan`, `crates`, `status` and
+`audit` tools return the same data: JSON for `scan`, `crates`, `status` and `audit`, Markdown for
+`plan`; prefer them to the shell. Long results come in pages; call again with the `offset` the note
+gives. `diff` is a tool only when the user started the server with `--allow-diff`; it runs
+`./riir.toml` and takes no commands or inputs. Otherwise run `cargo riir diff` in the shell.
+
 ## Workflow
 
 ### Phase 0 — Assess (load `should-i-rewrite-it-in-rust`)

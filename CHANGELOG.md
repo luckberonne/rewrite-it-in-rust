@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+- `cargo riir mcp`: a Model Context Protocol server on stdio. Agents get `scan`, `plan`, `crates`,
+  `status` and `audit` as tools: JSON for `scan`, `crates`, `status` and `audit`
+  (`structuredContent` for clients on the 2025-06-18 revision or later) and Markdown for `plan`.
+  Results longer than `--max-output` bytes (40,000 by default) come in pages, each ending with the
+  `offset` of the next one; pages are served from a cached result, so `diff --record` runs once.
+  Without `--allow-diff` the server only reads files and opens no socket. `diff` always runs
+  `./riir.toml` and is offered only with `--allow-diff`; the agent can pass comparison flags but no
+  commands, inputs or contract path.
+- `cargo riir setup`: prints how to register the server with Claude Code, Codex, Cursor, Gemini CLI
+  and OpenCode, and how to add the skills. It writes nothing.
+
 ## 0.4.1 — 2026-12-17
 
 - `cargo riir diff`: an input that can't be read fails its case. It used to be piped as empty to

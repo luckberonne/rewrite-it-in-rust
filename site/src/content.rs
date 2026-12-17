@@ -355,6 +355,21 @@ pub mod shared {
         "  curl crate if you must keep libcurl behaviour",
     ];
 
+    pub const MCP: &[&str] = &[
+        "$ cargo riir setup --client claude-code",
+        "🦀 cargo riir setup — register the MCP server",
+        "",
+        "The server gives your agent scan, plan, crates, status and audit as tools. Add",
+        "--allow-diff to the command to also offer diff, which runs your riir.toml commands.",
+        "",
+        "Claude Code",
+        "  claude mcp add --scope user riir -- cargo-riir mcp",
+        "  # or install the plugin, which brings the skills, commands and agents:",
+        "  /plugin marketplace add luckberonne/rewrite-it-in-rust",
+        "  /plugin install riir@riir",
+        "",
+    ];
+
     pub const TRIBUNAL: &[Row] = &[
         Row {
             name: "GNU coreutils",
@@ -501,7 +516,7 @@ pub mod shared {
     ];
 }
 
-use shared::{AUDIT, CONTRACT, CRATES, DIFF_BAD, DIFF_OK, LANG_ROWS, SCAN, STATUS};
+use shared::{AUDIT, CONTRACT, CRATES, DIFF_BAD, DIFF_OK, LANG_ROWS, MCP, SCAN, STATUS};
 
 pub static EN: Page = Page {
     code: "en",
@@ -637,6 +652,12 @@ pub static EN: Page = Page {
                 label: "crates",
                 caption: "More than 1,200 library names from pip, npm, Go, Maven, NuGet, gems, Composer and C/C++ mapped to crates.",
                 lines: CRATES,
+            },
+            Tab {
+                id: "mcp",
+                label: "mcp",
+                caption: "The same commands as MCP tools for your agent: JSON for <code>scan</code>, <code>crates</code>, <code>status</code> and <code>audit</code>, and Markdown for <code>plan</code>. Without <code>--allow-diff</code> it reads files and opens no socket; <code>diff</code> runs <code>./riir.toml</code>, so it needs <code>--allow-diff</code>.",
+                lines: MCP,
             },
         ],
         footnote: "Every verdict is a heuristic over languages, tests, size, dependencies and the import graph: a conversation starter, not legal advice.",
@@ -966,6 +987,12 @@ pub static ES: Page = Page {
                 caption: "Más de 1.200 librerías de pip, npm, Go, Maven, NuGet, gems, Composer y C/C++ mapeadas a crates.",
                 lines: CRATES,
             },
+            Tab {
+                id: "mcp",
+                label: "mcp",
+                caption: "Los mismos comandos como herramientas MCP para tu agente: JSON para <code>scan</code>, <code>crates</code>, <code>status</code> y <code>audit</code>, y Markdown para <code>plan</code>. Sin <code>--allow-diff</code> lee archivos y no abre ningún socket; <code>diff</code> ejecuta <code>./riir.toml</code>, así que necesita <code>--allow-diff</code>.",
+                lines: MCP,
+            },
         ],
         footnote: "Cada veredicto es una heurística sobre lenguajes, tests, tamaño, dependencias y el grafo de imports: para abrir la conversación, no es asesoría legal.",
     },
@@ -1293,6 +1320,12 @@ pub static ZH: Page = Page {
                 label: "crates",
                 caption: "来自 pip、npm、Go、Maven、NuGet、gems、Composer 和 C/C++ 的 1,200 多个库名映射到 crate。",
                 lines: CRATES,
+            },
+            Tab {
+                id: "mcp",
+                label: "mcp",
+                caption: "同样的命令，以 MCP 工具的形式交给你的 Agent：<code>scan</code>、<code>crates</code>、<code>status</code>、<code>audit</code> 返回 JSON，<code>plan</code> 返回 Markdown。未启用 <code>--allow-diff</code> 时只读取文件，不打开网络端口；<code>diff</code> 会执行 <code>./riir.toml</code>，所以需要 <code>--allow-diff</code>。",
+                lines: MCP,
             },
         ],
         footnote: "每个结论都是基于语言、测试、规模、依赖和导入图的启发式判断：用来开启对话，不是法律意见。",

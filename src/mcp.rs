@@ -1,0 +1,1038 @@
+//! `cargo riir mcp`: a [Model Context Protocol](https://modelcontextprotocol.io) server on stdio.
+//!
+//! Agents call `scan`, `plan`, `crates`, `status` and `audit` as tools and get JSON (or the plan's
+//! Markdown) back. `diff` always runs the `./riir.toml` contract, is only offered when the server
+//! starts with `--allow-diff`, and takes no commands or inputs from the agent. Nothing here opens
+//! a socket: one JSON-RPC message per line on stdin, one reply per line on stdout, logs on stderr.
+//!
+//! Long results come in pages: past `--max-output` bytes the text ends with a note giving the
+//! `offset` to ask for next.
+
+use crate::contract::{self, Overrides};
+use crate::cratemap::{self, ECOSYSTEMS};
+use crate::plan::{self, PlanOptions};
+use crate::scan::{self, ScanOptions};
+use crate::{audit, diff, status};
+use anyhow::{Context, Result, bail};
+use serde::Deserialize;
+use serde::de::DeserializeOwned;
+use serde_json::{Map, Value, json};
+use std::collections::VecDeque;
+use std::io::{BufRead, Write};
+use std::path::{Path, PathBuf};
+
+/// Protocol revisions this server speaks, newest first.
+pub const PROTOCOL_VERSIONS: [&str; 4] = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
+
+/// Default cap on the text of one tool result, in bytes (about 12k tokens).
+pub const DEFAULT_MAX_OUTPUT: usize = 40_000;
+
+/// The smallest page `--max-output` allows, so a page always makes progress.
+pub const MIN_MAX_OUTPUT: usize = 1_000;
+
+/// Paged outputs kept so a later `offset` request can be served without running the tool again.
+const CACHE_ENTRIES: usize = 8;
+
+const PARSE_ERROR: i64 = -32700;
+const INVALID_REQUEST: i64 = -32600;
+const METHOD_NOT_FOUND: i64 = -32601;
+const INVALID_PARAMS: i64 = -32602;
+
+const INSTRUCTIONS: &str = "cargo riir helps decide whether and how to migrate a codebase to Rust. \
+Start with `scan` (verdict, languages, dependencies, leaf-first targets), then `plan` for the \
+migration waves and `crates` for Rust equivalents of libraries. On a Rust port, `audit` grades \
+unsafe/unwrap/clone smells and `status` shows parity over time. Paths are relative to the \
+server's working directory. Everything runs locally, without network access.";
+
+#[derive(Debug, Clone)]
+pub struct ServerOptions {
+    /// Offer the `diff` tool, which runs the commands of the parity contract.
+    pub allow_diff: bool,
+    /// Bytes of text per tool result before it is split into pages.
+    pub max_output: usize,
+}
+
+impl Default for ServerOptions {
+    fn default() -> Self {
+        ServerOptions {
+            allow_diff: false,
+            max_output: DEFAULT_MAX_OUTPUT,
+        }
+    }
+}
+
+/// Serve until stdin closes.
+pub fn serve(opts: ServerOptions, mut input: impl BufRead, mut output: impl Write) -> Result<()> {
+    let mut server = Server::new(opts);
+    let mut buf = Vec::new();
+    loop {
+        buf.clear();
+        if input
+            .read_until(b'\n', &mut buf)
+            .context("cannot read stdin")?
+            == 0
+        {
+            return Ok(());
+        }
+        let reply = match std::str::from_utf8(&buf) {
+            Ok(line) if line.trim().is_empty() => continue,
+            Ok(line) => server.handle_line(line),
+            Err(_) => Some(error(Value::Null, PARSE_ERROR, "the message is not UTF-8").to_string()),
+        };
+        if let Some(reply) = reply {
+            writeln!(output, "{reply}")?;
+            output.flush()?;
+        }
+    }
+}
+
+struct RpcError {
+    code: i64,
+    message: String,
+}
+
+impl RpcError {
+    fn new(code: i64, message: impl Into<String>) -> Self {
+        RpcError {
+            code,
+            message: message.into(),
+        }
+    }
+}
+
+fn error(id: Value, code: i64, message: &str) -> Value {
+    json!({ "jsonrpc": "2.0", "id": id, "error": { "code": code, "message": message } })
+}
+
+#[derive(Clone)]
+/// What a tool produced, before it is turned into an MCP result.
+enum Output {
+    Json(Value),
+    Text(String),
+}
+
+struct CachedOutput {
+    name: String,
+    args: Value,
+    out: Output,
+}
+
+pub struct Server {
+    opts: ServerOptions,
+    /// Negotiated in `initialize`. Structured results need 2025-06-18 or later.
+    protocol: &'static str,
+    /// Large outputs whose later pages must not re-run the tool (especially `diff --record`).
+    cache: VecDeque<CachedOutput>,
+}
+
+impl Server {
+    pub fn new(opts: ServerOptions) -> Self {
+        Server {
+            opts,
+            protocol: PROTOCOL_VERSIONS[0],
+            cache: VecDeque::new(),
+        }
+    }
+
+    /// Answer one line: a message or a batch. `None` when there is nothing to send back.
+    pub fn handle_line(&mut self, line: &str) -> Option<String> {
+        let msg: Value = match serde_json::from_str(line) {
+            Ok(v) => v,
+            Err(e) => return Some(error(Value::Null, PARSE_ERROR, &e.to_string()).to_string()),
+        };
+        let reply = match msg {
+            Value::Array(batch) if batch.is_empty() => {
+                Some(error(Value::Null, INVALID_REQUEST, "empty batch"))
+            }
+            Value::Array(batch) => {
+                let replies: Vec<Value> =
+                    batch.into_iter().filter_map(|m| self.handle(m)).collect();
+                (!replies.is_empty()).then_some(Value::Array(replies))
+            }
+            m => self.handle(m),
+        };
+        reply.map(|r| r.to_string())
+    }
+
+    fn handle(&mut self, msg: Value) -> Option<Value> {
+        let Value::Object(obj) = msg else {
+            return Some(error(
+                Value::Null,
+                INVALID_REQUEST,
+                "expected a JSON-RPC object",
+            ));
+        };
+        let id = obj.get("id").cloned();
+        let Some(method) = obj.get("method").and_then(Value::as_str) else {
+            // A response: this server sends no requests, so there is nothing to match it to.
+            if obj.contains_key("result") || obj.contains_key("error") {
+                return None;
+            }
+            return Some(error(
+                id.unwrap_or(Value::Null),
+                INVALID_REQUEST,
+                "no method",
+            ));
+        };
+        // Notifications (initialized, cancelled, roots changed…) need no answer.
+        let id = id?;
+        if !(id.is_string() || id.is_number()) {
+            return Some(error(
+                Value::Null,
+                INVALID_REQUEST,
+                "id must be a string or a number",
+            ));
+        }
+        if obj.get("jsonrpc").and_then(Value::as_str) != Some("2.0") {
+            return Some(error(id, INVALID_REQUEST, "jsonrpc must be \"2.0\""));
+        }
+        let params = obj.get("params").cloned().unwrap_or(Value::Null);
+        Some(match self.dispatch(method, params) {
+            Ok(result) => json!({ "jsonrpc": "2.0", "id": id, "result": result }),
+            Err(e) => error(id, e.code, &e.message),
+        })
+    }
+
+    fn dispatch(&mut self, method: &str, params: Value) -> Result<Value, RpcError> {
+        match method {
+            "initialize" => Ok(self.initialize(&params)),
+            "ping" => Ok(json!({})),
+            "tools/list" => Ok(json!({ "tools": self.tools() })),
+            "tools/call" => self.call(params),
+            _ => Err(RpcError::new(
+                METHOD_NOT_FOUND,
+                format!("method not found: {method}"),
+            )),
+        }
+    }
+
+    fn initialize(&mut self, params: &Value) -> Value {
+        let asked = params.get("protocolVersion").and_then(Value::as_str);
+        self.protocol = PROTOCOL_VERSIONS
+            .iter()
+            .find(|v| Some(**v) == asked)
+            .copied()
+            .unwrap_or(PROTOCOL_VERSIONS[0]);
+        json!({
+            "protocolVersion": self.protocol,
+            "capabilities": { "tools": { "listChanged": false } },
+            "serverInfo": {
+                "name": "cargo-riir",
+                "title": "cargo riir",
+                "version": env!("CARGO_PKG_VERSION"),
+            },
+            "instructions": INSTRUCTIONS,
+        })
+    }
+
+    /// `structuredContent` arrived in the 2025-06-18 revision; older clients get text only.
+    fn structured(&self) -> bool {
+        self.protocol >= "2025-06-18"
+    }
+
+    fn tools(&self) -> Vec<Value> {
+        let path = |what: &str| {
+            json!({
+                "type": "string",
+                "default": ".",
+                "description": format!("{what} Relative paths start at the server's working directory."),
+            })
+        };
+        let all_dirs = json!({
+            "type": "boolean",
+            "default": false,
+            "description": "Also walk vendored/generated directories (node_modules, vendor, build, dist…).",
+        });
+        let ecosystems: Vec<&str> = ECOSYSTEMS.iter().map(|(e, _)| *e).collect();
+        let mut tools = vec![
+            tool(
+                "scan",
+                "Scan a codebase",
+                "Inventory a codebase: languages, dependencies with their Rust equivalents, \
+                 leaf-first units and a go/no-go verdict with a crab score. Start here.",
+                json!({
+                    "path": path("Project root."),
+                    "all_dirs": all_dirs,
+                    "top": { "type": "integer", "minimum": 0, "default": 8,
+                             "description": "How many first targets (unit ids, plan order) to list." },
+                    "max_units": { "type": "integer", "minimum": 0, "default": 100,
+                                   "description": "Units to include, in plan order (0 = all). The rest are counted in units_omitted." },
+                }),
+                &[],
+            ),
+            tool(
+                "plan",
+                "Write a migration plan",
+                "A leaf-first migration plan in Markdown: waves, boundaries, crate map and checklist.",
+                json!({
+                    "path": path("Project root."),
+                    "per_wave": { "type": "integer", "minimum": 0, "default": 15,
+                                  "description": "Max modules listed per wave (0 = all)." },
+                    "all_dirs": all_dirs,
+                }),
+                &[],
+            ),
+            tool(
+                "crates",
+                "Find Rust crate equivalents",
+                "Rust equivalents for libraries or concepts (requests, express, libcurl, fuzzing…), \
+                 from a curated offline map. Misses come with similar names.",
+                json!({
+                    "names": { "type": "array", "items": { "type": "string" },
+                               "description": "Library or concept names." },
+                    "from": { "type": "string", "enum": ecosystems,
+                              "description": "Restrict to one ecosystem." },
+                    "all": { "type": "boolean", "default": false,
+                             "description": "Return the whole map (or one ecosystem's, with `from`)." },
+                }),
+                &[],
+            ),
+            tool(
+                "status",
+                "Show parity over time",
+                "Parity over time, from the runs `cargo riir diff --record` saved in \
+                 .riir/history.jsonl: the latest run, recent runs and the first failing run \
+                 since parity last held.",
+                json!({
+                    "path": path("Project directory (with .riir/history.jsonl) or a history file."),
+                    "last": { "type": "integer", "minimum": 0, "default": 10,
+                              "description": "How many recent runs to include." },
+                }),
+                &[],
+            ),
+            tool(
+                "audit",
+                "Audit a Rust port",
+                "Grade Rust code for unsafe, unwrap, clone, casts and transliterated-C smells: a \
+                 0–100 score, counts and the worst files.",
+                json!({ "path": path("Rust project or directory.") }),
+                &[],
+            ),
+        ];
+        if self.opts.allow_diff {
+            let mut t = tool(
+                "diff",
+                "Run the parity contract",
+                "Run the old and the new program on every case of the ./riir.toml parity \
+                 contract and compare exit codes and outputs. This runs the contract's commands \
+                 with the user's permissions; it takes no commands, inputs or contract path from \
+                 the agent. Matching cases are left out of `cases`.",
+                json!({
+                    "compare_stderr": { "type": "boolean", "default": false,
+                                        "description": "Also require identical stderr." },
+                    "ignore_trailing_whitespace": { "type": "boolean", "default": false },
+                    "timeout": { "type": "number", "exclusiveMinimum": 0,
+                                 "description": "Per-run timeout in seconds (default: the contract's, or 10)." },
+                    "runs": { "type": "integer", "minimum": 1,
+                              "description": "Runs per case to measure speed (1 = no speed claim)." },
+                    "record": { "type": "boolean", "default": false,
+                                "description": "Append the result to .riir/history.jsonl, for `status`." },
+                    "show": { "type": "integer", "minimum": 0, "default": 20,
+                              "description": "How many differing cases to include." },
+                }),
+                &[],
+            );
+            t["annotations"] = json!({
+                "title": "Run the parity contract",
+                "readOnlyHint": false,
+                "destructiveHint": true,
+                "idempotentHint": false,
+                "openWorldHint": true,
+            });
+            tools.push(t);
+        }
+        tools
+    }
+
+    fn call(&mut self, params: Value) -> Result<Value, RpcError> {
+        #[derive(Deserialize)]
+        struct Call {
+            name: String,
+            #[serde(default)]
+            arguments: Option<Map<String, Value>>,
+        }
+        let call: Call = serde_json::from_value(params)
+            .map_err(|e| RpcError::new(INVALID_PARAMS, format!("tools/call: {e}")))?;
+        let mut args = call.arguments.unwrap_or_default();
+        let offset = match args.remove("offset") {
+            None => 0,
+            Some(v) => match v.as_u64().and_then(|n| usize::try_from(n).ok()) {
+                Some(n) => n,
+                None => return Ok(tool_error("offset must be a non-negative integer")),
+            },
+        };
+        let args = Value::Object(args);
+        if offset > 0 {
+            if let Some(out) = self.cached(&call.name, &args) {
+                return Ok(self.result(&call.name, out, offset));
+            }
+            return Ok(match call.name.as_str() {
+                "scan" | "plan" | "crates" | "status" | "audit" => {
+                    tool_error("no cached result for this call; request it without `offset` first")
+                }
+                "diff" if self.opts.allow_diff => {
+                    tool_error("no cached result for this call; request it without `offset` first")
+                }
+                "diff" => tool_error(
+                    "diff runs the commands of the parity contract, so this server does not offer \
+                     it. Run `cargo riir diff` in a shell, or start the server with \
+                     `cargo riir mcp --allow-diff`.",
+                ),
+                other => {
+                    return Err(RpcError::new(
+                        INVALID_PARAMS,
+                        format!("unknown tool: {other}"),
+                    ));
+                }
+            });
+        }
+        let out = match call.name.as_str() {
+            "scan" => parse(args.clone()).and_then(scan_tool),
+            "plan" => parse(args.clone()).and_then(plan_tool),
+            "crates" => parse(args.clone()).and_then(crates_tool),
+            "status" => parse(args.clone()).and_then(status_tool),
+            "audit" => parse(args.clone()).and_then(audit_tool),
+            "diff" if self.opts.allow_diff => parse(args.clone()).and_then(diff_tool),
+            "diff" => {
+                return Ok(tool_error(
+                    "diff runs the commands of the parity contract, so this server does not offer \
+                     it. Run `cargo riir diff` in a shell, or start the server with \
+                     `cargo riir mcp --allow-diff`.",
+                ));
+            }
+            other => {
+                return Err(RpcError::new(
+                    INVALID_PARAMS,
+                    format!("unknown tool: {other}"),
+                ));
+            }
+        };
+        Ok(match out {
+            Ok(out) => {
+                self.remember(&call.name, args, &out);
+                self.result(&call.name, &out, 0)
+            }
+            Err(e) => tool_error(&format!("{e:#}")),
+        })
+    }
+
+    fn cached(&self, name: &str, args: &Value) -> Option<&Output> {
+        self.cache
+            .iter()
+            .rev()
+            .find(|c| c.name == name && &c.args == args)
+            .map(|c| &c.out)
+    }
+
+    fn remember(&mut self, name: &str, args: Value, out: &Output) {
+        let max = self.opts.max_output.max(MIN_MAX_OUTPUT);
+        let len = match out {
+            Output::Json(v) => v.to_string().len(),
+            Output::Text(t) => t.len(),
+        };
+        if len <= max {
+            return;
+        }
+        if self.cache.len() >= CACHE_ENTRIES {
+            self.cache.pop_front();
+        }
+        self.cache.push_back(CachedOutput {
+            name: name.to_string(),
+            args,
+            out: out.clone(),
+        });
+    }
+
+    /// Turn a tool's output into an MCP result, one page at a time.
+    fn result(&self, name: &str, out: &Output, offset: usize) -> Value {
+        let (text, structured) = match out {
+            Output::Json(v) => (v.to_string(), Some(v)),
+            Output::Text(t) => (t.clone(), None),
+        };
+        let max = self.opts.max_output.max(MIN_MAX_OUTPUT);
+        if offset == 0 && text.len() <= max {
+            let mut r = json!({ "content": [{ "type": "text", "text": text }], "isError": false });
+            if let Some(v) = structured.filter(|v| v.is_object() && self.structured()) {
+                r["structuredContent"] = (*v).clone();
+            }
+            return r;
+        }
+        if offset >= text.len() {
+            return tool_error(&format!(
+                "offset {offset} is past the end: the output has {} bytes",
+                text.len()
+            ));
+        }
+        let start = floor_char_boundary(&text, offset);
+        let end = floor_char_boundary(&text, start + max);
+        let mut page = text[start..end].to_string();
+        if end < text.len() {
+            page.push_str(&format!(
+                "\n\n[cargo riir: bytes {start}–{end} of {}. Call `{name}` again with the same \
+                 arguments and \"offset\": {end} for the rest.]",
+                text.len()
+            ));
+        } else {
+            page.push_str(&format!(
+                "\n\n[cargo riir: bytes {start}–{end} of {}, the end.]",
+                text.len()
+            ));
+        }
+        json!({ "content": [{ "type": "text", "text": page }], "isError": false })
+    }
+}
+
+fn tool(name: &str, title: &str, description: &str, properties: Value, required: &[&str]) -> Value {
+    let mut properties = properties;
+    properties["offset"] = json!({
+        "type": "integer",
+        "minimum": 0,
+        "default": 0,
+        "description": "Byte offset of the page to return, for results split into pages.",
+    });
+    json!({
+        "name": name,
+        "title": title,
+        "description": description,
+        "inputSchema": {
+            "type": "object",
+            "properties": properties,
+            "required": required,
+            "additionalProperties": false,
+        },
+        "annotations": {
+            "title": title,
+            "readOnlyHint": true,
+            "destructiveHint": false,
+            "idempotentHint": true,
+            "openWorldHint": false,
+        },
+    })
+}
+
+fn tool_error(message: &str) -> Value {
+    json!({ "content": [{ "type": "text", "text": message }], "isError": true })
+}
+
+/// The largest char boundary at or before `i` (`str::floor_char_boundary` needs Rust 1.91).
+fn floor_char_boundary(s: &str, i: usize) -> usize {
+    let mut i = i.min(s.len());
+    while !s.is_char_boundary(i) {
+        i -= 1;
+    }
+    i
+}
+
+fn parse<T: DeserializeOwned>(args: Value) -> Result<T> {
+    serde_json::from_value(args).context("invalid arguments")
+}
+
+fn dot() -> PathBuf {
+    PathBuf::from(".")
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ScanArgs {
+    #[serde(default = "dot")]
+    path: PathBuf,
+    #[serde(default)]
+    all_dirs: bool,
+    #[serde(default = "ScanArgs::top")]
+    top: usize,
+    #[serde(default = "ScanArgs::max_units")]
+    max_units: usize,
+}
+
+impl ScanArgs {
+    fn top() -> usize {
+        8
+    }
+    fn max_units() -> usize {
+        100
+    }
+}
+
+fn scan_tool(a: ScanArgs) -> Result<Output> {
+    let report = scan::scan(
+        &a.path,
+        &ScanOptions {
+            all_dirs: a.all_dirs,
+        },
+    )?;
+    let first: Vec<&str> = report
+        .first_targets(a.top)
+        .iter()
+        .map(|u| u.id.as_str())
+        .collect();
+    let mut v = serde_json::to_value(&report)?;
+    v["first_targets"] = json!(first);
+    let total = report.units.len();
+    if a.max_units > 0 && total > a.max_units {
+        if let Some(units) = v["units"].as_array_mut() {
+            units.truncate(a.max_units);
+        }
+        v["units_omitted"] = json!(total - a.max_units);
+    }
+    Ok(Output::Json(v))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PlanArgs {
+    #[serde(default = "dot")]
+    path: PathBuf,
+    #[serde(default = "PlanArgs::per_wave")]
+    per_wave: usize,
+    #[serde(default)]
+    all_dirs: bool,
+}
+
+impl PlanArgs {
+    fn per_wave() -> usize {
+        15
+    }
+}
+
+fn plan_tool(a: PlanArgs) -> Result<Output> {
+    let report = scan::scan(
+        &a.path,
+        &ScanOptions {
+            all_dirs: a.all_dirs,
+        },
+    )?;
+    Ok(Output::Text(plan::render(
+        &report,
+        &PlanOptions {
+            per_wave: a.per_wave,
+        },
+    )))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CratesArgs {
+    #[serde(default)]
+    names: Vec<String>,
+    from: Option<String>,
+    #[serde(default)]
+    all: bool,
+}
+
+fn crates_tool(a: CratesArgs) -> Result<Output> {
+    let map = cratemap::map();
+    if let Some(eco) = &a.from
+        && !ECOSYSTEMS.iter().any(|(e, _)| *e == eco.as_str())
+    {
+        let valid: Vec<&str> = ECOSYSTEMS.iter().map(|(e, _)| *e).collect();
+        bail!(
+            "unknown ecosystem '{eco}'. Use one of: {}",
+            valid.join(", ")
+        );
+    }
+    if a.all {
+        let entries: Vec<&cratemap::Entry> = map
+            .entries()
+            .iter()
+            .filter(|e| a.from.as_ref().is_none_or(|f| *f == e.from))
+            .collect();
+        return Ok(Output::Json(json!({ "entries": entries })));
+    }
+    if a.names.is_empty() {
+        bail!("give one or more names (e.g. [\"requests\", \"express\"]) or set all: true");
+    }
+    let results: Vec<Value> = a
+        .names
+        .iter()
+        .map(|name| {
+            let found: Vec<&cratemap::Entry> = match &a.from {
+                Some(eco) => map.lookup(eco, name).into_iter().collect(),
+                None => map.lookup_any(name),
+            };
+            let similar: Vec<&str> = if found.is_empty() {
+                map.search(name)
+                    .iter()
+                    .map(|e| e.names[0].as_str())
+                    .collect()
+            } else {
+                Vec::new()
+            };
+            json!({ "query": name, "matches": found, "similar": similar })
+        })
+        .collect();
+    Ok(Output::Json(json!({ "results": results })))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct StatusArgs {
+    #[serde(default = "dot")]
+    path: PathBuf,
+    #[serde(default = "StatusArgs::last")]
+    last: usize,
+}
+
+impl StatusArgs {
+    fn last() -> usize {
+        10
+    }
+}
+
+fn status_tool(a: StatusArgs) -> Result<Output> {
+    let records = status::load(&status::history_path(&a.path))?;
+    let recent = &records[records.len().saturating_sub(a.last)..];
+    Ok(Output::Json(json!({
+        "runs_recorded": records.len(),
+        "latest": records.last(),
+        "broken_since": status::broken_since(&records),
+        "recent": recent,
+    })))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AuditArgs {
+    #[serde(default = "dot")]
+    path: PathBuf,
+}
+
+fn audit_tool(a: AuditArgs) -> Result<Output> {
+    Ok(Output::Json(serde_json::to_value(audit::audit(&a.path)?)?))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DiffArgs {
+    #[serde(default)]
+    compare_stderr: bool,
+    #[serde(default)]
+    ignore_trailing_whitespace: bool,
+    timeout: Option<f64>,
+    runs: Option<usize>,
+    #[serde(default)]
+    record: bool,
+    #[serde(default = "DiffArgs::show")]
+    show: usize,
+}
+
+impl DiffArgs {
+    fn show() -> usize {
+        20
+    }
+}
+
+fn diff_tool(a: DiffArgs) -> Result<Output> {
+    let contract_path = PathBuf::from(contract::FILE);
+    if !contract_path.is_file() {
+        bail!(
+            "no parity contract at {}: write one first (see the rust-parity-testing skill)",
+            contract_path.display()
+        );
+    }
+    let opts = contract::resolve(Overrides {
+        config: Some(contract_path),
+        compare_stderr: a.compare_stderr,
+        ignore_trailing_whitespace: a.ignore_trailing_whitespace,
+        timeout: a.timeout,
+        runs: a.runs,
+        ..Overrides::default()
+    })?;
+    let report = diff::run(&opts)?;
+    let differing: Vec<&diff::CaseResult> = report.cases.iter().filter(|c| !c.ok).collect();
+    let shown = &differing[..differing.len().min(a.show)];
+    let mut v = serde_json::to_value(&report)?;
+    v["passed"] = json!(report.failed == 0);
+    v["cases"] = json!(shown);
+    v["differing_cases_omitted"] = json!(differing.len() - shown.len());
+    if a.record {
+        let home = opts.dir.as_deref().unwrap_or(Path::new("."));
+        v["recorded"] = json!(status::record(home, &report)?.display().to_string());
+    }
+    Ok(Output::Json(v))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn server(allow_diff: bool) -> Server {
+        Server::new(ServerOptions {
+            allow_diff,
+            max_output: DEFAULT_MAX_OUTPUT,
+        })
+    }
+
+    fn ask(s: &mut Server, msg: Value) -> Value {
+        let reply = s.handle_line(&msg.to_string()).expect("a reply");
+        serde_json::from_str(&reply).unwrap()
+    }
+
+    fn call(s: &mut Server, name: &str, arguments: Value) -> Value {
+        let r = ask(
+            s,
+            json!({ "jsonrpc": "2.0", "id": 7, "method": "tools/call",
+                    "params": { "name": name, "arguments": arguments } }),
+        );
+        r["result"].clone()
+    }
+
+    fn text(result: &Value) -> &str {
+        result["content"][0]["text"].as_str().unwrap()
+    }
+
+    #[test]
+    fn initialize_negotiates_the_version() {
+        let mut s = server(false);
+        let r = ask(
+            &mut s,
+            json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize",
+                    "params": { "protocolVersion": "2025-03-26", "capabilities": {},
+                                "clientInfo": { "name": "t", "version": "0" } } }),
+        );
+        assert_eq!(r["id"], 1);
+        assert_eq!(r["result"]["protocolVersion"], "2025-03-26");
+        assert_eq!(r["result"]["serverInfo"]["name"], "cargo-riir");
+        assert!(r["result"]["capabilities"]["tools"].is_object());
+
+        let r = ask(
+            &mut s,
+            json!({ "jsonrpc": "2.0", "id": "a", "method": "initialize",
+                    "params": { "protocolVersion": "1999-01-01" } }),
+        );
+        assert_eq!(r["id"], "a");
+        assert_eq!(r["result"]["protocolVersion"], PROTOCOL_VERSIONS[0]);
+    }
+
+    #[test]
+    fn notifications_and_responses_get_no_reply() {
+        let mut s = server(false);
+        let note = json!({ "jsonrpc": "2.0", "method": "notifications/initialized" });
+        assert_eq!(s.handle_line(&note.to_string()), None);
+        let response = json!({ "jsonrpc": "2.0", "id": 3, "result": {} });
+        assert_eq!(s.handle_line(&response.to_string()), None);
+    }
+
+    #[test]
+    fn protocol_errors() {
+        let mut s = server(false);
+        let r: Value = serde_json::from_str(&s.handle_line("{not json").unwrap()).unwrap();
+        assert_eq!(r["error"]["code"], PARSE_ERROR);
+        assert_eq!(r["id"], Value::Null);
+
+        let r = ask(
+            &mut s,
+            json!({ "jsonrpc": "2.0", "id": 2, "method": "resources/list" }),
+        );
+        assert_eq!(r["error"]["code"], METHOD_NOT_FOUND);
+
+        let r = ask(
+            &mut s,
+            json!({ "jsonrpc": "1.0", "id": 2, "method": "ping" }),
+        );
+        assert_eq!(r["error"]["code"], INVALID_REQUEST);
+
+        let r = call(&mut s, "nope", json!({}));
+        assert_eq!(r, Value::Null);
+        let r = ask(
+            &mut s,
+            json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": { "name": "nope" } }),
+        );
+        assert_eq!(r["error"]["code"], INVALID_PARAMS);
+
+        let r = ask(
+            &mut s,
+            json!({ "jsonrpc": "2.0", "id": 2, "method": "ping" }),
+        );
+        assert_eq!(r["result"], json!({}));
+    }
+
+    #[test]
+    fn batches_answer_each_request() {
+        let mut s = server(false);
+        let batch = json!([
+            { "jsonrpc": "2.0", "id": 1, "method": "ping" },
+            { "jsonrpc": "2.0", "method": "notifications/initialized" },
+            { "jsonrpc": "2.0", "id": 2, "method": "ping" },
+        ]);
+        let r = ask(&mut s, batch);
+        assert_eq!(r.as_array().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn diff_is_opt_in() {
+        let names = |s: &mut Server| -> Vec<String> {
+            let r = ask(
+                s,
+                json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" }),
+            );
+            r["result"]["tools"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|t| t["name"].as_str().unwrap().to_string())
+                .collect()
+        };
+        let mut s = server(false);
+        assert_eq!(names(&mut s), ["scan", "plan", "crates", "status", "audit"]);
+        let r = call(&mut s, "diff", json!({}));
+        assert_eq!(r["isError"], true);
+        assert!(text(&r).contains("--allow-diff"));
+
+        let mut s = server(true);
+        assert!(names(&mut s).contains(&"diff".to_string()));
+        let r = call(&mut s, "diff", json!({}));
+        assert_eq!(r["isError"], true);
+        assert!(text(&r).contains("no parity contract"), "{r}");
+    }
+
+    #[test]
+    fn every_tool_schema_takes_offset_and_rejects_extras() {
+        let mut s = server(true);
+        let r = ask(
+            &mut s,
+            json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" }),
+        );
+        for t in r["result"]["tools"].as_array().unwrap() {
+            let schema = &t["inputSchema"];
+            assert_eq!(schema["type"], "object");
+            assert_eq!(schema["additionalProperties"], false);
+            assert!(schema["properties"]["offset"].is_object(), "{}", t["name"]);
+            assert!(t["description"].as_str().unwrap().len() > 20);
+        }
+        let r = call(&mut s, "audit", json!({ "path": ".", "bogus": 1 }));
+        assert_eq!(r["isError"], true);
+        assert!(text(&r).contains("bogus"), "{r}");
+
+        let r = ask(
+            &mut s,
+            json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" }),
+        );
+        let diff = r["result"]["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|t| t["name"] == "diff")
+            .unwrap();
+        assert!(diff["inputSchema"]["properties"].get("config").is_none());
+    }
+
+    #[test]
+    fn pages_need_their_first_call() {
+        let mut s = server(false);
+        let r = call(&mut s, "crates", json!({ "all": true, "offset": 1 }));
+        assert_eq!(r["isError"], true);
+        assert!(text(&r).contains("without `offset` first"), "{r}");
+    }
+
+    #[test]
+    fn crates_finds_and_suggests() {
+        let mut s = server(false);
+        let r = call(
+            &mut s,
+            "crates",
+            json!({ "names": ["requests", "zzzz-not-a-lib"] }),
+        );
+        assert_eq!(r["isError"], false);
+        let results = &r["structuredContent"]["results"];
+        assert_eq!(results[0]["query"], "requests");
+        assert!(
+            results[0]["matches"][0]["crates"]
+                .to_string()
+                .contains("reqwest")
+        );
+        assert_eq!(results[1]["matches"], json!([]));
+
+        let r = call(
+            &mut s,
+            "crates",
+            json!({ "names": ["x"], "from": "cobol-ish" }),
+        );
+        assert_eq!(r["isError"], true);
+        assert!(text(&r).contains("unknown ecosystem"));
+
+        let r = call(&mut s, "crates", json!({}));
+        assert_eq!(r["isError"], true);
+    }
+
+    #[test]
+    fn old_clients_get_text_only() {
+        let mut s = server(false);
+        ask(
+            &mut s,
+            json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize",
+                    "params": { "protocolVersion": "2025-03-26" } }),
+        );
+        let r = call(&mut s, "crates", json!({ "names": ["requests"] }));
+        assert!(r.get("structuredContent").is_none());
+        let parsed: Value = serde_json::from_str(text(&r)).unwrap();
+        assert_eq!(parsed["results"][0]["query"], "requests");
+    }
+
+    #[test]
+    fn long_results_come_in_pages() {
+        let mut s = Server::new(ServerOptions {
+            allow_diff: false,
+            max_output: MIN_MAX_OUTPUT,
+        });
+        let first = call(&mut s, "crates", json!({ "all": true }));
+        assert!(first.get("structuredContent").is_none());
+        let page = text(&first);
+        assert!(
+            page.contains("\"offset\": 1000"),
+            "{}",
+            &page[page.len() - 200..]
+        );
+
+        let mut whole = String::new();
+        let mut offset = 0;
+        loop {
+            let r = call(&mut s, "crates", json!({ "all": true, "offset": offset }));
+            assert_eq!(r["isError"], false);
+            let t = text(&r);
+            let (body, note) = t.rsplit_once("\n\n[cargo riir: ").unwrap();
+            whole.push_str(body);
+            if note.contains("the end") {
+                break;
+            }
+            offset = note
+                .rsplit_once("\"offset\": ")
+                .unwrap()
+                .1
+                .trim_end_matches(" for the rest.]")
+                .parse()
+                .unwrap();
+        }
+        let v: Value = serde_json::from_str(&whole).unwrap();
+        assert!(v["entries"].as_array().unwrap().len() > 100);
+
+        let r = call(
+            &mut s,
+            "crates",
+            json!({ "all": true, "offset": 99_999_999 }),
+        );
+        assert_eq!(r["isError"], true);
+        let r = call(&mut s, "crates", json!({ "all": true, "offset": -1 }));
+        assert_eq!(r["isError"], true);
+    }
+
+    #[test]
+    fn floor_char_boundary_never_splits_a_char() {
+        let s = "añb🦀c";
+        for i in 0..=s.len() + 2 {
+            let b = floor_char_boundary(s, i);
+            assert!(s.is_char_boundary(b) && b <= i.min(s.len()));
+        }
+    }
+
+    #[test]
+    fn serve_reads_lines_until_eof() {
+        let input = b"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}\n\n\xff\xfe\n";
+        let mut out = Vec::new();
+        serve(ServerOptions::default(), &input[..], &mut out).unwrap();
+        let out = String::from_utf8(out).unwrap();
+        let lines: Vec<&str> = out.lines().collect();
+        assert_eq!(lines.len(), 2, "{out}");
+        assert!(lines[0].contains("\"result\":{}"));
+        assert!(lines[1].contains(&PARSE_ERROR.to_string()));
+    }
+}

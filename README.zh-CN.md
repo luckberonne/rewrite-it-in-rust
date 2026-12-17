@@ -69,6 +69,17 @@ cargo install --locked --git https://github.com/luckberonne/rewrite-it-in-rust c
 
 也可以从 [Releases](https://github.com/luckberonne/rewrite-it-in-rust/releases/latest) 下载 Linux、macOS、Windows 的预编译版本。Linux 版本需要 glibc 2.34 或更高（Ubuntu 22.04+、Debian 12+）；更旧的发行版请使用 `cargo install`。
 
+**MCP 服务器**（适合更喜欢调用工具而不是 shell 命令的 Agent）
+
+```bash
+claude mcp add --scope user riir -- cargo-riir mcp   # `cargo riir setup` 会打印 Codex、Cursor、Gemini CLI 和 OpenCode 的配置
+```
+
+Agent 会得到 `scan`、`plan`、`crates`、`status` 和 `audit` 这几个工具：`scan`、`crates`、`status`、
+`audit` 返回 JSON，`plan` 返回 Markdown。未启用 `--allow-diff` 时，服务器只读取文件，不打开网络端口。
+`diff` 始终执行 `./riir.toml`，因此默认关闭；即使启用 `--allow-diff`，Agent 也不能传入命令、输入
+或其他契约，只能调整比较参数。
+
 ## 60 秒上手
 
 ```console
