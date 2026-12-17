@@ -119,7 +119,7 @@ fn page_html(p: &Page, base: &str) -> String {
     h.push_str(&format!("{base}assets/social-preview.png"));
     h.push_str("\">\n<meta property=\"og:image:alt\" content=\"rewrite-it-in-rust\">\n");
     h.push_str("<meta property=\"og:locale\" content=\"");
-    h.push_str(&locale(p.html_lang));
+    h.push_str(locale(p.html_lang));
     h.push_str("\">\n");
     h.push_str("<meta name=\"twitter:card\" content=\"summary_large_image\">\n");
 
@@ -217,10 +217,11 @@ fn header(p: &Page, prefix: &str) -> String {
     h.push_str("\">\n");
     for other in content::PAGES {
         h.push_str(&format!(
-            "        <a href=\"{prefix}{}index.html\" hreflang=\"{}\" lang=\"{}\"{}>{}</a>\n",
+            "        <a href=\"{prefix}{}index.html\" hreflang=\"{}\" lang=\"{}\" title=\"{}\"{}>{}</a>\n",
             other.dir,
             other.html_lang,
             other.html_lang,
+            escape(other.name),
             if other.code == p.code {
                 " class=\"on\" aria-current=\"page\""
             } else {
@@ -401,14 +402,14 @@ fn command_of(lines: &[&str]) -> String {
 
 fn term_line(line: &str) -> String {
     let class = line_class(line);
-    if class == "mixed" {
-        if let Some(i) = line.find('✗') {
-            return format!(
-                "<span class=\"ln\"><span class=\"ok\">{}</span><span class=\"bad\">{}</span></span>",
-                escape(&line[..i]),
-                escape(&line[i..])
-            );
-        }
+    if class == "mixed"
+        && let Some(i) = line.find('✗')
+    {
+        return format!(
+            "<span class=\"ln\"><span class=\"ok\">{}</span><span class=\"bad\">{}</span></span>",
+            escape(&line[..i]),
+            escape(&line[i..])
+        );
     }
     if class == "cmd" {
         let rest = line.strip_prefix("$ ").unwrap_or(line);
@@ -444,11 +445,7 @@ fn line_class(line: &str) -> &'static str {
         "arrow"
     } else if t.starts_with("Hotspots:") {
         "label"
-    } else if t.starts_with('•') {
-        "dim"
-    } else if t.starts_with('(') {
-        "dim"
-    } else if t.starts_with("Next:") {
+    } else if t.starts_with('•') || t.starts_with('(') || t.starts_with("Next:") {
         "dim"
     } else if line.contains("Crab score")
         || line.contains("Crab purity")
@@ -746,9 +743,13 @@ fn json_escape(s: &str) -> String {
 mod tests {
     use super::*;
     use std::path::PathBuf;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    static NEXT_SCRATCH: AtomicUsize = AtomicUsize::new(0);
 
     fn scratch(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("riir-site-{name}-{}", std::process::id()));
+        let n = NEXT_SCRATCH.fetch_add(1, Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!("riir-site-{name}-{}-{n}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         dir
     }

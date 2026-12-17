@@ -449,7 +449,7 @@ pub mod shared {
     ];
 }
 
-use shared::{AUDIT, CRATES, DIFF_BAD, DIFF_OK, LANG_ROWS, SCAN, TRIBUNAL};
+use shared::{AUDIT, CRATES, DIFF_BAD, DIFF_OK, LANG_ROWS, SCAN};
 
 pub static EN: Page = Page {
     code: "en",
