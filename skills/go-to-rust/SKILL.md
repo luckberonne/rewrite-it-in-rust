@@ -3,7 +3,7 @@ name: go-to-rust
 description: Migrate Go code to Rust - deciding whether it is worth it, strangler-fig service replacement over HTTP/gRPC (axum, tonic), cgo with a Rust static library, mapping Go concepts (goroutines, channels, select, context, interfaces, errors, defer, struct tags) to Rust, and the Go behaviours that change in a port (encoding/json HTML escaping and sorted map keys, byte strings, integer wrap-around, time layouts, unbuffered channels). Use when rewriting Go services, CLIs or libraries in Rust, or when cargo riir recommends the go-to-rust skill.
 license: MIT
 metadata:
-  version: "0.2.0"
+  version: "0.2.1"
   repository: "https://github.com/luckberonne/rewrite-it-in-rust"
 ---
 
@@ -78,10 +78,13 @@ allocations are freed by a Rust `*_free` function; no Rust panic may cross (see 
 
 ## Behaviour traps (mark kept quirks with `// PARITY:`)
 
-- **`encoding/json` escapes `<`, `>`, `&`** as `<`, `>`, `&` by default and **sorts map
+- **`encoding/json` escapes `<`, `>`, `&`** as `\u003c`, `\u003e`, `\u0026` by default and **sorts map
   keys**; serde_json does neither (use `BTreeMap` for sorted keys and a custom formatter for escaping).
   `omitempty` drops zero values (0, "", false, empty slices/maps) — `skip_serializing_if` per field.
   Unknown fields are ignored by default in both.
+- **Decoding matches field names case-insensitively** in `encoding/json`; serde is exact (add
+  `#[serde(alias = "…")]` for the spellings real inputs use).
+- **`encoding/json/v2` has different defaults.** Check which package the code imports before copying behaviour.
 - **Strings are byte sequences** that may hold invalid UTF-8; `range` over a string yields runes and
   U+FFFD for bad bytes. Use `Vec<u8>`/`bstr` where Go code didn't validate.
 - **Integer overflow wraps silently** in Go; Rust panics in debug. `int` is 64-bit on 64-bit platforms.

@@ -69,6 +69,7 @@ pub fn is_manifest(file_name: &str) -> bool {
             | "build.gradle.kts"
             | "libs.versions.toml"
             | "Gemfile"
+            | "setup.py"
             | "composer.json"
             | "CMakeLists.txt"
             | "conanfile.txt"
@@ -80,6 +81,7 @@ pub fn is_manifest(file_name: &str) -> bool {
             | "GNUmakefile"
             | "Directory.Packages.props"
     ) || (file_name.starts_with("requirements") && file_name.ends_with(".txt"))
+        || file_name.ends_with(".gemspec")
         || file_name.ends_with(".csproj")
         || file_name.ends_with(".fsproj")
 }
@@ -98,6 +100,16 @@ static NUGET: LazyLock<Regex> = LazyLock::new(|| {
 });
 static GEM: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r#"(?m)^\s*gem\s+['"]([^'"]+)['"]"#).unwrap());
+static GEMSPEC_DEP: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r#"(?m)^\s*[\w.]+\.add_(development_|runtime_)?dependency[\s(]+(?:%q[<\[({])?['"]?([A-Za-z0-9_\-.]+)"#)
+        .unwrap()
+});
+static SETUP_KWARG: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"\b(install_requires|tests_require|extras_require)\s*=\s*([A-Za-z_]\w*|\[|\{|dict\()",
+    )
+    .unwrap()
+});
 static CMAKE_FIND: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?i)find_package\s*\(\s*([A-Za-z0-9_\-]+)").unwrap());
 static CMAKE_PKG: LazyLock<Regex> = LazyLock::new(|| {
@@ -373,6 +385,17 @@ pub fn parse_manifest(rel: &str, file_name: &str, content: &str) -> Vec<DepHit> 
                 });
             }
         }
+        "setup.py" => out = parse_setup_py(rel, content),
+        f if f.ends_with(".gemspec") => {
+            for c in GEMSPEC_DEP.captures_iter(content) {
+                let dev =
+                    c.get(1).is_some_and(|m| m.as_str() == "development_") || is_test_tool(&c[2]);
+                out.push(DepHit {
+                    dev,
+                    ..hit("ruby", &c[2], rel)
+                });
+            }
+        }
         "Gemfile" => {
             let mut in_dev_group = false;
             for line in content.lines() {
@@ -430,6 +453,80 @@ pub fn parse_manifest(rel: &str, file_name: &str, content: &str) -> Vec<DepHit> 
             }
         }
         _ => {}
+    }
+    out
+}
+
+/// String literals inside the bracket that `src` opens with, each with the dict
+/// key it sits under (empty outside a dict). Reads literals only: nothing is run.
+fn py_strings(src: &str) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    let mut key = String::new();
+    let mut depth = 0usize;
+    let mut chars = src.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '#' => while chars.next().is_some_and(|c| c != '\n') {},
+            '[' | '{' | '(' => depth += 1,
+            ']' | '}' | ')' => {
+                depth = depth.saturating_sub(1);
+                if depth == 0 {
+                    break;
+                }
+            }
+            '"' | '\'' => {
+                let mut s = String::new();
+                while let Some(n) = chars.next() {
+                    if n == c {
+                        break;
+                    }
+                    if n == '\\' {
+                        chars.next();
+                    } else {
+                        s.push(n);
+                    }
+                }
+                while chars.peek().is_some_and(|c| c.is_whitespace()) {
+                    chars.next();
+                }
+                if chars.peek() == Some(&':') {
+                    key = s;
+                } else {
+                    out.push((key.clone(), s));
+                }
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+/// `install_requires`, `tests_require` and `extras_require` written as literals,
+/// directly or through a variable.
+fn parse_setup_py(rel: &str, content: &str) -> Vec<DepHit> {
+    let mut out = Vec::new();
+    for c in SETUP_KWARG.captures_iter(content) {
+        let value = c.get(2).map_or("", |m| m.as_str());
+        let start = if value.ends_with(['[', '{', '(']) {
+            c.get(2).map(|m| m.end() - 1)
+        } else {
+            Regex::new(&format!(r"(?m)^{value}\s*=\s*[\[{{]"))
+                .ok()
+                .and_then(|re| re.find(content))
+                .map(|m| m.end() - 1)
+        };
+        let Some(start) = start else { continue };
+        for (extra, requirement) in py_strings(&content[start..]) {
+            if let Some(name) = REQ_LINE.captures(&requirement) {
+                let dev = &c[1] == "tests_require"
+                    || is_dev_requirements(&extra)
+                    || is_test_tool(&name[1]);
+                out.push(DepHit {
+                    dev,
+                    ..hit("python", &name[1], rel)
+                });
+            }
+        }
     }
     out
 }
@@ -515,5 +612,19 @@ mod tests {
         assert_eq!(include_keys("boost/asio.hpp"), ["boost/asio", "boost"]);
         assert_eq!(include_keys("zlib.h"), ["zlib"]);
         assert_eq!(include_keys("curl/curl.h"), ["curl/curl", "curl"]);
+    }
+
+    #[test]
+    fn parses_setup_py_and_gemspec() {
+        let setup = "base = [\n  'requests>=2',  # not 'this'\n]\nsetup(\n  install_requires=base,\n  extras_require={'fast': ['orjson[x]; python_version>\"3\"'], 'test': ['pytest']},\n  tests_require=['mock'])";
+        let hits = parse_manifest("setup.py", "setup.py", setup);
+        assert_eq!(names(&hits), ["requests", "orjson", "pytest", "mock"]);
+        let dev: Vec<bool> = hits.iter().map(|h| h.dev).collect();
+        assert_eq!(dev, [false, false, true, true]);
+
+        let spec = "Gem::Specification.new do |s|\n  s.add_dependency 'rack', '~> 3'\n  s.add_runtime_dependency(\"tilt\")\n  s.add_development_dependency %q<nokogiri>\nend";
+        let hits = parse_manifest("x.gemspec", "x.gemspec", spec);
+        assert_eq!(names(&hits), ["rack", "tilt", "nokogiri"]);
+        assert!(hits[2].dev && !hits[0].dev);
     }
 }

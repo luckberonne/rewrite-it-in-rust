@@ -306,6 +306,7 @@ pub fn scan(root: &Path, opts: &ScanOptions) -> Result<ScanReport> {
 
     let mut files: Vec<FileRec> = Vec::new();
     let mut hits: Vec<DepHit> = Vec::new();
+    let mut own_gems: Vec<String> = Vec::new();
     let mut build_systems: BTreeSet<String> = BTreeSet::new();
     let mut go_modules: Vec<(String, String)> = Vec::new();
     let mut ui_files = 0usize;
@@ -354,6 +355,9 @@ pub fn scan(root: &Path, opts: &ScanOptions) -> Result<ScanReport> {
         let content = content.strip_prefix('\u{feff}').unwrap_or(&content);
 
         if manifest {
+            if let Some(gem) = name.strip_suffix(".gemspec") {
+                own_gems.push(gem.to_string());
+            }
             hits.extend(
                 deps::parse_manifest(&rel, &name, content)
                     .into_iter()
@@ -474,6 +478,8 @@ pub fn scan(root: &Path, opts: &ScanOptions) -> Result<ScanReport> {
             }
         }
     }
+    // Gems of one repository depend on each other: those are not third-party.
+    hits.retain(|h| h.ecosystem != "ruby" || !own_gems.contains(&h.name));
     let dependencies = dedupe_deps(hits);
 
     let mut gui_dependencies: Vec<String> = dependencies

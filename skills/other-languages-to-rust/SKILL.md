@@ -3,7 +3,7 @@ name: other-languages-to-rust
 description: Migrate code from C#/.NET, Ruby, PHP, Elixir/Erlang, Swift/Objective-C, Dart/Flutter, Lua, R, Fortran, Zig, Perl, shell scripts, COBOL and other languages to Rust - the binding tool for each runtime (csbindgen, magnus/rb-sys, ext-php-rs, rustler, UniFFI/swift-bridge, flutter_rust_bridge, mlua, extendr, iso_c_binding), when to use a process boundary instead, and language-specific behaviour traps. Use when the source language is not C, C++, Python, JS/TS, Go, Java or Kotlin, or when cargo riir recommends the other-languages-to-rust skill.
 license: MIT
 metadata:
-  version: "0.2.0"
+  version: "0.2.1"
   repository: "https://github.com/luckberonne/rewrite-it-in-rust"
 ---
 
@@ -19,10 +19,10 @@ follow its current docs rather than copying old snippets.
 
 | Language | In-process bridge | Notes |
 |---|---|---|
-| **C# / .NET** | Rust `cdylib` + C ABI; `csbindgen` generates the C# `DllImport`/`LibraryImport` declarations from `build.rs` | Keep the managed API as a facade; marshal spans/byte arrays, not object graphs. Unity uses the same approach |
+| **C# / .NET** | Rust `cdylib` + C ABI; `csbindgen` generates the C# `DllImport` declarations from `build.rs` | Keep the managed API as a facade; marshal spans/byte arrays, not object graphs. Unity uses the same approach |
 | **Ruby** | `magnus` + `rb-sys` (`bundle gem --ext=rust my_gem` scaffolds it) | Release the GVL for long work; ship precompiled gems with `rb-sys-dock`/`oxidize-rb` actions |
 | **PHP** | `ext-php-rs` (build a PHP extension in Rust) | Alternatively PHP FFI (`FFI::cdef`) over a C ABI `cdylib` for simple functions |
-| **Elixir / Erlang** | `rustler` NIFs (`mix rustler.new`) | NIFs must return quickly (≈1 ms); mark long work `#[rustler::nif(schedule = "DirtyCpu")]` or use a Port. A crashing NIF takes down the whole VM — no `unwrap` |
+| **Elixir / Erlang** | `rustler` NIFs (`mix rustler.new`) | NIFs must return quickly (≈1 ms); mark long work `#[rustler::nif(schedule = "DirtyCpu")]` or use a Port. Rustler turns panics into Elixir exceptions, but a segfault or abort in a NIF kills the whole VM; return `Result` for expected errors |
 | **Swift / Objective-C** | `uniffi` (Swift + Kotlin from one crate) or `swift-bridge`; `objc2` to call Apple APIs from Rust | Build an XCFramework per architecture |
 | **Dart / Flutter** | `flutter_rust_bridge` | Generates Dart bindings, async by default |
 | **Lua** (incl. game scripting) | `mlua` (embed Lua in Rust, or build Lua modules) | Often keep Lua for scripting, move the engine to Rust |
@@ -31,7 +31,7 @@ follow its current docs rather than copying old snippets.
 | **Zig** | C ABI both ways (`export fn` / `extern fn`) | Zig can also compile the C parts while you migrate |
 | **Perl** | `FFI::Platypus` over a C ABI `cdylib` | Or a process boundary |
 | **Haskell / OCaml** | C ABI (`foreign import ccall` / `ctypes`); `ocaml-rs` for OCaml | Pure functional code ports cleanly to Rust enums + iterators |
-| **Delphi / Pascal / VB6** | C ABI `cdylib` (`stdcall` on 32-bit Windows: `extern "stdcall"`) | Keep the UI, move logic first |
+| **Delphi / Pascal / VB6** | C ABI `cdylib` (`extern "system"`: stdcall on 32-bit Windows, C elsewhere) | Keep the UI, move logic first |
 | **Shell scripts** | — (rewrite as a CLI) | `clap`, `std::process::Command`, `xshell`/`duct`, `walkdir`, `glob`, `anyhow` |
 | **COBOL / mainframe** | Process boundary (batch jobs, files, MQ) | See traps below; budget most time for data formats |
 

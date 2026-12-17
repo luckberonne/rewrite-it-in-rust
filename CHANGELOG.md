@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.1 — 2026-12-16
+
+- `scan`: Java, Kotlin and Scala now link same-package references and wildcard imports.
+- `scan`: reads dependencies from `setup.py` and `*.gemspec`; a repository's own gems are not counted.
+- Skills: 14 factual fixes (JS regex, Go JSON, Java `Math.round`, c_char, PyO3 free-threading, cxx
+  `build.rs`, jni and UniFFI commands, cargo-fuzz, C# / Rustler / `stdcall` notes).
+- Crate map: `bincode` removed (RUSTSEC-2025-0141); `bcrypt` listed before `argon2`.
+
 ## 0.2.0 — 2026-12-16
 
 Verdicts and dependency counts change in this release.

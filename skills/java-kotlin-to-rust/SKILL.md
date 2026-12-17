@@ -3,7 +3,7 @@ name: java-kotlin-to-rust
 description: Migrate Java or Kotlin code to Rust - native libraries called through JNI (jni crate), the Foreign Function & Memory API (Panama, jextract) on Java 22+, UniFFI for Kotlin/Android and Swift, cargo-ndk for Android builds, strangler-fig replacement of Spring/Ktor services with axum, mapping JVM concepts (classes, interfaces, generics, exceptions, null, streams, coroutines, Lombok, Jackson, JPA) to Rust, and JVM behaviours that change in a port (UTF-16 strings, Math.round, integer wrap-around, BigDecimal, hashCode/equals). Use when moving JVM or Android code to Rust or when cargo riir recommends the java-kotlin-to-rust skill.
 license: MIT
 metadata:
-  version: "0.2.0"
+  version: "0.2.1"
   repository: "https://github.com/luckberonne/rewrite-it-in-rust"
 ---
 
@@ -41,13 +41,13 @@ pub fn parse_quote(line: &str) -> Result<Quote, QuoteError> { /* port */ todo!()
 
 ```bash
 cargo ndk -t arm64-v8a -t armeabi-v7a -t x86_64 -o app/src/main/jniLibs build --release
-cargo run --bin uniffi-bindgen generate --library target/release/libquotes.so --language kotlin --out-dir out/
+cargo run --bin uniffi-bindgen generate target/release/libquotes.so --language kotlin --out-dir out/
 ```
 
 (`crate-type = ["cdylib", "staticlib"]`; the `uniffi-bindgen` binary is a tiny bin target in your
-crate as shown in the UniFFI docs.) Kotlin gets a `QuoteException` sealed class; Swift gets `throws`.
+crate as shown in the UniFFI docs; it needs `uniffi = { features = ["cli"] }`.) Kotlin gets a `QuoteException` sealed class; Swift gets `throws`.
 
-### JNI (shape of an export; API shown is jni 0.21 — follow the crate docs for newer versions)
+### JNI (shape of an export; pin `jni = "0.21"` — 0.22 changed this API)
 
 ```rust
 use jni::JNIEnv;
@@ -99,7 +99,8 @@ panic unwind into the JVM. Cache class/method IDs; minimise crossings.
 
 - **Strings are UTF-16:** `length()`, `charAt`, `substring` indices count UTF-16 units; `char` is 16-bit.
 - **`Math.round` rounds half up:** `Math.round(-2.5) == -2`, `Math.round(2.5) == 3`; Rust `f64::round`
-  gives `-3.0`. Port as `(x + 0.5).floor()` with a `// PARITY:` note.
+  gives `-3.0`. Port as `let f = x.floor(); (if x - f >= 0.5 { f + 1.0 } else { f }) as i64` with a
+  `// PARITY:` note (`(x + 0.5).floor()` is wrong for some inputs).
 - **Integer overflow wraps** (`Integer.MAX_VALUE + 1 == Integer.MIN_VALUE`); Rust debug builds panic.
   `>>>` is an unsigned shift → cast to `u32`/`u64` first.
 - **`Double.toString`/`String.format`** output differs from Rust's `format!` (`1.0E10`, locale-specific

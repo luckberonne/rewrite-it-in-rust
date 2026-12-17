@@ -261,8 +261,8 @@ note = ""
 [[entry]]
 from = "python"
 names = ["bcrypt", "argon2-cffi", "passlib"]
-crates = ["argon2", "bcrypt", "password-hash"]
-note = ""
+crates = ["bcrypt", "argon2", "password-hash"]
+note = "use bcrypt to verify existing bcrypt hashes; argon2 only as a deliberate migration"
 
 [[entry]]
 from = "python"
@@ -761,8 +761,8 @@ note = ""
 [[entry]]
 from = "npm"
 names = ["bcrypt", "bcryptjs", "argon2"]
-crates = ["argon2", "bcrypt"]
-note = ""
+crates = ["bcrypt", "argon2"]
+note = "use bcrypt to verify existing bcrypt hashes; argon2 only as a deliberate migration"
 
 [[entry]]
 from = "npm"
@@ -2065,7 +2065,7 @@ note = ""
 [[entry]]
 from = "concept"
 names = ["serialization", "serde", "marshalling"]
-crates = ["serde", "serde_json", "bincode", "postcard", "rmp-serde"]
+crates = ["serde", "serde_json", "postcard", "rmp-serde"]
 note = ""
 
 [[entry]]

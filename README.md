@@ -179,7 +179,7 @@ Finally, grade the result:
 $ cargo riir audit --fail-under 75      # crab purity score, unsafe/unwrap/clone hotspots; exit 1 below 75
 ```
 
-From `🦀 CERTIFIED CRAB` to `☢️ C WITH EXTRA STEPS`. Yes, we ran it on ourselves: 95/100, zero `unsafe`.
+From `🦀 CERTIFIED CRAB` to `☢️ C WITH EXTRA STEPS`. Yes, we ran it on ourselves: 93/100, zero `unsafe`.
 
 ## ⚖️ The RIIR Tribunal
 

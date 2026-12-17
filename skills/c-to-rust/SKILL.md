@@ -3,7 +3,7 @@ name: c-to-rust
 description: Migrate C code to Rust incrementally - leaf-first module replacement behind the existing C ABI, c2rust transpilation and cleanup, bindgen/cbindgen, linking Rust static libraries into Make/CMake/Meson/Autotools builds, mapping C idioms (pointers, malloc/free, unions, macros, errno, varargs, goto cleanup, setjmp) to Rust, and the C behaviours that silently change in a port (integer promotion, overflow, char signedness, atoi/strtol leniency, locale, struct layout). Use when rewriting a C library, CLI, daemon or embedded code in Rust, or when cargo riir recommends the c-to-rust skill.
 license: MIT
 metadata:
-  version: "0.2.0"
+  version: "0.2.1"
   repository: "https://github.com/luckberonne/rewrite-it-in-rust"
 ---
 
@@ -97,7 +97,7 @@ c2rust transpile --emit-build-files compile_commands.json   # writes .rs files +
   in debug). Widen explicitly or use `wrapping_add`.
 - **Signed overflow** is UB in C; the binary does whatever the compiler did (usually wrap). Decide and
   test; use `wrapping_*`/`checked_*` deliberately.
-- **`char` signedness** is platform-defined (signed on x86, unsigned on ARM). Check comparisons like `c < 0`.
+- **`char` signedness** is platform-defined (signed on x86 and on Apple/Windows ARM, unsigned on ARM Linux). Check comparisons like `c < 0`.
 - **Shifts** by ≥ the bit width are UB in C; Rust panics in debug. `wrapping_shl` masks the amount.
 - **`atoi`/`strtol`/`sscanf` leniency:** `atoi("12abc") == 12`, `atoi("x") == 0`; Rust `parse` errors.
   Port the leniency if callers rely on it.

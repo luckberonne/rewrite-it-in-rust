@@ -51,7 +51,7 @@ Contents: [Python (PyPI)](#python-pypi) · [JavaScript / TypeScript (npm)](#java
 | beautifulsoup4, bs4, lxml, html5lib | `scraper`, `quick-xml`, `roxmltree` |  |
 | cryptography, pycryptodome, pycryptodomex, pynacl, pyopenssl | `rustls`, `ring`, `aes-gcm`, `chacha20poly1305`, `ed25519-dalek` | RustCrypto crates per primitive; rustls for TLS |
 | hashlib, xxhash, blake3 | `sha2`, `md-5`, `blake3`, `xxhash-rust` |  |
-| bcrypt, argon2-cffi, passlib | `argon2`, `bcrypt`, `password-hash` |  |
+| bcrypt, argon2-cffi, passlib | `bcrypt`, `argon2`, `password-hash` | use bcrypt to verify existing bcrypt hashes; argon2 only as a deliberate migration |
 | pyjwt, jwt, python-jose | `jsonwebtoken` |  |
 | uuid | `uuid` |  |
 | rich, colorama, termcolor, blessed | `owo-colors`, `anstream`, `console` |  |
@@ -139,7 +139,7 @@ Contents: [Python (PyPI)](#python-pypi) · [JavaScript / TypeScript (npm)](#java
 | ws, socket.io, isomorphic-ws | `tokio-tungstenite`, `axum`, `socketioxide` | axum has a ws feature; socketioxide speaks the socket.io protocol |
 | uuid, nanoid, cuid | `uuid`, `nanoid` |  |
 | jsonwebtoken, jose, passport-jwt | `jsonwebtoken` |  |
-| bcrypt, bcryptjs, argon2 | `argon2`, `bcrypt` |  |
+| bcrypt, bcryptjs, argon2 | `bcrypt`, `argon2` | use bcrypt to verify existing bcrypt hashes; argon2 only as a deliberate migration |
 | sharp, jimp | `image`, `fast_image_resize` |  |
 | marked, markdown-it, remark, showdown, micromark | `pulldown-cmark`, `comrak`, `markdown` |  |
 | handlebars, ejs, pug, nunjucks, mustache, eta, liquidjs | `minijinja`, `askama`, `tera`, `handlebars` |  |
@@ -389,7 +389,7 @@ Contents: [Python (PyPI)](#python-pypi) · [JavaScript / TypeScript (npm)](#java
 | undefined-behavior-detection, ub, sanitizers, valgrind, memory-checker | `miri (cargo +nightly miri test)`, `-Zsanitizer=address` | run FFI tests under Miri and ASan |
 | async, async-runtime, event-loop, coroutines, green-threads | `tokio`, `smol` |  |
 | data-parallelism, parallel-for, thread-pool | `rayon` |  |
-| serialization, serde, marshalling | `serde`, `serde_json`, `bincode`, `postcard`, `rmp-serde` |  |
+| serialization, serde, marshalling | `serde`, `serde_json`, `postcard`, `rmp-serde` |  |
 | cli, argument-parsing, command-line | `clap` |  |
 | configuration, config, settings | `figment`, `config`, `serde` |  |
 | logging, tracing, observability | `tracing`, `tracing-subscriber`, `opentelemetry` |  |

@@ -26,6 +26,16 @@ pub enum RawImport {
     Go(String),
     /// Java/Kotlin/Scala import
     Jvm(String),
+    /// What a Java/Kotlin/Scala file needs to link names it never imports one by
+    /// one: its own package and wildcard imports.
+    JvmScope {
+        package: String,
+        wildcards: Vec<String>,
+        /// Top-level types declared here.
+        declares: Vec<String>,
+        /// Capitalised, unqualified names mentioned in the code.
+        refs: Vec<String>,
+    },
     /// Ruby require_relative
     RubyRel(String),
     /// Ruby require, internal when it matches a file under `lib/`.
@@ -42,6 +52,58 @@ static PY_IMPORT: LazyLock<Regex> = LazyLock::new(|| {
 static PY_FROM: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?m)^from[ \t]+(\.*)([\w.]*)[ \t]+import[ \t]+(?:\(([^)]*)\)|([^\n#]+))").unwrap()
 });
+static JVM_NOISE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r#"(?s)""".*?"""|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|//[^\n]*|/\*.*?\*/"#)
+        .unwrap()
+});
+static JVM_PACKAGE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?m)^\s*package\s+([\w.]+)").unwrap());
+static JVM_IMPORT_LINE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?m)^\s*(?:package|import)\s+(?:static\s+)?(\w+(?:\.\w+)*)(\.[*_])?[^\n;]*")
+        .unwrap()
+});
+/// A declaration that starts at column 0, so nested types are not included.
+static JVM_DECL: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?m)^(?:(?:public|protected|private|internal|abstract|final|sealed|non-sealed|strictfp|static|open|data|case|enum|annotation|value|inline|expect|actual|fun)\s+)*(?:class|interface|object|enum|record|trait|@interface|typealias)\s+([A-Z]\w*)")
+        .unwrap()
+});
+static JVM_NAME: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?:^|[^.\w])([A-Z]\w*)").unwrap());
+
+fn jvm_scope(content: &str) -> RawImport {
+    let code = JVM_NOISE.replace_all(content, " ");
+    let package = JVM_PACKAGE
+        .captures(&code)
+        .map_or_else(String::new, |c| c[1].to_string());
+    let mut wildcards = Vec::new();
+    // A name imported one by one shadows a same-package type with that name.
+    let mut imported = HashSet::new();
+    for c in JVM_IMPORT_LINE.captures_iter(&code) {
+        if c.get(2).is_some() {
+            wildcards.push(c[1].to_string());
+        } else if let Some(last) = c[1].rsplit('.').next() {
+            imported.insert(last.to_string());
+        }
+    }
+    let declares: Vec<String> = JVM_DECL
+        .captures_iter(&code)
+        .map(|c| c[1].to_string())
+        .collect();
+    let body = JVM_IMPORT_LINE.replace_all(&code, "");
+    let mut refs: Vec<String> = JVM_NAME
+        .captures_iter(&body)
+        .map(|c| c[1].to_string())
+        .filter(|n| !imported.contains(n) && !declares.contains(n))
+        .collect();
+    refs.sort();
+    refs.dedup();
+    RawImport::JvmScope {
+        package,
+        wildcards,
+        declares,
+        refs,
+    }
+}
+
 static JS_TYPE_ONLY: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?:import|export)\s+type\s+(?:\{|\*|[\w$]+\s+from)").unwrap());
 /// `require 'mylib/thing'`, resolved against `lib/`.
@@ -220,6 +282,7 @@ pub fn extract_imports(lang: Lang, content: &str) -> Vec<RawImport> {
                     out.push(RawImport::Jvm(path.to_string()));
                 }
             }
+            out.push(jvm_scope(content));
         }
         Lang::Ruby => {
             for c in RUBY_REL.captures_iter(content) {
@@ -409,6 +472,25 @@ pub fn build(files: &[GraphFile], go_modules: &[(String, String)]) -> Graph {
         }
     }
 
+    // (package, type name) -> units declaring it, by file name or top-level declaration.
+    let mut jvm_types: HashMap<(&str, &str), Vec<usize>> = HashMap::new();
+    for f in files {
+        for imp in f.imports {
+            if let RawImport::JvmScope {
+                package, declares, ..
+            } = imp
+            {
+                let stem = file_name(strip_ext(f.rel));
+                for name in declares.iter().map(String::as_str).chain([stem]) {
+                    let units = jvm_types.entry((package, name)).or_default();
+                    if !units.contains(&file_unit[f.rel]) {
+                        units.push(file_unit[f.rel]);
+                    }
+                }
+            }
+        }
+    }
+
     let best = |cands: &[usize], from: &str| -> Option<usize> {
         cands
             .iter()
@@ -542,6 +624,20 @@ pub fn build(files: &[GraphFile], go_modules: &[(String, String)]) -> Graph {
                         .into_iter()
                         .collect()
                 }
+                RawImport::JvmScope {
+                    package,
+                    wildcards,
+                    refs,
+                    ..
+                } => refs
+                    .iter()
+                    .filter_map(|name| {
+                        std::iter::once(package)
+                            .chain(wildcards)
+                            .find_map(|p| jvm_types.get(&(p.as_str(), name.as_str())))
+                            .and_then(|c| best(c, f.rel))
+                    })
+                    .collect(),
                 RawImport::RubyRel(spec) => {
                     let joined = normalize_path(&join(dir_of(f.rel), spec));
                     let stem = joined.strip_suffix(".rb").unwrap_or(&joined);
@@ -854,6 +950,53 @@ mod tests {
         let main = g.units.iter().find(|u| u.id == "pkg/main").unwrap();
         assert_eq!(main.deps.len(), 2);
         assert_eq!(main.wave, 1);
+    }
+
+    #[test]
+    fn links_jvm_names_that_are_never_imported() {
+        let sources = [
+            (
+                "src/main/java/p/A.java",
+                "package p;\nimport x.Skip;\npublic class A { B b; Skip s; o.C c; // D\n  String t = \"D\"; }",
+            ),
+            (
+                "src/main/java/p/B.java",
+                "package p;\nimport p.util.*;\nclass B { Helper h; }",
+            ),
+            ("src/main/java/p/C.java", "package p;\nclass C {}"),
+            ("src/main/java/p/D.java", "package p;\nclass D {}"),
+            ("src/main/java/p/Skip.java", "package p;\nclass Skip {}"),
+            (
+                "src/main/java/p/util/Helper.java",
+                "package p.util;\npublic class Helper {}",
+            ),
+            (
+                "src/test/java/p/ATest.java",
+                "package p;\nclass ATest { A a; }",
+            ),
+        ];
+        let imports: Vec<_> = sources
+            .iter()
+            .map(|(_, s)| extract_imports(Lang::Java, s))
+            .collect();
+        let files: Vec<GraphFile> = sources
+            .iter()
+            .zip(&imports)
+            .map(|((rel, _), imports)| GraphFile {
+                rel,
+                lang: Lang::Java,
+                code: 1,
+                imports,
+            })
+            .collect();
+        let g = build(&files, &[]);
+        let deps = |name: &str| -> Vec<&str> {
+            let u = g.units.iter().find(|u| u.id.ends_with(name)).unwrap();
+            u.deps.iter().map(|&d| file_name(&g.units[d].id)).collect()
+        };
+        assert_eq!(deps("p/A"), ["B"]);
+        assert_eq!(deps("p/B"), ["Helper"]);
+        assert_eq!(deps("p/ATest"), ["A"]);
     }
 
     #[test]

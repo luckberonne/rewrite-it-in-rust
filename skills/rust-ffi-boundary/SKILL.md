@@ -3,7 +3,7 @@ name: rust-ffi-boundary
 description: Design and implement the boundary between Rust and existing code during a migration - C ABI exports with cbindgen, bindgen imports, opaque handles, ownership and freeing rules, strings and slices, error codes, panics across FFI, threads and callbacks, build integration (cc, corrosion, CMake, Make), and process boundaries (strangler fig over HTTP/gRPC/stdin). Use when exposing Rust to C/C++/Python/JS/Java/C#/Go callers, calling legacy code from Rust, writing extern "C" or #[unsafe(no_mangle)] functions, or debugging crashes at a language boundary.
 license: MIT
 metadata:
-  version: "0.2.0"
+  version: "0.2.1"
   repository: "https://github.com/luckberonne/rewrite-it-in-rust"
 ---
 

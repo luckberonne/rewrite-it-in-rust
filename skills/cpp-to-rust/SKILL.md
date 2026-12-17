@@ -3,7 +3,7 @@ name: cpp-to-rust
 description: Migrate C++ code to Rust incrementally - choosing between cxx, autocxx, a C ABI shim and a process boundary, CMake integration with corrosion, mapping C++ concepts (RAII, smart pointers, templates, inheritance and virtual functions, exceptions, move semantics, STL, Boost, Qt) to Rust, and the C++ behaviours that change in a port. Use when rewriting C++ libraries, services, game or engine code, Qt apps or performance-critical modules in Rust, or when cargo riir recommends the cpp-to-rust skill.
 license: MIT
 metadata:
-  version: "0.2.0"
+  version: "0.2.1"
   repository: "https://github.com/luckberonne/rewrite-it-in-rust"
 ---
 
@@ -50,6 +50,7 @@ fn area(points: &[ffi::Point]) -> f64 { /* port of the C++ algorithm */ 0.0 }
 fn main() {
     cxx_build::bridge("src/lib.rs")
         .file("cpp/legacy.cc")
+        .include("include")
         .std("c++17")
         .compile("geo-bridge");
     println!("cargo:rerun-if-changed=cpp/legacy.cc");

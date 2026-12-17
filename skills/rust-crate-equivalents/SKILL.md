@@ -3,7 +3,7 @@ name: rust-crate-equivalents
 description: Find the Rust crate that replaces a library from another ecosystem when porting - pip/PyPI, npm, Go modules, Maven/Gradle, NuGet, RubyGems, Composer, C/C++ libraries and common concepts (HTTP server, ORM, CLI parsing, logging, JSON, regex, dates, async, testing). Includes a curated table covering 1,200+ library names and how to evaluate crates that are not in it. Use when a migration plan lists dependencies, when asked "what is the Rust equivalent of X", or when choosing crates for a port.
 license: MIT
 metadata:
-  version: "0.2.0"
+  version: "0.2.1"
   repository: "https://github.com/luckberonne/rewrite-it-in-rust"
 ---
 
@@ -57,10 +57,10 @@ type-checking/dev-only tool, or the concept disappears in Rust (e.g. `@types/*`,
 ## Semantics that differ from the library you're replacing
 
 - `regex`: linear-time, no backreferences or lookaround; Unicode-aware `\w`, `\d` by default (Python's
-  `re` is also Unicode for `str`; JS isn't without the `u` flag).
+  `re` is also Unicode for `str`; JS `\d`/`\w` are ASCII, even with `u`).
 - `serde_json`: rejects trailing commas/comments (use `json5`/`serde_jsonc` if inputs have them);
   map ordering follows the target type (`BTreeMap` sorted, `IndexMap` insertion, `HashMap` random).
-  Go's `encoding/json` escapes `<`, `>`, `&` as `<` etc.; serde_json doesn't.
+  Go's `encoding/json` escapes `<`, `>`, `&` as `\u003c` etc.; serde_json doesn't.
 - `chrono`/`jiff` vs Python `datetime`/JS `Date`: naive vs aware times, month indexing, parsing leniency.
 - `reqwest`: doesn't follow `requests`' environment/proxy/retry defaults exactly; set timeouts explicitly.
 - Floats: `format!("{}", 0.1 + 0.2)` prints `0.30000000000000004` like Python's `repr`, but `%g`/

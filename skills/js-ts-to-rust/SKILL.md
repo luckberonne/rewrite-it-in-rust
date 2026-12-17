@@ -3,7 +3,7 @@ name: js-ts-to-rust
 description: Migrate JavaScript or TypeScript code to Rust - native Node.js addons with napi-rs (also loaded by Bun and Deno), WebAssembly with wasm-bindgen for browsers and edge runtimes, or full rewrites of Node CLIs and Express/Fastify/Nest services in Rust (axum), with npm-to-crate mapping and the JS behaviours that change in a port (f64 numbers, UTF-16 strings, default sort, object key order, Date months). Use when speeding up a Node/TS project with Rust, replacing an npm package with a native module, compiling Rust to WASM, or when cargo riir recommends the js-ts-to-rust skill.
 license: MIT
 metadata:
-  version: "0.2.0"
+  version: "0.2.1"
   repository: "https://github.com/luckberonne/rewrite-it-in-rust"
 ---
 
@@ -110,7 +110,7 @@ generics → generics; `any` → a real type (or `serde_json::Value` at the edge
 - **`Date`:** months are 0-based; parsing is engine-lenient; local time zone by default.
 - **`parseInt("12px") === 12`**, `Number("") === 0`, `==` coercions, `undefined` vs `null` vs missing.
 - **`toFixed`, `toString()` and `JSON.stringify` number formatting** differ from Rust's `format!`.
-- **Regex:** JS `\w`, `\d`, `\b` are ASCII-only without the `u`/`v` flag; Rust `regex` is Unicode by
-  default — use `(?-u:\w)` to match JS.
+- **Regex:** JS `\w`, `\d`, `\b` are ASCII even with the `u`/`v` flags (`\s` is Unicode-aware); Rust
+  `regex` is Unicode by default — use `(?-u:\d)`, `(?-u:\w)`, `(?-u:\b)` to match JS.
 - **Truthiness:** `0`, `""`, `NaN`, `null`, `undefined` are falsy.
 - **Event loop ordering** (microtasks vs timers) may be part of observable behaviour in servers.

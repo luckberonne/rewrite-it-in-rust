@@ -3,7 +3,7 @@ name: python-to-rust
 description: Migrate Python code to Rust - accelerate hot paths with PyO3 and maturin native extensions (keeping the Python API), or port whole CLIs and services, with Python-to-Rust type and library mapping, releasing the GIL, packaging wheels, and the Python behaviours that change in a port (big ints, floor division, round half-to-even, float repr, str indexing, dict order). Use when speeding up Python with Rust, writing a Rust extension module, replacing a Python package with Rust, or when cargo riir recommends the python-to-rust skill.
 license: MIT
 metadata:
-  version: "0.2.0"
+  version: "0.2.1"
   repository: "https://github.com/luckberonne/rewrite-it-in-rust"
 ---
 
@@ -68,7 +68,9 @@ Integration patterns:
 - **Packaging:** `maturin build --release`; CI with `PyO3/maturin-action` (or `cibuildwheel`) for Linux
   (manylinux/musllinux), macOS and Windows wheels. The `abi3` feature gives one wheel per platform
   across Python versions. Publish an sdist too.
-- **Free-threaded Python (3.13t+):** check PyO3's docs on declaring GIL-free module support.
+- **Free-threaded Python (3.14t+):** PyO3 0.28+ assumes modules are thread-safe: audit shared state and
+  `unsafe`, or opt out with `#[pymodule(gil_used = true)]`. `abi3` is ignored on those builds, so they
+  need their own wheel (or `abi3t` for 3.15+).
 
 ## Route B — whole-program port
 
