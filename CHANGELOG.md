@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.0 — 2026-12-17
 
 - `cargo riir mcp`: a Model Context Protocol server on stdio. Agents get `scan`, `plan`, `crates`,
   `status` and `audit` as tools: JSON for `scan`, `crates`, `status` and `audit`

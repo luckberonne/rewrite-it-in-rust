@@ -3,7 +3,7 @@ name: js-ts-to-rust
 description: Migrate JavaScript or TypeScript code to Rust - native Node.js addons with napi-rs (also loaded by Bun and Deno), WebAssembly with wasm-bindgen for browsers and edge runtimes, or full rewrites of Node CLIs and Express/Fastify/Nest services in Rust (axum), with npm-to-crate mapping and the JS behaviours that change in a port (f64 numbers, UTF-16 strings, default sort, object key order, Date months). Use when speeding up a Node/TS project with Rust, replacing an npm package with a native module, compiling Rust to WASM, or when cargo riir recommends the js-ts-to-rust skill.
 license: MIT
 metadata:
-  version: "0.4.1"
+  version: "0.5.0"
   repository: "https://github.com/luckberonne/rewrite-it-in-rust"
 ---
 
