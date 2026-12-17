@@ -1,6 +1,6 @@
 [package]
 name = "cargo-riir"
-version = "0.3.1"
+version = "0.3.2"
 edition = "2024"
 rust-version = "1.88"
 description = "Have you considered rewriting it in Rust? Scan any codebase, get a leaf-first migration plan, Rust crate equivalents, parity diffs and an unsafe audit."

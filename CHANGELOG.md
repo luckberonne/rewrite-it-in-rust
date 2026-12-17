@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.2 — 2026-12-17
+
+- Release workflow: pass the repository explicitly when uploading `SHA256SUMS`, since the checksums
+  job does not check out the repository.
+
 ## 0.3.1 — 2026-12-16
 
 - Release workflow: refuse tags that do not match `Cargo.toml`, and publish `SHA256SUMS` with the

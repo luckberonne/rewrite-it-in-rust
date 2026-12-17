@@ -82,6 +82,6 @@ jobs:
           sha256sum "${files[@]}" > SHA256SUMS
           cat SHA256SUMS
       - name: Upload SHA256SUMS
-        run: gh release upload "$GITHUB_REF_NAME" dist/SHA256SUMS --clobber
+        run: gh release upload "$GITHUB_REF_NAME" dist/SHA256SUMS --clobber --repo "$GITHUB_REPOSITORY"
         env:
           GH_TOKEN: ${{ github.token }}
