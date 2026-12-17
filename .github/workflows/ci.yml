@@ -94,15 +94,15 @@ jobs:
         run: |
           tag=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName)
           gh release download "$tag" --repo "$GITHUB_REPOSITORY" --dir "$RUNNER_TEMP/assets"
-          node npm/build.mjs "$tag" "$RUNNER_TEMP/assets" "$RUNNER_TEMP/npm"
+          node npm/build.mjs "$tag" "$RUNNER_TEMP/assets" "$RUNNER_TEMP/npm" > "$RUNNER_TEMP/dirs.txt"
           platform=$(node -p "process.platform + '-' + process.arch")
-          npm pack "$RUNNER_TEMP/npm/cargo-riir-$platform" "$RUNNER_TEMP/npm/cargo-riir" \
+          npm pack "$(grep -- "cargo-riir-$platform\$" "$RUNNER_TEMP/dirs.txt")" "$RUNNER_TEMP/npm/cargo-riir" \
             --pack-destination "$RUNNER_TEMP"
       - name: Install globally and run
         shell: bash
         run: |
           cd "$RUNNER_TEMP"
-          npm install -g --no-audit --no-fund ./cargo-riir-*.tgz
+          npm install -g --no-audit --no-fund ./*cargo-riir-*.tgz
           cargo-riir --version
           cargo-riir crates requests
           if cargo-riir audit does/not/exist; then exit 1; fi

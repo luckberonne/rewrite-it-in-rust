@@ -42,9 +42,9 @@ jobs:
         run: |
           [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::not a release tag: $TAG"; exit 1; }
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+      # The packaging scripts come from the branch running this workflow, the binaries from the
+      # tag's release: a packaging fix doesn't need a new release.
       - uses: actions/checkout@v5
-        with:
-          ref: ${{ steps.tag.outputs.tag }}
       - uses: actions/setup-node@v7
         with:
           node-version: 24

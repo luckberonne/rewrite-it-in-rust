@@ -1,6 +1,7 @@
 // Turns the archives of a GitHub release into npm packages: one per platform with the binary,
 // and `cargo-riir`, which depends on all of them as optional dependencies and runs the one npm
-// installed. Every archive is checked against SHA256SUMS first.
+// installed. Every archive is checked against SHA256SUMS first. The Windows package is scoped
+// because npm's spam filter rejects the unscoped name.
 //
 //   gh release download v0.5.0 --repo luckberonne/rewrite-it-in-rust --dir assets
 //   node npm/build.mjs v0.5.0 assets dist-npm
@@ -18,7 +19,7 @@ export const TARGETS = [
   { target: "x86_64-unknown-linux-gnu", pkg: "cargo-riir-linux-x64", os: "linux", cpu: "x64", libc: "glibc" },
   { target: "aarch64-unknown-linux-gnu", pkg: "cargo-riir-linux-arm64", os: "linux", cpu: "arm64", libc: "glibc" },
   { target: "aarch64-apple-darwin", pkg: "cargo-riir-darwin-arm64", os: "darwin", cpu: "arm64" },
-  { target: "x86_64-pc-windows-msvc", pkg: "cargo-riir-win32-x64", os: "win32", cpu: "x64" },
+  { target: "x86_64-pc-windows-msvc", pkg: "@luckb/cargo-riir-win32-x64", os: "win32", cpu: "x64" },
 ];
 
 const here = path.dirname(fileURLToPath(import.meta.url));
