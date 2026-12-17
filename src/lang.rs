@@ -28,6 +28,17 @@ pub enum Lang {
     Dart,
     Perl,
     Cobol,
+    Zig,
+    Pascal,
+    Haskell,
+    OCaml,
+    Clojure,
+    FSharp,
+    VisualBasic,
+    Crystal,
+    Nim,
+    Julia,
+    Groovy,
     Rust,
 }
 
@@ -55,7 +66,7 @@ pub struct Interop {
 }
 
 impl Lang {
-    pub const ALL: [Lang; 24] = [
+    pub const ALL: [Lang; 35] = [
         Lang::C,
         Lang::Cpp,
         Lang::ObjectiveC,
@@ -79,6 +90,17 @@ impl Lang {
         Lang::Dart,
         Lang::Perl,
         Lang::Cobol,
+        Lang::Zig,
+        Lang::Pascal,
+        Lang::Haskell,
+        Lang::OCaml,
+        Lang::Clojure,
+        Lang::FSharp,
+        Lang::VisualBasic,
+        Lang::Crystal,
+        Lang::Nim,
+        Lang::Julia,
+        Lang::Groovy,
         Lang::Rust,
     ];
 
@@ -115,6 +137,17 @@ impl Lang {
             "dart" => Lang::Dart,
             "pl" | "pm" => Lang::Perl,
             "cob" | "cbl" | "cpy" => Lang::Cobol,
+            "zig" => Lang::Zig,
+            "pas" | "dpr" => Lang::Pascal,
+            "hs" | "lhs" => Lang::Haskell,
+            "ml" | "mli" => Lang::OCaml,
+            "clj" | "cljs" | "cljc" => Lang::Clojure,
+            "fs" | "fsx" => Lang::FSharp,
+            "vb" => Lang::VisualBasic,
+            "cr" => Lang::Crystal,
+            "nim" => Lang::Nim,
+            "jl" => Lang::Julia,
+            "groovy" => Lang::Groovy,
             "rs" => Lang::Rust,
             _ => return None,
         })
@@ -145,16 +178,36 @@ impl Lang {
             Lang::Dart => "Dart",
             Lang::Perl => "Perl",
             Lang::Cobol => "COBOL",
+            Lang::Zig => "Zig",
+            Lang::Pascal => "Pascal",
+            Lang::Haskell => "Haskell",
+            Lang::OCaml => "OCaml",
+            Lang::Clojure => "Clojure",
+            Lang::FSharp => "F#",
+            Lang::VisualBasic => "Visual Basic",
+            Lang::Crystal => "Crystal",
+            Lang::Nim => "Nim",
+            Lang::Julia => "Julia",
+            Lang::Groovy => "Groovy",
             Lang::Rust => "Rust",
         }
     }
 
     pub fn family(self) -> Family {
         match self {
-            Lang::C | Lang::Cpp | Lang::ObjectiveC => Family::MemoryUnsafe,
+            Lang::C | Lang::Cpp | Lang::ObjectiveC | Lang::Zig | Lang::Pascal => {
+                Family::MemoryUnsafe
+            }
             Lang::Go | Lang::Java | Lang::Kotlin | Lang::Scala | Lang::CSharp | Lang::Swift => {
                 Family::ManagedFast
             }
+            Lang::Haskell
+            | Lang::OCaml
+            | Lang::Clojure
+            | Lang::FSharp
+            | Lang::VisualBasic
+            | Lang::Crystal
+            | Lang::Nim => Family::ManagedFast,
             Lang::Shell => Family::Script,
             Lang::Fortran | Lang::Cobol => Family::Legacy,
             Lang::Rust => Family::Rust,
@@ -199,6 +252,17 @@ impl Lang {
             Lang::Erlang => &["%"],
             Lang::Fortran => &["!", "c ", "C "],
             Lang::Cobol => &["*>"],
+            Lang::Zig => &["//"],
+            Lang::Pascal => &["//", "{", "(*"],
+            Lang::Haskell => &["--", "{-"],
+            Lang::OCaml => &["(*"],
+            Lang::Clojure => &[";"],
+            Lang::FSharp => &["//", "(*"],
+            Lang::VisualBasic => &["\'"],
+            Lang::Crystal => &["#"],
+            Lang::Nim => &["#"],
+            Lang::Julia => &["#"],
+            Lang::Groovy => &["//", "/*", "*"],
         }
     }
 
@@ -321,6 +385,61 @@ impl Lang {
             Lang::Cobol => Interop {
                 strategy: "Batch boundary: re-implement one job at a time and diff the output records; rust_decimal for money.",
                 tools: &["cargo riir diff", "csv", "rust_decimal"],
+                skill: "other-languages-to-rust",
+            },
+            Lang::Zig => Interop {
+                strategy: "C ABI in both directions (`export fn` / `extern fn`): replace one module at a time.",
+                tools: &["cbindgen", "bindgen"],
+                skill: "other-languages-to-rust",
+            },
+            Lang::Pascal => Interop {
+                strategy: "C ABI cdylib (`extern \"system\"`): keep the UI, move logic first.",
+                tools: &["cbindgen"],
+                skill: "other-languages-to-rust",
+            },
+            Lang::Haskell => Interop {
+                strategy: "C ABI through `foreign import ccall`; pure functions port to enums and iterators.",
+                tools: &["cbindgen"],
+                skill: "other-languages-to-rust",
+            },
+            Lang::OCaml => Interop {
+                strategy: "Stubs with ocaml-rs; port leaf modules first.",
+                tools: &["ocaml-rs"],
+                skill: "other-languages-to-rust",
+            },
+            Lang::Clojure => Interop {
+                strategy: "JNI or a service boundary.",
+                tools: &["jni"],
+                skill: "other-languages-to-rust",
+            },
+            Lang::FSharp => Interop {
+                strategy: "P/Invoke into a Rust cdylib, or a service boundary.",
+                tools: &["csbindgen"],
+                skill: "other-languages-to-rust",
+            },
+            Lang::VisualBasic => Interop {
+                strategy: "P/Invoke into a Rust cdylib, or a service boundary.",
+                tools: &["csbindgen"],
+                skill: "other-languages-to-rust",
+            },
+            Lang::Crystal => Interop {
+                strategy: "C bindings (`lib` declarations) over a Rust cdylib.",
+                tools: &["cbindgen"],
+                skill: "other-languages-to-rust",
+            },
+            Lang::Nim => Interop {
+                strategy: "C ABI in both directions.",
+                tools: &["cbindgen"],
+                skill: "other-languages-to-rust",
+            },
+            Lang::Julia => Interop {
+                strategy: "`ccall` into a Rust cdylib; kernels first.",
+                tools: &["cbindgen"],
+                skill: "other-languages-to-rust",
+            },
+            Lang::Groovy => Interop {
+                strategy: "JNI or a service boundary.",
+                tools: &["jni"],
                 skill: "other-languages-to-rust",
             },
             Lang::Rust => Interop {

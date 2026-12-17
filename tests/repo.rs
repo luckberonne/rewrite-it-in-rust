@@ -216,6 +216,37 @@ fn scan_ignores_what_nobody_would_port() {
     assert_eq!(deps, ["zod"]);
 }
 
+/// A verdict must be about the code that is there, whatever it is written in.
+#[test]
+fn scan_sees_other_languages_and_cpp_headers() {
+    let dir = std::env::temp_dir().join(format!("riir-lang-{}", std::process::id()));
+    for (rel, content) in [
+        ("src/Main.hs", "module Main where\nmain = pure ()\n"),
+        ("src/a.zig", "const a = 1;\n"),
+        ("include/x.h", "namespace x {\nint f();\n}\n"),
+        ("src/x.cc", "int main() {}\n"),
+        ("test/c.c", "int y;\n"),
+        ("src/pure.h", "int g(void);\n"),
+        ("web/package.json", "{}"),
+        ("web/src/dist/out.js", "var a\n"),
+        ("shaders/a.fs", "#version 300 es\n"),
+    ] {
+        let path = dir.join(rel);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, content).unwrap();
+    }
+    fs::write(dir.join("web/src/package.json"), "{}").unwrap();
+    let report = cargo_riir::scan::scan(&dir, &Default::default()).unwrap();
+    fs::remove_dir_all(&dir).unwrap();
+    let mut languages: Vec<&str> = report
+        .languages
+        .iter()
+        .map(|l| l.language.as_str())
+        .collect();
+    languages.sort_unstable();
+    assert_eq!(languages, ["C", "C++", "Haskell", "Zig"]);
+}
+
 /// Regressions found by reviewing real projects.
 #[test]
 fn scan_handles_tricky_layouts() {

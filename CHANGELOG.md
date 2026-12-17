@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.4 — 2026-12-16
+
+- `scan`: counts Haskell, Zig, OCaml, Clojure, F#, Visual Basic, Pascal, Crystal, Nim, Julia and
+  Groovy. Before, a verdict could ignore most of a project.
+- `scan`: C++ headers named `.h` are C++ even when the repository also has C files.
+- `scan`: compiled `requirements.txt` files (pip-compile, uv) count direct dependencies only.
+- `scan`: `dist/` and tool configs next to a `package.json` are not port targets.
+
 ## 0.2.3 — 2026-12-16
 
 - `scan`: reads Android version catalogs written with `group` and `name`.

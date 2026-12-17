@@ -3,7 +3,7 @@ name: idiomatic-rust-cleanup
 description: Turn a literal or machine-translated port (c2rust output, line-by-line translations from C, C++, Java, Go, Python or JS) into idiomatic, safe Rust without changing behaviour - remove unsafe, raw pointers and static mut, replace index loops and out-parameters, introduce ownership, Result-based errors, enums, slices, iterators and newtypes, and burn down clippy lints. Use after a first-pass port works, when cargo riir audit reports a low crab score, or when code "looks like C wearing a crab costume".
 license: MIT
 metadata:
-  version: "0.2.3"
+  version: "0.2.4"
   repository: "https://github.com/luckberonne/rewrite-it-in-rust"
 ---
 
