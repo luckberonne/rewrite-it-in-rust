@@ -191,7 +191,7 @@ fn is_aux_path(rel: &str) -> bool {
     segments
         .iter()
         .take(lang::layout_depth(rel))
-        .any(|s| AUX_DIRS.contains(s))
+        .any(|s| AUX_DIRS.contains(&s.to_ascii_lowercase().as_str()))
 }
 
 #[derive(Debug, Clone, Default)]
@@ -601,6 +601,18 @@ pub fn scan(root: &Path, opts: &ScanOptions) -> Result<ScanReport> {
                 }
                 _ => {}
             }
+        }
+    }
+    // A Gemfile in a project that is not Ruby only holds its release tools.
+    let ruby: usize = files
+        .iter()
+        .filter(|f| f.lang == Lang::Ruby && !f.is_test)
+        .map(|f| f.code)
+        .sum();
+    let all: usize = files.iter().filter(|f| !f.is_test).map(|f| f.code).sum();
+    if own_packages.iter().all(|(eco, _)| *eco != "ruby") && ruby * 10 < all {
+        for h in hits.iter_mut().filter(|h| h.source.ends_with("Gemfile")) {
+            h.dev = true;
         }
     }
     // Packages of one repository depend on each other: those are not third-party.

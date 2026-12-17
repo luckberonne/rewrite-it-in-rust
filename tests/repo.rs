@@ -247,6 +247,32 @@ fn scan_sees_other_languages_and_cpp_headers() {
     assert_eq!(languages, ["C", "C++", "Haskell", "Zig"]);
 }
 
+/// Perl tests, release tools of other ecosystems and capitalised example folders.
+#[test]
+fn scan_handles_perl_tests_tooling_and_examples() {
+    let dir = std::env::temp_dir().join(format!("riir-tools-{}", std::process::id()));
+    for (rel, content) in [
+        ("lib/A.pm", "package A;\n1;\n"),
+        ("t/basic.t", "ok(1);\n"),
+        ("Gemfile", "gem 'fastlane'\n"),
+        (
+            "CMakeLists.txt",
+            "find_package(PkgConfig)\nfind_package(ZLIB)\n",
+        ),
+        ("Example/app.py", "a = 1\n"),
+    ] {
+        let path = dir.join(rel);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, content).unwrap();
+    }
+    let report = cargo_riir::scan::scan(&dir, &Default::default()).unwrap();
+    fs::remove_dir_all(&dir).unwrap();
+    assert!(report.test_code > 0);
+    assert!(report.units.iter().all(|u| !u.id.starts_with("Example")));
+    let runtime: Vec<&str> = report.runtime_deps().map(|d| d.name.as_str()).collect();
+    assert_eq!(runtime, ["ZLIB"]);
+}
+
 /// Regressions found by reviewing real projects.
 #[test]
 fn scan_handles_tricky_layouts() {

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.5 — 2026-12-16
+
+- `scan`: Perl `t/*.t` tests are counted.
+- `scan`: from 80% Rust the verdict is "ALREADY RUST", with the rest listed as what is left.
+- `scan`: CMake build tools (PkgConfig, Threads, Java, Doxygen…) are not dependencies.
+- `scan`: a `Gemfile` in a non-Ruby project counts as development only.
+- `scan`: `Example/` and other auxiliary folders are matched regardless of case.
+
 ## 0.2.4 — 2026-12-16
 
 - `scan`: counts Haskell, Zig, OCaml, Clojure, F#, Visual Basic, Pascal, Crystal, Nim, Julia and

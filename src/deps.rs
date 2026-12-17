@@ -167,6 +167,29 @@ fn is_test_tool(name: &str) -> bool {
     )
 }
 
+/// Things CMake looks for to build or document the project, not libraries it links.
+fn is_build_tool(name: &str) -> bool {
+    matches!(
+        name,
+        "PkgConfig"
+            | "Threads"
+            | "Java"
+            | "JNI"
+            | "Python"
+            | "Python2"
+            | "Python3"
+            | "PythonInterp"
+            | "PythonLibs"
+            | "Perl"
+            | "Ruby"
+            | "Git"
+            | "Doxygen"
+            | "Sphinx"
+            | "Flake8"
+            | "codecov"
+    )
+}
+
 /// requirements-dev.txt, requirements/test.txt, docs/requirements.txt…
 fn is_dev_requirements(rel: &str) -> bool {
     // Whole words only: "services/pricing" is not CI.
@@ -544,7 +567,9 @@ pub fn parse_manifest(rel: &str, file_name: &str, content: &str) -> Vec<DepHit> 
         }
         "CMakeLists.txt" => {
             for c in CMAKE_FIND.captures_iter(content) {
-                out.push(hit("c", &c[1], rel));
+                if !is_build_tool(&c[1]) {
+                    out.push(hit("c", &c[1], rel));
+                }
             }
             for c in CMAKE_PKG.captures_iter(content) {
                 for module in c[1].split_whitespace() {

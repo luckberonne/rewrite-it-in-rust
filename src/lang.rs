@@ -136,6 +136,13 @@ impl Lang {
             "r" | "R" => Lang::R,
             "dart" => Lang::Dart,
             "pl" | "pm" => Lang::Perl,
+            // Perl keeps its tests in `t/*.t`.
+            "t" if path
+                .parent()
+                .is_some_and(|d| d.components().any(|c| c.as_os_str() == "t")) =>
+            {
+                Lang::Perl
+            }
             "cob" | "cbl" | "cpy" => Lang::Cobol,
             "zig" => Lang::Zig,
             "pas" | "dpr" => Lang::Pascal,

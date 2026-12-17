@@ -101,6 +101,9 @@ fn verdict(score: u8, tier: Tier, pros: Vec<String>, cons: Vec<String>) -> Verdi
     }
 }
 
+/// From this share on, the rewrite has happened; what is left is detail.
+const ALREADY_RUST: f64 = 0.8;
+
 pub fn evaluate(i: &Inputs) -> Verdict {
     let total = i.total_code;
     if total == 0 {
@@ -109,7 +112,14 @@ pub fn evaluate(i: &Inputs) -> Verdict {
     let langs = i.languages;
     let fam = |f: Family| share(langs, total, move |l| l.family() == f);
     let rust = fam(Family::Rust);
-    if rust >= 0.9 {
+    if rust >= ALREADY_RUST {
+        let mut left = Vec::new();
+        if rust < 0.99 {
+            left.push(format!(
+                "{} is still another language (bindings, scripts, UI): port it only if it earns its place",
+                pct(((1.0 - rust) * 100.0).round() as usize, 100)
+            ));
+        }
         return verdict(
             100,
             Tier::AlreadyRust,
@@ -117,7 +127,7 @@ pub fn evaluate(i: &Inputs) -> Verdict {
                 "{} of the code is already Rust",
                 pct((rust * 100.0) as usize, 100)
             )],
-            Vec::new(),
+            left,
         );
     }
 
@@ -199,7 +209,11 @@ pub fn evaluate(i: &Inputs) -> Verdict {
         score += 5.0;
         pros.push(format!(
             "Some tests ({}): grow them into characterization tests before porting",
-            p(test_ratio)
+            if test_ratio < 0.01 {
+                "under 1%".to_string()
+            } else {
+                p(test_ratio)
+            }
         ));
     } else {
         score -= 15.0;
