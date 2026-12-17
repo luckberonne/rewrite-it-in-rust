@@ -1,0 +1,19 @@
+# Parity contract for this port. `cargo riir diff` run from this directory reads it.
+[diff]
+old = "python3 legacy/wordfreq.py {}"
+new = "./target/release/wordfreq {}"
+inputs = ["tests/parity"]
+
+# Cases that are not a corpus file. Without an input, `{}` is dropped and `args` follow the command.
+[[diff.case]]
+name = "no arguments"
+
+[[diff.case]]
+name = "missing file"
+args = "does-not-exist.txt"
+
+# A difference you choose to keep goes here, with the reason. It stops failing the run,
+# and `cargo riir diff` warns as soon as it no longer differs.
+# [[diff.accept]]
+# case = "tests/parity/gen-06-ja.txt"
+# reason = "…"

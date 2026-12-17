@@ -118,6 +118,18 @@ primera palabra con tilde:
 
 Para eso existe este repo.
 
+El chequeo se escribe una vez, junto al código, en `riir.toml`: comandos, corpus, casos con
+argumentos, stdin o variables de entorno, regex para enmascarar horas y rutas temporales, tolerancia
+para decimales, y las diferencias que se aceptan a propósito, cada una con su motivo. Así CI, el PR y
+cada máquina corren lo mismo con `cargo riir diff`. `--markdown` arma el resumen para el PR,
+`--record` guarda cada corrida y `cargo riir status` muestra la paridad en el tiempo y el commit
+donde se rompió.
+
+¿Las pruebas atrapan bugs? [cargo-mutants](https://mutants.rs) siembra errores chicos en el port y
+mira si alguna prueba falla: la de paridad del ejemplo atrapa 9 de 9. Pero ojo: con una sola muestra
+en inglés, el port ingenuo *también* saca 7 de 7 y falla en 35 de 44 casos. Los mutantes cambian el
+código, no las entradas. Hacen falta las dos cosas.
+
 ## Compartí tu veredicto
 
 ```console

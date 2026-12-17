@@ -2,17 +2,18 @@
 
 use crate::audit::{self, AuditReport};
 use crate::card::{self, Card};
+use crate::contract;
 use crate::cratemap::{self, ECOSYSTEMS};
 use crate::diff::{self, DiffOptions, DiffReport, Speed};
 use crate::plan::{self, PlanOptions};
 use crate::scan::{self, ScanOptions, ScanReport};
+use crate::status::{self, Record};
 use crate::ui::{self, bold, cyan, dim, green, orange, pct, red, thousands, yellow};
 use crate::verdict::Tier;
 use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand, ValueEnum};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-use std::time::Duration;
 
 #[derive(Parser, Debug)]
 #[command(
@@ -20,7 +21,7 @@ use std::time::Duration;
     bin_name = "cargo riir",
     version,
     about = "🦀 Have you considered rewriting it in Rust? Scan, plan, map crates, diff and audit a migration to Rust.",
-    after_help = "Examples:\n  cargo riir scan ./legacy-app\n  cargo riir plan ./legacy-app -o RIIR_PLAN.md\n  cargo riir crates requests numpy express\n  cargo riir diff --old 'python3 old.py {}' --new './target/release/new {}' --inputs tests/parity\n  cargo riir audit --fail-under 75"
+    after_help = "Examples:\n  cargo riir scan ./legacy-app\n  cargo riir plan ./legacy-app -o RIIR_PLAN.md\n  cargo riir crates requests numpy express\n  cargo riir diff --old 'python3 old.py {}' --new './target/release/new {}' --inputs tests/parity\n  cargo riir diff --record   (reads ./riir.toml)\n  cargo riir status\n  cargo riir audit --fail-under 75"
 )]
 pub struct Cli {
     /// Disable colored output (also honours NO_COLOR).
@@ -84,28 +85,48 @@ pub enum Command {
     Diff {
         /// Original program. `{}` = input file path; without `{}` the file is piped to stdin.
         #[arg(long)]
-        old: String,
+        old: Option<String>,
         /// Rust port, same convention.
         #[arg(long)]
-        new: String,
-        /// Input files or directories (walked recursively).
-        #[arg(long, num_args = 1.., required = true)]
+        new: Option<String>,
+        /// Input files or directories (walked recursively). Replaces the contract's inputs.
+        #[arg(long, num_args = 1..)]
         inputs: Vec<PathBuf>,
+        /// Parity contract to read. Default: ./riir.toml, when --old or --new is missing.
+        #[arg(long, value_name = "FILE")]
+        config: Option<PathBuf>,
         /// Also require identical stderr.
         #[arg(long)]
         compare_stderr: bool,
         /// Ignore trailing whitespace, CRLF and trailing blank lines.
         #[arg(long)]
         ignore_trailing_whitespace: bool,
-        /// Per-run timeout in seconds.
-        #[arg(long, default_value_t = 10.0)]
-        timeout: f64,
-        /// Runs per input to measure speed (outputs come from the first; 1 = no speed claim).
-        #[arg(long, default_value_t = 3)]
-        runs: usize,
+        /// Per-run timeout in seconds [default: 10].
+        #[arg(long)]
+        timeout: Option<f64>,
+        /// Runs per input to measure speed (outputs come from the first; 1 = no speed claim) [default: 3].
+        #[arg(long)]
+        runs: Option<usize>,
         /// How many failing cases to print.
         #[arg(long, default_value_t = 5)]
         show: usize,
+        #[arg(long, conflicts_with = "markdown")]
+        json: bool,
+        /// Print a Markdown summary to paste into a pull request.
+        #[arg(long)]
+        markdown: bool,
+        /// Append the result to .riir/history.jsonl, for `cargo riir status`.
+        #[arg(long)]
+        record: bool,
+    },
+    /// Parity over time, from the runs saved by `cargo riir diff --record`.
+    Status {
+        /// Project directory (with .riir/history.jsonl) or a history file.
+        #[arg(default_value = ".")]
+        path: PathBuf,
+        /// How many recent runs to list.
+        #[arg(long, default_value_t = 10)]
+        last: usize,
         #[arg(long)]
         json: bool,
     },
@@ -242,38 +263,81 @@ pub fn run(cmd: Command) -> Result<ExitCode> {
             old,
             new,
             inputs,
+            config,
             compare_stderr,
             ignore_trailing_whitespace,
             timeout,
             runs,
             show,
             json,
+            markdown,
+            record,
         } => {
-            let Some(timeout) = Duration::try_from_secs_f64(timeout)
-                .ok()
-                .filter(|t| !t.is_zero())
-            else {
-                bail!("--timeout must be a positive number of seconds");
+            let default = Path::new(contract::FILE);
+            let config = config.or_else(|| {
+                (old.is_none() || new.is_none())
+                    .then(|| default.to_path_buf())
+                    .filter(|p| p.is_file())
+            });
+            let mut opts = match &config {
+                Some(path) => contract::load(path)?,
+                None => DiffOptions::default(),
             };
-            let report = diff::run(&DiffOptions {
-                old,
-                new,
-                inputs,
-                compare_stderr,
-                ignore_trailing_whitespace,
-                timeout,
-                runs,
-            })?;
+            opts.old = old.unwrap_or(opts.old);
+            opts.new = new.unwrap_or(opts.new);
+            if opts.old.is_empty() || opts.new.is_empty() {
+                bail!(
+                    "give --old and --new (and --inputs), or put them in a {}",
+                    contract::FILE
+                );
+            }
+            if !inputs.is_empty() {
+                // The contract's paths start at its directory; the command line's at ours.
+                opts.inputs = inputs
+                    .iter()
+                    .map(|p| std::path::absolute(p).unwrap_or_else(|_| p.clone()))
+                    .collect();
+            }
+            opts.compare_stderr |= compare_stderr;
+            opts.ignore_trailing_whitespace |= ignore_trailing_whitespace;
+            if let Some(t) = timeout {
+                opts.timeout = contract::positive_seconds(t).context("--timeout")?;
+            }
+            if let Some(runs) = runs {
+                opts.runs = runs;
+            }
+            let report = diff::run(&opts)?;
             if json {
                 println!("{}", serde_json::to_string_pretty(&report)?);
+            } else if markdown {
+                print!("{}", diff::markdown(&report, show));
             } else {
                 print_diff(&report, show);
+            }
+            if record {
+                let home = opts.dir.clone().unwrap_or_else(|| PathBuf::from("."));
+                let path = status::record(&home, &report)?;
+                let shown = std::env::current_dir()
+                    .ok()
+                    .and_then(|cwd| path.strip_prefix(cwd).ok().map(Path::to_path_buf))
+                    .unwrap_or(path);
+                eprintln!("{}", dim(&format!("recorded in {}", shown.display())));
             }
             Ok(if report.failed == 0 {
                 ExitCode::SUCCESS
             } else {
                 ExitCode::from(1)
             })
+        }
+        Command::Status { path, last, json } => {
+            let records = status::load(&status::history_path(&path))?;
+            if json {
+                let recent = &records[records.len().saturating_sub(last)..];
+                println!("{}", serde_json::to_string_pretty(recent)?);
+            } else {
+                print_status(&records, last);
+            }
+            Ok(ExitCode::SUCCESS)
         }
         Command::Audit {
             path,
@@ -640,14 +704,42 @@ fn print_diff(r: &DiffReport, show: usize) {
         dim(&format!("— {} inputs", r.total))
     );
     println!();
-    println!(
-        "  {} {} match   {} {} differ",
-        green("✓"),
-        r.matched,
-        red("✗"),
-        r.failed
-    );
-    for c in r.cases.iter().filter(|c| !c.ok).take(show) {
+    if r.accepted > 0 {
+        println!(
+            "  {} {} match   {} {} accepted   {} {} differ",
+            green("✓"),
+            r.matched,
+            yellow("≈"),
+            r.accepted,
+            red("✗"),
+            r.failed
+        );
+    } else {
+        println!(
+            "  {} {} match   {} {} differ",
+            green("✓"),
+            r.matched,
+            red("✗"),
+            r.failed
+        );
+    }
+    for c in r.cases.iter().filter(|c| c.accepted.is_some()) {
+        println!(
+            "  {} {} {}",
+            yellow("≈"),
+            c.input,
+            dim(&format!("— {}", c.accepted.as_deref().unwrap_or("")))
+        );
+    }
+    for s in &r.stale_accepts {
+        println!("  {} accept {s}", yellow("!"));
+    }
+    for c in r
+        .cases
+        .iter()
+        .filter(|c| !c.ok && c.accepted.is_none())
+        .take(show)
+    {
         println!();
         println!("  {} {}", red("✗"), bold(&c.input));
         for p in &c.problems {
@@ -704,7 +796,15 @@ real-world samples, and generated inputs (proptest, cargo fuzz).",
         );
     }
     println!();
-    if r.failed == 0 {
+    if r.failed == 0 && r.accepted > 0 {
+        println!(
+            "  {}",
+            green(&format!(
+                "Parity holds, with {} accepted difference(s) on record. Ship the PR, keep the contract. 🦀",
+                r.accepted
+            ))
+        );
+    } else if r.failed == 0 {
         println!(
             "  {}",
             green("Parity holds on every input. Ship the PR, keep the corpus. 🦀")
@@ -719,6 +819,76 @@ real-world samples, and generated inputs (proptest, cargo fuzz).",
             "  {}",
             red("Not a port yet: fix the diffs (or mark intended quirks with // PARITY:).")
         );
+    }
+}
+
+fn print_status(records: &[Record], last: usize) {
+    println!(
+        "{} {}",
+        orange("🦀 cargo riir status"),
+        dim(&format!("— {} recorded run(s)", records.len()))
+    );
+    let (Some(first), Some(latest)) = (records.first(), records.last()) else {
+        println!("\n  No runs yet: `cargo riir diff --record` saves one.");
+        return;
+    };
+    const SPARK: usize = 40;
+    let recent = &records[records.len().saturating_sub(SPARK)..];
+    println!();
+    println!(
+        "  {}  {}/{} → {}/{} match",
+        orange(&status::sparkline(recent)),
+        first.matched,
+        first.total,
+        latest.matched,
+        latest.total
+    );
+    println!();
+    println!(
+        "  {:<16}  {:<14}  {:>9}  {:>8}  {:>6}  {}",
+        dim("When (UTC)"),
+        dim("Commit"),
+        dim("Match"),
+        dim("Accepted"),
+        dim("Differ"),
+        dim("Speed")
+    );
+    for r in &records[records.len().saturating_sub(last)..] {
+        let matched = format!("{}/{}", r.matched, r.total);
+        let failed = format!("{:>6}", r.failed);
+        println!(
+            "  {:<16}  {:<14}  {:>9}  {:>8}  {}  {}",
+            status::utc(r.time),
+            r.commit.as_deref().unwrap_or("—"),
+            matched,
+            r.accepted,
+            if r.failed == 0 {
+                green(&failed)
+            } else {
+                red(&failed)
+            },
+            status::speed(r)
+        );
+    }
+    println!();
+    match status::broken_since(records) {
+        None => println!("  {}", green("Parity holds in the latest run. 🦀")),
+        Some(_) if records.iter().all(|r| r.failed > 0) => println!(
+            "  {}",
+            red(&format!(
+                "Never fully matched yet: {} input(s) still differ.",
+                latest.failed
+            ))
+        ),
+        Some(b) => println!(
+            "  {}",
+            red(&format!(
+                "Parity broke at {} ({}), and {} input(s) still differ.",
+                b.commit.as_deref().unwrap_or("an unknown commit"),
+                status::utc(b.time),
+                latest.failed
+            ))
+        ),
     }
 }
 

@@ -14,24 +14,30 @@ evidence says otherwise. Follow the `rust-parity-testing` skill.
 2. Build or extend a corpus in `tests/parity/`: existing test inputs, real-world samples, and edge
    cases (empty, huge, unicode, invalid encodings, negative/overflow numbers, NaN, CRLF, duplicates).
 3. Run the comparison:
-   - programs: `cargo riir diff --old '<old cmd> {}' --new '<new cmd> {}' --inputs tests/parity/`
-     (add `--compare-stderr` if stderr is part of the contract);
+   - programs: `cargo riir diff` with the project's `riir.toml`, or
+     `cargo riir diff --old '<old cmd> {}' --new '<new cmd> {}' --inputs tests/parity/`
+     (add `--compare-stderr` if stderr is part of the contract). Propose a `riir.toml` when there is none;
    - libraries: a differential property test (proptest / hypothesis / fast-check) calling both;
    - parsers: a `cargo fuzz` differential target, seeded with the corpus, for a bounded time.
 4. For each divergence: minimise the input, show old vs new output, and classify it as
    *port bug*, *original bug kept on purpose (needs `// PARITY:` note)*, or *acceptable (documented
    normalisation)*. Add the reproducer to the corpus.
-5. Measure performance with release builds (`hyperfine` or criterion) on representative inputs.
+5. Check the tests themselves: with the corpus wired into a Rust test, run `cargo mutants` on the
+   ported files and list every missed mutant. A high score does not prove the corpus covers the
+   inputs that matter; report both.
+6. Measure performance with release builds (`hyperfine` or criterion) on representative inputs.
 
 ## Output
 
 ```
 Contract checked: <what>
-Corpus: <n inputs> (+<m> generated cases)   Result: <n diffs>
+Corpus: <n inputs> (+<m> generated cases)   Result: <n diffs> (<a> accepted in riir.toml)
+Mutants: <caught> caught, <missed> missed (<file:line of each missed one>)
 Divergences:
   1. <input> — old: <…> new: <…> — classification — suggested fix
 Performance: <old> → <new> (<x>), command used
 Verdict: SHIP IT 🦀 | NOT YET 🛑 (<reason>)
 ```
 
-Do not fix the port yourself unless asked; your job is evidence. Never weaken a comparison to make it pass.
+Do not fix the port yourself unless asked; your job is evidence. Never weaken a comparison to make it
+pass, and never add a `[[diff.accept]]` entry without a reason the user agreed to.

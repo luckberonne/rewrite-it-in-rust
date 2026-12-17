@@ -39,21 +39,19 @@ jobs:
             .
             examples/wordfreq
       - run: cargo build --release --locked
-      - name: Correct port matches the Python original on every input
+      - name: Correct port matches the Python original on every input (riir.toml)
         working-directory: examples/wordfreq
         run: |
           cargo build --release --locked
-          ../../target/release/cargo-riir diff \
-            --old 'python3 legacy/wordfreq.py {}' \
-            --new './target/release/wordfreq {}' \
-            --inputs tests/parity/
+          ../../target/release/cargo-riir diff --markdown >> "$GITHUB_STEP_SUMMARY"
+      - name: Parity corpus as a Rust test (what cargo mutants runs)
+        working-directory: examples/wordfreq
+        run: cargo test --locked
       - name: Naive port is caught
         working-directory: examples/wordfreq
         run: |
           if ../../target/release/cargo-riir diff \
-            --old 'python3 legacy/wordfreq.py {}' \
-            --new './target/release/wordfreq-naive {}' \
-            --inputs tests/parity/ > /dev/null; then
+            --new './target/release/wordfreq-naive {}' > /dev/null; then
             echo "expected the naive port to fail parity" >&2
             exit 1
           fi

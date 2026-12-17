@@ -1,0 +1,2 @@
+# cargo mutants: the naive port is wrong on purpose, and no test should defend it.
+exclude_globs = ["src/bin/naive.rs"]

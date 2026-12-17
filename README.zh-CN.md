@@ -86,6 +86,15 @@ $ cargo riir audit --fail-under 75    # "螃蟹纯度"评分
 42 个输入上全部一致；草率的版本假设输入只有 ASCII，用英文手动测试时一切正常，遇到第一个带重音的
 单词就错了：`cargo riir diff` 报告 33 处差异，并提示 *"Blazingly fast and blazingly wrong"*。
 
+把检查写进代码旁边的 `riir.toml`：命令、语料、带参数 / stdin / 环境变量的用例、用来屏蔽时间戳和临时路径的
+正则、浮点容差，以及有意保留的差异（每条都要写明原因）。这样 CI、PR 和每台机器运行的都是同一个
+`cargo riir diff`。`--markdown` 生成 PR 摘要，`--record` 记录每次运行，`cargo riir status` 显示一致性随时间
+的变化以及在哪个提交被破坏。
+
+测试真的能发现 bug 吗？[cargo-mutants](https://mutants.rs) 会在移植代码里植入小错误，看是否有测试失败：
+示例的一致性测试 9 个全部捕获。但要注意：只用一份英文样本测试时，草率版本*同样*拿到 7/7，却在 44 个用例中
+错了 35 个。变异测试改的是代码，不是输入。两者缺一不可。
+
 ## 分享你的结论
 
 ```console
