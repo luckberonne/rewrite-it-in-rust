@@ -92,6 +92,18 @@ Or grab a prebuilt binary for Linux (x86_64, ARM64), macOS (Apple Silicon) or Wi
 The Linux binaries need glibc 2.34 or newer (Ubuntu 22.04+, Debian 12+); on older distributions, use
 `cargo install`.
 
+**As an MCP server** (for agents that prefer tools to shell commands)
+
+```bash
+claude mcp add --scope user riir -- cargo-riir mcp   # `cargo riir setup` prints the line for Codex, Cursor, Gemini CLI and OpenCode
+```
+
+The agent gets `scan`, `plan`, `crates`, `status` and `audit` as tools: JSON for `scan`, `crates`,
+`status` and `audit`, and Markdown for `plan`. Without `--allow-diff` the server only reads files
+and opens no socket. `diff` always runs `./riir.toml`, so it is off unless you start the server
+with `cargo-riir mcp --allow-diff`; even then the agent cannot pass commands, inputs or another
+contract, only comparison flags.
+
 ## 60-second tour
 
 Point it at a codebase. Here's [jq](https://github.com/jqlang/jq), a C project:

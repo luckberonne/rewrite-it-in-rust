@@ -12,6 +12,7 @@
 //! - [`status`] — parity over time, from recorded `diff` runs
 //! - [`card`] — shareable SVG card and badge
 //! - [`audit`] — spot `unsafe`, `unwrap` and transliterated-C smells in a Rust port
+//! - [`mcp`] — all of the above as tools for coding agents, over the Model Context Protocol
 
 #![forbid(unsafe_code)]
 
@@ -24,6 +25,7 @@ pub mod deps;
 pub mod diff;
 pub mod graph;
 pub mod lang;
+pub mod mcp;
 pub mod plan;
 pub mod scan;
 pub mod status;

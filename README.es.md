@@ -88,6 +88,18 @@ O bajá un binario precompilado para Linux (x86_64, ARM64), macOS (Apple Silicon
 Los binarios de Linux requieren glibc 2.34 o superior (Ubuntu 22.04+, Debian 12+); en distribuciones
 más viejas, usá `cargo install`.
 
+**Como servidor MCP** (para agentes que prefieren herramientas a comandos de shell)
+
+```bash
+claude mcp add --scope user riir -- cargo-riir mcp   # `cargo riir setup` muestra la línea para Codex, Cursor, Gemini CLI y OpenCode
+```
+
+El agente recibe `scan`, `plan`, `crates`, `status` y `audit` como herramientas: JSON para `scan`,
+`crates`, `status` y `audit`, y Markdown para `plan`. Sin `--allow-diff`, el servidor solo lee
+archivos y no abre ningún socket. `diff` siempre ejecuta `./riir.toml`, así que queda apagado salvo
+que arranques el servidor con `cargo-riir mcp --allow-diff`; aun así el agente no puede pasar
+comandos, inputs ni otro contrato, solo flags de comparación.
+
 ## Recorrido de 60 segundos
 
 ```console
