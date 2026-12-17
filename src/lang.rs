@@ -253,7 +253,7 @@ impl Lang {
             | Lang::Swift
             | Lang::Dart
             | Lang::Rust
-            | Lang::Php => &["//", "/*", "*/", "* ", "*"],
+            | Lang::Php => &["//", "/*"],
             Lang::Python | Lang::Ruby | Lang::Shell | Lang::Perl | Lang::R | Lang::Elixir => &["#"],
             Lang::Lua => &["--"],
             Lang::Erlang => &["%"],
@@ -269,7 +269,7 @@ impl Lang {
             Lang::Crystal => &["#"],
             Lang::Nim => &["#"],
             Lang::Julia => &["#"],
-            Lang::Groovy => &["//", "/*", "*"],
+            Lang::Groovy => &["//", "/*"],
         }
     }
 

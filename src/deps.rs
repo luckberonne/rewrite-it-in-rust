@@ -45,6 +45,8 @@ pub fn build_system(file_name: &str) -> Option<&'static str> {
         "Gemfile" => "Bundler",
         "composer.json" => "Composer",
         "Package.swift" => "SwiftPM",
+        // Always inside a `.xcodeproj` folder.
+        "project.pbxproj" => "Xcode",
         "mix.exs" => "Mix",
         "rebar.config" => "rebar3",
         "pubspec.yaml" => "pub",
