@@ -37,10 +37,11 @@ Thanks for joining the Strike Force. 🦀 Small, focused PRs are easiest to revi
 ## Development
 
 ```bash
-cargo fmt
-cargo clippy --all-targets -- -D warnings
-cargo test                  # includes tests/repo.rs: skills, commands, agents, manifests, generated table
+cargo fmt --all
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo test --workspace --locked   # includes tests/repo.rs: skills, commands, agents, manifests, generated table
 claude plugin validate .    # optional, needs the claude CLI
+(cd examples/wordfreq && cargo test --locked)   # the example's parity test (needs python3)
 ```
 
 The CLI must keep `#![forbid(unsafe_code)]` and must not use the network.

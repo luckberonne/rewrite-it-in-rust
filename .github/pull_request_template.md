@@ -4,6 +4,6 @@
 
 ## Checklist
 
-- [ ] `cargo fmt`, `cargo clippy --all-targets -- -D warnings` and `cargo test` pass
+- [ ] `cargo fmt --all`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` pass
 - [ ] Crate map changed → regenerated `skills/rust-crate-equivalents/references/crate-map.md`
 - [ ] Skill changed → commands, flags and APIs checked against current docs

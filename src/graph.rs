@@ -382,6 +382,15 @@ const JS_EXTS: [&str; 11] = [
 ];
 
 /// Build the unit graph. `go_modules` = (module path, directory) from go.mod files.
+/// Languages whose files with the same stem belong to one unit.
+fn family(lang: Lang) -> Lang {
+    match lang {
+        Lang::C | Lang::Cpp | Lang::ObjectiveC => Lang::C,
+        Lang::JavaScript | Lang::TypeScript => Lang::JavaScript,
+        other => other,
+    }
+}
+
 pub fn build(files: &[GraphFile], go_modules: &[(String, String)]) -> Graph {
     // C/C++: pair headers with their implementation file.
     let mut c_sources: HashSet<String> = HashSet::new();
@@ -421,14 +430,26 @@ pub fn build(files: &[GraphFile], go_modules: &[(String, String)]) -> Graph {
         }
     };
 
+    // `src/foo.c` and `src/foo.h` are one unit; `src/foo.py` next to `src/foo.js` are two.
     let mut units: Vec<UnitNode> = Vec::new();
-    let mut unit_index: HashMap<String, usize> = HashMap::new();
+    let mut base_ids: Vec<String> = Vec::new();
+    let mut unit_index: HashMap<(Lang, String), usize> = HashMap::new();
+    let mut taken: HashSet<String> = HashSet::new();
     let mut file_unit: HashMap<String, usize> = HashMap::new();
     for f in files {
         let id = unit_id(f);
-        let idx = *unit_index.entry(id.clone()).or_insert_with(|| {
+        let key = (family(f.lang), id.clone());
+        let idx = *unit_index.entry(key).or_insert_with(|| {
+            // Another language already has this name: keep the extension to tell them apart.
+            let shown = if taken.insert(id.clone()) {
+                id.clone()
+            } else {
+                f.rel.to_string()
+            };
+            taken.insert(shown.clone());
+            base_ids.push(id);
             units.push(UnitNode {
-                id,
+                id: shown,
                 lang: f.lang,
                 files: Vec::new(),
                 code: 0,
@@ -464,7 +485,7 @@ pub fn build(files: &[GraphFile], go_modules: &[(String, String)]) -> Graph {
             Lang::Java | Lang::Kotlin | Lang::Scala => &mut jvm_index,
             _ => continue,
         };
-        let dotted = u.id.replace('/', ".");
+        let dotted = base_ids[i].replace('/', ".");
         let dotted = dotted.strip_suffix(".__init__").unwrap_or(&dotted);
         let parts: Vec<&str> = dotted.split('.').collect();
         for start in 0..parts.len() {
@@ -497,12 +518,9 @@ pub fn build(files: &[GraphFile], go_modules: &[(String, String)]) -> Graph {
             .copied()
             .max_by_key(|&c| common_prefix_len(&units[c].id, from))
     };
+    let unit_at = |lang: Lang, id: &str| unit_index.get(&(family(lang), id.to_string())).copied();
     let py_at = |path: &str| -> Option<usize> {
-        unit_index
-            .get(path)
-            .or_else(|| unit_index.get(&format!("{path}/__init__")))
-            .copied()
-            .filter(|&u| units[u].lang == Lang::Python)
+        unit_at(Lang::Python, path).or_else(|| unit_at(Lang::Python, &format!("{path}/__init__")))
     };
 
     let mut deps: Vec<HashSet<usize>> = vec![HashSet::new(); units.len()];
@@ -590,10 +608,8 @@ pub fn build(files: &[GraphFile], go_modules: &[(String, String)]) -> Graph {
                         .iter()
                         .find_map(|e| joined.strip_suffix(e))
                         .unwrap_or(&joined);
-                    unit_index
-                        .get(stem)
-                        .or_else(|| unit_index.get(&format!("{stem}/index")))
-                        .copied()
+                    unit_at(Lang::JavaScript, stem)
+                        .or_else(|| unit_at(Lang::JavaScript, &format!("{stem}/index")))
                         .into_iter()
                         .collect()
                 }
@@ -611,7 +627,7 @@ pub fn build(files: &[GraphFile], go_modules: &[(String, String)]) -> Graph {
                         } else {
                             format!("{pkg_dir}/*.go")
                         };
-                        unit_index.get(&id).copied()
+                        unit_at(Lang::Go, &id)
                     })
                     .into_iter()
                     .collect(),
@@ -641,13 +657,13 @@ pub fn build(files: &[GraphFile], go_modules: &[(String, String)]) -> Graph {
                 RawImport::RubyRel(spec) => {
                     let joined = normalize_path(&join(dir_of(f.rel), spec));
                     let stem = joined.strip_suffix(".rb").unwrap_or(&joined);
-                    unit_index.get(stem).copied().into_iter().collect()
+                    unit_at(Lang::Ruby, stem).into_iter().collect()
                 }
-                RawImport::RubyLib(spec) => unit_index
-                    .get(&normalize_path(&format!("lib/{spec}")))
-                    .copied()
-                    .into_iter()
-                    .collect(),
+                RawImport::RubyLib(spec) => {
+                    unit_at(Lang::Ruby, &normalize_path(&format!("lib/{spec}")))
+                        .into_iter()
+                        .collect()
+                }
                 // `#include <project/header.h>` is how most C++ libraries include themselves.
                 RawImport::SysInclude(spec) if spec.contains('/') => {
                     let suffix = format!("/{spec}");

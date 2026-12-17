@@ -274,6 +274,24 @@ pub struct ScanReport {
 }
 
 impl ScanReport {
+    /// Units to port first, in plan order: never part of a cycle, and never waiting on one,
+    /// even through other units. Ranking a later wave ahead of an unbroken cycle it depends on
+    /// would suggest porting code whose dependencies can't be ported yet.
+    pub fn first_targets(&self, n: usize) -> Vec<&Unit> {
+        // Units come in wave order, and a unit outside a cycle only depends on lower waves,
+        // so one pass sees every dependency before the units that need it.
+        let mut blocked: HashSet<&str> = HashSet::new();
+        let mut out = Vec::new();
+        for u in &self.units {
+            if u.tangled || u.depends_on.iter().any(|d| blocked.contains(d.as_str())) {
+                blocked.insert(&u.id);
+            } else if out.len() < n {
+                out.push(u);
+            }
+        }
+        out
+    }
+
     pub fn dominant(&self) -> Option<&LangStat> {
         self.languages
             .iter()
@@ -742,19 +760,26 @@ fn dedupe_deps(mut hits: Vec<DepHit>) -> Vec<Dependency> {
     // Declared (manifest) hits win over guesses.
     hits.sort_by_key(|h| (!h.declared, h.dev));
     let map = cratemap::map();
-    let mut seen: HashSet<(String, String)> = HashSet::new();
+    // Declared packages count once per name: `requests` and `httpx` share a crate-map row but are
+    // two dependencies. A guess from an import only adds something when no package already
+    // covers that row (`import bs4` next to a declared `beautifulsoup4`).
+    let mut names: HashSet<(&str, String)> = HashSet::new();
+    let mut rows: HashSet<(&str, usize)> = HashSet::new();
     let mut out = Vec::new();
     for h in hits {
         let idx = map.lookup_index(h.ecosystem, &h.name);
         if idx.is_none() && !h.declared {
             continue;
         }
-        let key = match idx {
-            Some(i) => (h.ecosystem.to_string(), format!("#{i}")),
-            None => (h.ecosystem.to_string(), cratemap::normalize(&h.name)),
-        };
-        if !seen.insert(key) {
+        let name = (h.ecosystem, cratemap::normalize(&h.name));
+        if names.contains(&name)
+            || (!h.declared && idx.is_some_and(|i| rows.contains(&(h.ecosystem, i))))
+        {
             continue;
+        }
+        names.insert(name);
+        if let Some(i) = idx {
+            rows.insert((h.ecosystem, i));
         }
         let entry = idx.map(|i| &map.entries()[i]);
         out.push(Dependency {
@@ -863,5 +888,27 @@ mod tests {
         assert_eq!(count_code(Lang::C, c), 4);
         let py = "# comment\nimport os\n\nx = 1  # trailing\n";
         assert_eq!(count_code(Lang::Python, py), 2);
+    }
+
+    #[test]
+    fn declared_dependencies_count_once_per_name() {
+        let hit = |name: &str, declared: bool| DepHit {
+            ecosystem: "python",
+            name: name.to_string(),
+            source: "requirements.txt".to_string(),
+            declared,
+            dev: false,
+        };
+        let deps = dedupe_deps(vec![
+            hit("requests", true),
+            hit("httpx", true),
+            hit("urllib3", true),
+            hit("Requests", true),
+            hit("beautifulsoup4", true),
+            hit("bs4", false),
+            hit("aiohttp", false),
+        ]);
+        let names: Vec<&str> = deps.iter().map(|d| d.name.as_str()).collect();
+        assert_eq!(names, ["beautifulsoup4", "httpx", "requests", "urllib3"]);
     }
 }

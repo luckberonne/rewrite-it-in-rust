@@ -341,3 +341,108 @@ fn scan_handles_tricky_layouts() {
     assert_eq!(unit("src/b").unwrap().depends_on, ["include/lib/a"]);
     assert!(unit("web/c").unwrap().depends_on.is_empty());
 }
+
+/// A unit waiting on an unbroken cycle is not a first target, even when its wave is low.
+#[test]
+fn first_targets_never_wait_on_a_cycle() {
+    let dir = std::env::temp_dir().join(format!("riir-cycle-{}", std::process::id()));
+    for (rel, content) in [
+        (
+            "web/a.ts",
+            "import { b } from './b'\nexport const a = () => b\n",
+        ),
+        (
+            "web/b.ts",
+            "import { a } from './a'\nexport const b = () => a\n",
+        ),
+        ("web/c.ts", "import { a } from './a'\nexport const c = a\n"),
+        ("web/f.ts", "import { c } from './c'\nexport const f = c\n"),
+        ("web/d.ts", "export const d = 1\n"),
+        ("web/e.ts", "import { d } from './d'\nexport const e = d\n"),
+    ] {
+        let path = dir.join(rel);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, content).unwrap();
+    }
+    let report = cargo_riir::scan::scan(&dir, &Default::default());
+    fs::remove_dir_all(&dir).ok();
+    let report = report.unwrap();
+    assert_eq!(report.cycles.len(), 1, "{:?}", report.cycles);
+    let mut targets: Vec<&str> = report
+        .first_targets(10)
+        .iter()
+        .map(|u| u.id.as_str())
+        .collect();
+    targets.sort();
+    assert_eq!(targets, ["web/d", "web/e"]);
+}
+
+/// Same stem, different languages: two units, and imports find the right one.
+#[test]
+fn same_stem_in_two_languages_stays_two_units() {
+    let dir = std::env::temp_dir().join(format!("riir-stem-{}", std::process::id()));
+    for (rel, content) in [
+        ("src/foo.js", "export const foo = 1\n"),
+        ("src/foo.py", "FOO = 1\n"),
+        ("src/app.js", "import { foo } from './foo'\n"),
+        ("src/main.py", "from src import foo\n"),
+        ("src/util.c", "int util(void) { return 1; }\n"),
+        ("src/util.h", "int util(void);\n"),
+    ] {
+        let path = dir.join(rel);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, content).unwrap();
+    }
+    let report = cargo_riir::scan::scan(&dir, &Default::default());
+    fs::remove_dir_all(&dir).ok();
+    let report = report.unwrap();
+    let mut foo: Vec<(&str, &str)> = report
+        .units
+        .iter()
+        .filter(|u| u.id.starts_with("src/foo"))
+        .map(|u| (u.id.as_str(), u.language.as_str()))
+        .collect();
+    foo.sort();
+    assert_eq!(foo.len(), 2, "{foo:?}");
+    assert_ne!(foo[0].1, foo[1].1, "{foo:?}");
+    let unit = |id: &str| report.units.iter().find(|u| u.id == id).unwrap();
+    let js = foo.iter().find(|u| u.1 == "JavaScript").unwrap().0;
+    let py = foo.iter().find(|u| u.1 == "Python").unwrap().0;
+    assert_eq!(unit("src/app").depends_on, [js]);
+    assert_eq!(unit("src/main").depends_on, [py]);
+    assert_eq!(
+        unit("src/util").files.len(),
+        2,
+        "C source and header stay one unit"
+    );
+}
+
+/// A Rust project with a script or two around gets no migration plan for the scripts.
+#[test]
+fn plan_for_a_rust_project_does_not_suggest_migrating() {
+    let dir = std::env::temp_dir().join(format!("riir-already-{}", std::process::id()));
+    let mut lib = String::new();
+    for i in 0..300 {
+        lib.push_str(&format!("pub fn f{i}() -> u32 {{ {i} }}\n"));
+    }
+    for (rel, content) in [
+        ("Cargo.toml", "[package]\nname = \"x\"\n".to_string()),
+        ("src/lib.rs", lib),
+        ("scripts/gen.py", "print('hi')\n".to_string()),
+    ] {
+        let path = dir.join(rel);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, content).unwrap();
+    }
+    let report = cargo_riir::scan::scan(&dir, &Default::default());
+    fs::remove_dir_all(&dir).ok();
+    let report = report.unwrap();
+    let md = cargo_riir::plan::render(&report, &cargo_riir::plan::PlanOptions { per_wave: 0 });
+    assert!(
+        md.contains("Already Rust: there is nothing to migrate"),
+        "{md}"
+    );
+    assert!(md.contains("(Python)"), "{md}");
+    assert!(!md.contains("Migration waves"), "{md}");
+    assert!(!md.contains("pyo3"), "{md}");
+}

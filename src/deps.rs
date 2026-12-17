@@ -88,6 +88,20 @@ pub fn is_manifest(file_name: &str) -> bool {
 
 static REQ_LINE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^\s*([A-Za-z0-9][A-Za-z0-9._-]*)").unwrap());
+/// `name @ https://…`: a PEP 508 direct reference still names its package.
+static REQ_DIRECT: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^\s*([A-Za-z0-9][A-Za-z0-9._-]*)\s*(?:\[[^\]]*\])?\s*@").unwrap()
+});
+static REQ_EGG: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"[#&]egg=([A-Za-z0-9][A-Za-z0-9._-]*)").unwrap());
+/// Blocks of a POM whose `<dependency>` entries are not the project's own dependencies:
+/// version pins for children, and what build plugins need to run.
+static POM_NOT_DEPS: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"(?s)<dependencyManagement>.*?</dependencyManagement>|<plugin>.*?</plugin>|<!--.*?-->",
+    )
+    .unwrap()
+});
 static POM_DEP: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?s)<dependency>(.*?)</dependency>").unwrap());
 static POM_ARTIFACT: LazyLock<Regex> =
@@ -225,6 +239,27 @@ fn json_keys(content: &str, sections: &[&str]) -> Vec<String> {
         }
     }
     out
+}
+
+/// The package a requirement line names. A URL, VCS link or local path names none, unless it
+/// says so (`name @ git+https://…`, `…#egg=name`): reading `git+https://…` as a package `git`
+/// would invent a dependency.
+fn requirement_name(line: &str) -> Option<String> {
+    let line = line.trim();
+    let located = line.contains("://")
+        || line.starts_with(['.', '/', '~', '\\'])
+        || line.starts_with("file:")
+        || line.ends_with(".whl")
+        || line.ends_with(".tar.gz")
+        || line.ends_with(".zip");
+    if located {
+        REQ_DIRECT
+            .captures(line)
+            .or_else(|| REQ_EGG.captures(line))
+            .map(|c| c[1].to_string())
+    } else {
+        REQ_LINE.captures(line).map(|c| c[1].to_string())
+    }
 }
 
 /// A file written by `pip-compile` or `uv pip compile` pins the whole tree. Keep only
@@ -411,10 +446,10 @@ pub fn parse_manifest(rel: &str, file_name: &str, content: &str) -> Vec<DepHit> 
                 if line.is_empty() || line.starts_with('#') || line.starts_with('-') {
                     continue;
                 }
-                if let Some(c) = REQ_LINE.captures(line) {
+                if let Some(name) = requirement_name(line) {
                     out.push(DepHit {
                         dev: is_dev_requirements(rel),
-                        ..hit("python", &c[1], rel)
+                        ..hit("python", &name, rel)
                     });
                 }
             }
@@ -486,7 +521,8 @@ pub fn parse_manifest(rel: &str, file_name: &str, content: &str) -> Vec<DepHit> 
             }
         }
         "pom.xml" => {
-            for block in POM_DEP.captures_iter(content) {
+            let content = POM_NOT_DEPS.replace_all(content, "");
+            for block in POM_DEP.captures_iter(&content) {
                 if let Some(a) = POM_ARTIFACT.captures(&block[1]) {
                     // `${project.artifactId}` is the project itself.
                     if a[1].contains('$') {
@@ -667,13 +703,12 @@ fn parse_setup_py(rel: &str, content: &str) -> Vec<DepHit> {
         };
         let Some(start) = start else { continue };
         for (extra, requirement) in py_strings(&content[start..]) {
-            if let Some(name) = REQ_LINE.captures(&requirement) {
-                let dev = &c[1] == "tests_require"
-                    || is_dev_requirements(&extra)
-                    || is_test_tool(&name[1]);
+            if let Some(name) = requirement_name(&requirement) {
+                let dev =
+                    &c[1] == "tests_require" || is_dev_requirements(&extra) || is_test_tool(&name);
                 out.push(DepHit {
                     dev,
-                    ..hit("python", &name[1], rel)
+                    ..hit("python", &name, rel)
                 });
             }
         }
@@ -706,6 +741,29 @@ mod tests {
 
     fn names(hits: &[DepHit]) -> Vec<String> {
         hits.iter().map(|h| h.name.clone()).collect()
+    }
+
+    #[test]
+    fn urls_and_paths_are_not_package_names() {
+        let req = "git+https://github.com/org/tool.git@v1#egg=tool\nhttps://example.com/pkg-1.0.whl\n./vendor/lib\nfancy @ git+https://github.com/org/fancy\nrequests\n";
+        assert_eq!(
+            names(&parse_manifest("requirements.txt", "requirements.txt", req)),
+            ["tool", "fancy", "requests"]
+        );
+        let setup =
+            "setup(install_requires=['lib @ https://x/lib.zip', 'git+https://x/y.git', 'six'])";
+        assert_eq!(
+            names(&parse_manifest("setup.py", "setup.py", setup)),
+            ["lib", "six"]
+        );
+    }
+
+    #[test]
+    fn pom_counts_only_the_project_dependencies() {
+        let pom = "<project><dependencyManagement><dependencies><dependency><artifactId>pinned-only</artifactId></dependency></dependencies></dependencyManagement>\
+<dependencies><dependency><artifactId>guava</artifactId></dependency><!-- <dependency><artifactId>old</artifactId></dependency> --></dependencies>\
+<build><plugins><plugin><artifactId>maven-shade-plugin</artifactId><dependencies><dependency><artifactId>plugin-helper</artifactId></dependency></dependencies></plugin></plugins></build></project>";
+        assert_eq!(names(&parse_manifest("pom.xml", "pom.xml", pom)), ["guava"]);
     }
 
     #[test]
