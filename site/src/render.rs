@@ -192,11 +192,16 @@ fn header(p: &Page, prefix: &str) -> String {
     h.push_str(prefix);
     h.push_str("assets/icon.svg\" alt=\"\" width=\"36\" height=\"36\">\n      <span class=\"brand-name\">rewrite-it-in-rust</span>\n    </a>\n");
 
-    h.push_str("    <button class=\"nav-toggle\" type=\"button\" aria-expanded=\"false\" aria-controls=\"site-nav\" aria-label=\"");
-    h.push_str(&escape(p.nav.menu));
-    h.push_str("\">\n      <span></span><span></span><span></span>\n    </button>\n");
+    h.push_str(&format!(
+        "    <button class=\"nav-toggle\" type=\"button\" aria-expanded=\"false\" aria-controls=\"site-nav\" aria-label=\"{}\" data-label-open=\"{}\" data-label-closed=\"{}\">\n      <span></span><span></span><span></span>\n    </button>\n",
+        escape(p.nav.menu),
+        escape(p.nav.close_menu),
+        escape(p.nav.menu)
+    ));
 
-    h.push_str("    <nav class=\"site-nav\" id=\"site-nav\" aria-label=\"Main\">\n");
+    h.push_str("    <nav class=\"site-nav\" id=\"site-nav\" aria-label=\"");
+    h.push_str(&escape(p.nav.main_nav));
+    h.push_str("\">\n");
     for (href, label) in [
         ("#method", p.nav.method),
         ("#tour", p.nav.tour),
@@ -360,11 +365,10 @@ fn tour(p: &Page, num: &str) -> String {
 fn panel(p: &Page, tab: &Tab, active: bool) -> String {
     let command = command_of(tab.lines);
     let mut h = format!(
-        "          <section class=\"panel{}\" role=\"tabpanel\" id=\"panel-{}\" aria-labelledby=\"tab-{}\" tabindex=\"0\"{}>",
+        "          <section class=\"panel{}\" role=\"tabpanel\" id=\"panel-{}\" aria-labelledby=\"tab-{}\" tabindex=\"0\">",
         if active { " on" } else { "" },
         tab.id,
         tab.id,
-        if active { "" } else { " hidden" }
     );
     h.push_str("            <div class=\"term\">\n              <div class=\"term-bar\">\n                <span class=\"dots\" aria-hidden=\"true\"><i></i><i></i><i></i></span>\n                <span class=\"term-title\">cargo riir ");
     h.push_str(tab.label);
@@ -807,6 +811,45 @@ mod tests {
         assert!(zh.contains("href=\"../es/index.html\""));
         assert!(es.contains("<link rel=\"stylesheet\" href=\"../assets/style.css\">"));
         assert!(en.contains("<link rel=\"stylesheet\" href=\"assets/style.css\">"));
+        fs::remove_dir_all(&out).ok();
+    }
+
+    #[test]
+    fn transcripts_are_visible_without_javascript() {
+        let (out, _) = build_sample();
+        let html = fs::read_to_string(out.join("index.html")).expect("en");
+        assert_eq!(
+            html.matches("role=\"tabpanel\"").count(),
+            content::EN.tour.tabs.len()
+        );
+        assert!(
+            !html.contains("tabindex=\"0\" hidden"),
+            "inactive panels must stay visible without JavaScript"
+        );
+        let css = fs::read_to_string(out.join("assets/style.css")).expect("css");
+        assert!(css.contains(".js .panel:not(.on)"));
+        fs::remove_dir_all(&out).ok();
+    }
+
+    #[test]
+    fn interface_labels_are_localized() {
+        let (out, _) = build_sample();
+        for page in content::PAGES {
+            let html = fs::read_to_string(out.join(page.dir).join("index.html")).expect("page");
+            assert!(
+                html.contains(&format!("aria-label=\"{}\"", page.nav.main_nav)),
+                "{}",
+                page.code
+            );
+            assert!(
+                html.contains(&format!(
+                    "aria-label=\"{}\" data-label-open=\"{}\" data-label-closed=\"{}\"",
+                    page.nav.menu, page.nav.close_menu, page.nav.menu
+                )),
+                "{}",
+                page.code
+            );
+        }
         fs::remove_dir_all(&out).ok();
     }
 

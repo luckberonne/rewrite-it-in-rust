@@ -4,6 +4,7 @@
 
 <p align="center">
   <a href="https://github.com/luckberonne/rewrite-it-in-rust/actions/workflows/ci.yml"><img src="https://github.com/luckberonne/rewrite-it-in-rust/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://luckberonne.github.io/rewrite-it-in-rust/"><img src="https://img.shields.io/badge/sitio_web-en_vivo-f74c00" alt="Sitio web"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/licencia-MIT-blue" alt="Licencia MIT"></a>
   <img src="https://img.shields.io/badge/Claude_Code-plugin-f74c00" alt="Plugin de Claude Code">
   <img src="https://img.shields.io/badge/Agent_Skills-13-f74c00" alt="13 Agent Skills">

@@ -90,7 +90,9 @@
     if (!header || !toggle) return;
     header.setAttribute("data-open", String(open));
     toggle.setAttribute("aria-expanded", String(open));
-    toggle.setAttribute("aria-label", open ? "Close menu" : "Menu");
+    const labelOpen = toggle.dataset.labelOpen || "Close menu";
+    const labelClosed = toggle.dataset.labelClosed || "Menu";
+    toggle.setAttribute("aria-label", open ? labelOpen : labelClosed);
   };
   if (toggle) {
     toggle.addEventListener("click", () => {

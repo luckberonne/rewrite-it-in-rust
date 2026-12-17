@@ -2,6 +2,8 @@
 
 > Agent Skills, a Claude Code plugin and a small CLI (`cargo riir`) for migrating any codebase (C, C++, Python, JavaScript/TypeScript, Go, Java/Kotlin, C#, Ruby, PHP, Elixir, shell, COBOL and more) to Rust incrementally: honest go/no-go verdicts, leaf-first migration waves, Rust crate equivalents for 1,200+ libraries, FFI boundary rules, parity testing and unsafe audits.
 
+Website: https://luckberonne.github.io/rewrite-it-in-rust/
+
 Install: `npx skills add luckberonne/rewrite-it-in-rust` (any agent) or, in Claude Code, `/plugin marketplace add luckberonne/rewrite-it-in-rust` then `/plugin install riir@riir`. CLI: `cargo install --locked --git https://github.com/luckberonne/rewrite-it-in-rust cargo-riir`.
 
 ## Skills
