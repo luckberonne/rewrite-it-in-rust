@@ -507,6 +507,29 @@ fn print_scan(r: &ScanReport, top: usize) {
         );
     }
     println!();
+    let uncovered: Vec<_> = r
+        .not_analyzed
+        .iter()
+        .filter(|n| n.code * 10 >= r.total_code)
+        .map(|n| format!("{} ({} lines)", n.language, thousands(n.code)))
+        .collect();
+    if !uncovered.is_empty() {
+        println!(
+            "  {} No import graph for {}: the targets above do not cover it.",
+            orange("!"),
+            uncovered.join(", ")
+        );
+        println!();
+    }
+    if r.generated_files > 0 {
+        println!(
+            "  {}",
+            dim(&format!(
+                "{} generated files left out (--all-dirs counts them).",
+                r.generated_files
+            ))
+        );
+    }
     println!(
         "  Next: {}  {}",
         bold("cargo riir plan -o RIIR_PLAN.md"),

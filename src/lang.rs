@@ -387,6 +387,7 @@ pub fn is_test_path(rel: &str) -> bool {
         .next()
         .unwrap_or("");
     stem.starts_with("test_")
+        || stem.starts_with("test-")
         || stem.ends_with("_test")
         || stem.ends_with("_tests")
         || stem.ends_with("_spec")

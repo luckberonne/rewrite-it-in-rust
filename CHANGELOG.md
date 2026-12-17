@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.3 — 2026-12-16
+
+- `scan`: reads Android version catalogs written with `group` and `name`.
+- `scan`: generated files (EF designers, protobuf, `@generated`, "DO NOT EDIT") are left out and counted.
+- `scan`: build scripts and tool configs are no longer port targets.
+- `scan`: a repository's own npm and Python packages are not counted as dependencies.
+- `scan`: `dev` and `test` extras in `pyproject.toml` count as development only.
+- `scan`: warns when the main code has no import graph (C#, for instance); `test-*` files are tests.
+
 ## 0.2.2 — 2026-12-16
 
 - `scan`: Java and Kotlin packages named `example`, `samples`, `demo`, `testing`, `spec`… are no

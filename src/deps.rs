@@ -175,7 +175,18 @@ fn is_dev_requirements(rel: &str) -> bool {
         .any(|w| {
             matches!(
                 w,
-                "dev" | "test" | "tests" | "doc" | "docs" | "lint" | "ci" | "typing" | "bench"
+                "dev"
+                    | "develop"
+                    | "test"
+                    | "tests"
+                    | "testing"
+                    | "doc"
+                    | "docs"
+                    | "lint"
+                    | "linting"
+                    | "ci"
+                    | "typing"
+                    | "bench"
             )
         })
 }
@@ -189,6 +200,56 @@ fn json_keys(content: &str, sections: &[&str]) -> Vec<String> {
         if let Some(obj) = value.get(*s).and_then(|v| v.as_object()) {
             out.extend(obj.keys().cloned());
         }
+    }
+    out
+}
+
+/// The package a manifest publishes, if it names one.
+pub fn own_package(file_name: &str, content: &str) -> Option<(&'static str, String)> {
+    match file_name {
+        "package.json" => serde_json::from_str::<serde_json::Value>(content)
+            .ok()?
+            .get("name")?
+            .as_str()
+            .map(|n| ("npm", n.to_string())),
+        "pyproject.toml" => content
+            .parse::<toml::Table>()
+            .ok()?
+            .get("project")?
+            .get("name")?
+            .as_str()
+            .map(|n| ("python", n.to_string())),
+        f => f.strip_suffix(".gemspec").map(|n| ("ruby", n.to_string())),
+    }
+}
+
+/// `[libraries]` of a Gradle version catalog, in any of its spellings.
+fn parse_version_catalog(rel: &str, content: &str) -> Vec<DepHit> {
+    let Ok(doc) = content.parse::<toml::Table>() else {
+        return Vec::new();
+    };
+    let Some(libraries) = doc.get("libraries").and_then(|l| l.as_table()) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for (alias, value) in libraries {
+        let text = |key: &str| value.get(key).and_then(|v| v.as_str());
+        let coordinate = value.as_str().or_else(|| text("module"));
+        let (group, name) = match coordinate.and_then(|c| c.split_once(':')) {
+            Some((group, rest)) => (group, rest.split(':').next().unwrap_or(rest)),
+            None => match (text("group"), text("name")) {
+                (Some(group), Some(name)) => (group, name),
+                _ => continue,
+            },
+        };
+        let dev = alias.to_ascii_lowercase().contains("test")
+            || group.starts_with("androidx.test")
+            || name.contains("test")
+            || is_test_tool(name);
+        out.push(DepHit {
+            dev,
+            ..hit("maven", name, rel)
+        });
     }
     out
 }
@@ -229,8 +290,16 @@ pub fn parse_manifest(rel: &str, file_name: &str, content: &str) -> Vec<DepHit> 
             {
                 push_pep508(v, false);
             }
-            for v in arrays(project.and_then(|p| p.get("optional-dependencies"))) {
-                push_pep508(&v, false);
+            // An extra called `dev` or `test` is not something users install.
+            if let Some(extras) = project
+                .and_then(|p| p.get("optional-dependencies"))
+                .and_then(|o| o.as_table())
+            {
+                for (extra, list) in extras {
+                    for v in list.as_array().into_iter().flatten() {
+                        push_pep508(v, is_dev_requirements(extra));
+                    }
+                }
             }
             for v in arrays(doc.get("dependency-groups")) {
                 push_pep508(&v, true);
@@ -368,7 +437,8 @@ pub fn parse_manifest(rel: &str, file_name: &str, content: &str) -> Vec<DepHit> 
                 }
             }
         }
-        "build.gradle" | "build.gradle.kts" | "libs.versions.toml" => {
+        "libs.versions.toml" => out = parse_version_catalog(rel, content),
+        "build.gradle" | "build.gradle.kts" => {
             for line in content.lines() {
                 let dev = line.trim_start().to_ascii_lowercase().starts_with("test")
                     || line.contains("androidTest")
@@ -377,9 +447,7 @@ pub fn parse_manifest(rel: &str, file_name: &str, content: &str) -> Vec<DepHit> 
                     // `"-Xlint:-serial"` is a compiler flag, and `"a:b"` is only a
                     // dependency when it looks like one.
                     let group = &c[1];
-                    let looks_like_coordinate = group.contains('.')
-                        || GRADLE_CONFIG.is_match(line)
-                        || file_name == "libs.versions.toml";
+                    let looks_like_coordinate = group.contains('.') || GRADLE_CONFIG.is_match(line);
                     if group.starts_with('-') || !looks_like_coordinate {
                         continue;
                     }
@@ -650,5 +718,28 @@ mod tests {
         let gradle = "implementation \"junit:junit:4\"\n  testImplementation 'commons-io:commons-io:2'\n  api 'org.slf4j:slf4j-api'\noptions.compilerArgs << \"-Xlint:-serial\"\ndef task = \"connect:runtime\"\nid 'a:b'";
         let hits = parse_manifest("build.gradle", "build.gradle", gradle);
         assert_eq!(names(&hits), ["junit", "commons-io", "slf4j-api"]);
+    }
+
+    #[test]
+    fn reads_version_catalogs_and_dev_extras() {
+        let catalog = "[versions]\nv = \"1\"\n[libraries]\na = { group = \"androidx.room\", name = \"room-ktx\", version.ref = \"v\" }\nb = { module = \"com.squareup.okhttp3:okhttp\" }\nc = \"com.google.guava:guava:33\"\njunit = { group = \"junit\", name = \"junit\" }\n[plugins]\nx = { id = \"a.b\" }";
+        let hits = parse_manifest("gradle/libs.versions.toml", "libs.versions.toml", catalog);
+        let mut runtime: Vec<_> = hits
+            .iter()
+            .filter(|h| !h.dev)
+            .map(|h| h.name.as_str())
+            .collect();
+        runtime.sort_unstable();
+        assert_eq!(runtime, ["guava", "okhttp", "room-ktx"]);
+        assert_eq!(hits.len(), 4);
+
+        let pyproject = "[project]\nname = 'x'\ndependencies = []\n[project.optional-dependencies]\nqt = ['pyside6']\ndev = ['pytest']";
+        let hits = parse_manifest("pyproject.toml", "pyproject.toml", pyproject);
+        let dev: Vec<_> = hits
+            .iter()
+            .filter(|h| h.dev)
+            .map(|h| h.name.as_str())
+            .collect();
+        assert_eq!(dev, ["pytest"]);
     }
 }
