@@ -9,8 +9,18 @@ repository = "https://github.com/luckberonne/rewrite-it-in-rust"
 readme = "README.md"
 keywords = ["rewrite-it-in-rust", "migration", "ffi", "c2rust", "porting"]
 categories = ["command-line-utilities", "development-tools", "development-tools::cargo-plugins"]
-include = ["src/**/*", "data/**/*", "assets/icon.svg", "Cargo.toml", "Cargo.lock", "README.md", "LICENSE"]
+include = ["src/**/*", "data/**/*", "assets/icon.svg", "Cargo.toml", "Cargo.lock", "/README.md", "LICENSE"]
 autoexamples = false
+
+# `cargo binstall cargo-riir` downloads the release archive instead of compiling.
+[package.metadata.binstall]
+pkg-url = "{ repo }/releases/download/v{ version }/{ name }-v{ version }-{ target }.tar.gz"
+bin-dir = "{ name }-v{ version }-{ target }/{ bin }{ binary-ext }"
+pkg-fmt = "tgz"
+
+[package.metadata.binstall.overrides.x86_64-pc-windows-msvc]
+pkg-url = "{ repo }/releases/download/v{ version }/{ name }-v{ version }-{ target }.zip"
+pkg-fmt = "zip"
 
 [[bin]]
 name = "cargo-riir"

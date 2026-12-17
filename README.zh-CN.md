@@ -64,7 +64,9 @@ npx skills add luckberonne/rewrite-it-in-rust
 **命令行工具**（可选，技能没有它也能用）
 
 ```bash
-cargo install --locked --git https://github.com/luckberonne/rewrite-it-in-rust cargo-riir
+npm install -g cargo-riir           # 预编译二进制，不需要 Rust 工具链
+cargo binstall cargo-riir           # 同一个二进制，通过 cargo-binstall 安装
+cargo install --locked --git https://github.com/luckberonne/rewrite-it-in-rust cargo-riir   # 从源码编译
 ```
 
 也可以从 [Releases](https://github.com/luckberonne/rewrite-it-in-rust/releases/latest) 下载 Linux、macOS、Windows 的预编译版本。Linux 版本需要 glibc 2.34 或更高（Ubuntu 22.04+、Debian 12+）；更旧的发行版请使用 `cargo install`。

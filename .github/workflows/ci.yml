@@ -76,6 +76,37 @@ jobs:
           cargo riir --version
           test "$(cargo-riir --version)" = "${{ steps.riir.outputs.version }}"
 
+  npm:
+    name: npm package installs (${{ matrix.os }})
+    strategy:
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Build the packages from the latest release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName)
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --dir "$RUNNER_TEMP/assets"
+          node npm/build.mjs "$tag" "$RUNNER_TEMP/assets" "$RUNNER_TEMP/npm"
+          platform=$(node -p "process.platform + '-' + process.arch")
+          npm pack "$RUNNER_TEMP/npm/cargo-riir-$platform" "$RUNNER_TEMP/npm/cargo-riir" \
+            --pack-destination "$RUNNER_TEMP"
+      - name: Install globally and run
+        shell: bash
+        run: |
+          cd "$RUNNER_TEMP"
+          npm install -g --no-audit --no-fund ./cargo-riir-*.tgz
+          cargo-riir --version
+          cargo-riir crates requests
+          if cargo-riir audit does/not/exist; then exit 1; fi
+
   msrv:
     name: MSRV (1.88)
     runs-on: ubuntu-latest
