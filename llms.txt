@@ -4,7 +4,7 @@
 
 Website: https://luckberonne.github.io/rewrite-it-in-rust/
 
-Install: `npx skills add luckberonne/rewrite-it-in-rust` (any agent) or, in Claude Code, `/plugin marketplace add luckberonne/rewrite-it-in-rust` then `/plugin install riir@riir`. CLI: `cargo install --locked --git https://github.com/luckberonne/rewrite-it-in-rust cargo-riir`. MCP server (stdio, offline): `cargo-riir mcp` exposes scan, plan, crates, status and audit as tools; `cargo riir setup` prints how to register it with Claude Code, Codex, Cursor, Gemini CLI and OpenCode.
+Install: `npx skills add luckberonne/rewrite-it-in-rust` (any agent) or, in Claude Code, `/plugin marketplace add luckberonne/rewrite-it-in-rust` then `/plugin install riir@riir`. CLI: `npm install -g cargo-riir` (prebuilt binary), `cargo binstall cargo-riir`, or `cargo install --locked --git https://github.com/luckberonne/rewrite-it-in-rust cargo-riir`. MCP server (stdio, offline): `cargo-riir mcp` exposes scan, plan, crates, status and audit as tools; `cargo riir setup` prints how to register it with Claude Code, Codex, Cursor, Gemini CLI and OpenCode.
 
 ## Skills
 

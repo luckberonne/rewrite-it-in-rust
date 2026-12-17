@@ -79,8 +79,10 @@ cp -r rewrite-it-in-rust/skills/* ~/.claude/skills/      # o la carpeta de skill
 **La CLI** (opcional: las skills funcionan sin ella, pero con ella van más rápido)
 
 ```bash
-cargo install --locked --git https://github.com/luckberonne/rewrite-it-in-rust cargo-riir
-cargo riir --help
+npm install -g cargo-riir           # binario precompilado, sin toolchain de Rust
+cargo binstall cargo-riir           # el mismo binario, con cargo-binstall
+cargo install --locked --git https://github.com/luckberonne/rewrite-it-in-rust cargo-riir   # desde el código
+cargo riir --help                   # o cargo-riir --help
 ```
 
 O bajá un binario precompilado para Linux (x86_64, ARM64), macOS (Apple Silicon) o Windows desde

@@ -25,6 +25,13 @@
   `examples/github-actions/riir.yml` is a complete workflow: scan, parity with 200 generated
   inputs, status, audit, and the reports uploaded as an artifact. CI runs the action on Linux
   (x86_64 and ARM64) and macOS.
+- npm: `npm install -g cargo-riir` installs the prebuilt binary for Linux x64/arm64, macOS on Apple
+  Silicon or Windows x64, as an optional dependency, through a small launcher; nothing is downloaded
+  at run time. `npm/build.mjs` builds the packages from a release's archives after checking
+  `SHA256SUMS`, and `publish-npm.yml` publishes them after each release (once `NPM_PUBLISH` is
+  set), then `server.json` to the MCP Registry as `io.github.luckberonne/riir`. CI installs the
+  packages on Linux x64/arm64, macOS and Windows.
+- `cargo binstall cargo-riir` downloads the release archive instead of compiling.
 - A test plants a port that only replays the corpus outputs: it passes the corpus and must fail
   under `--fuzz`. CI also runs the `wordfreq` example with 200 generated inputs.
 - `cargo riir setup`: prints how to register the server with Claude Code, Codex, Cursor, Gemini CLI

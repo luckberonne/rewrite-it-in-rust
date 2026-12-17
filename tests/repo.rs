@@ -137,6 +137,43 @@ fn plugin_and_marketplace_agree() {
 }
 
 #[test]
+fn mcp_registry_entry_matches_the_npm_package() {
+    let read = |p: &str| -> serde_json::Value {
+        serde_json::from_str(&fs::read_to_string(root().join(p)).unwrap()).unwrap()
+    };
+    let server = read("server.json");
+    let npm = read("npm/cargo-riir/package.json");
+    let version = Some(env!("CARGO_PKG_VERSION"));
+    assert_eq!(
+        server["version"].as_str(),
+        version,
+        "bump server.json with Cargo.toml"
+    );
+    let package = &server["packages"][0];
+    assert_eq!(
+        package["version"].as_str(),
+        version,
+        "bump server.json with Cargo.toml"
+    );
+    assert_eq!(package["registryType"], "npm");
+    assert_eq!(package["identifier"], npm["name"]);
+    assert_eq!(
+        server["name"], npm["mcpName"],
+        "the registry checks mcpName"
+    );
+    assert!(server["description"].as_str().unwrap().chars().count() <= 100);
+    let deps = npm["optionalDependencies"].as_object().unwrap();
+    assert_eq!(deps.len(), 4);
+    let launcher = fs::read_to_string(root().join("npm/cargo-riir/bin/cargo-riir.js")).unwrap();
+    for name in deps.keys() {
+        assert!(
+            launcher.contains(&format!("\"{name}\"")),
+            "the launcher must know {name}"
+        );
+    }
+}
+
+#[test]
 fn crate_map_reference_is_up_to_date() {
     let on_disk =
         fs::read_to_string(root().join("skills/rust-crate-equivalents/references/crate-map.md"))

@@ -1,0 +1,28 @@
+{
+  "name": "cargo-riir",
+  "version": "0.0.0",
+  "description": "Have you considered rewriting it in Rust? Scan any codebase, get a leaf-first migration plan, Rust crate equivalents, parity diffs and an unsafe audit. Also an MCP server for coding agents.",
+  "keywords": ["rust", "migration", "rewrite-it-in-rust", "mcp", "ffi", "c2rust", "parity-testing"],
+  "homepage": "https://luckberonne.github.io/rewrite-it-in-rust/",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/luckberonne/rewrite-it-in-rust.git"
+  },
+  "bugs": "https://github.com/luckberonne/rewrite-it-in-rust/issues",
+  "license": "MIT",
+  "author": "luckberonne",
+  "mcpName": "io.github.luckberonne/riir",
+  "bin": {
+    "cargo-riir": "bin/cargo-riir.js"
+  },
+  "files": ["bin/cargo-riir.js"],
+  "engines": {
+    "node": ">=16"
+  },
+  "optionalDependencies": {
+    "cargo-riir-linux-x64": "0.0.0",
+    "cargo-riir-linux-arm64": "0.0.0",
+    "cargo-riir-darwin-arm64": "0.0.0",
+    "cargo-riir-win32-x64": "0.0.0"
+  }
+}
