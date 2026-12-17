@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased (0.4.0)
+## 0.4.0 — 2026-12-17
 
 - `riir.toml`, the parity contract: `cargo riir diff` without `--old`/`--new` reads it (`--config FILE`
   for another path; flags override it). It holds the commands, corpus, `[[diff.case]]` entries with
