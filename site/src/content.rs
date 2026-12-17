@@ -812,6 +812,14 @@ pub static EN: Page = Page {
                 "No, and you should not want that. It helps you and your agent decide, plan, port one unit at a time and prove each step.",
             ),
             (
+                "What is it for, then?",
+                "Deciding <em>whether</em> to move a codebase to Rust, and <em>how</em>. <code>cargo riir scan</code> reads 35 languages and their manifests, maps more than 1,200 library names to crates, finds the leaf modules to start with and gives a go/no-go verdict; <code>/riir:should-i</code> and <code>/riir:convince-my-boss</code> turn it into a decision and a business case. The parity tools then check each step on the inputs you give them, and say exactly that much.",
+            ),
+            (
+                "When should I not use it?",
+                "When you want a translator (for C, c2rust writes a first draft). When you need proof for every input: <code>diff</code> compares exit codes and output on the inputs it runs, generated ones included, and that is evidence, not a proof. When what matters is a side effect (files, HTTP, a database, a GUI) that never reaches the output. When the slowness is the algorithm or the I/O: profile first. When nobody will maintain the Rust. And when you want the crab score to decide for you: it is a heuristic that starts the conversation.",
+            ),
+            (
                 "Does <code>cargo riir</code> send my code anywhere?",
                 "No. No network access, no telemetry. It reads files locally and prints text. This site is generated offline by a Rust binary in <code>site/</code>.",
             ),
@@ -1146,6 +1154,14 @@ pub static ES: Page = Page {
                 "No, y no deberías quererlo. Te ayuda a vos y a tu agente a decidir, planificar, portar una unidad a la vez y probar cada paso.",
             ),
             (
+                "Entonces, ¿para qué sirve?",
+                "Para decidir <em>si</em> conviene llevar un código a Rust, y <em>cómo</em>. <code>cargo riir scan</code> lee 35 lenguajes y sus manifiestos, mapea más de 1.200 librerías a crates, encuentra los módulos hoja por donde empezar y da un veredicto de sí o no; <code>/riir:should-i</code> y <code>/riir:convince-my-boss</code> lo convierten en una decisión y un caso de negocio. Después, las herramientas de paridad verifican cada paso con las entradas que les des, y dicen exactamente eso.",
+            ),
+            (
+                "¿Cuándo no conviene usarlo?",
+                "Cuando querés un traductor (para C, c2rust escribe un primer borrador). Cuando necesitás una prueba para toda entrada posible: <code>diff</code> compara códigos de salida y salidas en las entradas que corre, generadas incluidas, y eso es evidencia, no una demostración. Cuando lo que importa es un efecto (archivos, HTTP, una base de datos, una interfaz gráfica) que nunca llega a la salida. Cuando la lentitud es del algoritmo o de la E/S: perfilá primero. Cuando nadie va a mantener el Rust. Y cuando querés que el crab score decida por vos: es una heurística que abre la conversación.",
+            ),
+            (
                 "¿<code>cargo riir</code> manda mi código a algún lado?",
                 "No. Sin acceso a red, sin telemetría. Lee archivos locales e imprime texto. Este sitio lo genera offline un binario Rust en <code>site/</code>.",
             ),
@@ -1472,6 +1488,14 @@ pub static ZH: Page = Page {
             (
                 "它会自动重写我的整个项目吗？",
                 "不会，你也不该希望如此。它帮你和你的代理做决定、做计划、一次移植一个单元，并证明每一步。",
+            ),
+            (
+                "那它到底是做什么用的？",
+                "判断一个代码库<em>是否</em>值得迁移到 Rust，以及<em>怎么</em>迁移。<code>cargo riir scan</code> 能识别 35 种语言及其依赖清单，把 1,200 多个库名映射到 crate，找出应该先迁移的叶子模块，并给出做或不做的结论；<code>/riir:should-i</code> 和 <code>/riir:convince-my-boss</code> 把它变成一个决定和一份商业论证。之后，一致性工具用你提供的输入验证每一步，并且只说它验证过的东西。",
+            ),
+            (
+                "什么时候不该用它？",
+                "当你想要一个翻译器时（C 项目可以先用 c2rust 生成初稿）。当你需要对所有输入的证明时：<code>diff</code> 只比较它运行过的输入（包括生成的输入）上的退出码和输出，这是证据，不是证明。当你关心的是到不了输出的副作用时（文件、HTTP、数据库、图形界面）。当慢是因为算法或 I/O 时：先做性能分析。当没人会维护这份 Rust 时。还有，当你想让螃蟹分数替你做决定时：它只是开启讨论的启发式判断。",
             ),
             (
                 "<code>cargo riir</code> 会把我的代码发到哪里吗？",
