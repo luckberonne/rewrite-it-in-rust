@@ -269,12 +269,14 @@ fn blank_test_items(stripped: &str) -> String {
 
 /// Line numbers covered by `extern` items and `no_mangle` functions.
 fn ffi_lines(code: &str) -> HashSet<usize> {
-    let line_of = |at: usize| {
-        code.as_bytes()[..at]
-            .iter()
-            .filter(|b| **b == b'\n')
-            .count()
-    };
+    // Newline offsets once, then a binary search per match: counting newlines from the start
+    // for every match is quadratic on files with thousands of `no_mangle` functions.
+    let newlines: Vec<usize> = code
+        .bytes()
+        .enumerate()
+        .filter_map(|(i, b)| (b == b'\n').then_some(i))
+        .collect();
+    let line_of = |at: usize| newlines.partition_point(|&n| n < at);
     let mut lines = HashSet::new();
     for m in RE_FFI.find_iter(code) {
         let end = item_end(code.as_bytes(), m.start());
@@ -477,6 +479,26 @@ pub fn audit(root: &Path) -> Result<AuditReport> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ffi_lines_cover_each_item() {
+        let code = "fn a() {}\n#[no_mangle]\npub extern \"C\" fn b() {\n    1;\n}\nfn c() {}\n";
+        let mut lines: Vec<usize> = ffi_lines(code).into_iter().collect();
+        lines.sort();
+        assert_eq!(lines, [1, 2, 3, 4]);
+    }
+
+    #[test]
+    fn many_ffi_functions_stay_fast() {
+        let code = "#[no_mangle]\npub extern \"C\" fn f() { 1; }\n".repeat(10_000);
+        let start = std::time::Instant::now();
+        assert_eq!(ffi_lines(&code).len(), 20_000);
+        assert!(
+            start.elapsed() < std::time::Duration::from_secs(2),
+            "{:?}",
+            start.elapsed()
+        );
+    }
 
     #[test]
     fn strips_comments_and_literals() {

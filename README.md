@@ -136,12 +136,14 @@ $ cargo riir plan ./jq -o RIIR_PLAN.md          # waves, boundaries, crate map, 
 $ cargo riir crates requests express github.com/spf13/cobra libcurl
 ✓ requests (Python (PyPI))
   → reqwest, ureq
+  reqwest for async/full-featured clients, ureq for simple blocking calls
 ✓ express (JavaScript / TypeScript (npm))
   → axum, actix-web
 ✓ github.com/spf13/cobra (Go)
   → clap
 ✓ libcurl (C / C++ libraries)
   → reqwest, ureq, curl
+  curl crate if you must keep libcurl behaviour
 ```
 
 Then prove the port. From [`examples/wordfreq`](examples/wordfreq) — a Python script and two Rust ports:
@@ -253,7 +255,7 @@ Findings of the court:
 - Git didn't wait for the verdict: there is Rust in its tree, and
   [gitoxide](https://github.com/GitoxideLabs/gitoxide) reimplements it separately.
 - A 42k-line C program with no test suite should start by writing tests, not Rust.
-- A well-tested Go monolith with 139 declared dependencies is not improved by a rewrite. Case dismissed.
+- A well-tested Go monolith with 145 declared dependencies is not improved by a rewrite. Case dismissed.
 - Four defendants had already confessed. ansuz/RIIR itself could not be tried: there is nothing to oxidize.
 
 Scanned on 2026-12-16. Verdicts are a heuristic over languages, tests, size, dependencies and the

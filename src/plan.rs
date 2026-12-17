@@ -2,6 +2,7 @@
 
 use crate::scan::{ScanReport, Unit};
 use crate::ui::{pct, thousands};
+use crate::verdict::Tier;
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
@@ -61,6 +62,49 @@ Keep this file in the repo and tick the boxes as you go.\n",
     md.push('\n');
     if !r.build_systems.is_empty() {
         let _ = writeln!(md, "Build systems: {}\n", r.build_systems.join(", "));
+    }
+
+    // A Rust project with a few scripts or examples left around needs no migration plan.
+    if matches!(v.tier, Tier::AlreadyRust) {
+        let rest: Vec<&str> = r
+            .languages
+            .iter()
+            .filter(|l| l.lang != crate::lang::Lang::Rust && l.code > 0)
+            .map(|l| l.language.as_str())
+            .collect();
+        let _ = writeln!(md, "## Strategy\n");
+        let _ = writeln!(
+            md,
+            "Already Rust: there is nothing to migrate.{}\n",
+            if rest.is_empty() {
+                String::new()
+            } else {
+                format!(
+                    " The rest ({}) is small: port it only if it ships with the product, not if it \
+is examples, scripts or tooling.",
+                    rest.join(", ")
+                )
+            }
+        );
+        let _ = writeln!(md, "## Checklist\n");
+        let _ = writeln!(
+            md,
+            "- [ ] `cargo riir audit --fail-under 75` in CI: `unsafe`, `unwrap` and transliterated-C smells"
+        );
+        let _ = writeln!(
+            md,
+            "- [ ] `cargo clippy --all-targets -- -D warnings` (consider `-W clippy::pedantic`)"
+        );
+        let _ = writeln!(
+            md,
+            "- [ ] If this was a port, keep the parity check: a `riir.toml` and `cargo riir diff` in CI\n"
+        );
+        let _ = writeln!(
+            md,
+            "---\n\nPlan generated with [rewrite-it-in-rust](https://github.com/luckberonne/rewrite-it-in-rust). \
+Already Rust. Go touch grass. 🦀"
+        );
+        return md;
     }
 
     // ── Strategy ──
@@ -244,10 +288,8 @@ so each side can be ported on its own.\n"
     // ── Checklist ──
     let has_tests = r.test_code > 0;
     let first: Vec<String> = r
-        .units
+        .first_targets(3)
         .iter()
-        .filter(|u| !u.tangled)
-        .take(3)
         .map(|u| format!("`{}`", u.id))
         .collect();
     let _ = writeln!(md, "## Checklist\n");
@@ -298,7 +340,8 @@ so each side can be ported on its own.\n"
     );
     let _ = writeln!(
         md,
-        "- [ ] Parity: `cargo riir diff --old \"<old cmd> {{}}\" --new \"<new cmd> {{}}\" --inputs tests/parity/`"
+        "- [ ] Parity: a `riir.toml` with the old and new commands and the corpus, then `cargo riir diff` in CI \
+(or `cargo riir diff --old \"<old cmd> {{}}\" --new \"<new cmd> {{}}\" --inputs tests/parity/`)"
     );
     let _ = writeln!(
         md,

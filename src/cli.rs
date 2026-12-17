@@ -626,7 +626,7 @@ fn print_scan(r: &ScanReport, top: usize) {
         println!("   {} {c}", red("−"));
     }
 
-    let firsts: Vec<_> = r.units.iter().filter(|u| !u.tangled).take(top).collect();
+    let firsts = r.first_targets(top);
     if !firsts.is_empty() {
         println!();
         println!("  {}", bold("First targets (leaf-first):"));

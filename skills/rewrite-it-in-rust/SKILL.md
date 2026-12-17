@@ -3,7 +3,7 @@ name: rewrite-it-in-rust
 description: Migrate any codebase to Rust incrementally and safely ("RIIR"). Use when the user wants to rewrite, port, migrate, convert, transpile or oxidize a program, library, service or module from C, C++, Python, JavaScript, TypeScript, Go, Java, Kotlin, C#, Ruby, PHP, Swift, shell or any other language into Rust, or asks how to plan, sequence or de-risk such a migration. Drives the whole workflow - assess, pick a boundary, port leaf modules first, prove behavioural parity with differential tests, remove unsafe, cut over and delete the old code.
 license: MIT
 metadata:
-  version: "0.4.0"
+  version: "0.4.1"
   repository: "https://github.com/luckberonne/rewrite-it-in-rust"
 ---
 
@@ -32,7 +32,8 @@ if the user declines, do the same steps by hand as described below.
 | `cargo riir scan [path]` | Languages, deps → crates, leaf-first targets, crab score (`--json` for you) |
 | `cargo riir plan [path] -o RIIR_PLAN.md` | Leaf-first migration plan with waves and a checklist |
 | `cargo riir crates <names…>` | Rust equivalents of libraries/concepts |
-| `cargo riir diff --old '<cmd> {}' --new '<cmd> {}' --inputs <dir>` | Differential test old vs new (exit code, stdout, stderr) |
+| `cargo riir diff --old '<cmd> {}' --new '<cmd> {}' --inputs <dir>` | Differential test old vs new: exit code and stdout; stderr too with `--compare-stderr` |
+| `cargo riir diff` (with a `riir.toml`) · `--record`, then `cargo riir status` | The same check from the project's parity contract; parity over time, per commit |
 | `cargo riir audit [path] --fail-under 75` | `unsafe`/`unwrap`/transliterated-C smells, CI gate |
 
 ## Workflow

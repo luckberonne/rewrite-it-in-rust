@@ -147,39 +147,62 @@ struct RunOutput {
 
 /// Every regular file under the given paths, sorted, hidden files skipped.
 pub fn collect_inputs(paths: &[PathBuf]) -> Result<Vec<PathBuf>> {
-    fn walk(dir: &Path, out: &mut Vec<PathBuf>) -> Result<()> {
-        let mut entries: Vec<_> = std::fs::read_dir(dir)
-            .with_context(|| format!("cannot read {}", dir.display()))?
-            .flatten()
-            .collect();
-        entries.sort_by_key(|e| e.path());
-        for e in entries {
-            let p = e.path();
-            if e.file_name().to_string_lossy().starts_with('.') {
-                continue;
-            }
-            if p.is_dir() {
-                walk(&p, out)?;
-            } else if p.is_file() {
-                out.push(p);
+    /// Each directory and each file once, by its real path: a symlinked directory can point
+    /// back up the tree, and overlapping `--inputs` would run the same case twice.
+    struct Walk {
+        dirs: HashSet<PathBuf>,
+        files: HashSet<PathBuf>,
+        out: Vec<PathBuf>,
+    }
+    impl Walk {
+        fn file(&mut self, p: PathBuf) {
+            let real = std::fs::canonicalize(&p).unwrap_or_else(|_| p.clone());
+            if self.files.insert(real) {
+                self.out.push(p);
             }
         }
-        Ok(())
+        fn dir(&mut self, dir: &Path) -> Result<()> {
+            let real = std::fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());
+            if !self.dirs.insert(real) {
+                return Ok(());
+            }
+            let mut entries: Vec<_> = std::fs::read_dir(dir)
+                .with_context(|| format!("cannot read {}", dir.display()))?
+                .flatten()
+                .collect();
+            entries.sort_by_key(|e| e.path());
+            for e in entries {
+                let p = e.path();
+                if e.file_name().to_string_lossy().starts_with('.') {
+                    continue;
+                }
+                if p.is_dir() {
+                    self.dir(&p)?;
+                } else if p.is_file() {
+                    self.file(p);
+                }
+            }
+            Ok(())
+        }
     }
-    let mut out = Vec::new();
+    let mut walk = Walk {
+        dirs: HashSet::new(),
+        files: HashSet::new(),
+        out: Vec::new(),
+    };
     for p in paths {
         if p.is_dir() {
-            walk(p, &mut out)?;
+            walk.dir(p)?;
         } else if p.is_file() {
-            out.push(p.clone());
+            walk.file(p.clone());
         } else {
             bail!("input not found: {}", p.display());
         }
     }
-    if out.is_empty() {
+    if walk.out.is_empty() {
         bail!("no input files found");
     }
-    Ok(out)
+    Ok(walk.out)
 }
 
 /// True if a `{}` sits inside shell quotes. The substitution is already quoted, so quoting it again
@@ -303,9 +326,28 @@ fn run_one(template: &str, case: &CaseSpec, opts: &DiffOptions) -> RunOutput {
             case.input.clone()
         }
     });
+    let start = Instant::now();
+    let failed = |e: String| RunOutput {
+        stdout: Vec::new(),
+        stderr: Vec::new(),
+        code: None,
+        signal: None,
+        truncated: false,
+        timed_out: false,
+        elapsed: start.elapsed(),
+        spawn_error: Some(e),
+    };
+    // Read it first: an unreadable input piped as nothing would make both sides agree on nothing.
+    let stdin_data = match &stdin_from {
+        Some(path) => match std::fs::read(at(dir, path)) {
+            Ok(data) => Some(data),
+            Err(e) => return failed(format!("cannot read {}: {e}", path.display())),
+        },
+        None => None,
+    };
     let mut command = shell_command(&line, case, dir);
     command
-        .stdin(if stdin_from.is_some() {
+        .stdin(if stdin_data.is_some() {
             Stdio::piped()
         } else {
             Stdio::null()
@@ -314,24 +356,11 @@ fn run_one(template: &str, case: &CaseSpec, opts: &DiffOptions) -> RunOutput {
         .stderr(Stdio::piped());
 
     let timeout = opts.timeout;
-    let start = Instant::now();
     let mut child = match command.spawn() {
         Ok(c) => c,
-        Err(e) => {
-            return RunOutput {
-                stdout: Vec::new(),
-                stderr: Vec::new(),
-                code: None,
-                signal: None,
-                truncated: false,
-                timed_out: false,
-                elapsed: start.elapsed(),
-                spawn_error: Some(e.to_string()),
-            };
-        }
+        Err(e) => return failed(e.to_string()),
     };
-    if let (Some(path), Some(mut stdin)) = (stdin_from, child.stdin.take()) {
-        let data = std::fs::read(at(dir, &path)).unwrap_or_default();
+    if let (Some(data), Some(mut stdin)) = (stdin_data, child.stdin.take()) {
         thread::spawn(move || {
             let _ = stdin.write_all(&data);
         });
@@ -1014,6 +1043,51 @@ mod tests {
         let md = markdown(&r, 5);
         assert!(md.contains("1/2 match · 1 accepted · 0 differ"), "{md}");
         assert!(md.contains("the port shouts on purpose"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn unreadable_input_is_never_parity() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = scratch("unreadable");
+        let file = dir.join("secret.txt");
+        std::fs::write(&file, "x\n").unwrap();
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o000)).unwrap();
+        if std::fs::read(&file).is_ok() {
+            // Running as root: permissions don't apply, nothing to test.
+            let _ = std::fs::remove_dir_all(&dir);
+            return;
+        }
+        let opts = DiffOptions {
+            old: "cat".into(),
+            new: "cat".into(),
+            inputs: vec![file],
+            runs: 1,
+            ..DiffOptions::default()
+        };
+        let r = run(&opts).unwrap();
+        assert_eq!((r.matched, r.failed), (0, 1), "{r:?}");
+        assert!(r.cases[0].problems[0].contains("cannot read"), "{r:?}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn symlinked_and_overlapping_inputs_count_once() {
+        let dir = scratch("links");
+        std::fs::create_dir_all(dir.join("corpus/sub")).unwrap();
+        std::fs::write(dir.join("corpus/a.txt"), "a\n").unwrap();
+        std::fs::write(dir.join("corpus/sub/b.txt"), "b\n").unwrap();
+        // A loop back up the tree, and a second name for the same directory.
+        std::os::unix::fs::symlink(dir.join("corpus"), dir.join("corpus/sub/loop")).unwrap();
+        std::os::unix::fs::symlink(dir.join("corpus/sub"), dir.join("corpus/again")).unwrap();
+        let files = collect_inputs(&[dir.join("corpus"), dir.join("corpus/a.txt")]).unwrap();
+        let names: Vec<_> = files
+            .iter()
+            .map(|f| f.strip_prefix(&dir).unwrap().display().to_string())
+            .collect();
+        assert_eq!(names, ["corpus/a.txt", "corpus/again/b.txt"]);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

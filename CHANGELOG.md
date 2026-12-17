@@ -1,11 +1,29 @@
 # Changelog
 
-## Unreleased
+## 0.4.1 — 2026-12-17
 
+- `cargo riir diff`: an input that can't be read fails its case. It used to be piped as empty to
+  both programs, which then agreed on nothing and reported parity.
+- `cargo riir diff --inputs`: each directory and file once, by its real path. A symlink back up the
+  tree no longer recurses forever, and overlapping inputs no longer run a case twice.
+- `cargo riir scan`: declared dependencies count once per name. `requests`, `httpx` and `urllib3`
+  share a crate-map row but are three dependencies; an import guess still adds nothing when a
+  declared package already covers its row.
+- `cargo riir scan`/`plan`: first targets never wait on a dependency cycle, not even through other
+  units; `src/foo.py` next to `src/foo.js` are two units (C/C++ sources and headers, and JS/TS
+  files, still pair up).
+- `cargo riir plan`: a project that is already Rust gets a short checklist instead of a migration
+  strategy for its leftover scripts.
+- Python and Maven manifests: URL, VCS and path lines in `requirements.txt` and `setup.py` no longer
+  become packages (`name @ url` and `#egg=name` still count), and `pom.xml` ignores
+  `dependencyManagement`, plugin dependencies and comments.
+- `cargo riir audit`: finding FFI items is linear (10,000 `no_mangle` functions took seconds).
 - `cargo riir audit`: hotspot paths are aligned, and each line shows its `as` casts, so files that
   are there only for casts no longer look clean.
 - Site: `riir.toml` and `cargo riir status` tabs, a FAQ entry on mutation testing, the current
-  `audit` output, and copy buttons that copy commands without the `$ ` prompt.
+  `audit` and `crates` output, and copy buttons that copy commands without the `$ ` prompt.
+- Docs: the `rewrite-it-in-rust` skill says stderr is compared only with `--compare-stderr`, and
+  CONTRIBUTING runs fmt, clippy and tests over the whole workspace with `--locked`.
 
 ## 0.4.0 — 2026-12-17
 
