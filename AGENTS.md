@@ -50,8 +50,10 @@ claude plugin validate .            # if the claude CLI is installed
 ```
 
 The site is plain static HTML written by `site/` (no JS framework, no external fonts, no
-build-time downloads). `.github/workflows/pages.yml` runs `riir-site` on pushes to `main` and
-deploys `site/dist/`; repository Settings → Pages must use **GitHub Actions** as the source.
+build-time downloads). Its stylesheet and script are Rust string constants in
+`site/src/assets.rs`; keep `site/src/` Rust-only (a test checks it). `.github/workflows/pages.yml`
+runs `riir-site` on pushes to `main` and deploys `site/dist/`; repository Settings → Pages must
+use **GitHub Actions** as the source.
 
 Rules:
 

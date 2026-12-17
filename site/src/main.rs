@@ -6,8 +6,9 @@
 //! ```
 //!
 //! No dependencies, no network, no template engine: the site is one Rust binary
-//! writing plain HTML, plus two small hand-written assets.
+//! writing plain HTML with its stylesheet and script embedded as Rust strings.
 
+mod assets;
 mod content;
 mod render;
 

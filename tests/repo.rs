@@ -149,6 +149,35 @@ fn crate_map_reference_is_up_to_date() {
     );
 }
 
+/// The site generator is part of the all-Rust pitch, so its tree keeps no
+/// separate CSS or JavaScript source files.
+#[test]
+fn site_generator_sources_are_rust_only() {
+    fn visit(dir: &Path, files: &mut Vec<PathBuf>) {
+        for entry in fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                visit(&path, files);
+            } else {
+                files.push(path);
+            }
+        }
+    }
+
+    let src = root().join("site").join("src");
+    let mut files = Vec::new();
+    visit(&src, &mut files);
+    assert!(!files.is_empty(), "site/src is missing");
+    for file in files {
+        assert_eq!(
+            file.extension().and_then(|e| e.to_str()),
+            Some("rs"),
+            "{}: keep site/src Rust-only by embedding CSS/JS in assets.rs",
+            file.display()
+        );
+    }
+}
+
 /// `example`, `samples` or `testing` in a package name do not make the code an
 /// example or a test.
 #[test]

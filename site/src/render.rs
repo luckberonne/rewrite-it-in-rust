@@ -1,12 +1,9 @@
 //! Renders the three pages, the stylesheet, the script and the shared assets.
 
+use crate::assets::{APP, STYLE};
 use crate::content::{self, Card, Page, Tab, Tier};
 use std::fs;
 use std::path::Path;
-
-/// Hand-written, no framework: these two files ship as-is.
-const STYLE: &str = include_str!("static/style.css");
-const APP: &str = include_str!("static/app.js");
 
 /// Assets shared with the README, copied next to the pages.
 const ASSETS: [&str; 3] = ["icon.svg", "card-example.svg", "social-preview.png"];

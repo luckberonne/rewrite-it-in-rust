@@ -6,6 +6,7 @@
   `riir-site` binary and deployed by Actions.
 - Site: localize the mobile menu labels, keep transcripts accessible without JavaScript, and improve
   muted-text contrast.
+- Site: embed the stylesheet and script as Rust string constants, so `site/src/` stays Rust-only.
 - CI: run the MSRV check over the whole workspace and rebuild Pages when `Cargo.toml` or `Cargo.lock`
   changes.
 
