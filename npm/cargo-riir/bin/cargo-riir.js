@@ -10,7 +10,7 @@ const PACKAGES = {
   "linux x64": "cargo-riir-linux-x64",
   "linux arm64": "cargo-riir-linux-arm64",
   "darwin arm64": "cargo-riir-darwin-arm64",
-  "win32 x64": "cargo-riir-win32-x64",
+  "win32 x64": "@luckb/cargo-riir-win32-x64",
 };
 
 function fail(message) {
