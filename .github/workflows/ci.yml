@@ -49,7 +49,10 @@ jobs:
         run: cargo test --locked
       - name: Correct port holds on 200 inputs mutated from the corpus
         working-directory: examples/wordfreq
-        run: ../../target/release/cargo-riir diff --fuzz 200 --seed 1 --runs 1 --markdown >> "$GITHUB_STEP_SUMMARY"
+        run: |
+          ../../target/release/cargo-riir diff --fuzz 200 --seed 1 --runs 1 --junit riir-junit.xml \
+            --markdown >> "$GITHUB_STEP_SUMMARY"
+          python3 -c "import xml.etree.ElementTree as ET; r = ET.parse('riir-junit.xml').getroot(); assert r.get('failures') == '0', r.attrib; print(r.attrib)"
       - name: Naive port is caught
         working-directory: examples/wordfreq
         run: |
@@ -58,6 +61,20 @@ jobs:
             echo "expected the naive port to fail parity" >&2
             exit 1
           fi
+
+  action:
+    name: action.yml installs cargo-riir (${{ matrix.os }})
+    strategy:
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v5
+      - id: riir
+        uses: ./
+      - run: |
+          cargo riir --version
+          test "$(cargo-riir --version)" = "${{ steps.riir.outputs.version }}"
 
   msrv:
     name: MSRV (1.88)

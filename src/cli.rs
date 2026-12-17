@@ -124,6 +124,9 @@ pub enum Command {
         /// Seed for --fuzz, to replay the same inputs [default: a new one, printed in the report].
         #[arg(long, requires = "fuzz")]
         seed: Option<u64>,
+        /// Also write a JUnit XML report, for CI test views (GitHub, GitLab, Jenkins…).
+        #[arg(long, value_name = "FILE.xml")]
+        junit: Option<PathBuf>,
     },
     /// Parity over time, from the runs saved by `cargo riir diff --record`.
     Status {
@@ -308,6 +311,7 @@ pub fn run(cmd: Command) -> Result<ExitCode> {
             record,
             fuzz,
             seed,
+            junit,
         } => {
             let opts = contract::resolve(contract::Overrides {
                 old,
@@ -328,6 +332,11 @@ pub fn run(cmd: Command) -> Result<ExitCode> {
                 print!("{}", diff::markdown(&report, show));
             } else {
                 print_diff(&report, show);
+            }
+            if let Some(to) = junit {
+                std::fs::write(&to, diff::junit(&report))
+                    .with_context(|| format!("cannot write {}", to.display()))?;
+                eprintln!("{}", dim(&format!("JUnit report in {}", to.display())));
             }
             if record {
                 let home = opts.dir.clone().unwrap_or_else(|| PathBuf::from("."));

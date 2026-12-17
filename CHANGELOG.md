@@ -17,6 +17,14 @@
   saved in `.riir/findings/`. Every input comes from one seed, printed in the report (`--seed N`
   replays it). The report, `--json`, `--markdown` and the MCP `diff` tool show where each failing
   input came from and how it was mutated.
+- `cargo riir diff --junit FILE.xml`: a JUnit report for CI test views. Corpus and contract cases
+  are one suite, generated inputs another (named with the seed). Accepted differences are skipped
+  tests with their reason, and out-of-date accept entries go to `system-out`.
+- `action.yml`: `uses: luckberonne/rewrite-it-in-rust@<tag>` installs the prebuilt `cargo-riir`
+  from a release (Linux x86_64/ARM64, macOS Apple Silicon), after checking it against `SHA256SUMS`.
+  `examples/github-actions/riir.yml` is a complete workflow: scan, parity with 200 generated
+  inputs, status, audit, and the reports uploaded as an artifact. CI runs the action on Linux
+  (x86_64 and ARM64) and macOS.
 - A test plants a port that only replays the corpus outputs: it passes the corpus and must fail
   under `--fuzz`. CI also runs the `wordfreq` example with 200 generated inputs.
 - `cargo riir setup`: prints how to register the server with Claude Code, Codex, Cursor, Gemini CLI

@@ -83,7 +83,10 @@ An accepted difference needs a reason, no longer fails the run, and is reported 
 on every run; once it stops differing, `cargo riir diff` asks you to remove the entry. Accept
 sparingly: each entry is a behaviour change that someone downstream may notice.
 
-- `cargo riir diff --markdown` prints a summary to paste into the PR.
+- `cargo riir diff --markdown` prints a summary to paste into the PR; `--junit FILE.xml` writes a
+  JUnit report for CI (accepted differences are skipped tests, generated inputs a suite of their
+  own). `examples/github-actions/riir.yml` in this repository is a complete workflow, and
+  `uses: luckberonne/rewrite-it-in-rust@<tag>` installs the CLI in a job.
 - `cargo riir diff --record` appends the result, with the git commit, to `.riir/history.jsonl`;
   `cargo riir status` shows parity over time and the commit where it broke (`--json` for scripts).
   Commit the history to share it, or add `.riir/` to `.gitignore`.

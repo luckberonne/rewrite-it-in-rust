@@ -214,6 +214,15 @@ It also takes `[[diff.replace]]` regexes for timestamps and temp paths, and `flo
 `--fuzz 200` adds 200 inputs mutated from the corpus (unicode, invalid UTF-8, CRLF, edge numbers,
 shuffled lines…): a port that only memorized the corpus outputs passes the corpus and fails these.
 Failing inputs land in `.riir/findings/`, and the printed seed replays them.
+
+In CI, `--junit riir-junit.xml` writes a report any JUnit viewer shows, and the action installs
+the prebuilt binary (checksum verified). [`examples/github-actions/riir.yml`](examples/github-actions/riir.yml)
+is a ready workflow: scan, parity with generated inputs, status, audit, and the reports as an artifact.
+
+```yaml
+- uses: luckberonne/rewrite-it-in-rust@main   # puts cargo-riir on the PATH
+- run: cargo riir diff --fuzz 200 --seed 1 --junit riir-junit.xml --markdown >> "$GITHUB_STEP_SUMMARY"
+```
 `--markdown` prints a summary for the PR. `--record` saves each run, and `cargo riir status` shows
 parity over time and the commit where it broke.
 
