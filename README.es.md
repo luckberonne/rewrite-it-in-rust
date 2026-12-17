@@ -32,6 +32,13 @@ poco**, un módulo por vez, con pruebas de que nada se rompió. Trae:
 
 Es un meme por fuera y un manual de migración por dentro.
 
+**Para qué sirve: decidir *si* conviene llevar un código a Rust, y *cómo*.** `cargo riir scan` lee 35
+lenguajes y sus manifiestos, mapea más de 1.200 librerías a crates, encuentra los módulos hoja por
+donde empezar y da un veredicto de sí o no; `/riir:should-i` y `/riir:convince-my-boss` lo convierten
+en una decisión y un caso de negocio. Después, las herramientas de paridad (un contrato `riir.toml`,
+entradas generadas, mutation testing) verifican cada paso con las entradas que les des, y dicen
+exactamente eso, ni más ni menos.
+
 <p align="center">
   <img src="assets/demo.gif" alt="Demo: cargo riir escanea jq, atrapa un port ingenuo rápido pero incorrecto y no encuentra nada que oxidar en ansuz/RIIR" width="100%">
 </p>
@@ -214,6 +221,24 @@ revisa tu repo en personaje… y después te dice la verdad).
 5. **Fronteras angostas.** Un solo dueño por cada asignación de memoria, ningún panic cruza el FFI,
    headers generados.
 6. **Saber cuándo parar.** "Solo las partes calientes" y "no lo hagas" son resultados válidos.
+
+## Cuándo no usar esto
+
+- **Querés un traductor.** Acá nada traduce código. Para C, [c2rust](https://github.com/immunant/c2rust)
+  escribe un primer borrador mecánico; las skills `c-to-rust` e `idiomatic-rust-cleanup` siguen desde ahí.
+- **Necesitás una prueba para toda entrada posible.** `cargo riir diff` compara códigos de salida,
+  stdout y (si lo pedís) stderr en las entradas que corre: el corpus, los casos del contrato y las
+  generadas. Eso es evidencia, no una demostración. La equivalencia formal y la reproducción de
+  tráfico de producción quedan afuera.
+- **Lo que importa no sale por la salida.** Archivos escritos, llamadas HTTP, escrituras a la base de
+  datos e interfaces gráficas no se comparan. Hacé que el efecto aparezca en la salida (volcá el
+  archivo, logueá el request) o probalo de otra forma.
+- **Es lento por el algoritmo o por la E/S.** Perfilá primero. Un port a Rust de un loop cuadrático es
+  un loop cuadrático rápido, y un servicio que espera a su base de datos espera lo mismo en Rust.
+- **Nadie va a mantener el Rust.** Un port que nadie del equipo puede tocar es un pasivo. La skill
+  `should-i-rewrite-it-in-rust` pregunta por las personas antes que por el código.
+- **Querés que el puntaje decida por vos.** El crab score es una heurística sobre lenguajes, tests,
+  tamaño, dependencias y el grafo de imports. Abre la conversación; no lee tu código.
 
 ## Preguntas frecuentes
 

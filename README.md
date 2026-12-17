@@ -37,6 +37,12 @@ one module at a time, with proof that nothing broke. It ships as:
 
 It's a meme on the outside and a migration playbook on the inside.
 
+**What it's for: deciding *whether* to move a codebase to Rust, and *how*.** `cargo riir scan` reads
+35 languages and their manifests, maps more than 1,200 library names to crates, finds the leaf
+modules to start with and gives a go/no-go verdict; `/riir:should-i` and `/riir:convince-my-boss` turn
+that into a decision and a business case. Then the parity tools (a `riir.toml` contract, generated
+inputs, mutation testing) check each step on the inputs you give them, and say exactly that much.
+
 ## The meme vs. the method
 
 | The meme | What this repo actually does |
@@ -362,6 +368,23 @@ The rules the skills enforce:
 | Go | gRPC/HTTP strangler fig (tonic, axum), cgo | `go-to-rust` |
 | Java / Kotlin | UniFFI, Panama FFM + jextract, JNI | `java-kotlin-to-rust` |
 | C#, Ruby, PHP, Elixir, Swift, Dart, Lua, R, Fortran, Zig, shell, COBOL… | csbindgen, magnus, ext-php-rs, rustler, UniFFI, flutter_rust_bridge, mlua, extendr, C ABI, process boundary | `other-languages-to-rust` |
+
+## When not to use this
+
+- **You want a translator.** Nothing here translates code. For C, [c2rust](https://github.com/immunant/c2rust)
+  writes a mechanical first draft; the `c-to-rust` and `idiomatic-rust-cleanup` skills take it from there.
+- **You need proof for every input.** `cargo riir diff` compares exit codes, stdout and (if asked)
+  stderr on the inputs it runs: the corpus, the contract's cases and the generated ones. That is
+  evidence, not a proof. Formal equivalence and replaying production traffic are out of scope.
+- **What matters isn't in the output.** Files written, HTTP calls, database writes and GUIs are not
+  compared. Make the side effect show up in the output (dump the file, log the request) or test it
+  another way.
+- **It's slow because of the algorithm or the I/O.** Profile first. A Rust port of a quadratic loop
+  is a fast quadratic loop, and a service waiting on its database waits just as long in Rust.
+- **Nobody will maintain the Rust.** A port nobody on the team can change is a liability. The
+  `should-i-rewrite-it-in-rust` skill asks about people before it asks about code.
+- **You want the score to decide for you.** The crab score is a heuristic over languages, tests,
+  size, dependencies and the import graph. It starts the conversation; it doesn't read your code.
 
 ## FAQ
 

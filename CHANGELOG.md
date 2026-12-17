@@ -31,6 +31,9 @@
   `SHA256SUMS`, and `publish-npm.yml` publishes them after each release (once `NPM_PUBLISH` is
   set), then `server.json` to the MCP Registry as `io.github.luckberonne/riir`. CI installs the
   packages on Linux x64/arm64, macOS and Windows.
+- README and site: what the kit is for (deciding whether and how to migrate) and a "When not to use
+  this" section: no translator, evidence rather than proof, side effects outside the output,
+  algorithmic or I/O slowness, nobody to maintain the Rust, and a score that doesn't decide for you.
 - `cargo binstall cargo-riir` downloads the release archive instead of compiling.
 - A test plants a port that only replays the corpus outputs: it passes the corpus and must fail
   under `--fuzz`. CI also runs the `wordfreq` example with 200 generated inputs.
