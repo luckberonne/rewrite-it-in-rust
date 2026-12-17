@@ -628,6 +628,12 @@ note = ""
 
 [[entry]]
 from = "npm"
+names = ["left-pad", "pad-left", "pad-start", "is-odd", "is-even", "is-number", "isarray", "repeat-string", "object-assign", "array-flatten", "array-uniq", "string.prototype.trim", "is-positive-integer", "is-plain-object"]
+crates = ["std"]
+note = "no crate needed: the standard library or the type system already does this"
+
+[[entry]]
+from = "npm"
 names = ["lodash", "underscore", "ramda", "lodash-es"]
 crates = ["itertools", "std::iter"]
 note = "most helpers are iterator adapters already"

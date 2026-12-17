@@ -3,7 +3,7 @@ name: rust-crate-equivalents
 description: Find the Rust crate that replaces a library from another ecosystem when porting - pip/PyPI, npm, Go modules, Maven/Gradle, NuGet, RubyGems, Composer, C/C++ libraries and common concepts (HTTP server, ORM, CLI parsing, logging, JSON, regex, dates, async, testing). Includes a curated table covering 1,200+ library names and how to evaluate crates that are not in it. Use when a migration plan lists dependencies, when asked "what is the Rust equivalent of X", or when choosing crates for a port.
 license: MIT
 metadata:
-  version: "0.2.5"
+  version: "0.3.0"
   repository: "https://github.com/luckberonne/rewrite-it-in-rust"
 ---
 

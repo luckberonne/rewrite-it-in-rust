@@ -8,11 +8,13 @@
 //! - [`plan`] — render a leaf-first migration plan in Markdown
 //! - [`cratemap`] — "what's the Rust equivalent of X?"
 //! - [`diff`] — differential (old vs new) parity testing
+//! - [`card`] — shareable SVG card and badge
 //! - [`audit`] — spot `unsafe`, `unwrap` and transliterated-C smells in a Rust port
 
 #![forbid(unsafe_code)]
 
 pub mod audit;
+pub mod card;
 pub mod cli;
 pub mod cratemap;
 pub mod deps;

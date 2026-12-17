@@ -85,6 +85,16 @@ $ cargo riir audit --fail-under 75    # "螃蟹纯度"评分
 42 个输入上全部一致；草率的版本假设输入只有 ASCII，用英文手动测试时一切正常，遇到第一个带重音的
 单词就错了：`cargo riir diff` 报告 33 处差异，并提示 *"Blazingly fast and blazingly wrong"*。
 
+## 分享你的结论
+
+```console
+$ cargo riir scan ./jq --card crab.svg --badge crab-badge.svg
+```
+
+<p align="center"><img src="assets/card-example.svg" alt="jq 的评分卡：84/100，blazingly justified" width="600"></p>
+
+两张图片都在本地生成，不依赖任何图片服务。`audit` 也支持这两个参数。
+
 ## ⚖️ RIIR 法庭
 
 从 2016 年起，[ansuz/RIIR](https://github.com/ansuz/RIIR) 一直在收集"RIIR 运动受害者"的举报：

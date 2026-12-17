@@ -19,6 +19,17 @@ pub struct DiffOptions {
     pub compare_stderr: bool,
     pub ignore_trailing_whitespace: bool,
     pub timeout: Duration,
+    /// Times each side runs on each input when measuring speed. Outputs come from the first.
+    pub runs: usize,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Speed {
+    Faster,
+    Slower,
+    /// The difference is no bigger than the noise, or there was only one run.
+    Inconclusive,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -48,6 +59,8 @@ pub struct DiffReport {
     pub new_total_ms: f64,
     /// old / new wall time. > 1 means the new program is faster.
     pub speedup: Option<f64>,
+    pub speed: Option<Speed>,
+    pub runs: usize,
     pub cases: Vec<CaseResult>,
 }
 
@@ -346,6 +359,36 @@ fn first_diff(stream: &str, old: &[Vec<u8>], new: &[Vec<u8>]) -> Option<FirstDif
     })
 }
 
+fn median(mut v: Vec<Duration>) -> Duration {
+    v.sort_unstable();
+    let mid = v.len() / 2;
+    match v.len() % 2 {
+        0 if mid > 0 => (v[mid - 1] + v[mid]) / 2,
+        _ => v.get(mid).copied().unwrap_or_default(),
+    }
+}
+
+/// A claim needs every round to agree by more than this, and at least a millisecond per input.
+const NOISE_RATIO: f64 = 1.1;
+const NOISE_PER_CASE: Duration = Duration::from_millis(1);
+
+/// `rounds` holds the total (old, new) time of each repetition over all inputs.
+fn judge(rounds: &[(Duration, Duration)], inputs: usize) -> Speed {
+    let enough = NOISE_PER_CASE * inputs as u32;
+    let beats = |fast: Duration, slow: Duration| {
+        slow.as_secs_f64() > fast.as_secs_f64() * NOISE_RATIO && slow - fast > enough
+    };
+    if rounds.len() < 2 {
+        Speed::Inconclusive
+    } else if rounds.iter().all(|&(old, new)| beats(new, old)) {
+        Speed::Faster
+    } else if rounds.iter().all(|&(old, new)| beats(old, new)) {
+        Speed::Slower
+    } else {
+        Speed::Inconclusive
+    }
+}
+
 pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
     if quoted_placeholder(&opts.old) || quoted_placeholder(&opts.new) {
         bail!("don't put quotes around {{}}: the input path is already passed safely quoted");
@@ -353,12 +396,48 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
     let inputs = collect_inputs(&opts.inputs)?;
     let mut cases = Vec::with_capacity(inputs.len());
     let (mut old_total, mut new_total) = (Duration::ZERO, Duration::ZERO);
+    let runs = opts.runs.max(1);
+    let mut rounds = vec![(Duration::ZERO, Duration::ZERO); runs];
+    let mut timed = 0;
 
-    for input in &inputs {
-        let old = run_one(&opts.old, input, opts.timeout);
-        let new = run_one(&opts.new, input, opts.timeout);
-        old_total += old.elapsed;
-        new_total += new.elapsed;
+    for (index, input) in inputs.iter().enumerate() {
+        // Whoever goes second finds warmer caches, so take turns.
+        let pair = |new_first: bool| {
+            if new_first {
+                let new = run_one(&opts.new, input, opts.timeout);
+                (run_one(&opts.old, input, opts.timeout), new)
+            } else {
+                let old = run_one(&opts.old, input, opts.timeout);
+                (old, run_one(&opts.new, input, opts.timeout))
+            }
+        };
+        let (old, new) = pair(index % 2 == 1);
+        // Time only inputs where both programs ran to completion.
+        let complete = [("old", &old), ("new", &new)]
+            .iter()
+            .all(|(who, r)| broken(who, r, opts.timeout).is_none() && r.signal.is_none());
+        let mut times = vec![(old.elapsed, new.elapsed)];
+        if complete {
+            for round in 1..runs {
+                let (o, n) = pair((index + round) % 2 == 1);
+                if o.timed_out || n.timed_out {
+                    break;
+                }
+                times.push((o.elapsed, n.elapsed));
+            }
+        }
+        let old_time = median(times.iter().map(|t| t.0).collect());
+        let new_time = median(times.iter().map(|t| t.1).collect());
+        if complete {
+            timed += 1;
+            old_total += old_time;
+            new_total += new_time;
+            rounds.truncate(times.len());
+            for (total, t) in rounds.iter_mut().zip(&times) {
+                total.0 += t.0;
+                total.1 += t.1;
+            }
+        }
 
         let mut problems = Vec::new();
         let mut diff = None;
@@ -405,8 +484,8 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
             ok: problems.is_empty(),
             problems,
             first_diff: diff,
-            old_ms: old.elapsed.as_secs_f64() * 1000.0,
-            new_ms: new.elapsed.as_secs_f64() * 1000.0,
+            old_ms: old_time.as_secs_f64() * 1000.0,
+            new_ms: new_time.as_secs_f64() * 1000.0,
         });
     }
 
@@ -420,6 +499,8 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
         new_total_ms: new_ms,
         // Speed means nothing if not a single output matches.
         speedup: (matched > 0 && new_ms > 0.0).then(|| old_total.as_secs_f64() * 1000.0 / new_ms),
+        speed: (matched > 0 && new_ms > 0.0).then(|| judge(&rounds, timed)),
+        runs: rounds.len(),
         cases,
     })
 }
@@ -461,6 +542,7 @@ mod tests {
             compare_stderr: true,
             ignore_trailing_whitespace: false,
             timeout: Duration::from_secs(10),
+            runs: 1,
         };
         let r = run(&opts).unwrap();
         std::fs::remove_dir_all(&dir).ok();
@@ -483,6 +565,7 @@ mod tests {
             compare_stderr: false,
             ignore_trailing_whitespace: false,
             timeout: Duration::from_secs(secs),
+            runs: 3,
         });
         std::fs::remove_dir_all(&dir).ok();
         report
@@ -523,5 +606,26 @@ mod tests {
         let r = one_case("hang", "a.txt", "sleep 20 & echo hi", "sleep 20; true", 1).unwrap();
         assert_eq!(r.matched, 0);
         assert!(start.elapsed() < Duration::from_secs(10));
+    }
+
+    #[test]
+    fn claims_speed_only_beyond_the_noise() {
+        let ms = Duration::from_millis;
+        assert_eq!(judge(&[(ms(100), ms(20)); 3], 2), Speed::Faster);
+        assert_eq!(judge(&[(ms(20), ms(100)); 3], 2), Speed::Slower);
+        // One run proves nothing, rounds that disagree neither, nor do microseconds.
+        assert_eq!(judge(&[(ms(100), ms(20))], 2), Speed::Inconclusive);
+        let mixed = [(ms(100), ms(20)), (ms(90), ms(100))];
+        assert_eq!(judge(&mixed, 2), Speed::Inconclusive);
+        assert_eq!(judge(&[(ms(3), ms(2)); 3], 10), Speed::Inconclusive);
+        assert_eq!(median(vec![ms(9), ms(1), ms(2)]), ms(2));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn identical_programs_are_never_faster() {
+        let r = one_case("same", "a.txt", "cat", "cat", 10).unwrap();
+        assert_eq!(r.runs, 3);
+        assert_eq!(r.speed, Some(Speed::Inconclusive));
     }
 }

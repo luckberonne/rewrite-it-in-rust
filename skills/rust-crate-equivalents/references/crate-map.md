@@ -117,6 +117,7 @@ Contents: [Python (PyPI)](#python-pypi) · [JavaScript / TypeScript (npm)](#java
 |---|---|---|
 | express, koa, fastify, hapi, @hapi/hapi, @nestjs/core, restify, hono, polka | `axum`, `actix-web` |  |
 | axios, node-fetch, got, superagent, undici, ky, request | `reqwest`, `ureq` |  |
+| left-pad, pad-left, pad-start, is-odd, is-even, is-number, isarray, repeat-string, object-assign, array-flatten, array-uniq, string.prototype.trim, is-positive-integer, is-plain-object | `std` | no crate needed: the standard library or the type system already does this |
 | lodash, underscore, ramda, lodash-es | `itertools`, `std::iter` | most helpers are iterator adapters already |
 | moment, dayjs, date-fns, luxon, moment-timezone | `jiff`, `chrono`, `time` |  |
 | zod, yup, joi, class-validator, io-ts, valibot, superstruct | `serde`, `validator`, `garde` | parse, don't validate: types + #[derive(Deserialize)] |

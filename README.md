@@ -149,7 +149,8 @@ $ cargo riir diff --old 'python3 legacy/wordfreq.py {}' --new './target/release/
 
   ✓ 42 match   ✗ 0 differ
 
-  ⏱  old 0.83s · new 0.15s → 🚀 5.7x faster
+  ⏱  old 0.67s · new 0.12s → 🚀 5.5x faster
+  (median of 3 run(s), wall time incl. process start-up; use hyperfine/criterion for real benchmarks)
 
   Parity holds on every input. Ship the PR, keep the corpus. 🦀
 ```
@@ -165,7 +166,8 @@ $ cargo riir diff --old 'python3 legacy/wordfreq.py {}' --new './target/release/
        old:     143 corazón
        new:     529 n
   …
-  ⏱  old 0.66s · new 0.11s → 🚀 5.8x faster
+  ⏱  old 0.67s · new 0.10s → 🚀 6.5x faster
+  (median of 3 run(s), wall time incl. process start-up; use hyperfine/criterion for real benchmarks)
 
   Blazingly fast and blazingly wrong. Fix the diffs before you post the benchmark.
 ```
@@ -179,7 +181,17 @@ Finally, grade the result:
 $ cargo riir audit --fail-under 75      # crab purity score, unsafe/unwrap/clone hotspots; exit 1 below 75
 ```
 
-From `🦀 CERTIFIED CRAB` to `☢️ C WITH EXTRA STEPS`. Yes, we ran it on ourselves: 93/100, zero `unsafe`.
+From `🦀 CERTIFIED CRAB` to `☢️ C WITH EXTRA STEPS`. Yes, we ran it on ourselves: 94/100, zero `unsafe`.
+
+## Share your verdict
+
+```console
+$ cargo riir scan ./jq --card crab.svg --badge crab-badge.svg
+```
+
+<p align="center"><img src="assets/card-example.svg" alt="Crab score card for jq: 84 out of 100, blazingly justified" width="600"></p>
+
+Both images are drawn on your machine (no image service). `audit` takes the same two flags.
 
 ## ⚖️ The RIIR Tribunal
 

@@ -115,6 +115,16 @@ primera palabra con tilde:
 
 Para eso existe este repo.
 
+## Compartí tu veredicto
+
+```console
+$ cargo riir scan ./jq --card crab.svg --badge crab-badge.svg
+```
+
+<p align="center"><img src="assets/card-example.svg" alt="Tarjeta de jq: 84 de 100, blazingly justified" width="600"></p>
+
+Las dos imágenes se generan en tu máquina, sin servicios externos. `audit` acepta las mismas opciones.
+
 ## ⚖️ El tribunal del RIIR
 
 Desde 2016, [ansuz/RIIR](https://github.com/ansuz/RIIR) junta denuncias de víctimas de la "agenda

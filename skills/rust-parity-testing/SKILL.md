@@ -3,7 +3,7 @@ name: rust-parity-testing
 description: Prove that a Rust port behaves exactly like the program it replaces - characterization and golden tests, differential testing (cargo riir diff for CLIs, proptest/hypothesis/fast-check for libraries), differential fuzzing with cargo-fuzz, snapshot tests with insta, shadow traffic, float tolerances, normalising non-determinism, and performance parity with hyperfine/criterion. Use whenever porting code to Rust, reviewing a port, or when someone claims a port "works" without evidence.
 license: MIT
 metadata:
-  version: "0.2.5"
+  version: "0.3.0"
   repository: "https://github.com/luckberonne/rewrite-it-in-rust"
 ---
 
@@ -43,7 +43,8 @@ cargo riir diff \
 ```
 
 It compares exit codes, stdout (and stderr with `--compare-stderr`), shows the first differing
-line per input, reports old vs new wall time, and exits 1 on any mismatch, so it can gate CI.
+line per input, reports old vs new wall time (median of `--runs`, "inconclusive" when within the
+noise; use `--runs 1` if the commands have side effects), and exits 1 on any mismatch, so it can gate CI.
 Without the CLI, a shell loop over inputs can approximate it, but it must compare exit codes (and
 stderr) as well as stdout.
 

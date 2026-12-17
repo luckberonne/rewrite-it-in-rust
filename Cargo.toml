@@ -1,6 +1,6 @@
 [package]
 name = "cargo-riir"
-version = "0.2.5"
+version = "0.3.0"
 edition = "2024"
 rust-version = "1.88"
 description = "Have you considered rewriting it in Rust? Scan any codebase, get a leaf-first migration plan, Rust crate equivalents, parity diffs and an unsafe audit."
@@ -9,7 +9,7 @@ repository = "https://github.com/luckberonne/rewrite-it-in-rust"
 readme = "README.md"
 keywords = ["rewrite-it-in-rust", "migration", "ffi", "c2rust", "porting"]
 categories = ["command-line-utilities", "development-tools", "development-tools::cargo-plugins"]
-include = ["src/**/*", "data/**/*", "Cargo.toml", "Cargo.lock", "README.md", "LICENSE"]
+include = ["src/**/*", "data/**/*", "assets/icon.svg", "Cargo.toml", "Cargo.lock", "README.md", "LICENSE"]
 autoexamples = false
 
 [[bin]]

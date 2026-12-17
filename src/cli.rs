@@ -1,15 +1,16 @@
 //! Command-line interface for `cargo riir`.
 
 use crate::audit::{self, AuditReport};
+use crate::card::{self, Card};
 use crate::cratemap::{self, ECOSYSTEMS};
-use crate::diff::{self, DiffOptions, DiffReport};
+use crate::diff::{self, DiffOptions, DiffReport, Speed};
 use crate::plan::{self, PlanOptions};
 use crate::scan::{self, ScanOptions, ScanReport};
 use crate::ui::{self, bold, cyan, dim, green, orange, pct, red, thousands, yellow};
 use crate::verdict::Tier;
-use anyhow::{Result, bail};
+use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand, ValueEnum};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Duration;
 
@@ -43,6 +44,12 @@ pub enum Command {
         /// How many first targets to show.
         #[arg(long, default_value_t = 8)]
         top: usize,
+        /// Write a shareable SVG card of the verdict.
+        #[arg(long, value_name = "FILE.svg")]
+        card: Option<PathBuf>,
+        /// Write a small SVG badge and print the Markdown to embed it.
+        #[arg(long, value_name = "FILE.svg")]
+        badge: Option<PathBuf>,
         /// Also walk vendored/generated dirs (node_modules, vendor, build, dist…).
         #[arg(long)]
         all_dirs: bool,
@@ -93,6 +100,9 @@ pub enum Command {
         /// Per-run timeout in seconds.
         #[arg(long, default_value_t = 10.0)]
         timeout: f64,
+        /// Runs per input to measure speed (outputs come from the first; 1 = no speed claim).
+        #[arg(long, default_value_t = 3)]
+        runs: usize,
         /// How many failing cases to print.
         #[arg(long, default_value_t = 5)]
         show: usize,
@@ -113,6 +123,12 @@ pub enum Command {
         max_unsafe: Option<usize>,
         #[arg(long, default_value_t = 8)]
         top: usize,
+        /// Write a shareable SVG card of the score.
+        #[arg(long, value_name = "FILE.svg")]
+        card: Option<PathBuf>,
+        /// Write a small SVG badge and print the Markdown to embed it.
+        #[arg(long, value_name = "FILE.svg")]
+        badge: Option<PathBuf>,
     },
     /// 🦀
     Ferris,
@@ -160,6 +176,8 @@ pub fn run(cmd: Command) -> Result<ExitCode> {
             json,
             top,
             all_dirs,
+            card,
+            badge,
         } => {
             let report = scan::scan(&path, &ScanOptions { all_dirs })?;
             if json {
@@ -167,6 +185,29 @@ pub fn run(cmd: Command) -> Result<ExitCode> {
             } else {
                 print_scan(&report, top);
             }
+            let v = &report.verdict;
+            let lines = format!("{} lines of code", thousands(report.total_code));
+            let facts = std::iter::once(lines)
+                .chain(v.pros.iter().chain(&v.cons).map(|reason| {
+                    // The headline of each reason; the advice after it does not fit.
+                    reason
+                        .split([':', '.'])
+                        .next()
+                        .unwrap_or(reason)
+                        .to_string()
+                }))
+                .collect();
+            share(
+                card.as_deref(),
+                badge.as_deref(),
+                &Card {
+                    project: &report.project,
+                    label: "Crab score",
+                    score: v.score,
+                    title: &v.title,
+                    facts,
+                },
+            )?;
             Ok(ExitCode::SUCCESS)
         }
         Command::Plan {
@@ -204,6 +245,7 @@ pub fn run(cmd: Command) -> Result<ExitCode> {
             compare_stderr,
             ignore_trailing_whitespace,
             timeout,
+            runs,
             show,
             json,
         } => {
@@ -220,6 +262,7 @@ pub fn run(cmd: Command) -> Result<ExitCode> {
                 compare_stderr,
                 ignore_trailing_whitespace,
                 timeout,
+                runs,
             })?;
             if json {
                 println!("{}", serde_json::to_string_pretty(&report)?);
@@ -238,6 +281,8 @@ pub fn run(cmd: Command) -> Result<ExitCode> {
             fail_under,
             max_unsafe,
             top,
+            card,
+            badge,
         } => {
             let report = audit::audit(&path)?;
             if json {
@@ -245,6 +290,25 @@ pub fn run(cmd: Command) -> Result<ExitCode> {
             } else {
                 print_audit(&report, top);
             }
+            let name = std::fs::canonicalize(&path)
+                .ok()
+                .and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()))
+                .unwrap_or_else(|| "project".to_string());
+            share(
+                card.as_deref(),
+                badge.as_deref(),
+                &Card {
+                    project: &name,
+                    label: "Crab purity",
+                    score: report.score,
+                    title: &report.grade,
+                    facts: vec![
+                        format!("{} lines of Rust", thousands(report.code_lines)),
+                        format!("{} unsafe outside FFI", report.unsafe_outside_ffi),
+                        format!("{} unwrap/expect", report.counts.unwrap_expect),
+                    ],
+                },
+            )?;
             let mut failed = false;
             if let Some(min) = fail_under
                 && report.score < min
@@ -277,6 +341,28 @@ pub fn run(cmd: Command) -> Result<ExitCode> {
             Ok(ExitCode::SUCCESS)
         }
     }
+}
+
+/// Write the requested images. Messages go to stderr so `--json` stays parseable.
+fn share(card_to: Option<&Path>, badge_to: Option<&Path>, c: &Card) -> Result<()> {
+    let write = |to: &Path, svg: String| {
+        std::fs::write(to, svg).with_context(|| format!("cannot write {}", to.display()))
+    };
+    if let Some(to) = card_to {
+        write(to, card::card(c))?;
+        eprintln!("🦀 Wrote {}", to.display());
+    }
+    if let Some(to) = badge_to {
+        let label = c.label.to_lowercase();
+        write(to, card::badge(&label, c.score, c.title))?;
+        eprintln!(
+            "🦀 Wrote {}. Paste into your README:\n![{label}: {}/100]({})",
+            to.display(),
+            c.score,
+            to.display()
+        );
+    }
+    Ok(())
 }
 
 fn crates_cmd(names: &[String], from: Option<&str>, all: bool, format: Format) -> Result<ExitCode> {
@@ -582,16 +668,18 @@ fn print_diff(r: &DiffReport, show: usize) {
         );
     }
     println!();
-    if let Some(s) = r.speedup {
-        let verdict = if s >= 1.05 {
-            green(&format!("🚀 {s:.1}x faster"))
-        } else if s > 0.95 {
-            yellow("≈ same speed")
-        } else {
-            yellow(&format!(
+    if let (Some(s), Some(speed)) = (r.speedup, r.speed) {
+        let verdict = match speed {
+            Speed::Faster => green(&format!("🚀 {s:.1}x faster")),
+            Speed::Slower => yellow(&format!(
                 "🐢 {:.1}x slower — blazingly not fast yet (release build?)",
                 1.0 / s
-            ))
+            )),
+            Speed::Inconclusive => yellow(if r.runs < 2 {
+                "inconclusive: one run per input is not a measurement (--runs 3)"
+            } else {
+                "inconclusive: the difference is within the noise"
+            }),
         };
         println!(
             "  ⏱  old {:.2}s · new {:.2}s → {verdict}",
@@ -600,7 +688,10 @@ fn print_diff(r: &DiffReport, show: usize) {
         );
         println!(
             "  {}",
-            dim("(wall time incl. process start-up; use hyperfine/criterion for real benchmarks)")
+            dim(&format!(
+                "(median of {} run(s), wall time incl. process start-up; use hyperfine/criterion for real benchmarks)",
+                r.runs
+            ))
         );
     }
     if r.total < 30 {
@@ -618,7 +709,7 @@ real-world samples, and generated inputs (proptest, cargo fuzz).",
             "  {}",
             green("Parity holds on every input. Ship the PR, keep the corpus. 🦀")
         );
-    } else if r.speedup.is_some_and(|s| s >= 1.05) {
+    } else if r.speed == Some(Speed::Faster) {
         println!(
             "  {}",
             red("Blazingly fast and blazingly wrong. Fix the diffs before you post the benchmark.")

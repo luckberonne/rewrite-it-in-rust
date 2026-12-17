@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.0 — 2026-12-16
+
+- `diff`: speed is measured over several runs (`--runs`, default 3; median, alternating order) and
+  only claimed beyond the noise; otherwise it says "inconclusive". `--runs 1` runs each side once and
+  claims nothing.
+- `scan` and `audit`: `--card FILE.svg` and `--badge FILE.svg` draw a shareable card or badge locally.
+- `crates`: npm micro-libraries (`left-pad`, `is-odd`…) answer "std: no crate needed".
+
 ## 0.2.5 — 2026-12-16
 
 - `scan`: Perl `t/*.t` tests are counted.
