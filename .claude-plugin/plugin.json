@@ -1,6 +1,6 @@
 {
   "name": "riir",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Rewrite It In Rust, but responsibly: skills, commands and agents to migrate C, C++, Python, JS/TS, Go, Java/Kotlin and more to Rust incrementally, with go/no-go verdicts, wave plans, crate equivalents, FFI boundaries, parity testing and unsafe audits. 🦀",
   "author": {
     "name": "luckberonne",

@@ -10,7 +10,7 @@
   <img src="https://img.shields.io/badge/unsafe-prohibido-success" alt="unsafe prohibido">
 </p>
 
-<p align="center"><a href="README.md">English</a> · <b>Español</b></p>
+<p align="center"><a href="README.md">English</a> · <b>Español</b> · <a href="README.zh-CN.md">简体中文</a></p>
 
 > **¿Consideraste reescribirlo en Rust?**
 > — alguien, en cada hilo de comentarios, desde siempre
@@ -30,6 +30,10 @@ poco**, un módulo por vez, con pruebas de que nada se rompió. Trae:
   1.200 librerías a crates de Rust, compara el comportamiento viejo contra el nuevo y califica tu `unsafe`
 
 Es un meme por fuera y un manual de migración por dentro.
+
+<p align="center">
+  <img src="assets/demo.gif" alt="Demo: cargo riir escanea jq, atrapa un port ingenuo rápido pero incorrecto y no encuentra nada que oxidar en ansuz/RIIR" width="100%">
+</p>
 
 ## El meme vs. el método
 
@@ -110,6 +114,32 @@ primera palabra con tilde:
 ```
 
 Para eso existe este repo.
+
+## ⚖️ El tribunal del RIIR
+
+Desde 2016, [ansuz/RIIR](https://github.com/ansuz/RIIR) junta denuncias de víctimas de la "agenda
+RIIR": casi 200 issues titulados *Rewrite X in Rust*, y siguen llegando. Llevamos a los acusados a
+juicio: un clon superficial de cada rama principal, un `cargo riir scan`, sin apelación.
+
+| Acusado | Denuncia | Código | Veredicto |
+|---|---|---|---|
+| GNU coreutils | [#156](https://github.com/ansuz/RIIR/issues/156) | 82k líneas · C 100% | 🦀🦀🦀 BLAZINGLY JUSTIFIED (90) |
+| atop | [#155](https://github.com/ansuz/RIIR/issues/155) | 42k · C 100%, sin tests | 🦀🦀 STRIKE FORCE APPROVED (65) |
+| Git | [#174](https://github.com/ansuz/RIIR/issues/174) | 337k · C 91% | 🦀🦀 STRIKE FORCE APPROVED (62) |
+| CPython | [#178](https://github.com/ansuz/RIIR/issues/178) | 1.2M · C 73%, Python 27% | 🦀🦀 STRIKE FORCE APPROVED (62) |
+| Neovim | [#173](https://github.com/ansuz/RIIR/issues/173) | 368k · C 76%, Lua 23% | 🦀 HOT PATHS ONLY (58) |
+| pytest | [#176](https://github.com/ansuz/RIIR/issues/176) | 32k · Python 100% | 🦀 HOT PATHS ONLY (45) |
+| Homebrew | [#157](https://github.com/ansuz/RIIR/issues/157) | 135k · Ruby 96% | 🦀 HOT PATHS ONLY (40) |
+| Kubernetes | [#168](https://github.com/ansuz/RIIR/issues/168) | 1.46M · Go 98% | 🛑 PLEASE DON'T (yet) (30) |
+| mold | [#192](https://github.com/ansuz/RIIR/issues/192) | 67k · Rust 99% | ✅ ALREADY RUST |
+| pnpm | [#191](https://github.com/ansuz/RIIR/issues/191) | 846k · Rust 99% | ✅ ALREADY RUST |
+| Codex CLI | [#166](https://github.com/ansuz/RIIR/issues/166) | 1.27M · Rust 97% | ✅ ALREADY RUST |
+| librsvg | [#146](https://github.com/ansuz/RIIR/issues/146) | 41k · Rust 91% | ✅ ALREADY RUST |
+| el propio ansuz/RIIR | [#165](https://github.com/ansuz/RIIR/issues/165) | un README y un PNG | 🤷 NOTHING TO OXIDIZE |
+
+Escaneado el 2026-12-16. Los veredictos son una heurística (lenguajes, tests, tamaño, dependencias y
+grafo de imports): sirven para abrir la conversación, no son una sentencia. Para reproducir
+cualquiera: `git clone --depth 1 https://github.com/git/git && cargo riir scan git`.
 
 ## Qué trae
 

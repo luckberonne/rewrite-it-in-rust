@@ -385,15 +385,20 @@ fn print_scan(r: &ScanReport, top: usize) {
     );
     println!();
     if r.files == 0 {
-        println!("  No source files found. {}", r.verdict.summary);
+        println!("  {}", bold(&r.verdict.title));
+        println!(
+            "  {}",
+            dim("No source files here. Even the Strike Force can't rewrite a README and a PNG.")
+        );
         return;
     }
+    // Pad first, then colour: ANSI escapes would otherwise count towards the width.
     println!(
-        "  {:<14} {:>7} {:>10} {:>10}",
-        bold("Language"),
-        bold("Files"),
-        bold("Code"),
-        bold("Tests")
+        "  {}",
+        bold(&format!(
+            "{:<14} {:>7} {:>10} {:>10}",
+            "Language", "Files", "Code", "Tests"
+        ))
     );
     for l in r.languages.iter().take(8) {
         println!(

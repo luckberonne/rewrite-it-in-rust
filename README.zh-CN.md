@@ -1,0 +1,146 @@
+<p align="center">
+  <img src="assets/banner.svg" alt="Have you considered REWRITE IT IN RUST？把任何代码库迁移到 Rust 的技能、插件与命令行工具" width="100%">
+</p>
+
+<p align="center">
+  <a href="https://github.com/luckberonne/rewrite-it-in-rust/actions/workflows/ci.yml"><img src="https://github.com/luckberonne/rewrite-it-in-rust/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT"></a>
+  <img src="https://img.shields.io/badge/Claude_Code-plugin-f74c00" alt="Claude Code 插件">
+  <img src="https://img.shields.io/badge/Agent_Skills-13-f74c00" alt="13 个 Agent Skills">
+  <img src="https://img.shields.io/badge/unsafe-forbidden-success" alt="禁止 unsafe">
+</p>
+
+<p align="center"><a href="README.md">English</a> · <a href="README.es.md">Español</a> · <b>简体中文</b></p>
+
+> **你考虑过用 Rust 重写吗？**
+> —— 每个技术评论区里总有人这么问
+
+现在你的编程 Agent 也会这么问了，不过**这一次它带着迁移计划、等价性测试和退出策略**。
+
+**rewrite-it-in-rust** 是一套把*任何*代码库迁移到 Rust 的工具包：C、C++、Python、
+JavaScript/TypeScript、Go、Java/Kotlin、C#、Ruby、PHP、Elixir、Shell 脚本，甚至 COBOL。
+核心原则是**渐进式迁移**：一次一个模块，每一步都有证据证明行为没有改变。它包括：
+
+- 🧠 **13 个 Agent Skills**（支持 Claude Code、Codex、Cursor、Gemini CLI、Copilot、OpenCode、Windsurf，
+  以及任何能读取 `SKILL.md` 的 Agent）
+- 🔌 **Claude Code 插件**：斜杠命令（`/riir:scan`、`/riir:plan`、`/riir:port` 等）和三个子 Agent
+  （移植者、等价性检查员、unsafe 审计员）
+- 🦀 **`cargo riir`** 命令行工具：扫描代码库、规划迁移波次、为 1,200 多个库找到对应的 Rust crate、
+  对比新旧程序的输出、给你的 `unsafe` 打分
+
+外表是梗，内核是一本迁移手册。
+
+<p align="center">
+  <img src="assets/demo.gif" alt="演示：cargo riir 扫描 jq，抓住一个又快又错的 Rust 移植版本，并发现 ansuz/RIIR 里没有可以重写的代码" width="100%">
+</p>
+
+## 梗 vs. 方法
+
+| 梗 | 这个仓库实际做的事 |
+|---|---|
+| "用 Rust 重写吧" 🦀 | 只重写*值得重写的部分*，从叶子模块开始，保持原有接口不变 |
+| "这个周末全部重写" | 分波次迁移，每一波都能上线、都能回滚 |
+| "Blazingly fast 🚀" | `cargo riir diff` 在相同输入上运行新旧程序：先保证输出一致，再谈速度 |
+| "无畏并发" | *有畏*的等价性测试：黄金文件、属性测试、差分模糊测试 |
+| "默认内存安全" | `cargo riir audit` 统计你偷偷加进去的 `unsafe` |
+| "Rust 永远是答案" | `/riir:should-i` 在该说"不"的时候会说**不** |
+
+## 安装
+
+**Claude Code（插件：技能 + 命令 + Agent）**
+
+```text
+/plugin marketplace add luckberonne/rewrite-it-in-rust
+/plugin install riir@riir
+```
+
+**任意 Agent（[skills.sh](https://skills.sh)）**
+
+```bash
+npx skills add luckberonne/rewrite-it-in-rust
+```
+
+**命令行工具**（可选，技能没有它也能用）
+
+```bash
+cargo install --locked --git https://github.com/luckberonne/rewrite-it-in-rust
+```
+
+也可以从 [Releases](https://github.com/luckberonne/rewrite-it-in-rust/releases/latest) 下载 Linux、macOS、Windows 的预编译版本。
+
+## 60 秒上手
+
+```console
+$ cargo riir scan ./my-project        # 语言、依赖、结论、优先迁移的模块
+$ cargo riir plan -o RIIR_PLAN.md     # 迁移波次、边界、crate 对照表、检查清单
+$ cargo riir crates requests express github.com/spf13/cobra libcurl
+$ cargo riir diff --old 'python3 old.py {}' --new './target/release/new {}' --inputs tests/parity/
+$ cargo riir audit --fail-under 75    # "螃蟹纯度"评分
+```
+
+结论从 `🦀🦀🦀 BLAZINGLY JUSTIFIED` 到 `🛑 PLEASE DON'T (yet)`。一个测试充分、结构清晰的 Go 服务，
+**不会**因为"不是 Rust"就拿到绿灯。
+
+[`examples/wordfreq`](examples/wordfreq) 里有一个 Python 脚本和两个 Rust 移植版本。正确的版本在
+42 个输入上全部一致；草率的版本假设输入只有 ASCII，用英文手动测试时一切正常，遇到第一个带重音的
+单词就错了：`cargo riir diff` 报告 33 处差异，并提示 *"Blazingly fast and blazingly wrong"*。
+
+## ⚖️ RIIR 法庭
+
+从 2016 年起，[ansuz/RIIR](https://github.com/ansuz/RIIR) 一直在收集"RIIR 运动受害者"的举报：
+将近 200 个标题为 *Rewrite X in Rust* 的 issue，而且还在增加。我们把被告们带上了法庭：浅克隆默认分支，
+运行一次 `cargo riir scan`，不得上诉。
+
+| 被告 | 举报 | 代码 | 判决 |
+|---|---|---|---|
+| GNU coreutils | [#156](https://github.com/ansuz/RIIR/issues/156) | 8.2 万行 · C 100% | 🦀🦀🦀 BLAZINGLY JUSTIFIED (90) |
+| atop | [#155](https://github.com/ansuz/RIIR/issues/155) | 4.2 万行 · C 100%，没有测试 | 🦀🦀 STRIKE FORCE APPROVED (65) |
+| Git | [#174](https://github.com/ansuz/RIIR/issues/174) | 33.7 万行 · C 91% | 🦀🦀 STRIKE FORCE APPROVED (62) |
+| CPython | [#178](https://github.com/ansuz/RIIR/issues/178) | 120 万行 · C 73%，Python 27% | 🦀🦀 STRIKE FORCE APPROVED (62) |
+| Neovim | [#173](https://github.com/ansuz/RIIR/issues/173) | 36.8 万行 · C 76%，Lua 23% | 🦀 HOT PATHS ONLY (58) |
+| pytest | [#176](https://github.com/ansuz/RIIR/issues/176) | 3.2 万行 · Python 100% | 🦀 HOT PATHS ONLY (45) |
+| Homebrew | [#157](https://github.com/ansuz/RIIR/issues/157) | 13.5 万行 · Ruby 96% | 🦀 HOT PATHS ONLY (40) |
+| Kubernetes | [#168](https://github.com/ansuz/RIIR/issues/168) | 146 万行 · Go 98% | 🛑 PLEASE DON'T (yet) (30) |
+| mold | [#192](https://github.com/ansuz/RIIR/issues/192) | Rust 99% | ✅ ALREADY RUST |
+| pnpm | [#191](https://github.com/ansuz/RIIR/issues/191) | Rust 99% | ✅ ALREADY RUST |
+| Codex CLI | [#166](https://github.com/ansuz/RIIR/issues/166) | Rust 97% | ✅ ALREADY RUST |
+| librsvg | [#146](https://github.com/ansuz/RIIR/issues/146) | Rust 91% | ✅ ALREADY RUST |
+| ansuz/RIIR 本身 | [#165](https://github.com/ansuz/RIIR/issues/165) | 一个 README 和一张 PNG | 🤷 NOTHING TO OXIDIZE |
+
+扫描日期：2026-12-16。判决基于语言、测试、规模、依赖和导入关系的启发式规则，只是讨论的起点，
+不是最终裁决。
+
+## 包含什么
+
+技能：`rewrite-it-in-rust`（总调度）、`should-i-rewrite-it-in-rust`、`rust-ffi-boundary`、
+`rust-parity-testing`、`idiomatic-rust-cleanup`、`rust-crate-equivalents`、`c-to-rust`、`cpp-to-rust`、
+`python-to-rust`、`js-ts-to-rust`、`go-to-rust`、`java-kotlin-to-rust`、`other-languages-to-rust`。
+详细说明见[英文 README](README.md#whats-inside)。
+
+命令：`/riir:scan`、`/riir:plan`、`/riir:port`、`/riir:verify`、`/riir:audit`、`/riir:crates`、
+`/riir:should-i`、`/riir:convince-my-boss`，以及 `/riir:evangelize`（"Rust 布道突击队"先入戏点评你的
+仓库……然后告诉你真话）。
+
+## 规则
+
+1. **绝不一次性重写。** 每个部分被验证之前，旧系统一直运行。
+2. **从叶子模块开始。** 先移植没有其他模块依赖的部分，每一步都小而可回滚。
+3. **先保证行为一致，再追求地道写法。** 连 bug 一起移植（用 `// PARITY:` 标注），之后单独修复。
+4. **用证据说话。** 每个 PR 都附带等价性测试数据。"能编译"不等于测试通过。
+5. **边界要窄。** 每块内存只有一个所有者，panic 不跨越 FFI，头文件自动生成。
+6. **知道何时停下。** "只重写热点路径"和"不要重写"都是合理的结论。
+
+## 常见问题
+
+**这是个玩笑吗？** README 是。技能不是：它们基于公开的迁移经验，并且会告诉你什么时候*不该*迁移。
+
+**它会自动重写我的整个项目吗？** 不会，你也不应该想要那样。
+
+**`cargo riir` 会上传我的代码吗？** 不会。没有网络访问，没有遥测。
+
+**和 Rust 项目或 Rust 基金会有关系吗？** 没有。这是一个独立的社区项目。"Rust" 是 Rust 基金会的商标。
+螃蟹是我们自己画的。
+
+## 许可证
+
+[MIT](LICENSE)

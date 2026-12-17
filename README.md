@@ -12,7 +12,7 @@
   <a href="https://github.com/luckberonne/rewrite-it-in-rust/stargazers"><img src="https://img.shields.io/github/stars/luckberonne/rewrite-it-in-rust?style=social" alt="GitHub stars"></a>
 </p>
 
-<p align="center"><b>English</b> · <a href="README.es.md">Español</a></p>
+<p align="center"><b>English</b> · <a href="README.es.md">Español</a> · <a href="README.zh-CN.md">简体中文</a></p>
 
 > **Have you considered rewriting it in Rust?**
 > — someone in every comment section, ever
@@ -32,6 +32,10 @@ one module at a time, with proof that nothing broke. It ships as:
   to Rust crates, diffs old vs new behaviour and grades your `unsafe`
 
 It's a meme on the outside and a migration playbook on the inside.
+
+<p align="center">
+  <img src="assets/demo.gif" alt="Demo: cargo riir scans jq (BLAZINGLY JUSTIFIED), catches a naive Rust port that is fast but wrong, and finds nothing to oxidize in ansuz/RIIR" width="100%">
+</p>
 
 ## The meme vs. the method
 
@@ -176,6 +180,45 @@ $ cargo riir audit --fail-under 75      # crab purity score, unsafe/unwrap/clone
 ```
 
 From `🦀 CERTIFIED CRAB` to `☢️ C WITH EXTRA STEPS`. Yes, we ran it on ourselves: 94/100, zero `unsafe`.
+
+## ⚖️ The RIIR Tribunal
+
+Since 2016, [ansuz/RIIR](https://github.com/ansuz/RIIR) has collected reports from victims of the
+"RIIR agenda": almost 200 issues titled *Rewrite X in Rust*, and they keep coming. We took the
+defendants to court: a shallow clone of each default branch, one `cargo riir scan`, no appeals.
+
+| Defendant | Charges filed | Code | Verdict |
+|---|---|---|---|
+| GNU coreutils | [#156](https://github.com/ansuz/RIIR/issues/156) | 82k lines · C 100% | 🦀🦀🦀 BLAZINGLY JUSTIFIED (90) |
+| atop | [#155](https://github.com/ansuz/RIIR/issues/155) | 42k · C 100%, no test suite found | 🦀🦀 STRIKE FORCE APPROVED (65) |
+| Git | [#174](https://github.com/ansuz/RIIR/issues/174) | 337k · C 91% | 🦀🦀 STRIKE FORCE APPROVED (62) |
+| CPython | [#178](https://github.com/ansuz/RIIR/issues/178) | 1.2M · C 73%, Python 27% | 🦀🦀 STRIKE FORCE APPROVED (62) |
+| Neovim | [#173](https://github.com/ansuz/RIIR/issues/173) | 368k · C 76%, Lua 23% | 🦀 HOT PATHS ONLY (58) |
+| pytest | [#176](https://github.com/ansuz/RIIR/issues/176) | 32k · Python 100% | 🦀 HOT PATHS ONLY (45) |
+| Homebrew | [#157](https://github.com/ansuz/RIIR/issues/157) | 135k · Ruby 96% | 🦀 HOT PATHS ONLY (40) |
+| Kubernetes | [#168](https://github.com/ansuz/RIIR/issues/168) | 1.46M · Go 98% | 🛑 PLEASE DON'T (yet) (30) |
+| mold | [#192](https://github.com/ansuz/RIIR/issues/192) | 67k · Rust 99% | ✅ ALREADY RUST |
+| pnpm | [#191](https://github.com/ansuz/RIIR/issues/191) | 846k · Rust 99% | ✅ ALREADY RUST |
+| Codex CLI | [#166](https://github.com/ansuz/RIIR/issues/166) | 1.27M · Rust 97% | ✅ ALREADY RUST |
+| librsvg | [#146](https://github.com/ansuz/RIIR/issues/146) | 41k · Rust 91% | ✅ ALREADY RUST |
+| ansuz/RIIR itself | [#165](https://github.com/ansuz/RIIR/issues/165) | a README and a PNG | 🤷 NOTHING TO OXIDIZE |
+
+Findings of the court:
+
+- Being written in C is not a crime, but it is a motive. coreutils walks out with the strongest case.
+- Git didn't wait for the verdict: the scan already found Rust in its tree.
+- A 42k-line C program with no test suite should start by writing tests, not Rust.
+- A well-tested Go monolith with 404 declared dependencies is not improved by a rewrite. Case dismissed.
+- Four defendants had already confessed. ansuz/RIIR itself could not be tried: there is nothing to oxidize.
+
+Scanned on 2026-12-16. Verdicts are a heuristic over languages, tests, size, dependencies and the
+import graph: a conversation starter, not legal advice. Reproduce any of them:
+
+```bash
+git clone --depth 1 https://github.com/git/git && cargo riir scan git
+```
+
+Know another defendant? Send a PR with its verdict.
 
 ## What's inside
 

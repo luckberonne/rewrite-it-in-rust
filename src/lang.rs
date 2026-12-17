@@ -353,6 +353,10 @@ pub fn is_test_path(rel: &str) -> bool {
     }) {
         return true;
     }
+    // Git and Perl (CPAN) keep their test suites in a top-level `t/` directory.
+    if segments.first() == Some(&"t") {
+        return true;
+    }
     let stem = file.split('.').next().unwrap_or("");
     // Java/C# convention is case-sensitive: FooTest.java, but not latest.c.
     let original_stem = rel
@@ -396,6 +400,8 @@ mod tests {
         assert!(is_test_path("src/parser.test.ts"));
         assert!(is_test_path("src/main/java/FooTest.java"));
         assert!(is_test_path("lib/__tests__/x.js"));
+        assert!(is_test_path("t/t0001-init.sh"));
+        assert!(!is_test_path("src/t/x.c"));
         assert!(!is_test_path("src/parser.py"));
         assert!(!is_test_path("src/attestation.c"));
         assert!(!is_test_path("src/latest.c"));
