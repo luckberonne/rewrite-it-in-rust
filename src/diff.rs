@@ -1038,6 +1038,136 @@ pub fn markdown(r: &DiffReport, show: usize) -> String {
     md
 }
 
+/// Text safe inside XML: escaped, and without the control characters XML 1.0 forbids.
+fn xml(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        match c {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&apos;"),
+            '\t' | '\n' | '\r' => out.push(c),
+            c if (c as u32) < 0x20 || c == '\u{fffe}' || c == '\u{ffff}' => {
+                let _ = write!(out, "\\u{{{:x}}}", c as u32);
+            }
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+fn junit_case(md: &mut String, class: &str, c: &CaseResult) {
+    let _ = write!(
+        md,
+        "    <testcase classname=\"{}\" name=\"{}\" time=\"{:.3}\"",
+        xml(class),
+        xml(&c.input),
+        c.new_ms / 1000.0
+    );
+    if c.ok {
+        md.push_str("/>\n");
+        return;
+    }
+    md.push_str(">\n");
+    if let Some(reason) = &c.accepted {
+        let _ = writeln!(
+            md,
+            "      <skipped message=\"accepted in riir.toml: {}\"/>",
+            xml(reason)
+        );
+    } else {
+        let mut body = c.problems.join("\n");
+        if let Some(z) = &c.fuzz {
+            let _ = write!(body, "\nfrom {}: {}", z.from, z.mutations.join(", "));
+            if let Some(saved) = &z.saved {
+                let _ = write!(body, "\nsaved in {saved}");
+            }
+        }
+        if let Some(d) = &c.first_diff {
+            let _ = write!(
+                body,
+                "\n{} line {}\nold: {}\nnew: {}",
+                d.stream, d.line, d.old, d.new
+            );
+        }
+        let _ = writeln!(
+            md,
+            "      <failure type=\"parity\" message=\"{}\">{}</failure>",
+            xml(&c.problems.join("; ")),
+            xml(&body)
+        );
+    }
+    md.push_str("    </testcase>\n");
+}
+
+/// A JUnit XML report, for CI systems that show test results (GitHub, GitLab, Jenkins…).
+/// Corpus and contract cases are one suite, generated cases another. Accepted differences are
+/// skipped tests, with their reason; out-of-date accept entries are listed in `system-out`.
+pub fn junit(r: &DiffReport) -> String {
+    let generated = r.fuzz.as_ref().map_or(0, |f| f.generated);
+    let (corpus, fuzzed) = r.cases.split_at(r.cases.len() - generated);
+    let mut suites: Vec<(String, &str, &[CaseResult])> =
+        vec![("parity".to_string(), "riir.parity", corpus)];
+    if let Some(f) = &r.fuzz {
+        suites.push((format!("fuzz (seed {})", f.seed), "riir.fuzz", fuzzed));
+    }
+    let count = |cases: &[CaseResult], pick: fn(&CaseResult) -> bool| {
+        cases.iter().filter(|c| pick(c)).count()
+    };
+    let failed = |c: &CaseResult| !c.ok && c.accepted.is_none();
+    let skipped = |c: &CaseResult| c.accepted.is_some();
+    let seconds = |cases: &[CaseResult]| cases.iter().map(|c| c.new_ms).sum::<f64>() / 1000.0;
+
+    let mut md = String::from("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n");
+    let _ = writeln!(
+        md,
+        "<testsuites name=\"cargo riir diff\" tests=\"{}\" failures=\"{}\" errors=\"0\" skipped=\"{}\" time=\"{:.3}\">",
+        r.cases.len(),
+        count(&r.cases, failed),
+        count(&r.cases, skipped),
+        seconds(&r.cases)
+    );
+    for (name, class, cases) in suites {
+        let _ = writeln!(
+            md,
+            "  <testsuite name=\"{}\" tests=\"{}\" failures=\"{}\" errors=\"0\" skipped=\"{}\" time=\"{:.3}\">",
+            xml(&name),
+            cases.len(),
+            count(cases, failed),
+            count(cases, skipped),
+            seconds(cases)
+        );
+        if class == "riir.parity" {
+            let _ = writeln!(
+                md,
+                "    <properties>\n      <property name=\"old\" value=\"{}\"/>\n      <property name=\"new\" value=\"{}\"/>\n    </properties>",
+                xml(&r.old),
+                xml(&r.new)
+            );
+        }
+        for c in cases {
+            junit_case(&mut md, class, c);
+        }
+        if class == "riir.parity" && !r.stale_accepts.is_empty() {
+            let lines: Vec<String> = r
+                .stale_accepts
+                .iter()
+                .map(|s| format!("out-of-date accept entry {s}"))
+                .collect();
+            let _ = writeln!(
+                md,
+                "    <system-out>{}</system-out>",
+                xml(&lines.join("\n"))
+            );
+        }
+        md.push_str("  </testsuite>\n");
+    }
+    md.push_str("</testsuites>\n");
+    md
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1336,5 +1466,91 @@ mod tests {
         };
         assert!(err(missing).contains("file not found"));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn case(input: &str, ok: bool, accepted: Option<&str>) -> CaseResult {
+        CaseResult {
+            input: input.into(),
+            ok,
+            accepted: accepted.map(Into::into),
+            problems: if ok {
+                vec![]
+            } else {
+                vec!["stdout differs at line 1".into()]
+            },
+            first_diff: (!ok).then(|| FirstDiff {
+                stream: "stdout".into(),
+                line: 1,
+                old: "a<b & \"c\"".into(),
+                new: "nul\u{0}here".into(),
+            }),
+            old_ms: 1.0,
+            new_ms: 2.0,
+            fuzz: None,
+        }
+    }
+
+    #[test]
+    fn junit_counts_escapes_and_splits_fuzz() {
+        let mut fuzzed = case("fuzz:9:0", false, None);
+        fuzzed.fuzz = Some(FuzzCase {
+            from: "corpus/a.txt".into(),
+            mutations: vec!["insert unicode".into()],
+            saved: Some(".riir/findings/fuzz-9-0.txt".into()),
+        });
+        let r = DiffReport {
+            old: "python3 old.py {}".into(),
+            new: "./new {}".into(),
+            total: 4,
+            matched: 1,
+            accepted: 1,
+            failed: 2,
+            stale_accepts: vec!["`gone`: no case has this name".into()],
+            old_total_ms: 0.0,
+            new_total_ms: 0.0,
+            speedup: None,
+            speed: None,
+            runs: 1,
+            cases: vec![
+                case("a.txt", true, None),
+                case("b.txt", false, Some("kept <on purpose>")),
+                case("c.txt", false, None),
+                fuzzed,
+            ],
+            fuzz: Some(FuzzSummary {
+                seed: 9,
+                requested: 1,
+                generated: 1,
+                seeds: 3,
+                matched: 0,
+                failed: 1,
+                findings: Some(FINDINGS.into()),
+            }),
+        };
+        let x = junit(&r);
+        assert!(x.starts_with("<?xml"));
+        assert!(x.contains("<testsuites name=\"cargo riir diff\" tests=\"4\" failures=\"2\" errors=\"0\" skipped=\"1\""), "{x}");
+        assert!(
+            x.contains("<testsuite name=\"parity\" tests=\"3\" failures=\"1\""),
+            "{x}"
+        );
+        assert!(
+            x.contains("<testsuite name=\"fuzz (seed 9)\" tests=\"1\" failures=\"1\""),
+            "{x}"
+        );
+        assert!(
+            x.contains("<skipped message=\"accepted in riir.toml: kept &lt;on purpose&gt;\"/>"),
+            "{x}"
+        );
+        assert!(x.contains("old: a&lt;b &amp; &quot;c&quot;"), "{x}");
+        assert!(x.contains("nul\\u{0}here"), "{x}");
+        assert!(!x.contains('\u{0}'));
+        assert!(x.contains("from corpus/a.txt: insert unicode"), "{x}");
+        assert!(
+            x.contains("<system-out>out-of-date accept entry `gone`"),
+            "{x}"
+        );
+        assert_eq!(x.matches("<testcase ").count(), 4);
+        assert_eq!(x.matches("</testcase>").count(), 3);
     }
 }

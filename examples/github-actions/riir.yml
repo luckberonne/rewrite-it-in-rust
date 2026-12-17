@@ -1,0 +1,63 @@
+# A parity gate for a Rust port. Copy to .github/workflows/riir.yml in your project.
+#
+# It expects a riir.toml at the repository root (see skills/rust-parity-testing), with `old`
+# and `new` commands that work on a fresh runner: install the original's runtime below
+# (setup-python, setup-node, setup-java…) and build the port before the diff.
+#
+# Needs cargo-riir 0.5 or later (`--junit`, `--fuzz`).
+name: riir
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  parity:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      # Prebuilt binary from the GitHub release, checked against its SHA256SUMS.
+      # Pin a release tag (luckberonne/rewrite-it-in-rust@vX.Y.Z) for a reproducible gate.
+      - uses: luckberonne/rewrite-it-in-rust@main
+
+      # - uses: actions/setup-python@v6     # whatever the original needs to run
+      - name: Build the port
+        run: cargo build --release --locked
+
+      - name: Scan
+        run: cargo riir scan --json > riir-scan.json
+
+      # The contract's cases plus 200 inputs mutated from the corpus. A fixed seed keeps the gate
+      # stable; a scheduled job without --seed explores new inputs each run.
+      - name: Parity
+        run: >
+          cargo riir diff --record --fuzz 200 --seed 1 --junit riir-junit.xml --markdown
+          >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Parity over time
+        if: always()
+        run: cargo riir status
+
+      - name: Audit the port
+        if: always()
+        run: cargo riir audit --fail-under 75
+
+      # riir-junit.xml works with any JUnit viewer (GitLab, Jenkins, or a reporter action on GitHub).
+      # .riir/ holds the history and, when a generated input fails, the input itself.
+      - name: Upload the reports
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: riir-report
+          path: |
+            riir-junit.xml
+            riir-scan.json
+            .riir/
+          include-hidden-files: true
+          if-no-files-found: ignore

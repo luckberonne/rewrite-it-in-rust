@@ -140,6 +140,16 @@ CRLF, números límite, líneas mezcladas…): un port que solo memorizó las sa
 corpus y falla acá. Las entradas que fallan quedan en `.riir/findings/` y la semilla impresa las
 reproduce.
 
+En CI, `--junit riir-junit.xml` escribe un reporte que muestra cualquier visor de JUnit, y el action
+instala el binario precompilado (con el checksum verificado).
+[`examples/github-actions/riir.yml`](examples/github-actions/riir.yml) es un workflow listo: scan,
+paridad con entradas generadas, status, audit y los reportes como artefacto.
+
+```yaml
+- uses: luckberonne/rewrite-it-in-rust@main   # deja cargo-riir en el PATH
+- run: cargo riir diff --fuzz 200 --seed 1 --junit riir-junit.xml --markdown >> "$GITHUB_STEP_SUMMARY"
+```
+
 ¿Las pruebas atrapan bugs? [cargo-mutants](https://mutants.rs) siembra errores chicos en el port y
 mira si alguna prueba falla: la de paridad del ejemplo atrapa 9 de 9. Pero ojo: con una sola muestra
 en inglés, el port ingenuo *también* saca 7 de 7 y falla en 35 de 44 casos. Los mutantes cambian el

@@ -1,0 +1,56 @@
+name: "cargo riir"
+description: "Install cargo-riir, the rewrite-it-in-rust CLI: scan, plan, crate map, parity diffs (JUnit, fuzz) and unsafe audits."
+author: "luckberonne"
+branding:
+  icon: "check-circle"
+  color: "orange"
+
+inputs:
+  version:
+    description: "Release tag to install (e.g. v0.5.0), or `latest`."
+    required: false
+    default: "latest"
+
+outputs:
+  version:
+    description: "The installed version, as `cargo riir --version` prints it."
+    value: ${{ steps.install.outputs.version }}
+
+runs:
+  using: "composite"
+  steps:
+    - id: install
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        RIIR_VERSION: ${{ inputs.version }}
+        RIIR_OS: ${{ runner.os }}
+        RIIR_ARCH: ${{ runner.arch }}
+      run: |
+        set -euo pipefail
+        case "$RIIR_OS/$RIIR_ARCH" in
+          Linux/X64)   target=x86_64-unknown-linux-gnu ;;
+          Linux/ARM64) target=aarch64-unknown-linux-gnu ;;
+          macOS/ARM64) target=aarch64-apple-darwin ;;
+          *)
+            echo "::error::No prebuilt cargo-riir for $RIIR_OS/$RIIR_ARCH. Use: cargo install --locked --git https://github.com/luckberonne/rewrite-it-in-rust cargo-riir"
+            exit 1
+            ;;
+        esac
+        dir="$RUNNER_TEMP/cargo-riir"
+        rm -rf "$dir" && mkdir -p "$dir" && cd "$dir"
+        args=(--repo luckberonne/rewrite-it-in-rust --pattern "*-$target.tar.gz" --pattern SHA256SUMS)
+        if [ "$RIIR_VERSION" = "latest" ]; then
+          gh release download "${args[@]}"
+        else
+          gh release download "$RIIR_VERSION" "${args[@]}"
+        fi
+        asset=$(ls ./*-"$target".tar.gz)
+        asset=${asset#./}
+        # Check the archive against the published checksums before running anything from it.
+        grep "  $asset\$" SHA256SUMS > expected
+        if command -v sha256sum > /dev/null; then sha256sum -c expected; else shasum -a 256 -c expected; fi
+        tar xzf "$asset"
+        bin="$dir/${asset%.tar.gz}"
+        echo "$bin" >> "$GITHUB_PATH"
+        echo "version=$("$bin/cargo-riir" --version)" >> "$GITHUB_OUTPUT"

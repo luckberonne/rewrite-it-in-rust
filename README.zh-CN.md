@@ -104,6 +104,15 @@ $ cargo riir audit --fail-under 75    # "螃蟹纯度"评分
 边界数字、打乱的行……）：只记住了语料输出的移植能通过语料，却会在这里失败。失败的输入保存在
 `.riir/findings/`，打印出的种子可以重现它们。
 
+在 CI 中，`--junit riir-junit.xml` 会生成任何 JUnit 查看器都能显示的报告；这个 action 会安装预编译的二进制
+（并校验 checksum）。[`examples/github-actions/riir.yml`](examples/github-actions/riir.yml) 是一个现成的
+workflow：scan、带生成输入的一致性检查、status、audit，并把报告作为 artifact 上传。
+
+```yaml
+- uses: luckberonne/rewrite-it-in-rust@main   # 把 cargo-riir 放进 PATH
+- run: cargo riir diff --fuzz 200 --seed 1 --junit riir-junit.xml --markdown >> "$GITHUB_STEP_SUMMARY"
+```
+
 测试真的能发现 bug 吗？[cargo-mutants](https://mutants.rs) 会在移植代码里植入小错误，看是否有测试失败：
 示例的一致性测试 9 个全部捕获。但要注意：只用一份英文样本测试时，草率版本*同样*拿到 7/7，却在 44 个用例中
 错了 35 个。变异测试改的是代码，不是输入。两者缺一不可。
