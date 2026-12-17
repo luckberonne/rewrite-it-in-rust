@@ -87,6 +87,13 @@ sparingly: each entry is a behaviour change that someone downstream may notice.
 - `cargo riir diff --record` appends the result, with the git commit, to `.riir/history.jsonl`;
   `cargo riir status` shows parity over time and the commit where it broke (`--json` for scripts).
   Commit the history to share it, or add `.riir/` to `.gitignore`.
+- `cargo riir diff --fuzz 200` also runs 200 inputs made by mutating the corpus (bit flips, unicode
+  and invalid UTF-8, dropped/duplicated/swapped lines, CRLF, edge numbers, splices, repeats, the empty
+  input). They run once each and don't count toward the speed. A port fitted to the corpus, down to
+  one that replays memorized outputs, fails here. Failing inputs are saved in `.riir/findings/`:
+  fix the port, then move each one into the corpus. The report prints the seed; `--seed N` replays
+  the same inputs. A pass covers the inputs that ran, not every input, so keep the corpus and the
+  mutants check too.
 
 ## Library-level differential property test (Rust calling both)
 

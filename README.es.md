@@ -135,7 +135,10 @@ argumentos, stdin o variables de entorno, regex para enmascarar horas y rutas te
 para decimales, y las diferencias que se aceptan a propósito, cada una con su motivo. Así CI, el PR y
 cada máquina corren lo mismo con `cargo riir diff`. `--markdown` arma el resumen para el PR,
 `--record` guarda cada corrida y `cargo riir status` muestra la paridad en el tiempo y el commit
-donde se rompió.
+donde se rompió. `--fuzz 200` suma 200 entradas mutadas a partir del corpus (unicode, UTF-8 inválido,
+CRLF, números límite, líneas mezcladas…): un port que solo memorizó las salidas del corpus pasa el
+corpus y falla acá. Las entradas que fallan quedan en `.riir/findings/` y la semilla impresa las
+reproduce.
 
 ¿Las pruebas atrapan bugs? [cargo-mutants](https://mutants.rs) siembra errores chicos en el port y
 mira si alguna prueba falla: la de paridad del ejemplo atrapa 9 de 9. Pero ojo: con una sola muestra

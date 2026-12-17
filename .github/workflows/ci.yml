@@ -47,6 +47,9 @@ jobs:
       - name: Parity corpus as a Rust test (what cargo mutants runs)
         working-directory: examples/wordfreq
         run: cargo test --locked
+      - name: Correct port holds on 200 inputs mutated from the corpus
+        working-directory: examples/wordfreq
+        run: ../../target/release/cargo-riir diff --fuzz 200 --seed 1 --runs 1 --markdown >> "$GITHUB_STEP_SUMMARY"
       - name: Naive port is caught
         working-directory: examples/wordfreq
         run: |

@@ -211,6 +211,9 @@ reason = "the original counts hyphens twice (#12); the port fixes it"
 ```
 
 It also takes `[[diff.replace]]` regexes for timestamps and temp paths, and `float_tolerance`.
+`--fuzz 200` adds 200 inputs mutated from the corpus (unicode, invalid UTF-8, CRLF, edge numbers,
+shuffled lines…): a port that only memorized the corpus outputs passes the corpus and fails these.
+Failing inputs land in `.riir/findings/`, and the printed seed replays them.
 `--markdown` prints a summary for the PR. `--record` saves each run, and `cargo riir status` shows
 parity over time and the commit where it broke.
 
