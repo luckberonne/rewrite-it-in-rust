@@ -5,7 +5,8 @@ use anyhow::{Context, Result, bail};
 use serde::Serialize;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, ExitStatus, Stdio};
+use std::sync::mpsc::{self, Receiver};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -50,10 +51,15 @@ pub struct DiffReport {
     pub cases: Vec<CaseResult>,
 }
 
+/// Captured bytes per stream. Anything longer fails the case instead of exhausting memory.
+const MAX_OUTPUT: usize = 16 * 1024 * 1024;
+
 struct RunOutput {
     stdout: Vec<u8>,
     stderr: Vec<u8>,
     code: Option<i32>,
+    signal: Option<i32>,
+    truncated: bool,
     timed_out: bool,
     elapsed: Duration,
     spawn_error: Option<String>,
@@ -96,26 +102,97 @@ pub fn collect_inputs(paths: &[PathBuf]) -> Result<Vec<PathBuf>> {
     Ok(out)
 }
 
-fn shell_quote(s: &str) -> String {
-    if cfg!(windows) {
-        format!("\"{}\"", s.replace('"', "\\\""))
+/// True if a `{}` sits inside shell quotes. The substitution is already quoted, so quoting it again
+/// would either pass the literal text or split the path into words.
+fn quoted_placeholder(template: &str) -> bool {
+    let mut quote = None;
+    let mut chars = template.chars().peekable();
+    while let Some(c) = chars.next() {
+        match (quote, c) {
+            (None, '\\') | (Some('"'), '\\') => {
+                chars.next();
+            }
+            (None, '\'' | '"') => quote = Some(c),
+            (Some(q), c) if c == q => quote = None,
+            (Some(_), '{') if chars.peek() == Some(&'}') => return true,
+            _ => {}
+        }
+    }
+    false
+}
+
+/// The path travels in an environment variable, so a hostile file name is never parsed by the shell.
+fn shell_command(template: &str, input: &Path) -> Command {
+    let mut command = if cfg!(windows) {
+        let mut c = Command::new("cmd");
+        c.args(["/C", &template.replace("{}", "\"%RIIR_INPUT%\"")]);
+        c
     } else {
-        format!("'{}'", s.replace('\'', "'\\''"))
+        let mut c = Command::new("sh");
+        c.args(["-c", &template.replace("{}", "\"$RIIR_INPUT\"")]);
+        c
+    };
+    command.env("RIIR_INPUT", input);
+    // A group of its own, so a timeout can kill grandchildren too.
+    #[cfg(unix)]
+    std::os::unix::process::CommandExt::process_group(&mut command, 0);
+    command
+}
+
+fn kill_tree(child: &mut Child) {
+    let pid = child.id();
+    let mut killer = if cfg!(windows) {
+        let mut c = Command::new("taskkill");
+        c.args(["/F", "/T", "/PID", &pid.to_string()]);
+        c
+    } else {
+        let mut c = Command::new("kill");
+        c.args(["-KILL", "--", &format!("-{pid}")]);
+        c
+    };
+    let _ = killer
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
+    let _ = child.kill();
+}
+
+/// Drain a pipe on its own thread, keeping at most `MAX_OUTPUT` bytes.
+fn capture(pipe: Option<impl Read + Send + 'static>) -> Receiver<(Vec<u8>, bool)> {
+    let (tx, rx) = mpsc::channel();
+    thread::spawn(move || {
+        let mut buf = Vec::new();
+        let mut truncated = false;
+        if let Some(mut p) = pipe {
+            let mut chunk = [0u8; 64 * 1024];
+            while let Ok(n) = p.read(&mut chunk) {
+                if n == 0 {
+                    break;
+                }
+                let keep = n.min(MAX_OUTPUT - buf.len());
+                buf.extend_from_slice(&chunk[..keep]);
+                truncated |= keep < n;
+            }
+        }
+        let _ = tx.send((buf, truncated));
+    });
+    rx
+}
+
+fn exit_signal(status: &ExitStatus) -> Option<i32> {
+    #[cfg(unix)]
+    return std::os::unix::process::ExitStatusExt::signal(status);
+    #[cfg(not(unix))]
+    {
+        let _ = status;
+        None
     }
 }
 
 fn run_one(template: &str, input: &Path, timeout: Duration) -> RunOutput {
     let use_stdin = !template.contains("{}");
-    let cmd = template.replace("{}", &shell_quote(&input.to_string_lossy()));
-    let mut command = if cfg!(windows) {
-        let mut c = Command::new("cmd");
-        c.args(["/C", &cmd]);
-        c
-    } else {
-        let mut c = Command::new("sh");
-        c.args(["-c", &cmd]);
-        c
-    };
+    let mut command = shell_command(template, input);
     command
         .stdin(if use_stdin {
             Stdio::piped()
@@ -133,6 +210,8 @@ fn run_one(template: &str, input: &Path, timeout: Duration) -> RunOutput {
                 stdout: Vec::new(),
                 stderr: Vec::new(),
                 code: None,
+                signal: None,
+                truncated: false,
                 timed_out: false,
                 elapsed: start.elapsed(),
                 spawn_error: Some(e.to_string()),
@@ -145,29 +224,15 @@ fn run_one(template: &str, input: &Path, timeout: Duration) -> RunOutput {
             let _ = stdin.write_all(&data);
         });
     }
-    let mut out_pipe = child.stdout.take();
-    let mut err_pipe = child.stderr.take();
-    let out_reader = thread::spawn(move || {
-        let mut buf = Vec::new();
-        if let Some(p) = out_pipe.as_mut() {
-            let _ = p.read_to_end(&mut buf);
-        }
-        buf
-    });
-    let err_reader = thread::spawn(move || {
-        let mut buf = Vec::new();
-        if let Some(p) = err_pipe.as_mut() {
-            let _ = p.read_to_end(&mut buf);
-        }
-        buf
-    });
+    let out_rx = capture(child.stdout.take());
+    let err_rx = capture(child.stderr.take());
 
     let mut timed_out = false;
     let status = loop {
         match child.try_wait() {
             Ok(Some(status)) => break Some(status),
             Ok(None) if start.elapsed() > timeout => {
-                let _ = child.kill();
+                kill_tree(&mut child);
                 timed_out = true;
                 break child.wait().ok();
             }
@@ -176,34 +241,87 @@ fn run_one(template: &str, input: &Path, timeout: Duration) -> RunOutput {
         }
     };
     let elapsed = start.elapsed();
+    // A background process can keep the pipes open after the shell has exited.
+    let mut collect = |rx: Receiver<(Vec<u8>, bool)>| {
+        rx.recv_timeout(timeout.saturating_sub(start.elapsed()))
+            .or_else(|_| {
+                timed_out = true;
+                kill_tree(&mut child);
+                rx.recv_timeout(Duration::from_secs(1))
+            })
+            .unwrap_or_default()
+    };
+    let (stdout, out_cut) = collect(out_rx);
+    let (stderr, err_cut) = collect(err_rx);
     RunOutput {
-        stdout: out_reader.join().unwrap_or_default(),
-        stderr: err_reader.join().unwrap_or_default(),
+        stdout,
+        stderr,
         code: status.and_then(|s| s.code()),
+        signal: status.as_ref().and_then(exit_signal),
+        truncated: out_cut || err_cut,
         timed_out,
         elapsed,
         spawn_error: None,
     }
 }
 
-fn normalize(bytes: &[u8], trim: bool) -> Vec<String> {
-    let text = String::from_utf8_lossy(bytes);
-    let mut lines: Vec<String> = text
-        .split('\n')
+/// Lines as raw bytes: lossy UTF-8 decoding would make different invalid bytes look equal.
+fn normalize(bytes: &[u8], trim: bool) -> Vec<Vec<u8>> {
+    let mut lines: Vec<Vec<u8>> = bytes
+        .split(|b| *b == b'\n')
         .map(|l| {
             if trim {
-                l.trim_end().to_string()
+                l.trim_ascii_end().to_vec()
             } else {
-                l.to_string()
+                l.to_vec()
             }
         })
         .collect();
     if trim {
-        while lines.last().is_some_and(|l| l.is_empty()) {
+        while lines.last().is_some_and(Vec::is_empty) {
             lines.pop();
         }
     }
     lines
+}
+
+fn show_line(line: Option<&Vec<u8>>) -> String {
+    match line {
+        None => "<end of output>".to_string(),
+        Some(l) => match std::str::from_utf8(l) {
+            Ok(s) => clip(s),
+            Err(_) => clip(&l.escape_ascii().to_string()),
+        },
+    }
+}
+
+fn exit_name(r: &RunOutput) -> String {
+    match (r.code, r.signal) {
+        (Some(c), _) => c.to_string(),
+        (None, Some(s)) => format!("signal {s}"),
+        _ => "unknown".to_string(),
+    }
+}
+
+/// Reasons a case fails no matter what the other side printed.
+fn broken(who: &str, r: &RunOutput, timeout: Duration) -> Option<String> {
+    if let Some(e) = &r.spawn_error {
+        Some(format!("{who} failed to start: {e}"))
+    } else if r.timed_out {
+        Some(format!(
+            "{who} timed out after {:.1}s",
+            timeout.as_secs_f64()
+        ))
+    } else if matches!(r.code, Some(126 | 127 | 9009)) {
+        Some(format!(
+            "{who} command not found or not executable (exit {})",
+            exit_name(r)
+        ))
+    } else if r.truncated {
+        Some(format!("{who} printed more than {} MiB", MAX_OUTPUT >> 20))
+    } else {
+        None
+    }
 }
 
 fn clip(s: &str) -> String {
@@ -215,25 +333,23 @@ fn clip(s: &str) -> String {
     }
 }
 
-fn first_diff(stream: &str, old: &[String], new: &[String]) -> Option<FirstDiff> {
+fn first_diff(stream: &str, old: &[Vec<u8>], new: &[Vec<u8>]) -> Option<FirstDiff> {
     let n = old.len().max(new.len());
     (0..n).find_map(|i| {
-        let a = old.get(i);
-        let b = new.get(i);
+        let (a, b) = (old.get(i), new.get(i));
         (a != b).then(|| FirstDiff {
             stream: stream.to_string(),
             line: i + 1,
-            old: a
-                .map(|s| clip(s))
-                .unwrap_or_else(|| "<end of output>".to_string()),
-            new: b
-                .map(|s| clip(s))
-                .unwrap_or_else(|| "<end of output>".to_string()),
+            old: show_line(a),
+            new: show_line(b),
         })
     })
 }
 
 pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
+    if quoted_placeholder(&opts.old) || quoted_placeholder(&opts.new) {
+        bail!("don't put quotes around {{}}: the input path is already passed safely quoted");
+    }
     let inputs = collect_inputs(&opts.inputs)?;
     let mut cases = Vec::with_capacity(inputs.len());
     let (mut old_total, mut new_total) = (Duration::ZERO, Duration::ZERO);
@@ -247,22 +363,17 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
         let mut problems = Vec::new();
         let mut diff = None;
         for (who, r) in [("old", &old), ("new", &new)] {
-            if let Some(e) = &r.spawn_error {
-                problems.push(format!("{who} failed to start: {e}"));
-            }
-            if r.timed_out {
-                problems.push(format!(
-                    "{who} timed out after {:.1}s",
-                    opts.timeout.as_secs_f64()
-                ));
-            }
+            problems.extend(broken(who, r, opts.timeout));
         }
         if problems.is_empty() {
-            if old.code != new.code {
+            if old.signal.is_some() && new.signal.is_some() {
+                problems.push("both programs crashed".to_string());
+            }
+            if (old.code, old.signal) != (new.code, new.signal) {
                 problems.push(format!(
-                    "exit code differs: old {}, new {}",
-                    old.code.map_or("signal".to_string(), |c| c.to_string()),
-                    new.code.map_or("signal".to_string(), |c| c.to_string())
+                    "exit status differs: old {}, new {}",
+                    exit_name(&old),
+                    exit_name(&new)
                 ));
             }
             let trim = opts.ignore_trailing_whitespace;
@@ -307,7 +418,8 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
         failed: cases.len() - matched,
         old_total_ms: old_total.as_secs_f64() * 1000.0,
         new_total_ms: new_ms,
-        speedup: (new_ms > 0.0).then(|| old_total.as_secs_f64() * 1000.0 / new_ms),
+        // Speed means nothing if not a single output matches.
+        speedup: (matched > 0 && new_ms > 0.0).then(|| old_total.as_secs_f64() * 1000.0 / new_ms),
         cases,
     })
 }
@@ -318,8 +430,8 @@ mod tests {
 
     #[test]
     fn finds_first_difference() {
-        let a = vec!["x".to_string(), "y".to_string()];
-        let b = vec!["x".to_string()];
+        let a = vec![b"x".to_vec(), b"y".to_vec()];
+        let b = vec![b"x".to_vec()];
         let d = first_diff("stdout", &a, &b).unwrap();
         assert_eq!(d.line, 2);
         assert_eq!(d.new, "<end of output>");
@@ -328,8 +440,11 @@ mod tests {
 
     #[test]
     fn trims_trailing_whitespace_when_asked() {
-        assert_eq!(normalize(b"a  \r\nb\n\n", true), vec!["a", "b"]);
-        assert_eq!(normalize(b"a\n", false), vec!["a", ""]);
+        assert_eq!(
+            normalize(b"a  \r\nb\n\n", true),
+            vec![b"a".to_vec(), b"b".to_vec()]
+        );
+        assert_eq!(normalize(b"a\n", false), vec![b"a".to_vec(), Vec::new()]);
     }
 
     #[cfg(unix)]
@@ -354,5 +469,59 @@ mod tests {
         let bad = r.cases.iter().find(|c| !c.ok).unwrap();
         assert!(bad.input.ends_with("b.txt"));
         assert_eq!(bad.first_diff.as_ref().unwrap().old, "HELLO");
+    }
+
+    #[cfg(unix)]
+    fn one_case(name: &str, file: &str, old: &str, new: &str, secs: u64) -> Result<DiffReport> {
+        let dir = std::env::temp_dir().join(format!("riir-diff-{name}-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join(file), "hello\n").unwrap();
+        let report = run(&DiffOptions {
+            old: old.into(),
+            new: new.into(),
+            inputs: vec![dir.clone()],
+            compare_stderr: false,
+            ignore_trailing_whitespace: false,
+            timeout: Duration::from_secs(secs),
+        });
+        std::fs::remove_dir_all(&dir).ok();
+        report
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn never_reports_parity_for_broken_comparisons() {
+        for (old, new) in [
+            ("riir-no-such-program", "riir-no-such-other"),
+            (r"printf '\377'", r"printf '\376'"),
+            ("kill -SEGV $$", "kill -ABRT $$"),
+            ("kill -SEGV $$", "kill -SEGV $$"),
+        ] {
+            let r = one_case("broken", "a.txt", old, new, 10).unwrap();
+            assert_eq!(r.matched, 0, "{old} vs {new}");
+            assert!(r.speedup.is_none());
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn hostile_file_names_are_not_executed() {
+        let marker = std::env::temp_dir().join(format!("riir-pwned-{}", std::process::id()));
+        let name = format!("$(touch riir-pwned-{}).txt", std::process::id());
+        let cmd = format!("cd {} && cat {{}}", std::env::temp_dir().display());
+        let r = one_case("inject", &name, &cmd, &cmd, 10).unwrap();
+        assert_eq!(r.matched, 1);
+        assert!(!marker.exists());
+        assert!(one_case("quoted", "a.txt", "cat \"{}\"", "cat {}", 10).is_err());
+        assert!(one_case("quoted1", "a.txt", "cat {}", "cat '{}'", 10).is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn timeout_covers_background_children() {
+        let start = Instant::now();
+        let r = one_case("hang", "a.txt", "sleep 20 & echo hi", "sleep 20; true", 1).unwrap();
+        assert_eq!(r.matched, 0);
+        assert!(start.elapsed() < Duration::from_secs(10));
     }
 }

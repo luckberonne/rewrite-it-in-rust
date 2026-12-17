@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.2.0 — 2026-12-16
+
+Verdicts and dependency counts change in this release.
+
+- `diff`: no more false "parity holds" (missing commands, crashes, non-UTF-8 output), file names are never
+  run by the shell, `--timeout` kills the whole process tree, captured output is capped. A quoted `'{}'`
+  is now rejected.
+- `audit`: keeps auditing after a `#[cfg(test)]` item, discounts only `extern` items, and fails when there
+  is no Rust to audit.
+- `scan`: keeps source packages named `build`/`coverage`; ignores docs, tooling and indirect dependencies;
+  resolves `<project/header.h>`, parenthesised Python imports and Ruby `require`; skips TypeScript type
+  imports; ranks header-only units last.
+- Fix the documented `cargo install` command. Linux binaries are built on an older glibc.
+
 ## 0.1.1 — 2026-12-16
 
 - `scan`: top-level `t/` directories (Git, Perl) count as tests.

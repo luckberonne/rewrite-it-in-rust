@@ -6,13 +6,16 @@
   <a href="https://github.com/luckberonne/rewrite-it-in-rust/actions/workflows/ci.yml"><img src="https://github.com/luckberonne/rewrite-it-in-rust/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT license"></a>
   <a href="#install"><img src="https://img.shields.io/badge/Claude_Code-plugin-f74c00" alt="Claude Code plugin"></a>
-  <a href="#whats-inside"><img src="https://img.shields.io/badge/Agent_Skills-13-f74c00" alt="13 Agent Skills"></a>
-  <img src="https://img.shields.io/badge/unsafe-forbidden-success" alt="unsafe forbidden">
-  <img src="https://img.shields.io/badge/crab_purity-94%2F100-f74c00" alt="crab purity 94/100">
-  <a href="https://github.com/luckberonne/rewrite-it-in-rust/stargazers"><img src="https://img.shields.io/github/stars/luckberonne/rewrite-it-in-rust?style=social" alt="GitHub stars"></a>
 </p>
 
 <p align="center"><b>English</b> · <a href="README.es.md">Español</a> · <a href="README.zh-CN.md">简体中文</a></p>
+
+**Agent skills, a Claude Code plugin and a CLI to move a codebase to Rust one module at a time, and prove
+nothing changed.** It also tells you when not to.
+
+<p align="center">
+  <img src="assets/demo.gif" alt="Demo: cargo riir scans jq (BLAZINGLY JUSTIFIED), catches a naive Rust port that is fast but wrong, and finds nothing to oxidize in ansuz/RIIR" width="100%">
+</p>
 
 > **Have you considered rewriting it in Rust?**
 > — someone in every comment section, ever
@@ -28,14 +31,10 @@ one module at a time, with proof that nothing broke. It ships as:
   anything that reads `SKILL.md`)
 - 🔌 **A Claude Code plugin** with slash commands (`/riir:scan`, `/riir:plan`, `/riir:port`, …) and
   three subagents (porter, parity checker, unsafe auditor)
-- 🦀 **`cargo riir`**, a tiny CLI that scans a codebase, plans migration waves, maps 1,200+ libraries
-  to Rust crates, diffs old vs new behaviour and grades your `unsafe`
+- 🦀 **`cargo riir`**, a tiny CLI that scans a codebase, plans migration waves, maps more than 1,200
+  library names to Rust crates, diffs old vs new behaviour and grades your `unsafe`
 
 It's a meme on the outside and a migration playbook on the inside.
-
-<p align="center">
-  <img src="assets/demo.gif" alt="Demo: cargo riir scans jq (BLAZINGLY JUSTIFIED), catches a naive Rust port that is fast but wrong, and finds nothing to oxidize in ansuz/RIIR" width="100%">
-</p>
 
 ## The meme vs. the method
 
@@ -64,6 +63,9 @@ It's a meme on the outside and a migration playbook on the inside.
 npx skills add luckberonne/rewrite-it-in-rust
 ```
 
+The plugin adds 13 skills, 9 `/riir:*` commands and 3 agents (start with `/riir:scan`); `npx skills add`
+installs the skills only.
+
 **Just tell your agent**
 
 ```text
@@ -80,7 +82,7 @@ cp -r rewrite-it-in-rust/skills/* ~/.claude/skills/      # or your agent's skill
 **The CLI** (optional — the skills work without it, they're just faster with it)
 
 ```bash
-cargo install --locked --git https://github.com/luckberonne/rewrite-it-in-rust
+cargo install --locked --git https://github.com/luckberonne/rewrite-it-in-rust cargo-riir
 cargo riir --help
 ```
 
@@ -103,21 +105,19 @@ $ cargo riir scan ./jq
   JavaScript           1         34          0
 
   Build:  Autotools, Pipenv
-  Deps:   6 runtime, 5 with known Rust equivalents (83%) · 6 seen in imports
+  Deps:   0 runtime, 0 with known Rust equivalents (0%) · 6 dev-only, 6 seen in imports
   Route:  C → bindgen, cbindgen, cc, corrosion (CMake), c2rust (first draft only)
 
-  Crab score: 89/100 🦀🦀🦀 BLAZINGLY JUSTIFIED
+  Crab score: 84/100 🦀🦀🦀 BLAZINGLY JUSTIFIED
   Strong case for Rust. Go incremental anyway: seam first, leaf modules, parity at every step.
    + 98% of the code is C/C++/Objective-C: memory-safety bugs are the textbook reason to rewrite it in Rust
    + Some tests (4%): grow them into characterization tests before porting
-   + 5/6 runtime dependencies have known Rust equivalents
    − Large (22,606 lines): incremental only, no big-bang rewrite
 
   First targets (leaf-first):
-    1. src/jv_utf8_tables wave 0 · 37 lines · used by 1
-    2. src/jv_thread wave 0 · 66 lines · used by 2
-    3. src/opcode_list wave 0 · 42 lines · used by 1
-    4. src/iso8601 wave 0 · 239 lines · used by 1
+    1. src/iso8601 wave 0 · 239 lines · used by 1
+    2. src/inject_errors wave 0 · 97 lines · used by 0
+    3. scripts/gen_utf8_tables wave 0 · 20 lines · used by 0
     …
 
   ! 2 dependency cycle(s) to break first, e.g. src/jq ↔ src/jv ↔ src/jv_alloc ↔ src/jv_dtoa ↔ src/jv_dtoa_tsd ↔ src/util
@@ -179,36 +179,38 @@ Finally, grade the result:
 $ cargo riir audit --fail-under 75      # crab purity score, unsafe/unwrap/clone hotspots; exit 1 below 75
 ```
 
-From `🦀 CERTIFIED CRAB` to `☢️ C WITH EXTRA STEPS`. Yes, we ran it on ourselves: 94/100, zero `unsafe`.
+From `🦀 CERTIFIED CRAB` to `☢️ C WITH EXTRA STEPS`. Yes, we ran it on ourselves: 95/100, zero `unsafe`.
 
 ## ⚖️ The RIIR Tribunal
 
 Since 2016, [ansuz/RIIR](https://github.com/ansuz/RIIR) has collected reports from victims of the
-"RIIR agenda": almost 200 issues titled *Rewrite X in Rust*, and they keep coming. We took the
+"RIIR agenda": about 190 issues, most titled *Rewrite X in Rust*. It is a joke repo, and so is this section. We took the
 defendants to court: a shallow clone of each default branch, one `cargo riir scan`, no appeals.
 
-| Defendant | Charges filed | Code | Verdict |
-|---|---|---|---|
-| GNU coreutils | [#156](https://github.com/ansuz/RIIR/issues/156) | 82k lines · C 100% | 🦀🦀🦀 BLAZINGLY JUSTIFIED (90) |
-| atop | [#155](https://github.com/ansuz/RIIR/issues/155) | 42k · C 100%, no test suite found | 🦀🦀 STRIKE FORCE APPROVED (65) |
-| Git | [#174](https://github.com/ansuz/RIIR/issues/174) | 337k · C 91% | 🦀🦀 STRIKE FORCE APPROVED (62) |
-| CPython | [#178](https://github.com/ansuz/RIIR/issues/178) | 1.2M · C 73%, Python 27% | 🦀🦀 STRIKE FORCE APPROVED (62) |
-| Neovim | [#173](https://github.com/ansuz/RIIR/issues/173) | 368k · C 76%, Lua 23% | 🦀 HOT PATHS ONLY (58) |
-| pytest | [#176](https://github.com/ansuz/RIIR/issues/176) | 32k · Python 100% | 🦀 HOT PATHS ONLY (45) |
-| Homebrew | [#157](https://github.com/ansuz/RIIR/issues/157) | 135k · Ruby 96% | 🦀 HOT PATHS ONLY (40) |
-| Kubernetes | [#168](https://github.com/ansuz/RIIR/issues/168) | 1.46M · Go 98% | 🛑 PLEASE DON'T (yet) (30) |
-| mold | [#192](https://github.com/ansuz/RIIR/issues/192) | 67k · Rust 99% | ✅ ALREADY RUST |
-| pnpm | [#191](https://github.com/ansuz/RIIR/issues/191) | 846k · Rust 99% | ✅ ALREADY RUST |
-| Codex CLI | [#166](https://github.com/ansuz/RIIR/issues/166) | 1.27M · Rust 97% | ✅ ALREADY RUST |
-| librsvg | [#146](https://github.com/ansuz/RIIR/issues/146) | 41k · Rust 91% | ✅ ALREADY RUST |
-| ansuz/RIIR itself | [#165](https://github.com/ansuz/RIIR/issues/165) | a README and a PNG | 🤷 NOTHING TO OXIDIZE |
+| Defendant | Charges filed | Commit | Code | Verdict |
+|---|---|---|---|---|
+| GNU coreutils | [#156](https://github.com/ansuz/RIIR/issues/156) | `ea11dff` | 82k lines · C 100% | 🦀🦀🦀 BLAZINGLY JUSTIFIED (90) |
+| atop | [#155](https://github.com/ansuz/RIIR/issues/155) | `2d4efb8` | 42k · C 100%, no test suite found | 🦀🦀 STRIKE FORCE APPROVED (65) |
+| Git | [#174](https://github.com/ansuz/RIIR/issues/174) | `2b8f67c` | 337k · C 91% | 🦀🦀 STRIKE FORCE APPROVED (62) |
+| CPython | [#178](https://github.com/ansuz/RIIR/issues/178) | `58b776b` | 1.2M · C 73%, Python 27% | 🦀🦀 STRIKE FORCE APPROVED (62) |
+| Neovim | [#173](https://github.com/ansuz/RIIR/issues/173) | `f56f10f` | 368k · C 76%, Lua 23% | 🦀 HOT PATHS ONLY (58) |
+| pytest | [#176](https://github.com/ansuz/RIIR/issues/176) | `49ea458` | 32k · Python 100% | 🦀 HOT PATHS ONLY (50) |
+| Homebrew | [#157](https://github.com/ansuz/RIIR/issues/157) | `7aec2e5` | 135k · Ruby 96% | 🦀 HOT PATHS ONLY (40) |
+| Kubernetes | [#168](https://github.com/ansuz/RIIR/issues/168) | `0e296041` | 1.46M · Go 98% | 🛑 PLEASE DON'T (yet) (30) |
+| mold | [#192](https://github.com/ansuz/RIIR/issues/192) | `84882dc` | 67k · mostly Rust | ✅ ALREADY RUST |
+| pnpm | [#191](https://github.com/ansuz/RIIR/issues/191) | `a58cffb` | 846k · mostly Rust | ✅ ALREADY RUST |
+| Codex CLI | [#166](https://github.com/ansuz/RIIR/issues/166) | `6cabb05` | 1.27M · mostly Rust | ✅ ALREADY RUST |
+| librsvg | [#146](https://github.com/ansuz/RIIR/issues/146) | `96cfcc3` | 41k · mostly Rust | ✅ ALREADY RUST |
+| ansuz/RIIR itself | [#165](https://github.com/ansuz/RIIR/issues/165) | `202710a` | a README and a PNG | 🤷 NOTHING TO OXIDIZE |
 
 Findings of the court:
 
-- Being written in C is not a crime, but it is a motive. coreutils walks out with the strongest case.
-- Git didn't wait for the verdict: the scan already found Rust in its tree.
+- Being written in C is not a crime, but it is a motive. coreutils has the strongest case, and
+  [uutils](https://github.com/uutils/coreutils) is already rewriting it.
+- Git didn't wait for the verdict: there is Rust in its tree, and
+  [gitoxide](https://github.com/GitoxideLabs/gitoxide) reimplements it separately.
 - A 42k-line C program with no test suite should start by writing tests, not Rust.
-- A well-tested Go monolith with 404 declared dependencies is not improved by a rewrite. Case dismissed.
+- A well-tested Go monolith with 139 declared dependencies is not improved by a rewrite. Case dismissed.
 - Four defendants had already confessed. ansuz/RIIR itself could not be tried: there is nothing to oxidize.
 
 Scanned on 2026-12-16. Verdicts are a heuristic over languages, tests, size, dependencies and the
@@ -231,7 +233,7 @@ Know another defendant? Send a PR with its verdict.
 | [`rust-ffi-boundary`](skills/rust-ffi-boundary/SKILL.md) | C ABI, ownership across the boundary, panics, cbindgen/bindgen, build integration |
 | [`rust-parity-testing`](skills/rust-parity-testing/SKILL.md) | Golden files, differential tests, differential fuzzing, shadow traffic, perf parity |
 | [`idiomatic-rust-cleanup`](skills/idiomatic-rust-cleanup/SKILL.md) | From c2rust output / transliterated code to safe, idiomatic Rust |
-| [`rust-crate-equivalents`](skills/rust-crate-equivalents/SKILL.md) | 1,200+ libraries from pip, npm, Go, Maven, NuGet, gems, Composer, C/C++ → crates |
+| [`rust-crate-equivalents`](skills/rust-crate-equivalents/SKILL.md) | More than 1,200 library names from pip, npm, Go, Maven, NuGet, gems, Composer, C/C++ → crates |
 | [`c-to-rust`](skills/c-to-rust/SKILL.md) | Leaf-first replacement, c2rust, Make/CMake/Meson linking, C traps |
 | [`cpp-to-rust`](skills/cpp-to-rust/SKILL.md) | cxx/autocxx, corrosion, RAII/templates/inheritance mapping, C++ traps |
 | [`python-to-rust`](skills/python-to-rust/SKILL.md) | PyO3 + maturin hot paths or whole-program ports, Python traps |
@@ -292,8 +294,8 @@ The rules the skills enforce:
 
 ## FAQ
 
-**Is this a joke?** The README is. The skills aren't: they're built from published migration
-experience (incremental replacement, FFI ownership rules, differential testing, c2rust cleanup) and
+**Is this a joke?** The README is. The skills aren't: they cover incremental replacement, FFI
+ownership rules, differential testing and c2rust cleanup, and
 they tell you when *not* to migrate.
 
 **Will it rewrite my whole project automatically?** No, and you shouldn't want that. It helps you (and
@@ -331,15 +333,6 @@ PRs welcome, especially:
 [cargo-fuzz](https://github.com/rust-fuzz/cargo-fuzz) ·
 [Miri](https://github.com/rust-lang/miri) ·
 [Agent Skills](https://agentskills.io)
-
-## Star history
-
-<a href="https://star-history.com/#luckberonne/rewrite-it-in-rust&Date">
-  <img src="https://api.star-history.com/svg?repos=luckberonne/rewrite-it-in-rust&type=Date" alt="Star history chart" width="600">
-</a>
-
-If this saved you from a big-bang rewrite (or convinced you to do a small one), a ⭐ helps other
-people find it.
 
 ## License
 

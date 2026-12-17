@@ -78,7 +78,7 @@ cp -r rewrite-it-in-rust/skills/* ~/.claude/skills/      # o la carpeta de skill
 **La CLI** (opcional: las skills funcionan sin ella, pero con ella van más rápido)
 
 ```bash
-cargo install --locked --git https://github.com/luckberonne/rewrite-it-in-rust
+cargo install --locked --git https://github.com/luckberonne/rewrite-it-in-rust cargo-riir
 cargo riir --help
 ```
 
@@ -118,24 +118,24 @@ Para eso existe este repo.
 ## ⚖️ El tribunal del RIIR
 
 Desde 2016, [ansuz/RIIR](https://github.com/ansuz/RIIR) junta denuncias de víctimas de la "agenda
-RIIR": casi 200 issues titulados *Rewrite X in Rust*, y siguen llegando. Llevamos a los acusados a
+RIIR": unos 190 issues, la mayoría titulados *Rewrite X in Rust*. Llevamos a los acusados a
 juicio: un clon superficial de cada rama principal, un `cargo riir scan`, sin apelación.
 
-| Acusado | Denuncia | Código | Veredicto |
-|---|---|---|---|
-| GNU coreutils | [#156](https://github.com/ansuz/RIIR/issues/156) | 82k líneas · C 100% | 🦀🦀🦀 BLAZINGLY JUSTIFIED (90) |
-| atop | [#155](https://github.com/ansuz/RIIR/issues/155) | 42k · C 100%, sin tests | 🦀🦀 STRIKE FORCE APPROVED (65) |
-| Git | [#174](https://github.com/ansuz/RIIR/issues/174) | 337k · C 91% | 🦀🦀 STRIKE FORCE APPROVED (62) |
-| CPython | [#178](https://github.com/ansuz/RIIR/issues/178) | 1.2M · C 73%, Python 27% | 🦀🦀 STRIKE FORCE APPROVED (62) |
-| Neovim | [#173](https://github.com/ansuz/RIIR/issues/173) | 368k · C 76%, Lua 23% | 🦀 HOT PATHS ONLY (58) |
-| pytest | [#176](https://github.com/ansuz/RIIR/issues/176) | 32k · Python 100% | 🦀 HOT PATHS ONLY (45) |
-| Homebrew | [#157](https://github.com/ansuz/RIIR/issues/157) | 135k · Ruby 96% | 🦀 HOT PATHS ONLY (40) |
-| Kubernetes | [#168](https://github.com/ansuz/RIIR/issues/168) | 1.46M · Go 98% | 🛑 PLEASE DON'T (yet) (30) |
-| mold | [#192](https://github.com/ansuz/RIIR/issues/192) | 67k · Rust 99% | ✅ ALREADY RUST |
-| pnpm | [#191](https://github.com/ansuz/RIIR/issues/191) | 846k · Rust 99% | ✅ ALREADY RUST |
-| Codex CLI | [#166](https://github.com/ansuz/RIIR/issues/166) | 1.27M · Rust 97% | ✅ ALREADY RUST |
-| librsvg | [#146](https://github.com/ansuz/RIIR/issues/146) | 41k · Rust 91% | ✅ ALREADY RUST |
-| el propio ansuz/RIIR | [#165](https://github.com/ansuz/RIIR/issues/165) | un README y un PNG | 🤷 NOTHING TO OXIDIZE |
+| Acusado | Denuncia | Commit | Código | Veredicto |
+|---|---|---|---|---|
+| GNU coreutils | [#156](https://github.com/ansuz/RIIR/issues/156) | `ea11dff` | 82k líneas · C 100% | 🦀🦀🦀 BLAZINGLY JUSTIFIED (90) |
+| atop | [#155](https://github.com/ansuz/RIIR/issues/155) | `2d4efb8` | 42k · C 100%, sin tests | 🦀🦀 STRIKE FORCE APPROVED (65) |
+| Git | [#174](https://github.com/ansuz/RIIR/issues/174) | `2b8f67c` | 337k · C 91% | 🦀🦀 STRIKE FORCE APPROVED (62) |
+| CPython | [#178](https://github.com/ansuz/RIIR/issues/178) | `58b776b` | 1.2M · C 73%, Python 27% | 🦀🦀 STRIKE FORCE APPROVED (62) |
+| Neovim | [#173](https://github.com/ansuz/RIIR/issues/173) | `f56f10f` | 368k · C 76%, Lua 23% | 🦀 HOT PATHS ONLY (58) |
+| pytest | [#176](https://github.com/ansuz/RIIR/issues/176) | `49ea458` | 32k · Python 100% | 🦀 HOT PATHS ONLY (50) |
+| Homebrew | [#157](https://github.com/ansuz/RIIR/issues/157) | `7aec2e5` | 135k · Ruby 96% | 🦀 HOT PATHS ONLY (40) |
+| Kubernetes | [#168](https://github.com/ansuz/RIIR/issues/168) | `0e296041` | 1.46M · Go 98% | 🛑 PLEASE DON'T (yet) (30) |
+| mold | [#192](https://github.com/ansuz/RIIR/issues/192) | `84882dc` | 67k · casi todo Rust | ✅ ALREADY RUST |
+| pnpm | [#191](https://github.com/ansuz/RIIR/issues/191) | `a58cffb` | 846k · casi todo Rust | ✅ ALREADY RUST |
+| Codex CLI | [#166](https://github.com/ansuz/RIIR/issues/166) | `6cabb05` | 1,27M · casi todo Rust | ✅ ALREADY RUST |
+| librsvg | [#146](https://github.com/ansuz/RIIR/issues/146) | `96cfcc3` | 41k · casi todo Rust | ✅ ALREADY RUST |
+| el propio ansuz/RIIR | [#165](https://github.com/ansuz/RIIR/issues/165) | `202710a` | un README y un PNG | 🤷 NOTHING TO OXIDIZE |
 
 Escaneado el 2026-12-16. Los veredictos son una heurística (lenguajes, tests, tamaño, dependencias y
 grafo de imports): sirven para abrir la conversación, no son una sentencia. Para reproducir

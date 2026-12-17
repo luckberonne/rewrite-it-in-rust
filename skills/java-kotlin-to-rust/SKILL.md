@@ -3,7 +3,7 @@ name: java-kotlin-to-rust
 description: Migrate Java or Kotlin code to Rust - native libraries called through JNI (jni crate), the Foreign Function & Memory API (Panama, jextract) on Java 22+, UniFFI for Kotlin/Android and Swift, cargo-ndk for Android builds, strangler-fig replacement of Spring/Ktor services with axum, mapping JVM concepts (classes, interfaces, generics, exceptions, null, streams, coroutines, Lombok, Jackson, JPA) to Rust, and JVM behaviours that change in a port (UTF-16 strings, Math.round, integer wrap-around, BigDecimal, hashCode/equals). Use when moving JVM or Android code to Rust or when cargo riir recommends the java-kotlin-to-rust skill.
 license: MIT
 metadata:
-  version: "0.1.1"
+  version: "0.2.0"
   repository: "https://github.com/luckberonne/rewrite-it-in-rust"
 ---
 

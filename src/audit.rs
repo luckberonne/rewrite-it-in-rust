@@ -3,9 +3,10 @@
 //! A fast, dependency-free heuristic over the source text. It complements
 //! (never replaces) clippy, Miri and code review.
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
 use regex::Regex;
 use serde::Serialize;
+use std::collections::HashSet;
 use std::path::Path;
 use std::sync::LazyLock;
 
@@ -57,6 +58,7 @@ pub struct FileAudit {
     pub code_lines: usize,
     /// Declares `extern "C"` / `no_mangle`: unsafe here is expected and weighed less.
     pub ffi_boundary: bool,
+    pub unsafe_at_boundary: usize,
     pub counts: Counts,
     pub weight: f64,
 }
@@ -67,7 +69,7 @@ pub struct AuditReport {
     pub code_lines: usize,
     pub test_files_skipped: usize,
     pub counts: Counts,
-    /// `unsafe` occurrences outside FFI-boundary files.
+    /// `unsafe` occurrences outside `extern` / `no_mangle` items.
     pub unsafe_outside_ffi: usize,
     pub score: u8,
     pub grade: String,
@@ -223,53 +225,117 @@ pub fn strip_comments_and_strings(src: &str) -> String {
     out
 }
 
-/// Audit one Rust source file. Lines after `#[cfg(test)]` are treated as tests and skipped.
-pub fn audit_source(path: &str, src: &str) -> FileAudit {
-    let stripped = strip_comments_and_strings(src);
-    let mut counts = Counts::default();
-    let mut code_lines = 0;
-    let mut ffi_boundary = false;
-    for line in stripped.lines() {
-        if line.contains("#[cfg(test)]") {
-            break;
+/// End (exclusive) of the item starting at `from`: its closing brace, or the `;` if it has no body.
+fn item_end(code: &[u8], from: usize) -> usize {
+    let (mut nesting, mut braces) = (0usize, 0usize);
+    for (i, b) in code.iter().enumerate().skip(from) {
+        match b {
+            b'(' | b'[' => nesting += 1,
+            b')' | b']' => nesting = nesting.saturating_sub(1),
+            b'{' => braces += 1,
+            b'}' => {
+                braces = braces.saturating_sub(1);
+                if braces == 0 {
+                    return i + 1;
+                }
+            }
+            b';' if braces == 0 && nesting == 0 => return i + 1,
+            _ => {}
         }
+    }
+    code.len()
+}
+
+/// Blank out every `#[cfg(test)]` item, keeping line numbers, so code after it is still audited.
+fn blank_test_items(stripped: &str) -> String {
+    if stripped.contains("#![cfg(test)]") {
+        return String::new();
+    }
+    const ATTR: &str = "#[cfg(test)]";
+    let mut code = stripped.as_bytes().to_vec();
+    let mut from = 0;
+    while let Some(found) = stripped[from..].find(ATTR) {
+        let start = from + found;
+        let end = item_end(&code, start + ATTR.len());
+        for b in &mut code[start..end] {
+            if *b != b'\n' {
+                *b = b' ';
+            }
+        }
+        from = start + ATTR.len();
+    }
+    String::from_utf8_lossy(&code).into_owned()
+}
+
+/// Line numbers covered by `extern` items and `no_mangle` functions.
+fn ffi_lines(code: &str) -> HashSet<usize> {
+    let line_of = |at: usize| {
+        code.as_bytes()[..at]
+            .iter()
+            .filter(|b| **b == b'\n')
+            .count()
+    };
+    let mut lines = HashSet::new();
+    for m in RE_FFI.find_iter(code) {
+        let end = item_end(code.as_bytes(), m.start());
+        lines.extend(line_of(m.start())..=line_of(end.saturating_sub(1)));
+    }
+    lines
+}
+
+/// Audit one Rust source file. `#[cfg(test)]` items are skipped.
+pub fn audit_source(path: &str, src: &str) -> FileAudit {
+    let code = blank_test_items(&strip_comments_and_strings(src));
+    let ffi = ffi_lines(&code);
+    let (mut counts, mut at_boundary) = (Counts::default(), Counts::default());
+    let mut code_lines = 0;
+    for (number, line) in code.lines().enumerate() {
         if line.trim().is_empty() {
             continue;
         }
         code_lines += 1;
-        ffi_boundary |= RE_FFI.is_match(line);
         let n = |re: &Regex| re.find_iter(line).count();
-        counts.unsafe_kw += n(&RE_UNSAFE);
-        counts.static_mut += n(&RE_STATIC_MUT);
-        counts.transmute += n(&RE_TRANSMUTE);
-        counts.raw_pointers += n(&RE_RAW_PTR);
-        counts.libc_calls += n(&RE_LIBC);
-        if !RE_LITERAL_REGEX.is_match(line) {
-            counts.unwrap_expect += n(&RE_UNWRAP);
+        let found = Counts {
+            unsafe_kw: n(&RE_UNSAFE),
+            static_mut: n(&RE_STATIC_MUT),
+            transmute: n(&RE_TRANSMUTE),
+            raw_pointers: n(&RE_RAW_PTR),
+            libc_calls: n(&RE_LIBC),
+            unwrap_expect: if RE_LITERAL_REGEX.is_match(line) {
+                0
+            } else {
+                n(&RE_UNWRAP)
+            },
+            clones: n(&RE_CLONE),
+            numeric_casts: n(&RE_CAST),
+            panics_todos: n(&RE_PANIC),
+            rc_refcell: n(&RE_RC_REFCELL),
+        };
+        counts.add(&found);
+        if ffi.contains(&number) {
+            at_boundary.add(&found);
         }
-        counts.clones += n(&RE_CLONE);
-        counts.numeric_casts += n(&RE_CAST);
-        counts.panics_todos += n(&RE_PANIC);
-        counts.rc_refcell += n(&RE_RC_REFCELL);
     }
-    let weight = penalty_points(&counts, ffi_boundary);
+    let weight = penalty_points(&counts, &at_boundary);
     FileAudit {
         path: path.to_string(),
         code_lines,
-        ffi_boundary,
+        ffi_boundary: !ffi.is_empty(),
+        unsafe_at_boundary: at_boundary.unsafe_kw,
         counts,
         weight,
     }
 }
 
 /// Raw "badness" points for a set of counts (before normalising by size).
-fn penalty_points(c: &Counts, ffi: bool) -> f64 {
-    let ffi_factor = if ffi { 0.25 } else { 1.0 };
-    5.0 * c.unsafe_kw as f64 * ffi_factor
+fn penalty_points(c: &Counts, at_boundary: &Counts) -> f64 {
+    // Unsafe, raw pointers and libc inside FFI items are expected: they cost a quarter.
+    let discounted = |all: usize, ffi: usize| all as f64 - 0.75 * ffi as f64;
+    5.0 * discounted(c.unsafe_kw, at_boundary.unsafe_kw)
         + 10.0 * c.static_mut as f64
         + 8.0 * c.transmute as f64
-        + 2.0 * c.raw_pointers as f64 * ffi_factor
-        + 1.0 * c.libc_calls as f64 * ffi_factor
+        + 2.0 * discounted(c.raw_pointers, at_boundary.raw_pointers)
+        + 1.0 * discounted(c.libc_calls, at_boundary.libc_calls)
         + 0.8 * c.unwrap_expect as f64
         + 0.3 * c.clones as f64
         + 0.2 * c.numeric_casts as f64
@@ -296,9 +362,13 @@ pub fn audit(root: &Path) -> Result<AuditReport> {
         .canonicalize()
         .with_context(|| format!("cannot open {}", root.display()))?;
     let mut builder = ignore::WalkBuilder::new(&root);
-    builder.hidden(true).require_git(false);
+    builder.hidden(true).require_git(false).parents(false);
     builder.filter_entry(|e| {
-        !(e.file_type().is_some_and(|t| t.is_dir()) && e.file_name() == "target")
+        let build_output = e.file_type().is_some_and(|t| t.is_dir())
+            && e.file_name() == "target"
+            && (e.path().join("CACHEDIR.TAG").exists()
+                || e.path().with_file_name("Cargo.toml").exists());
+        !build_output
     });
 
     let mut files = Vec::new();
@@ -325,6 +395,9 @@ pub fn audit(root: &Path) -> Result<AuditReport> {
         files.push(audit_source(&rel, &src));
     }
 
+    if files.is_empty() {
+        bail!("no Rust files to audit under {}", root.display());
+    }
     let audited = files.len();
     let mut counts = Counts::default();
     let mut points = 0.0;
@@ -334,9 +407,7 @@ pub fn audit(root: &Path) -> Result<AuditReport> {
         counts.add(&f.counts);
         points += f.weight;
         code_lines += f.code_lines;
-        if !f.ffi_boundary {
-            unsafe_outside_ffi += f.counts.unsafe_kw;
-        }
+        unsafe_outside_ffi += f.counts.unsafe_kw - f.unsafe_at_boundary;
     }
     let kloc = (code_lines as f64 / 1000.0).max(0.2);
     let density = points / kloc;
@@ -347,7 +418,7 @@ pub fn audit(root: &Path) -> Result<AuditReport> {
     let mut advice = Vec::new();
     if unsafe_outside_ffi > 0 {
         advice.push(format!(
-            "{unsafe_outside_ffi} `unsafe` outside FFI-boundary files: wrap them in safe APIs at the boundary and document each block with `// SAFETY:` (clippy::undocumented_unsafe_blocks)."
+            "{unsafe_outside_ffi} `unsafe` outside FFI items: wrap them in safe APIs at the boundary and document each block with `// SAFETY:` (clippy::undocumented_unsafe_blocks)."
         ));
     }
     if counts.static_mut > 0 {
@@ -471,6 +542,22 @@ fn g() -> &'static str { "unsafe { transmute(x) } extern \"C\"" }
             "fn h(x: u32) -> f32 { unsafe { std::mem::transmute::<u32, f32>(x) } }\n",
         );
         assert_eq!(t.counts.transmute, 1);
+    }
+
+    #[test]
+    fn code_after_a_test_item_is_still_audited() {
+        let src = "#[cfg(test)]\nuse std::fmt;\n#[cfg(test)]\nmod t { fn a() { x.unwrap(); } }\nfn f(p: *const u8) -> u8 { unsafe { *p } }\n";
+        let f = audit_source("src/a.rs", src);
+        assert_eq!(f.counts.unsafe_kw, 1);
+        assert_eq!(f.counts.unwrap_expect, 0);
+    }
+
+    #[test]
+    fn one_extern_item_does_not_excuse_the_whole_file() {
+        let src = "#[unsafe(no_mangle)]\npub extern \"C\" fn dummy() {}\nfn f(p: *const u8) -> u8 {\n    unsafe { *p }\n}\n";
+        let f = audit_source("src/a.rs", src);
+        assert!(f.ffi_boundary);
+        assert_eq!(f.counts.unsafe_kw - f.unsafe_at_boundary, 1);
     }
 
     #[test]

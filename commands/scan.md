@@ -8,7 +8,7 @@ Scan the codebase at `$ARGUMENTS` (default: the current directory) for a migrati
 
 1. If `cargo riir` is available, run `cargo riir scan $ARGUMENTS` and, for details,
    `cargo riir scan $ARGUMENTS --json`. If it is not installed, tell the user it can be installed with
-   `cargo install --locked --git https://github.com/luckberonne/rewrite-it-in-rust` and do a manual
+   `cargo install --locked --git https://github.com/luckberonne/rewrite-it-in-rust cargo-riir` and do a manual
    scan instead: count code per language, read the dependency manifests, find the most depended-upon
    leaf modules, and look for tests.
 2. Summarise for the user in a few lines: dominant languages, verdict tier and score, what drives the

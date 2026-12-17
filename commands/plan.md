@@ -8,7 +8,7 @@ Create a migration plan for `$ARGUMENTS` (default: the current directory). Follo
 `rewrite-it-in-rust` skill.
 
 1. Generate the skeleton: `cargo riir plan <path> -o RIIR_PLAN.md` (install hint if missing:
-   `cargo install --locked --git https://github.com/luckberonne/rewrite-it-in-rust`; without the CLI,
+   `cargo install --locked --git https://github.com/luckberonne/rewrite-it-in-rust cargo-riir`; without the CLI,
    write the same sections by hand).
 2. Read the generated plan and the code it points at, then refine `RIIR_PLAN.md` in place:
    - confirm or reorder wave 0 using what you learn from the code (I/O boundaries, global state,

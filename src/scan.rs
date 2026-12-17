@@ -34,6 +34,32 @@ const SKIP_DIRS: &[&str] = &[
     "cmake-build-release",
 ];
 
+/// Names in `SKIP_DIRS` that real source packages also use.
+const AMBIGUOUS_SKIP_DIRS: &[&str] = &["build", "out", "obj", "dist", "coverage", "external"];
+
+/// Is this directory build output or vendored code, going by its name and contents?
+fn is_skipped_dir(path: &Path, name: &str, root: &Path) -> bool {
+    if !SKIP_DIRS.contains(&name) {
+        return false;
+    }
+    // A Python package, or anything below `src/`, is source code whatever it is called.
+    let is_source = AMBIGUOUS_SKIP_DIRS.contains(&name)
+        && (path.join("__init__.py").exists()
+            || path
+                .strip_prefix(root)
+                .is_ok_and(|rel| rel.components().any(|c| c.as_os_str() == "src")));
+    !is_source
+}
+
+/// Manifests here describe docs, examples, tests or internal tooling, not the product.
+fn is_tooling_manifest(rel: &str) -> bool {
+    let tooling_dir = rel.rsplit_once('/').is_some_and(|(dir, _)| {
+        dir.split('/')
+            .any(|s| matches!(s, "hack" | "tools" | "scripts"))
+    });
+    tooling_dir || is_aux_path(rel) || lang::is_test_path(rel)
+}
+
 const MAX_FILE_BYTES: u64 = 1_500_000;
 
 /// Docs, examples and demos are not part of the product: keep them out of the port order.
@@ -265,11 +291,16 @@ pub fn scan(root: &Path, opts: &ScanOptions) -> Result<ScanReport> {
         .unwrap_or_else(|| "project".to_string());
 
     let mut builder = ignore::WalkBuilder::new(&root);
-    builder.hidden(true).require_git(false).follow_links(false);
+    builder
+        .hidden(true)
+        .require_git(false)
+        .follow_links(false)
+        .parents(false);
     if !opts.all_dirs {
-        builder.filter_entry(|e| {
+        let base = root.clone();
+        builder.filter_entry(move |e| {
             let is_dir = e.file_type().is_some_and(|t| t.is_dir());
-            !(is_dir && SKIP_DIRS.contains(&e.file_name().to_string_lossy().as_ref()))
+            !(is_dir && is_skipped_dir(e.path(), &e.file_name().to_string_lossy(), &base))
         });
     }
 
@@ -320,9 +351,17 @@ pub fn scan(root: &Path, opts: &ScanOptions) -> Result<ScanReport> {
             continue;
         }
         let content = String::from_utf8_lossy(&bytes);
+        let content = content.strip_prefix('\u{feff}').unwrap_or(&content);
 
         if manifest {
-            hits.extend(deps::parse_manifest(&rel, &name, &content));
+            hits.extend(
+                deps::parse_manifest(&rel, &name, content)
+                    .into_iter()
+                    .map(|mut d| {
+                        d.dev |= is_tooling_manifest(&rel);
+                        d
+                    }),
+            );
             if name == "go.mod"
                 && let Some(module) = content
                     .lines()
@@ -336,9 +375,9 @@ pub fn scan(root: &Path, opts: &ScanOptions) -> Result<ScanReport> {
         }
         if let Some(lang) = lang {
             files.push(FileRec {
-                code: count_code(lang, &content),
+                code: count_code(lang, content),
                 is_test: lang::is_test_path(&rel),
-                imports: graph::extract_imports(lang, &content),
+                imports: graph::extract_imports(lang, content),
                 rel,
                 lang,
             });
@@ -439,7 +478,7 @@ pub fn scan(root: &Path, opts: &ScanOptions) -> Result<ScanReport> {
 
     let mut gui_dependencies: Vec<String> = dependencies
         .iter()
-        .filter(|d| GUI_NAMES.contains(&cratemap::normalize(&d.name).as_str()))
+        .filter(|d| !d.dev && GUI_NAMES.contains(&cratemap::normalize(&d.name).as_str()))
         .map(|d| d.name.clone())
         .collect();
     gui_dependencies.dedup();
@@ -614,6 +653,16 @@ fn score_unit(u: &graph::UnitNode) -> (i32, Vec<String>) {
             u.used_by,
             if u.used_by == 1 { "" } else { "s" }
         ));
+    }
+    let header_only = u.files.iter().all(|f| {
+        matches!(
+            f.rsplit('.').next(),
+            Some("h" | "hpp" | "hh" | "hxx" | "inl")
+        )
+    });
+    if header_only {
+        score -= 40;
+        reasons.insert(0, "header only: little to port on its own".to_string());
     }
     let id = u.id.to_lowercase();
     // Go units are packages ("pkg/parser/*.go"): use the package directory name.

@@ -131,6 +131,15 @@ pub fn main() -> ExitCode {
     if args.get(1).map(String::as_str) == Some("riir") {
         args.remove(1);
     }
+    // `cargo riir crates --all | head` closes our stdout early: leave quietly instead of panicking.
+    let default_hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        let message = info.payload().downcast_ref::<String>();
+        if message.is_some_and(|m| m.contains("Broken pipe")) {
+            std::process::exit(141);
+        }
+        default_hook(info);
+    }));
     let cli = Cli::parse_from(args);
     if cli.no_color {
         ui::set_color(false);
@@ -198,16 +207,19 @@ pub fn run(cmd: Command) -> Result<ExitCode> {
             show,
             json,
         } => {
-            if timeout.is_nan() || timeout <= 0.0 {
-                bail!("--timeout must be positive");
-            }
+            let Some(timeout) = Duration::try_from_secs_f64(timeout)
+                .ok()
+                .filter(|t| !t.is_zero())
+            else {
+                bail!("--timeout must be a positive number of seconds");
+            };
             let report = diff::run(&DiffOptions {
                 old,
                 new,
                 inputs,
                 compare_stderr,
                 ignore_trailing_whitespace,
-                timeout: Duration::from_secs_f64(timeout),
+                timeout,
             })?;
             if json {
                 println!("{}", serde_json::to_string_pretty(&report)?);
@@ -491,7 +503,7 @@ fn print_scan(r: &ScanReport, top: usize) {
             "  {} {} dependency cycle(s) to break first, e.g. {}",
             yellow("!"),
             r.cycles.len(),
-            r.cycles[0].join(" ↔ ")
+            short_cycle(&r.cycles[0])
         );
     }
     println!();
@@ -500,6 +512,16 @@ fn print_scan(r: &ScanReport, top: usize) {
         bold("cargo riir plan -o RIIR_PLAN.md"),
         dim("· the /riir:plan command does this inside Claude Code")
     );
+}
+
+/// A readable head of a dependency cycle: big ones can list hundreds of modules.
+fn short_cycle(modules: &[String]) -> String {
+    const SHOWN: usize = 6;
+    let head = modules[..modules.len().min(SHOWN)].join(" ↔ ");
+    match modules.len().saturating_sub(SHOWN) {
+        0 => head,
+        more => format!("{head} ↔ …{more} more"),
+    }
 }
 
 fn print_diff(r: &DiffReport, show: usize) {

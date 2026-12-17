@@ -16,7 +16,7 @@ Prefer the installer that matches the user's agent:
 - **Manual fallback:** copy every folder under `skills/` into the agent's skills directory
   (Claude Code: `~/.claude/skills/` for the user, `.claude/skills/` for one project).
 - **Optional CLI** used by the skills when present:
-  `cargo install --locked --git https://github.com/luckberonne/rewrite-it-in-rust` (needs a Rust toolchain).
+  `cargo install --locked --git https://github.com/luckberonne/rewrite-it-in-rust cargo-riir` (needs a Rust toolchain).
 
 After installing, tell the user to start with: "Should I rewrite this project in Rust?" or, in Claude
 Code, `/riir:scan`.

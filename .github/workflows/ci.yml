@@ -65,3 +65,11 @@ jobs:
       - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@1.88
       - run: cargo check --locked
+
+  install:
+    name: documented cargo install works
+    runs-on: ubuntu-latest
+    if: github.event_name == 'push'
+    steps:
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo install --locked --git https://github.com/${{ github.repository }} --rev ${{ github.sha }} cargo-riir

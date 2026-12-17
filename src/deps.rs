@@ -130,12 +130,34 @@ fn dev_hit(ecosystem: &'static str, name: &str, source: &str) -> DepHit {
     }
 }
 
+/// Test and lint tools that are often declared without a test scope or group.
+fn is_test_tool(name: &str) -> bool {
+    matches!(
+        name,
+        "junit"
+            | "junit-jupiter"
+            | "mockito-core"
+            | "testng"
+            | "assertj-core"
+            | "truth"
+            | "rake"
+            | "rspec"
+            | "rubocop"
+            | "minitest"
+    )
+}
+
 /// requirements-dev.txt, requirements/test.txt, docs/requirements.txt…
 fn is_dev_requirements(rel: &str) -> bool {
-    let lower = rel.to_ascii_lowercase();
-    ["dev", "test", "doc", "lint", "ci", "typing", "bench"]
-        .iter()
-        .any(|w| lower.contains(w))
+    // Whole words only: "services/pricing" is not CI.
+    rel.to_ascii_lowercase()
+        .split(['/', '-', '_', '.'])
+        .any(|w| {
+            matches!(
+                w,
+                "dev" | "test" | "tests" | "doc" | "docs" | "lint" | "ci" | "typing" | "bench"
+            )
+        })
 }
 
 fn json_keys(content: &str, sections: &[&str]) -> Vec<String> {
@@ -303,6 +325,7 @@ pub fn parse_manifest(rel: &str, file_name: &str, content: &str) -> Vec<DepHit> 
                     line.strip_prefix("require ")
                 };
                 if let Some(spec) = spec
+                    && !spec.contains("// indirect")
                     && let Some(module) = spec.split_whitespace().next()
                     && !module.starts_with("//")
                 {
@@ -313,7 +336,11 @@ pub fn parse_manifest(rel: &str, file_name: &str, content: &str) -> Vec<DepHit> 
         "pom.xml" => {
             for block in POM_DEP.captures_iter(content) {
                 if let Some(a) = POM_ARTIFACT.captures(&block[1]) {
-                    let dev = block[1].contains("<scope>test</scope>");
+                    // `${project.artifactId}` is the project itself.
+                    if a[1].contains('$') {
+                        continue;
+                    }
+                    let dev = block[1].contains("<scope>test</scope>") || is_test_tool(&a[1]);
                     out.push(DepHit {
                         dev,
                         ..hit("maven", &a[1], rel)
@@ -357,6 +384,7 @@ pub fn parse_manifest(rel: &str, file_name: &str, content: &str) -> Vec<DepHit> 
                 }
                 if let Some(c) = GEM.captures(line) {
                     let dev = in_dev_group
+                        || is_test_tool(&c[1])
                         || t.contains("group: :test")
                         || t.contains("group: :development");
                     out.push(DepHit {
@@ -461,11 +489,7 @@ mod tests {
         let gomod = "module x\n\ngo 1.22\n\nrequire (\n\tgithub.com/spf13/cobra v1.8.0\n\tgolang.org/x/sync v0.7.0 // indirect\n)\nrequire github.com/google/uuid v1.6.0\n";
         assert_eq!(
             names(&parse_manifest("go.mod", "go.mod", gomod)),
-            [
-                "github.com/spf13/cobra",
-                "golang.org/x/sync",
-                "github.com/google/uuid"
-            ]
+            ["github.com/spf13/cobra", "github.com/google/uuid"]
         );
         let cmake = "find_package(CURL REQUIRED)\nfind_package(OpenSSL)\npkg_check_modules(DEPS REQUIRED zlib>=1.2 sqlite3)\n";
         assert_eq!(

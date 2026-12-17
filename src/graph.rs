@@ -28,6 +28,8 @@ pub enum RawImport {
     Jvm(String),
     /// Ruby require_relative
     RubyRel(String),
+    /// Ruby require, internal when it matches a file under `lib/`.
+    RubyLib(String),
 }
 
 static C_INCLUDE: LazyLock<Regex> =
@@ -38,8 +40,13 @@ static PY_IMPORT: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?m)^import[ \t]+([A-Za-z_][\w.]*(?:[ \t]+as[ \t]+\w+)?(?:[ \t]*,[ \t]*[A-Za-z_][\w.]*(?:[ \t]+as[ \t]+\w+)?)*)").unwrap()
 });
 static PY_FROM: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?m)^from[ \t]+(\.*)([\w.]*)[ \t]+import[ \t]+\(?[ \t]*([^\n#]+)").unwrap()
+    Regex::new(r"(?m)^from[ \t]+(\.*)([\w.]*)[ \t]+import[ \t]+(?:\(([^)]*)\)|([^\n#]+))").unwrap()
 });
+static JS_TYPE_ONLY: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?:import|export)\s+type\s+(?:\{|\*|[\w$]+\s+from)").unwrap());
+/// `require 'mylib/thing'`, resolved against `lib/`.
+static RUBY_REQUIRE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r#"(?m)^\s*require\s*\(?\s*['"]([^'"]+)['"]"#).unwrap());
 static JS_STATIC: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r#"(?:^|[^\w$.])(?:import|export)\s+(?:[^'";]*?\s+from\s+)?['"]([^'"\n]+)['"]"#)
         .unwrap()
@@ -56,6 +63,81 @@ static JVM_IMPORT: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?m)^\s*import\s+(?:static\s+)?([\w.]+)").unwrap());
 static RUBY_REL: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r#"require_relative\s*\(?\s*['"]([^'"]+)['"]"#).unwrap());
+
+/// Blank out `//` and `/* */` comments, leaving strings alone.
+fn strip_js_comments(src: &str) -> String {
+    let mut out = String::with_capacity(src.len());
+    let mut chars = src.chars().peekable();
+    let mut quote = None;
+    while let Some(c) = chars.next() {
+        if let Some(q) = quote {
+            out.push(c);
+            if c == '\\' {
+                out.extend(chars.next());
+            } else if c == q || (c == '\n' && q != '`') {
+                quote = None;
+            }
+            continue;
+        }
+        match (c, chars.peek()) {
+            ('/', Some('/')) => while chars.next_if(|&n| n != '\n').is_some() {},
+            ('/', Some('*')) => {
+                chars.next();
+                let mut previous = ' ';
+                for n in chars.by_ref() {
+                    if previous == '*' && n == '/' {
+                        break;
+                    }
+                    previous = n;
+                }
+                out.push(' ');
+            }
+            _ => {
+                if matches!(c, '"' | '\'' | '`') {
+                    quote = Some(c);
+                }
+                out.push(c);
+            }
+        }
+    }
+    out
+}
+
+/// Standard library modules that projects often shadow with a submodule of their own.
+const PY_STDLIB: &[&str] = &[
+    "abc",
+    "ast",
+    "asyncio",
+    "collections",
+    "config",
+    "copy",
+    "csv",
+    "dataclasses",
+    "datetime",
+    "enum",
+    "functools",
+    "io",
+    "json",
+    "logging",
+    "math",
+    "os",
+    "pathlib",
+    "platform",
+    "queue",
+    "random",
+    "re",
+    "select",
+    "signal",
+    "socket",
+    "string",
+    "sys",
+    "time",
+    "token",
+    "types",
+    "typing",
+    "uuid",
+    "warnings",
+];
 
 /// Pull import statements out of a source file.
 ///
@@ -88,8 +170,11 @@ pub fn extract_imports(lang: Lang, content: &str) -> Vec<RawImport> {
             for c in PY_FROM.captures_iter(content) {
                 let level = c[1].len();
                 let module = c[2].to_string();
-                let names = c[3]
-                    .split(',')
+                let list = c.get(3).or_else(|| c.get(4)).map_or("", |m| m.as_str());
+                let names = list
+                    .lines()
+                    .map(|l| l.split('#').next().unwrap_or(""))
+                    .flat_map(|l| l.split(','))
                     .filter_map(|n| {
                         let n = n.trim().trim_matches(|ch| ch == '(' || ch == ')').trim();
                         let n = n.split_whitespace().next().unwrap_or("");
@@ -107,10 +192,14 @@ pub fn extract_imports(lang: Lang, content: &str) -> Vec<RawImport> {
             }
         }
         Lang::JavaScript | Lang::TypeScript => {
-            for c in JS_STATIC.captures_iter(content) {
-                out.push(RawImport::Js(c[1].to_string()));
+            let code = strip_js_comments(content);
+            for c in JS_STATIC.captures_iter(&code) {
+                // `import type` is erased at compile time: no runtime dependency.
+                if !JS_TYPE_ONLY.is_match(&c[0]) {
+                    out.push(RawImport::Js(c[1].to_string()));
+                }
             }
-            for c in JS_DYNAMIC.captures_iter(content) {
+            for c in JS_DYNAMIC.captures_iter(&code) {
                 out.push(RawImport::Js(c[1].to_string()));
             }
         }
@@ -135,6 +224,9 @@ pub fn extract_imports(lang: Lang, content: &str) -> Vec<RawImport> {
         Lang::Ruby => {
             for c in RUBY_REL.captures_iter(content) {
                 out.push(RawImport::RubyRel(c[1].to_string()));
+            }
+            for c in RUBY_REQUIRE.captures_iter(content) {
+                out.push(RawImport::RubyLib(c[1].to_string()));
             }
         }
         _ => {}
@@ -360,7 +452,13 @@ pub fn build(files: &[GraphFile], go_modules: &[(String, String)]) -> Graph {
                     level,
                 } => {
                     let mut out = Vec::new();
-                    if *level == 0 {
+                    let top = module.split('.').next().unwrap_or(module);
+                    if *level == 0 && PY_STDLIB.contains(&top) {
+                        // `import json` is the standard library unless the project has a
+                        // top-level (or `src/`) module of that name.
+                        let path = module.replace('.', "/");
+                        out.extend(py_at(&path).or_else(|| py_at(&format!("src/{path}"))));
+                    } else if *level == 0 {
                         for n in names {
                             if let Some(c) = py_index.get(&format!("{module}.{n}")) {
                                 out.extend(best(c, f.rel));
@@ -448,6 +546,25 @@ pub fn build(files: &[GraphFile], go_modules: &[(String, String)]) -> Graph {
                     let joined = normalize_path(&join(dir_of(f.rel), spec));
                     let stem = joined.strip_suffix(".rb").unwrap_or(&joined);
                     unit_index.get(stem).copied().into_iter().collect()
+                }
+                RawImport::RubyLib(spec) => unit_index
+                    .get(&normalize_path(&format!("lib/{spec}")))
+                    .copied()
+                    .into_iter()
+                    .collect(),
+                // `#include <project/header.h>` is how most C++ libraries include themselves.
+                RawImport::SysInclude(spec) if spec.contains('/') => {
+                    let suffix = format!("/{spec}");
+                    by_basename
+                        .get(file_name(spec))
+                        .and_then(|c| {
+                            c.iter()
+                                .filter(|p| p.as_str() == spec || p.ends_with(&suffix))
+                                .max_by_key(|p| common_prefix_len(p, f.rel))
+                        })
+                        .and_then(|p| file_unit.get(p).copied())
+                        .into_iter()
+                        .collect()
                 }
                 RawImport::SysInclude(_) | RawImport::Js(_) => Vec::new(),
             };

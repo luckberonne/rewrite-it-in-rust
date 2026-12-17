@@ -148,3 +148,43 @@ fn crate_map_reference_is_up_to_date() {
          `cargo run -- crates --all --format markdown > skills/rust-crate-equivalents/references/crate-map.md`"
     );
 }
+
+/// Regressions found by reviewing real projects.
+#[test]
+fn scan_handles_tricky_layouts() {
+    let dir = std::env::temp_dir().join(format!("riir-scan-{}", std::process::id()));
+    let write = |rel: &str, body: &str| {
+        let path = dir.join(rel);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, body).unwrap();
+    };
+    write(
+        "coverage/__init__.py",
+        "from coverage import (\n    core,  # c\n)\nimport json\n",
+    );
+    write("coverage/core.py", "x = 1\n");
+    write("coverage/json.py", "x = 1\n");
+    write("build/generated.py", "x = 1\n");
+    write("docs/requirements.txt", "celery\n");
+    write("include/lib/a.h", "int a(void);\n");
+    write("src/b.cpp", "#include <lib/a.h>\nint b() { return a(); }\n");
+    write(
+        "web/c.ts",
+        "import type { T } from './d'\n// import x from './d'\n",
+    );
+    write("web/d.ts", "export type T = 1\n");
+
+    let report = cargo_riir::scan::scan(&dir, &Default::default());
+    fs::remove_dir_all(&dir).ok();
+    let report = report.unwrap();
+    let unit = |id: &str| report.units.iter().find(|u| u.id == id);
+
+    assert_eq!(
+        unit("coverage/__init__").unwrap().depends_on,
+        ["coverage/core"]
+    );
+    assert!(unit("build/generated").is_none());
+    assert_eq!(report.runtime_deps().count(), 0);
+    assert_eq!(unit("src/b").unwrap().depends_on, ["include/lib/a"]);
+    assert!(unit("web/c").unwrap().depends_on.is_empty());
+}
