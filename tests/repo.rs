@@ -474,7 +474,14 @@ fn plan_for_a_rust_project_does_not_suggest_migrating() {
     let report = cargo_riir::scan::scan(&dir, &Default::default());
     fs::remove_dir_all(&dir).ok();
     let report = report.unwrap();
-    let md = cargo_riir::plan::render(&report, &cargo_riir::plan::PlanOptions { per_wave: 0 });
+    let md = cargo_riir::plan::render(
+        &report,
+        &cargo_riir::plan::PlanOptions {
+            per_wave: 0,
+            path: std::path::Path::new("."),
+            all_dirs: false,
+        },
+    );
     assert!(
         md.contains("Already Rust: there is nothing to migrate"),
         "{md}"

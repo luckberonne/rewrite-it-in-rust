@@ -166,6 +166,16 @@ impl CrateMap {
 
     /// Markdown reference table, grouped by ecosystem.
     pub fn to_markdown(&self) -> String {
+        self.to_markdown_from(None)
+    }
+
+    /// The table, or only one ecosystem's part of it.
+    pub fn to_markdown_from(&self, from: Option<&str>) -> String {
+        let wanted = || {
+            ECOSYSTEMS
+                .iter()
+                .filter(move |(eco, _)| from.is_none_or(|f| f == *eco))
+        };
         let mut out = String::new();
         out.push_str("# Rust crate equivalents\n\n");
         out.push_str(
@@ -178,13 +188,12 @@ on [crates.io](https://crates.io) or [lib.rs](https://lib.rs) before adding one,
 so you get the latest release.\n\n",
         );
         out.push_str("Contents: ");
-        let toc: Vec<String> = ECOSYSTEMS
-            .iter()
+        let toc: Vec<String> = wanted()
             .map(|(_, title)| format!("[{title}](#{})", anchor(title)))
             .collect();
         out.push_str(&toc.join(" · "));
         out.push_str("\n\n");
-        for (eco, title) in ECOSYSTEMS {
+        for &(eco, title) in wanted() {
             out.push_str(&format!("## {title}\n\n"));
             out.push_str("| Original | Rust | Notes |\n|---|---|---|\n");
             for e in self.entries.iter().filter(|e| e.from == eco) {

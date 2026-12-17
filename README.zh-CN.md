@@ -142,21 +142,21 @@ $ cargo riir scan ./jq --card crab.svg --badge crab-badge.svg
 
 | 被告 | 举报 | 提交 | 代码 | 判决 |
 |---|---|---|---|---|
-| GNU coreutils | [#156](https://github.com/ansuz/RIIR/issues/156) | `a817979` | 8.2 万行 · C 100% | 🦀🦀🦀 BLAZINGLY JUSTIFIED (90) |
-| atop | [#155](https://github.com/ansuz/RIIR/issues/155) | `2d4efb8` | 4.2 万行 · C 100%，没有测试 | 🦀🦀 STRIKE FORCE APPROVED (65) |
-| Git | [#174](https://github.com/ansuz/RIIR/issues/174) | `2b8f67c` | 33.7 万行 · C 91% | 🦀🦀 STRIKE FORCE APPROVED (62) |
-| CPython | [#178](https://github.com/ansuz/RIIR/issues/178) | `fd72cec` | 110 万行 · C 70%，Python 29% | 🦀🦀 STRIKE FORCE APPROVED (61) |
-| Neovim | [#173](https://github.com/ansuz/RIIR/issues/173) | `f56f10f` | 36.8 万行 · C 76%，Lua 23% | 🦀 HOT PATHS ONLY (58) |
+| GNU coreutils | [#156](https://github.com/ansuz/RIIR/issues/156) | `a817979` | 7.2 万行 · C 99% | 🦀🦀🦀 BLAZINGLY JUSTIFIED (90) |
+| atop | [#155](https://github.com/ansuz/RIIR/issues/155) | `2d4efb8` | 3.8 万行 · C 100%，没有测试 | 🦀🦀 STRIKE FORCE APPROVED (65) |
+| Git | [#174](https://github.com/ansuz/RIIR/issues/174) | `2b8f67c` | 33.6 万行 · C 91% | 🦀🦀 STRIKE FORCE APPROVED (62) |
+| CPython | [#178](https://github.com/ansuz/RIIR/issues/178) | `fd72cec` | 108 万行 · C 69%，Python 30% | 🦀🦀 STRIKE FORCE APPROVED (61) |
+| Neovim | [#173](https://github.com/ansuz/RIIR/issues/173) | `f56f10f` | 36.7 万行 · C 76%，Lua 23% | 🦀 HOT PATHS ONLY (58) |
 | pytest | [#176](https://github.com/ansuz/RIIR/issues/176) | `49ea458` | 3.2 万行 · Python 100% | 🦀 HOT PATHS ONLY (50) |
 | Homebrew | [#157](https://github.com/ansuz/RIIR/issues/157) | `7aec2e5` | 13.5 万行 · Ruby 96% | 🦀 HOT PATHS ONLY (40) |
-| Kubernetes | [#168](https://github.com/ansuz/RIIR/issues/168) | `0e296041` | 114 万行 · Go 98% | 🛑 PLEASE DON'T (yet) (30) |
+| Kubernetes | [#168](https://github.com/ansuz/RIIR/issues/168) | `0e296041` | 105 万行 · Go 98% | 🛑 PLEASE DON'T (yet) (30) |
 | mold | [#192](https://github.com/ansuz/RIIR/issues/192) | `84882dc` | 6.7 万行 · 主要是 Rust | ✅ ALREADY RUST |
 | pnpm | [#191](https://github.com/ansuz/RIIR/issues/191) | `a58cffb` | 84.6 万行 · 主要是 Rust | ✅ ALREADY RUST |
 | Codex CLI | [#166](https://github.com/ansuz/RIIR/issues/166) | `16dc7ef` | 127 万行 · 主要是 Rust | ✅ ALREADY RUST |
 | librsvg | [#146](https://github.com/ansuz/RIIR/issues/146) | `96cfcc3` | 4 万行 · 主要是 Rust | ✅ ALREADY RUST |
 | ansuz/RIIR 本身 | [#165](https://github.com/ansuz/RIIR/issues/165) | `202710a` | 一个 README 和一张 PNG | 🤷 NOTHING TO OXIDIZE |
 
-扫描日期：2026-12-16。判决基于语言、测试、规模、依赖和导入关系的启发式规则，只是讨论的起点，
+扫描日期：2026-12-17。判决基于语言、测试、规模、依赖和导入关系的启发式规则，只是讨论的起点，
 不是最终裁决。
 
 ## 包含什么

@@ -374,7 +374,7 @@ pub mod shared {
         Row {
             name: "GNU coreutils",
             issue: "156",
-            code: "82k lines · C 100%",
+            code: "72k lines · C 99%",
             verdict: "🦀🦀🦀 BLAZINGLY JUSTIFIED",
             score: "90",
             tone: "great",
@@ -382,7 +382,7 @@ pub mod shared {
         Row {
             name: "atop",
             issue: "155",
-            code: "42k · C 100%, no test suite found",
+            code: "38k · C 100%, no test suite found",
             verdict: "🦀🦀 STRIKE FORCE APPROVED",
             score: "65",
             tone: "good",
@@ -390,7 +390,7 @@ pub mod shared {
         Row {
             name: "Git",
             issue: "174",
-            code: "337k · C 91%",
+            code: "336k · C 91%",
             verdict: "🦀🦀 STRIKE FORCE APPROVED",
             score: "62",
             tone: "good",
@@ -398,7 +398,7 @@ pub mod shared {
         Row {
             name: "CPython",
             issue: "178",
-            code: "1.1M · C 70%, Python 29%",
+            code: "1.1M · C 69%, Python 30%",
             verdict: "🦀🦀 STRIKE FORCE APPROVED",
             score: "61",
             tone: "good",
@@ -406,7 +406,7 @@ pub mod shared {
         Row {
             name: "Neovim",
             issue: "173",
-            code: "368k · C 76%, Lua 23%",
+            code: "367k · C 76%, Lua 23%",
             verdict: "🦀 HOT PATHS ONLY",
             score: "58",
             tone: "meh",
@@ -430,7 +430,7 @@ pub mod shared {
         Row {
             name: "Kubernetes",
             issue: "168",
-            code: "1.14M · Go 98%",
+            code: "1.05M · Go 98%",
             verdict: "🛑 PLEASE DON'T (yet)",
             score: "30",
             tone: "no",
@@ -716,11 +716,11 @@ pub static EN: Page = Page {
         findings: &[
             "Being written in C is not a crime, but it is a motive. coreutils has the strongest case, and uutils is already rewriting it.",
             "Git did not wait for the verdict: there is Rust in its tree, and gitoxide reimplements it separately.",
-            "A 42k-line C program with no test suite should start by writing tests, not Rust.",
+            "A 38k-line C program with no test suite should start by writing tests, not Rust.",
             "A well-tested Go monolith with 145 declared dependencies is not improved by a rewrite. Case dismissed.",
             "Four defendants had already confessed. ansuz/RIIR itself could not be tried: there is nothing to oxidize.",
         ],
-        outro: r##"Scanned on 2026-12-16. Reproduce any verdict: <code>git clone --depth 1 https://github.com/git/git &amp;&amp; cargo riir scan git</code>. Know another defendant? Send a PR."##,
+        outro: r##"Scanned on 2026-12-17. Reproduce any verdict: <code>git clone --depth 1 https://github.com/git/git &amp;&amp; cargo riir scan git</code>. Know another defendant? Send a PR."##,
     },
     method: Method {
         title: "The method",
@@ -1058,11 +1058,11 @@ pub static ES: Page = Page {
         findings: &[
             "Estar escrito en C no es un delito, pero es un motivo. coreutils tiene el caso más fuerte, y uutils ya lo está reescribiendo.",
             "Git no esperó el veredicto: hay Rust en su árbol, y gitoxide lo reimplementa por separado.",
-            "Un programa C de 42k líneas sin suite de tests debería empezar escribiendo tests, no Rust.",
+            "Un programa C de 38k líneas sin suite de tests debería empezar escribiendo tests, no Rust.",
             "Un monolito Go bien testeado con 145 dependencias declaradas no mejora con una reescritura. Causa desestimada.",
             "Cuatro acusados ya se habían confesado. ansuz/RIIR no pudo ser juzgado: no hay nada que oxidar.",
         ],
-        outro: r##"Escaneado el 2026-12-16. Reproducí cualquier veredicto: <code>git clone --depth 1 https://github.com/git/git &amp;&amp; cargo riir scan git</code>. ¿Conocés otro acusado? Mandá un PR."##,
+        outro: r##"Escaneado el 2026-12-17. Reproducí cualquier veredicto: <code>git clone --depth 1 https://github.com/git/git &amp;&amp; cargo riir scan git</code>. ¿Conocés otro acusado? Mandá un PR."##,
     },
     method: Method {
         title: "El método",
@@ -1400,11 +1400,11 @@ pub static ZH: Page = Page {
         findings: &[
             "用 C 写不是罪，但它是动机。coreutils 的案子最有力，而 uutils 已经在重写它了。",
             "Git 没有等判决：它的树里已经有 Rust，gitoxide 还另外重新实现了它。",
-            "一个 4.2 万行、没有测试套件的 C 程序，应该先写测试，而不是先写 Rust。",
+            "一个 3.8 万行、没有测试套件的 C 程序，应该先写测试，而不是先写 Rust。",
             "一个有 145 个声明依赖、测试良好的 Go 单体，不会因为重写而变好。驳回起诉。",
             "四名被告早已认罪。ansuz/RIIR 本身无法受审：没有任何东西可以氧化。",
         ],
-        outro: r##"扫描于 2026-12-16。任何判决都可以复现：<code>git clone --depth 1 https://github.com/git/git &amp;&amp; cargo riir scan git</code>。还知道别的被告？发个 PR。"##,
+        outro: r##"扫描于 2026-12-17。任何判决都可以复现：<code>git clone --depth 1 https://github.com/git/git &amp;&amp; cargo riir scan git</code>。还知道别的被告？发个 PR。"##,
     },
     method: Method {
         title: "方法",

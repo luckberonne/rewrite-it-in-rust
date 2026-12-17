@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+- `scan` counts block comments properly: the lines inside `/* … */` are no longer code, and a `/*`
+  inside a string does not open one. C-like line counts drop (GNU coreutils: 81k → 72k lines);
+  the tribunal table has the new numbers, with the same scores and verdicts.
+- `scan` detects Xcode projects, and build files count even when they are very large.
+- `plan`: the "list everything" suggestion repeats the path and `--all-dirs`; names with `|` or
+  backticks no longer break the tables.
+- `crates`: `--from` also applies to `--all --format json|markdown`, and `--format markdown` works
+  with names.
+- `setup --client cursor`: the snippet includes `"type": "stdio"`, as Cursor's field table asks.
+- Arguments that are not UTF-8 no longer crash the CLI.
+
 ## 0.5.0 — 2026-12-17
 
 - `cargo riir mcp`: a Model Context Protocol server on stdio. Agents get `scan`, `plan`, `crates`,

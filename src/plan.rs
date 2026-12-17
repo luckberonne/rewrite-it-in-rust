@@ -5,16 +5,60 @@ use crate::ui::{pct, thousands};
 use crate::verdict::Tier;
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
+use std::path::Path;
 
-pub struct PlanOptions {
+pub struct PlanOptions<'a> {
     /// Max units listed per wave (0 = all).
     pub per_wave: usize,
+    /// What was scanned, as the user wrote it: the plan suggests commands that repeat it.
+    pub path: &'a Path,
+    pub all_dirs: bool,
+}
+
+/// A Markdown code span that survives backticks and line breaks in a file name.
+fn code(text: &str) -> String {
+    let text = text.replace(['\r', '\n'], " ");
+    let mut fence = "`".to_string();
+    while text.contains(&fence) {
+        fence.push('`');
+    }
+    let pad = if text.starts_with('`') || text.ends_with('`') {
+        " "
+    } else {
+        ""
+    };
+    format!("{fence}{pad}{text}{pad}{fence}")
+}
+
+/// [`code`] inside a table, where a `|` would end the cell.
+fn cell(text: &str) -> String {
+    code(text).replace('|', "\\|")
+}
+
+fn list_all_command(opts: &PlanOptions) -> String {
+    let mut command = "cargo riir plan".to_string();
+    let path = opts.path.to_string_lossy();
+    if path != "." {
+        let plain = path
+            .chars()
+            .all(|c| c.is_alphanumeric() || "/._-~:\\".contains(c));
+        if plain {
+            let _ = write!(command, " {path}");
+        } else {
+            let _ = write!(command, " '{}'", path.replace('\'', "'\\''"));
+        }
+    }
+    if opts.all_dirs {
+        command.push_str(" --all-dirs");
+    }
+    command.push_str(" --per-wave 0");
+    command
 }
 
 fn files_cell(u: &Unit) -> String {
     u.files
         .iter()
-        .map(|f| format!("`{f}`"))
+        .map(|f| cell(f))
         .collect::<Vec<_>>()
         .join("<br>")
 }
@@ -181,8 +225,8 @@ on earlier waves. Within a wave, rows are sorted by how good a first target they
             for u in units.iter().take(limit) {
                 let _ = writeln!(
                     md,
-                    "| [ ] | `{}` | {} | {} | {} | {} |",
-                    u.id,
+                    "| [ ] | {} | {} | {} | {} | {} |",
+                    cell(&u.id),
                     files_cell(u),
                     thousands(u.code),
                     u.used_by,
@@ -192,8 +236,9 @@ on earlier waves. Within a wave, rows are sorted by how good a first target they
             if units.len() > limit {
                 let _ = writeln!(
                     md,
-                    "\n…and {} more. Run `cargo riir plan --per-wave 0` to list everything.",
-                    units.len() - limit
+                    "\n…and {} more. Run {} to list everything.",
+                    units.len() - limit,
+                    code(&list_all_command(opts))
                 );
             }
             md.push('\n');
@@ -204,10 +249,7 @@ on earlier waves. Within a wave, rows are sorted by how good a first target they
                 let _ = writeln!(
                     md,
                     "- {}",
-                    c.iter()
-                        .map(|id| format!("`{id}`"))
-                        .collect::<Vec<_>>()
-                        .join(" ↔ ")
+                    c.iter().map(|id| code(id)).collect::<Vec<_>>().join(" ↔ ")
                 );
             }
             let _ = writeln!(
@@ -270,8 +312,8 @@ so each side can be ported on its own.\n"
             };
             let _ = writeln!(
                 md,
-                "| `{}` | {} | {} | {} | {} |",
-                d.name,
+                "| {} | {} | {} | {} | {} |",
+                cell(&d.name),
                 d.ecosystem,
                 if d.dev {
                     format!("{} (dev)", d.source.replace('|', "\\|"))
@@ -287,11 +329,7 @@ so each side can be ported on its own.\n"
 
     // ── Checklist ──
     let has_tests = r.test_code > 0;
-    let first: Vec<String> = r
-        .first_targets(3)
-        .iter()
-        .map(|u| format!("`{}`", u.id))
-        .collect();
+    let first: Vec<String> = r.first_targets(3).iter().map(|u| code(&u.id)).collect();
     let _ = writeln!(md, "## Checklist\n");
     let _ = writeln!(md, "### Phase 0 — Before any Rust");
     let _ = writeln!(
@@ -380,4 +418,69 @@ so each side can be ported on its own.\n"
 Have you considered rewriting it in Rust? Now you have a plan. 🦀"
     );
     md
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::scan::{ScanOptions, scan};
+
+    fn options(path: &str) -> PlanOptions<'_> {
+        PlanOptions {
+            per_wave: 1,
+            path: Path::new(path),
+            all_dirs: false,
+        }
+    }
+
+    #[test]
+    fn code_spans_survive_backticks_and_pipes() {
+        assert_eq!(code("src/a"), "`src/a`");
+        assert_eq!(code("a`b"), "``a`b``");
+        assert_eq!(code("`a"), "`` `a ``");
+        assert_eq!(cell("a|b"), "`a\\|b`");
+    }
+
+    #[test]
+    fn suggested_command_repeats_the_path() {
+        assert_eq!(
+            list_all_command(&options(".")),
+            "cargo riir plan --per-wave 0"
+        );
+        assert_eq!(
+            list_all_command(&options("../old app")),
+            "cargo riir plan '../old app' --per-wave 0"
+        );
+        let all = PlanOptions {
+            all_dirs: true,
+            ..options("legacy")
+        };
+        assert_eq!(
+            list_all_command(&all),
+            "cargo riir plan legacy --all-dirs --per-wave 0"
+        );
+    }
+
+    #[test]
+    fn renders_hostile_names_without_breaking_the_tables() {
+        let dir = std::env::temp_dir().join(format!("riir-plan-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        // `|` is not a legal file name on Windows.
+        let name = if cfg!(windows) { "a`b" } else { "a|b`c" };
+        std::fs::write(dir.join(format!("{name}.py")), "x = 1\n").unwrap();
+        std::fs::write(dir.join("other.py"), "y = 2\n").unwrap();
+        let report = scan(&dir, &ScanOptions { all_dirs: false }).unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+        let md = render(&report, &options("some/dir"));
+        assert!(
+            md.contains("`cargo riir plan some/dir --per-wave 0`"),
+            "{md}"
+        );
+        let escaped = if cfg!(windows) {
+            "``a`b``"
+        } else {
+            "``a\\|b`c``"
+        };
+        assert!(md.contains(escaped), "{md}");
+    }
 }

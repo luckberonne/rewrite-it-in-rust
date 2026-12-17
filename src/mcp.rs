@@ -609,6 +609,8 @@ fn plan_tool(a: PlanArgs) -> Result<Output> {
         &report,
         &PlanOptions {
             per_wave: a.per_wave,
+            path: &a.path,
+            all_dirs: a.all_dirs,
         },
     )))
 }

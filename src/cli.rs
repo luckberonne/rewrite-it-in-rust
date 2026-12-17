@@ -12,6 +12,7 @@ use crate::ui::{self, bold, cyan, dim, green, orange, pct, red, thousands, yello
 use crate::verdict::Tier;
 use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand, ValueEnum};
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -201,8 +202,9 @@ pub enum Format {
 
 /// Entry point used by main.rs. Accepts both `cargo riir <cmd>` and `cargo-riir <cmd>`.
 pub fn main() -> ExitCode {
-    let mut args: Vec<String> = std::env::args().collect();
-    if args.get(1).map(String::as_str) == Some("riir") {
+    // `args()` panics on a path that is not UTF-8; clap takes it as it is.
+    let mut args: Vec<OsString> = std::env::args_os().collect();
+    if args.get(1).is_some_and(|a| a == "riir") {
         args.remove(1);
     }
     // `cargo riir crates --all | head` closes our stdout early: leave quietly instead of panicking.
@@ -275,7 +277,14 @@ pub fn run(cmd: Command) -> Result<ExitCode> {
             all_dirs,
         } => {
             let report = scan::scan(&path, &ScanOptions { all_dirs })?;
-            let md = plan::render(&report, &PlanOptions { per_wave });
+            let md = plan::render(
+                &report,
+                &PlanOptions {
+                    per_wave,
+                    path: &path,
+                    all_dirs,
+                },
+            );
             match output {
                 Some(out) => {
                     std::fs::write(&out, md)?;
@@ -474,7 +483,7 @@ pub fn setup_text(only: Option<Client>) -> String {
             Client::Cursor,
             "Cursor",
             "  # ~/.cursor/mcp.json (all projects) or .cursor/mcp.json (this one):\n  \
-             { \"mcpServers\": { \"riir\": { \"command\": \"cargo-riir\", \"args\": [\"mcp\"] } } }\n"
+             { \"mcpServers\": { \"riir\": { \"type\": \"stdio\", \"command\": \"cargo-riir\", \"args\": [\"mcp\"] } } }\n"
                 .to_string(),
         ),
         (
@@ -555,8 +564,15 @@ fn crates_cmd(names: &[String], from: Option<&str>, all: bool, format: Format) -
     }
     if all {
         match format {
-            Format::Markdown => print!("{}", map.to_markdown()),
-            Format::Json => println!("{}", serde_json::to_string_pretty(map.entries())?),
+            Format::Markdown => print!("{}", map.to_markdown_from(from)),
+            Format::Json => {
+                let entries: Vec<&cratemap::Entry> = map
+                    .entries()
+                    .iter()
+                    .filter(|e| from.is_none_or(|f| f == e.from))
+                    .collect();
+                println!("{}", serde_json::to_string_pretty(&entries)?);
+            }
             Format::Text => {
                 for (eco, title) in ECOSYSTEMS {
                     if from.is_some_and(|f| f != eco) {
@@ -581,6 +597,9 @@ fn crates_cmd(names: &[String], from: Option<&str>, all: bool, format: Format) -
     }
     let mut json_out = Vec::new();
     let mut missing = false;
+    if format == Format::Markdown {
+        println!("| Library | Ecosystem | Rust | Notes |\n|---|---|---|---|");
+    }
     for name in names {
         let found: Vec<&cratemap::Entry> = match from {
             Some(eco) => map.lookup(eco, name).into_iter().collect(),
@@ -589,6 +608,27 @@ fn crates_cmd(names: &[String], from: Option<&str>, all: bool, format: Format) -
         if format == Format::Json {
             json_out.push(serde_json::json!({ "query": name, "matches": found }));
             missing |= found.is_empty();
+            continue;
+        }
+        if format == Format::Markdown {
+            let cell = |text: &str| text.replace('|', "\\|");
+            if found.is_empty() {
+                missing = true;
+                println!(
+                    "| {} | — | no mapping yet | https://lib.rs/search?q={} |",
+                    cell(name),
+                    cell(&name.replace(' ', "+"))
+                );
+            }
+            for e in found {
+                println!(
+                    "| {} | {} | {} | {} |",
+                    cell(name),
+                    eco_title(&e.from),
+                    cell(&crates_text(&e.crates)),
+                    cell(&e.note)
+                );
+            }
             continue;
         }
         if found.is_empty() {
