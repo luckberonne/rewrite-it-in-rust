@@ -95,6 +95,14 @@ static POM_ARTIFACT: LazyLock<Regex> =
 static GRADLE_COORD: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r#"["']([A-Za-z0-9_.\-]+):([A-Za-z0-9_.\-]+)(?::[^"'\s]*)?["']"#).unwrap()
 });
+/// Gradle configurations (`implementation`, `testRuntimeOnly`, `kapt`…) and the
+/// `module` key of a version catalog.
+static GRADLE_CONFIG: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"(?i)^\s*(?:\w*(?:implementation|api|compile|compileonly|runtime|runtimeonly|classpath|processor|ksp|kapt)\b|.*\bmodule\s*=)",
+    )
+    .unwrap()
+});
 static NUGET: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r#"Package(?:Reference|Version)\s+Include\s*=\s*"([^"]+)""#).unwrap()
 });
@@ -366,6 +374,15 @@ pub fn parse_manifest(rel: &str, file_name: &str, content: &str) -> Vec<DepHit> 
                     || line.contains("androidTest")
                     || line.contains("testImplementation");
                 for c in GRADLE_COORD.captures_iter(line) {
+                    // `"-Xlint:-serial"` is a compiler flag, and `"a:b"` is only a
+                    // dependency when it looks like one.
+                    let group = &c[1];
+                    let looks_like_coordinate = group.contains('.')
+                        || GRADLE_CONFIG.is_match(line)
+                        || file_name == "libs.versions.toml";
+                    if group.starts_with('-') || !looks_like_coordinate {
+                        continue;
+                    }
                     out.push(DepHit {
                         dev,
                         ..hit("maven", &c[2], rel)
@@ -626,5 +643,12 @@ mod tests {
         let hits = parse_manifest("x.gemspec", "x.gemspec", spec);
         assert_eq!(names(&hits), ["rack", "tilt", "nokogiri"]);
         assert!(hits[2].dev && !hits[0].dev);
+    }
+
+    #[test]
+    fn gradle_strings_with_colons_are_not_dependencies() {
+        let gradle = "implementation \"junit:junit:4\"\n  testImplementation 'commons-io:commons-io:2'\n  api 'org.slf4j:slf4j-api'\noptions.compilerArgs << \"-Xlint:-serial\"\ndef task = \"connect:runtime\"\nid 'a:b'";
+        let hits = parse_manifest("build.gradle", "build.gradle", gradle);
+        assert_eq!(names(&hits), ["junit", "commons-io", "slf4j-api"]);
     }
 }

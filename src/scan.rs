@@ -42,6 +42,14 @@ fn is_skipped_dir(path: &Path, name: &str, root: &Path) -> bool {
     if !SKIP_DIRS.contains(&name) {
         return false;
     }
+    // A Java or Kotlin package called `target` or `vendor` is not build output.
+    let in_package = path.strip_prefix(root).is_ok_and(|rel| {
+        let file = format!("{}/_", rel.to_string_lossy().replace('\\', "/"));
+        lang::layout_depth(&file) + 1 < file.split('/').count()
+    });
+    if in_package {
+        return false;
+    }
     // A Python package, or anything below `src/`, is source code whatever it is called.
     let is_source = AMBIGUOUS_SKIP_DIRS.contains(&name)
         && (path.join("__init__.py").exists()
@@ -57,7 +65,12 @@ fn is_tooling_manifest(rel: &str) -> bool {
         dir.split('/')
             .any(|s| matches!(s, "hack" | "tools" | "scripts"))
     });
-    tooling_dir || is_aux_path(rel) || lang::is_test_path(rel)
+    // `utils/` is often product code, but a requirements file in it is for a helper.
+    let helper_requirements = rel.ends_with(".txt")
+        && rel
+            .rsplit_once('/')
+            .is_some_and(|(dir, _)| dir.split('/').any(|s| s == "utils"));
+    tooling_dir || helper_requirements || is_aux_path(rel) || lang::is_test_path(rel)
 }
 
 const MAX_FILE_BYTES: u64 = 1_500_000;
@@ -83,7 +96,10 @@ const AUX_DIRS: &[&str] = &[
 fn is_aux_path(rel: &str) -> bool {
     let mut segments: Vec<&str> = rel.split('/').collect();
     segments.pop();
-    segments.iter().any(|s| AUX_DIRS.contains(s))
+    segments
+        .iter()
+        .take(lang::layout_depth(rel))
+        .any(|s| AUX_DIRS.contains(s))
 }
 
 #[derive(Debug, Clone, Default)]

@@ -149,6 +149,35 @@ fn crate_map_reference_is_up_to_date() {
     );
 }
 
+/// `example`, `samples` or `testing` in a package name do not make the code an
+/// example or a test.
+#[test]
+fn scan_reads_jvm_packages_with_reserved_words() {
+    let dir = std::env::temp_dir().join(format!("riir-jvm-{}", std::process::id()));
+    for rel in [
+        "src/main/java/com/example/A.java",
+        "src/main/java/org/acme/samples/B.java",
+        "src/main/java/org/acme/testing/C.java",
+        "src/main/kotlin/demo/target/D.kt",
+        "src/com/example/E.java",
+        "src/test/java/com/acme/F.java",
+        "examples/src/main/java/com/acme/G.java",
+    ] {
+        let path = dir.join(rel);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, "class X {}\n").unwrap();
+    }
+    let report = cargo_riir::scan::scan(&dir, &Default::default()).unwrap();
+    fs::remove_dir_all(&dir).unwrap();
+    let mut units: Vec<&str> = report
+        .units
+        .iter()
+        .filter_map(|u| u.id.rsplit('/').next())
+        .collect();
+    units.sort_unstable();
+    assert_eq!(units, ["A", "B", "C", "D", "E"]);
+}
+
 /// Regressions found by reviewing real projects.
 #[test]
 fn scan_handles_tricky_layouts() {

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.2 — 2026-12-16
+
+- `scan`: Java and Kotlin packages named `example`, `samples`, `demo`, `testing`, `spec`… are no
+  longer mistaken for example or test folders (`com.example` projects showed zero modules).
+- `scan`: quoted `a:b` strings in Gradle files (compiler flags, task paths) are not dependencies.
+- `scan`: a `requirements.txt` under `utils/` counts as development only.
+
 ## 0.2.1 — 2026-12-16
 
 - `scan`: Java, Kotlin and Scala now link same-package references and wildcard imports.

@@ -333,11 +333,31 @@ impl Lang {
 }
 
 /// Heuristic: is this path a test file?
+/// How many leading segments of `rel` are folders of the project layout. In a Java,
+/// Kotlin or Scala path the rest spell the package name (`com.example.demo`), so
+/// words like `example` or `testing` there say nothing about what the folder is for.
+pub fn layout_depth(rel: &str) -> usize {
+    let segments: Vec<&str> = rel.split('/').collect();
+    let dirs = &segments[..segments.len().saturating_sub(1)];
+    let source_set = (2..dirs.len())
+        .find(|&i| dirs[i - 2] == "src" && matches!(dirs[i], "java" | "kotlin" | "scala"));
+    if let Some(i) = source_set {
+        return i + 1;
+    }
+    let jvm = [".java", ".kt", ".scala"].iter().any(|e| rel.ends_with(e));
+    jvm.then(|| {
+        dirs.iter()
+            .position(|d| matches!(*d, "com" | "org" | "net" | "io"))
+    })
+    .flatten()
+    .unwrap_or(dirs.len())
+}
+
 pub fn is_test_path(rel: &str) -> bool {
     let lower = rel.to_ascii_lowercase();
     let mut segments: Vec<&str> = lower.split('/').collect();
     let file = segments.pop().unwrap_or("");
-    if segments.iter().any(|d| {
+    if segments.iter().take(layout_depth(rel)).any(|d| {
         matches!(
             *d,
             "test"
