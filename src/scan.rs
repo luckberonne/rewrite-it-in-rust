@@ -1012,4 +1012,18 @@ mod tests {
         let names: Vec<&str> = deps.iter().map(|d| d.name.as_str()).collect();
         assert_eq!(names, ["beautifulsoup4", "httpx", "requests", "urllib3"]);
     }
+
+    #[test]
+    fn zig_projects_are_scanned_and_named() {
+        let dir = std::env::temp_dir().join(format!("riir-zig-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("build.zig"), "// build\n").unwrap();
+        std::fs::write(dir.join("main.zig"), "// entry\npub fn main() void {}\n").unwrap();
+        let report = scan(&dir, &ScanOptions { all_dirs: false }).unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(report.languages[0].lang, Lang::Zig);
+        assert_eq!(report.build_systems, ["Zig build"]);
+        let pros = report.verdict.pros.join("\n");
+        assert!(pros.contains("of the code is Zig:"), "{pros}");
+    }
 }

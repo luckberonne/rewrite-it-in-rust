@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `scan` no longer calls Zig or Pascal code "C/C++/Objective-C": it names the languages present.
+
 ## 0.5.1 — 2026-12-17
 
 - `scan` counts block comments properly: the lines inside `/* … */` are no longer code, and a `/*`
