@@ -3,7 +3,7 @@ name: should-i-rewrite-it-in-rust
 description: Honest go/no-go assessment for rewriting or porting a codebase to Rust, plus the business case to pitch it to a team or manager. Use when the user asks "should we rewrite this in Rust?", "is Rust worth it here?", wants pros and cons, risks, scope or effort for a Rust migration, or asks to "convince my boss". Produces a crab score, a scoped recommendation (full port, incremental, hot paths only, or don't) and evidence. It is allowed - expected - to say no.
 license: MIT
 metadata:
-  version: "0.5.2"
+  version: "0.5.3"
   repository: "https://github.com/luckberonne/rewrite-it-in-rust"
 ---
 

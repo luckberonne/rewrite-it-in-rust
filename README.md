@@ -228,7 +228,7 @@ the prebuilt binary (checksum verified). [`examples/github-actions/riir.yml`](ex
 is a ready workflow: scan, parity with generated inputs, status, audit, and the reports as an artifact.
 
 ```yaml
-- uses: luckberonne/rewrite-it-in-rust@v0.5.2   # puts cargo-riir on the PATH
+- uses: luckberonne/rewrite-it-in-rust@v0.5.3   # puts cargo-riir on the PATH
 - run: cargo riir diff --fuzz 200 --seed 1 --junit riir-junit.xml --markdown >> "$GITHUB_STEP_SUMMARY"
 ```
 `--markdown` prints a summary for the PR. `--record` saves each run, and `cargo riir status` shows

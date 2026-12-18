@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.3 — 2026-12-18
 
 - The tribunal has seven new defendants: Linux, xz, fish, Blender, Bitcoin Core, TypeScript and Bun.
 - `scan` skips Qt Linguist translations (`.ts` files that are XML) instead of counting them as
