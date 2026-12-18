@@ -227,3 +227,21 @@ fn fuzz_needs_files_to_mutate() {
     assert!(!out.status.success(), "--seed without --fuzz is an error");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn the_star_hint_goes_to_stderr_only_when_a_file_is_written() {
+    let dir = project("star", "");
+    std::fs::write(dir.join("a.py"), "x = 1\n").unwrap();
+    let plain = riir(&dir, &["scan", ".", "--json"]);
+    assert!(!text(&plain).contains("⭐"), "no file written, no hint");
+    let card = riir(&dir, &["scan", ".", "--card", "card.svg"]);
+    assert!(String::from_utf8_lossy(&card.stderr).contains("⭐"));
+    assert!(!String::from_utf8_lossy(&card.stdout).contains("⭐"));
+    let md = riir(&dir, &["plan", ".", "-o", "PLAN.md"]);
+    assert!(String::from_utf8_lossy(&md.stderr).contains("⭐"));
+    assert!(
+        !std::fs::read_to_string(dir.join("PLAN.md"))
+            .unwrap()
+            .contains("⭐")
+    );
+}

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- `scan --card`, `--badge` and `plan -o` end with a one-line, stderr-only reminder that a star helps
+  others find the project. Nothing is sent anywhere, and `--json` and stdout are untouched.
 - `scan` no longer calls Zig or Pascal code "C/C++/Objective-C": it names the languages present.
 
 ## 0.5.1 — 2026-12-17

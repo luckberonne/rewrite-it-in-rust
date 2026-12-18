@@ -289,7 +289,7 @@ pub fn run(cmd: Command) -> Result<ExitCode> {
                 Some(out) => {
                     std::fs::write(&out, md)?;
                     eprintln!(
-                        "🦀 Wrote {} — crab score {}/100, {}",
+                        "🦀 Wrote {} — crab score {}/100, {}\n{STAR_HINT}",
                         out.display(),
                         report.verdict.score,
                         report.verdict.title
@@ -530,19 +530,23 @@ pub fn setup_text(only: Option<Client>) -> String {
 }
 
 /// Write the requested images. Messages go to stderr so `--json` stays parseable.
+/// Said once, on stderr, after the CLI writes a file meant to be shared. Nothing is sent anywhere.
+const STAR_HINT: &str =
+    "   Useful? A ⭐ helps others find it: https://github.com/luckberonne/rewrite-it-in-rust";
+
 fn share(card_to: Option<&Path>, badge_to: Option<&Path>, c: &Card) -> Result<()> {
     let write = |to: &Path, svg: String| {
         std::fs::write(to, svg).with_context(|| format!("cannot write {}", to.display()))
     };
     if let Some(to) = card_to {
         write(to, card::card(c))?;
-        eprintln!("🦀 Wrote {}", to.display());
+        eprintln!("🦀 Wrote {}\n{STAR_HINT}", to.display());
     }
     if let Some(to) = badge_to {
         let label = c.label.to_lowercase();
         write(to, card::badge(&label, c.score, c.title))?;
         eprintln!(
-            "🦀 Wrote {}. Paste into your README:\n![{label}: {}/100]({})",
+            "🦀 Wrote {}. Paste into your README:\n![{label}: {}/100]({})\n{STAR_HINT}",
             to.display(),
             c.score,
             to.display()
