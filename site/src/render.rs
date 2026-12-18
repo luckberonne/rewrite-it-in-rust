@@ -885,7 +885,10 @@ mod tests {
                 page.code
             );
             assert_eq!(html.matches("class=\"tier ").count(), 6, "{}", page.code);
-            assert_eq!(html.matches("<tr><td class=\"defendant\">").count(), 13);
+            assert_eq!(
+                html.matches("<tr><td class=\"defendant\">").count(),
+                content::shared::TRIBUNAL.len()
+            );
         }
         fs::remove_dir_all(&out).ok();
     }
