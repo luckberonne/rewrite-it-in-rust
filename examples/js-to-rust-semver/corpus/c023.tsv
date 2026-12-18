@@ -1,0 +1,20 @@
+range	1.2 - 3.4.5
+range	1.2.3 - 3.4
+range	1.2 - 3.4
+range	>1
+range	>1.2
+range	>X
+range	<X
+range	<x <* || >* 2.x
+range	>x 2.x || * || <x
+range	>=09090
+range	>=09090-0
+range	^9007199254740991.0.0
+range	=9007199254740991.0.0
+range	^9007199254740990.0.0
+range	1.x.x+build >2.x+build
+range	>=1.x+build <2.x.x+build
+range	1.x.x+build || 2.x.x+build
+range	1.x+build.123
+range	1.x.x+meta-data
+range	1.x.x+build.123 >2.x.x+meta-data

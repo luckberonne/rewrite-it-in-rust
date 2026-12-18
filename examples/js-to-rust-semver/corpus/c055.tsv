@@ -1,0 +1,20 @@
+range	>=0.1.97
+range	0.1.20 || 1.2.4
+range	>=0.2.3 || <0.0.1
+range	||
+range	2.x.x
+range	1.2.x
+range	1.2.x || 2.x
+range	1.x.5
+range	1.*.5
+range	1.x.5 || 2.x
+range	> invalid
+range	x.1
+range	x.1.2
+range	x.x.1
+range	x
+range	vvv1
+range	>= vvv1
+range	vvv1.2.3
+range	===1.2.3
+range	v=1.2.3

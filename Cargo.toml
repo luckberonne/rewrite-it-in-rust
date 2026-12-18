@@ -42,4 +42,4 @@ strip = true
 
 [workspace]
 members = ["site"]
-exclude = ["examples/wordfreq"]
+exclude = ["examples/wordfreq", "examples/js-to-rust-semver/faithful", "examples/js-to-rust-semver/naive", "examples/js-to-rust-semver/alt/node-semver", "examples/js-to-rust-semver/alt/nodejs-semver"]

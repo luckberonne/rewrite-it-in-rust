@@ -1,0 +1,20 @@
+sat	1.1.1	>=1.2
+sat	2.0.0beta	1
+sat	0.5.4-alpha	~v0.5.4-beta
+sat	0.8.2	=0.7.x
+sat	0.6.2	>=0.7.x
+sat	0.7.2	<0.7.x
+sat	1.2.3-beta	<1.2.3
+sat	1.2.3-beta	=1.2.3
+sat	1.2.8	>1.2
+sat	0.0.2-alpha	^0.0.1
+sat	0.0.2	^0.0.1
+sat	2.0.0-alpha	^1.2.3
+sat	1.2.2	^1.2.3
+sat	1.1.9	^1.2
+sat	v1.2.3-foo	*
+sat	not a version	*
+sat	glorp	>=2
+sat	false	>=2
+sat	3.0.0-pre.0	2.x
+sat	0.0.3-alpha	^0.0.3

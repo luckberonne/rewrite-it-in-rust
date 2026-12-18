@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- The crate map warns that npm `semver` does not map 1:1 to the `semver` crate (no `||`, hyphen ranges or `v` prefix; comparators need commas) and lists `nodejs-semver`.
+- `examples/js-to-rust-semver`: npm `semver` ported to Rust two ways, checked against node-semver's fixtures and 40,000 generated cases. The crate the map recommended disagrees on 10% of the yes/no questions; the hand port on none.
+
 ## 0.5.3 — 2026-12-18
 
 - The tribunal has seven new defendants: Linux, xz, fish, Blender, Bitcoin Core, TypeScript and Bun.

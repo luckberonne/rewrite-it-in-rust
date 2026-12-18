@@ -1,0 +1,20 @@
+range	>1.0.0
+range	<=2.0.0
+range	1
+range	<2.0.0
+range	>= 1.0.0
+range	>=  1.0.0
+range	>=   1.0.0
+range	> 1.0.0
+range	>  1.0.0
+range	<=   2.0.0
+range	<= 2.0.0
+range	<=  2.0.0
+range	<    2.0.0
+range	< 2.0.0
+range	1.2.3-dev = 1.2.3-dev
+range	< 2.0.0
+range	<﻿2.0.0
+range	1.2.3 = 1.2.3
+range	== 1
+range	>v= 1.2.3
