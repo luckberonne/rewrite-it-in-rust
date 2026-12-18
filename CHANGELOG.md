@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.2 — 2026-12-17
 
 - `scan --card`, `--badge` and `plan -o` end with a one-line, stderr-only reminder that a star helps
   others find the project. Nothing is sent anywhere, and `--json` and stdout are untouched.
