@@ -20,8 +20,10 @@ jobs:
             echo "::error::tag $GITHUB_REF_NAME does not match Cargo.toml version $version"
             exit 1
           fi
+      # A prerelease is not "latest" for the API, `gh release view` or the action: nobody picks up
+      # a release that has no binaries yet. The last job makes it the latest.
       - name: Create the GitHub release
-        run: gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --generate-notes --verify-tag
+        run: gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --generate-notes --verify-tag --prerelease
         env:
           GH_TOKEN: ${{ github.token }}
 
@@ -83,5 +85,14 @@ jobs:
           cat SHA256SUMS
       - name: Upload SHA256SUMS
         run: gh release upload "$GITHUB_REF_NAME" dist/SHA256SUMS --clobber --repo "$GITHUB_REPOSITORY"
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+  publish:
+    needs: checksums
+    runs-on: ubuntu-latest
+    steps:
+      - name: Make it the latest release
+        run: gh release edit "$GITHUB_REF_NAME" --prerelease=false --latest --repo "$GITHUB_REPOSITORY"
         env:
           GH_TOKEN: ${{ github.token }}
