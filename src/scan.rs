@@ -185,6 +185,15 @@ fn is_shader(content: &str) -> bool {
     .any(|marker| content.contains(marker))
 }
 
+/// Qt Linguist translations share the `.ts` extension with TypeScript; they are XML.
+fn is_qt_translation(content: &str) -> bool {
+    let t = content.trim_start();
+    t.starts_with("<?xml")
+        || t.starts_with("<!DOCTYPE TS")
+        || t.starts_with("<TS ")
+        || t.starts_with("<TS>")
+}
+
 fn is_aux_path(rel: &str) -> bool {
     let mut segments: Vec<&str> = rel.split('/').collect();
     segments.pop();
@@ -598,6 +607,9 @@ pub fn scan(root: &Path, opts: &ScanOptions) -> Result<ScanReport> {
             }
             // `.fs` is also what people call fragment shaders.
             if lang == Lang::FSharp && is_shader(content) {
+                continue;
+            }
+            if lang == Lang::TypeScript && is_qt_translation(content) {
                 continue;
             }
             files.push(FileRec {
@@ -1025,5 +1037,27 @@ mod tests {
         assert_eq!(report.build_systems, ["Zig build"]);
         let pros = report.verdict.pros.join("\n");
         assert!(pros.contains("of the code is Zig:"), "{pros}");
+    }
+
+    #[test]
+    fn qt_translations_are_not_typescript() {
+        let dir = std::env::temp_dir().join(format!("riir-qt-ts-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("locale")).unwrap();
+        let xml = "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<!DOCTYPE TS>\n<TS version=\"2.1\">\n<context><name>A</name></context>\n</TS>\n";
+        std::fs::write(dir.join("locale/app_es.ts"), xml).unwrap();
+        std::fs::write(
+            dir.join("locale/app_am.ts"),
+            "<TS version=\"2.1\" language=\"am\">\n</TS>\n",
+        )
+        .unwrap();
+        std::fs::write(dir.join("main.ts"), "export const x = 1;\n").unwrap();
+        let report = scan(&dir, &ScanOptions { all_dirs: false }).unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+        let ts = report
+            .languages
+            .iter()
+            .find(|l| l.lang == Lang::TypeScript)
+            .unwrap();
+        assert_eq!((ts.files, ts.code), (1, 1));
     }
 }

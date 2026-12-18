@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- The tribunal has seven new defendants: Linux, xz, fish, Blender, Bitcoin Core, TypeScript and Bun.
+- `scan` skips Qt Linguist translations (`.ts` files that are XML) instead of counting them as
+  TypeScript. Bitcoin Core was reported as 56% TypeScript.
+
 ## 0.5.2 — 2026-12-17
 
 - `scan --card`, `--badge` and `plan -o` end with a one-line, stderr-only reminder that a star helps

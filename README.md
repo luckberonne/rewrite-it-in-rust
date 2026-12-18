@@ -267,17 +267,24 @@ defendants to court: a shallow clone of each default branch, one `cargo riir sca
 | Defendant | Charges filed | Commit | Code | Verdict |
 |---|---|---|---|---|
 | GNU coreutils | [#156](https://github.com/ansuz/RIIR/issues/156) | `a817979` | 72k lines · C 99% | 🦀🦀🦀 BLAZINGLY JUSTIFIED (90) |
+| xz | [#123](https://github.com/ansuz/RIIR/issues/123) | `59fe283` | 31k · C 98% | 🦀🦀 STRIKE FORCE APPROVED (79) |
 | atop | [#155](https://github.com/ansuz/RIIR/issues/155) | `2d4efb8` | 38k · C 100%, no test suite found | 🦀🦀 STRIKE FORCE APPROVED (65) |
+| Linux | [#51](https://github.com/ansuz/RIIR/issues/51) | `93204efc9` | 24.4M · C 99%, 109k lines of Rust | 🦀🦀 STRIKE FORCE APPROVED (65) |
 | Git | [#174](https://github.com/ansuz/RIIR/issues/174) | `2b8f67c` | 336k · C 91% | 🦀🦀 STRIKE FORCE APPROVED (62) |
 | CPython | [#178](https://github.com/ansuz/RIIR/issues/178) | `fd72cec` | 1.1M · C 69%, Python 30% | 🦀🦀 STRIKE FORCE APPROVED (61) |
+| Bitcoin Core | [#23](https://github.com/ansuz/RIIR/issues/23) | `8889a69` | 225k · C++ 79%, C 18% | 🦀 HOT PATHS ONLY (59) |
 | Neovim | [#173](https://github.com/ansuz/RIIR/issues/173) | `f56f10f` | 367k · C 76%, Lua 23% | 🦀 HOT PATHS ONLY (58) |
+| Blender | [#29](https://github.com/ansuz/RIIR/issues/29) | `df07f4f9` | 3.07M · C++ 88%, Python 8% | 🦀 HOT PATHS ONLY (52) |
 | pytest | [#176](https://github.com/ansuz/RIIR/issues/176) | `49ea458` | 32k · Python 100% | 🦀 HOT PATHS ONLY (50) |
 | Homebrew | [#157](https://github.com/ansuz/RIIR/issues/157) | `7aec2e5` | 135k · Ruby 96% | 🦀 HOT PATHS ONLY (40) |
 | Kubernetes | [#168](https://github.com/ansuz/RIIR/issues/168) | `0e296041` | 1.05M · Go 98% | 🛑 PLEASE DON'T (yet) (30) |
+| TypeScript | [#150](https://github.com/ansuz/RIIR/issues/150) | `936387e23` | 282k · Go 83%, TypeScript 16% | 🛑 PLEASE DON'T (yet) (20) |
 | mold | [#192](https://github.com/ansuz/RIIR/issues/192) | `84882dc` | 67k · mostly Rust | ✅ ALREADY RUST |
 | pnpm | [#191](https://github.com/ansuz/RIIR/issues/191) | `a58cffb` | 846k · mostly Rust | ✅ ALREADY RUST |
 | Codex CLI | [#166](https://github.com/ansuz/RIIR/issues/166) | `16dc7ef` | 1.27M · mostly Rust | ✅ ALREADY RUST |
 | librsvg | [#146](https://github.com/ansuz/RIIR/issues/146) | `96cfcc3` | 40k · mostly Rust | ✅ ALREADY RUST |
+| fish | [#94](https://github.com/ansuz/RIIR/issues/94) | `329cd69` | 86k · mostly Rust | ✅ ALREADY RUST |
+| Bun | [#187](https://github.com/ansuz/RIIR/issues/187) | `9749a871a` | 2.6M · mostly Rust | ✅ ALREADY RUST |
 | ansuz/RIIR itself | [#165](https://github.com/ansuz/RIIR/issues/165) | `202710a` | a README and a PNG | 🤷 NOTHING TO OXIDIZE |
 
 Findings of the court:
@@ -287,10 +294,14 @@ Findings of the court:
 - Git didn't wait for the verdict: there is Rust in its tree, and
   [gitoxide](https://github.com/GitoxideLabs/gitoxide) reimplements it separately.
 - A 38k-line C program with no test suite should start by writing tests, not Rust.
+- xz scores high: small, tested C. Its 2024 backdoor hid in build scripts and test files, though,
+  and no rewrite would have caught that.
+- Linux has 24 million lines of C and already 109k of Rust: the Strike Force is inside the building.
 - A well-tested Go monolith with 145 declared dependencies is not improved by a rewrite. Case dismissed.
-- Four defendants had already confessed. ansuz/RIIR itself could not be tried: there is nothing to oxidize.
+- TypeScript was rewritten after all: in Go. The court has no jurisdiction over Go.
+- Six defendants had already confessed, fish and Bun among them. ansuz/RIIR itself could not be tried: there is nothing to oxidize.
 
-Scanned on 2026-12-17. Verdicts are a heuristic over languages, tests, size, dependencies and the
+Scanned on 2026-12-18. Verdicts are a heuristic over languages, tests, size, dependencies and the
 import graph: a conversation starter, not legal advice. Reproduce any of them:
 
 ```bash
