@@ -62,6 +62,47 @@ jobs:
             exit 1
           fi
 
+  example-js:
+    name: semver JS-to-Rust parity
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: examples/js-to-rust-semver
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            .
+            examples/js-to-rust-semver/faithful
+            examples/js-to-rust-semver/naive
+            examples/js-to-rust-semver/alt/node-semver
+            examples/js-to-rust-semver/alt/nodejs-semver
+      - run: npm install --no-save semver@7.8.6
+      - run: for d in naive faithful alt/nodejs-semver alt/node-semver; do (cd "$d" && cargo build --release --locked); done
+      - name: cargo riir
+        working-directory: .
+        run: cargo build --release --locked
+      - name: The hand port matches npm on the fixtures and on 200 mutated inputs
+        run: |
+          export PATH="$GITHUB_WORKSPACE/target/release:$PATH"
+          cargo-riir diff --markdown >> "$GITHUB_STEP_SUMMARY"
+          cargo-riir diff --fuzz 200 --seed 1 --runs 1
+      - name: The hand port matches npm on 20,000 generated cases
+        run: |
+          node gen_grammar.js 20000 5 corpus_mild mild
+          node tally.js './faithful/target/release/semver-faithful {}' corpus_mild match
+      - name: The crate the map recommended does not
+        run: node tally.js './naive/target/release/semver-naive {}' corpus differ
+      - name: node-semver 2.2.0 panics on ~x
+        run: |
+          printf 'range\t~x\n' > /tmp/one.tsv
+          if alt/node-semver/target/release/alt-node-semver /tmp/one.tsv 2>/dev/null; then
+            echo "expected a panic" >&2
+            exit 1
+          fi
+
   example-c:
     name: jsmn C-to-Rust parity
     runs-on: ubuntu-latest

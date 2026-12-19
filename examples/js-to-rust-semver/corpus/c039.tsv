@@ -1,0 +1,20 @@
+range	~>1
+range	~> 1
+range	~1.0
+range	~ 1.0
+range	~1.x
+range	~1.2
+range	~1.2.x
+range	~1.2.3
+range	~1.2.3-beta.4
+range	^0
+range	^ 1
+range	^0.1
+range	^1.0
+range	^1.2
+range	^0.0.1
+range	^0.0.1-beta
+range	^0.1.2
+range	^1.2.3
+range	^1.2.3-beta.4
+range	<1

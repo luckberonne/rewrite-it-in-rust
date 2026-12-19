@@ -7,3 +7,7 @@ RIIR_PLAN.md
 .DS_Store
 mutants.out/
 mutants.out.old/
+/examples/js-to-rust-semver/*/target/
+/examples/js-to-rust-semver/alt/*/target/
+/examples/js-to-rust-semver/node_modules/
+/examples/js-to-rust-semver/corpus_*/

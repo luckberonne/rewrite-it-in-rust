@@ -1,0 +1,20 @@
+range	1.2.3-01alpha
+range	1.2.3-0
+range	1.2.3+00
+range	1.2.3-
+range	1.2.3-alpha..1
+range	1.2.3-alpha_1
+range	1.2.3+
+range	1.2.3+build..1
+range	1.2.3.4
+range	1.
+range	1.2.
+range	1.2.3, <2.0.0
+range	1.2.3 | 2.0.0
+range	>=
+range	~
+range	^
+range	1.2.3 -
+range	- 2.0.0
+range	1.2.3-2.0.0
+range	~01.02.03

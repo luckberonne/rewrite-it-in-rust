@@ -887,8 +887,8 @@ note = ""
 [[entry]]
 from = "npm"
 names = ["semver"]
-crates = ["semver"]
-note = ""
+crates = ["semver", "nodejs-semver"]
+note = "semver is Cargo's flavour, not npm's: no ||, hyphen ranges or v prefix, and comparators need commas. nodejs-semver is closer, still not identical: diff it against node-semver's fixtures"
 
 [[entry]]
 from = "npm"

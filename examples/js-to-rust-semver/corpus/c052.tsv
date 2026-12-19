@@ -1,0 +1,20 @@
+range	<    2.0.0
+range	< 2.0.0
+range	1.2.3-dev = 1.2.3-dev
+range	< 2.0.0
+range	<﻿2.0.0
+range	1.2.3 = 1.2.3
+range	== 1
+range	>v= 1.2.3
+range	> +foo 1.2.3
+range	1 +a +b = 2
+range	~ +build 1
+range	~> +build 1
+range	^ +build 1
+range	>= 1.2.3 < 2.0.0
+range	= v1.2.3
+range	1.2.3 = 1.2.3
+range	>= 1.2 < 2
+range	~ 1.2 >= 1.2.3
+range	^ 0.2.3 < 0.3.0
+range	>= 1.x <= 2.X

@@ -1,0 +1,20 @@
+cmp	1.2.3-1	=1.2.3-1
+cmp	1.2.3-1	v 1.2.3-1
+cmp	1.2.3-1	= 1.2.3-1
+cmp	1.2.3-1	 v1.2.3-1
+cmp	1.2.3-1	 =1.2.3-1
+cmp	1.2.3-1	 v 1.2.3-1
+cmp	1.2.3-1	 = 1.2.3-1
+cmp	1.2.3-beta	v1.2.3-beta
+cmp	1.2.3-beta	=1.2.3-beta
+cmp	1.2.3-beta	v 1.2.3-beta
+cmp	1.2.3-beta	= 1.2.3-beta
+cmp	1.2.3-beta	 v1.2.3-beta
+cmp	1.2.3-beta	 =1.2.3-beta
+cmp	1.2.3-beta	 v 1.2.3-beta
+cmp	1.2.3-beta	 = 1.2.3-beta
+cmp	1.2.3-beta+build	 = 1.2.3-beta+otherbuild
+cmp	1.2.3+build	 = 1.2.3+otherbuild
+cmp	1.2.3-beta+build	1.2.3-beta+otherbuild
+cmp	1.2.3+build	1.2.3+otherbuild
+cmp	  v1.2.3+build	1.2.3+otherbuild

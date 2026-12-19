@@ -1,0 +1,20 @@
+range	^0.0.x
+range	^0.0.0
+range	^0.1.2-beta.1
+range	* - *
+range	* - 2.3.4
+range	1.2.3 - *
+range	1.x - 2.3.x
+range	1.2 - 3
+range	1.2.3-beta.1 - 2.3.4
+range	1.2.3 - 2.3.4-beta.1
+range	1.2 - 2.3
+range	>=1.2.3 >=1.2.3 <2.0.0 <2.0.0
+range	* >=1.2.3 *
+range	>=1.2.3 <* <2.0.0
+range	<* || >=1.2.3
+range	>=1.2.3 || >*
+range	 || 1.2.3
+range	1.2.3 || 
+range	||||
+range	1.2.3 || invalid

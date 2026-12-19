@@ -160,7 +160,7 @@ Contents: [Python (PyPI)](#python-pypi) · [JavaScript / TypeScript (npm)](#java
 | node-cron, cron, node-schedule, agenda | `tokio-cron-scheduler` |  |
 | chokidar | `notify` |  |
 | glob, fast-glob, globby, minimatch, micromatch | `glob`, `globset`, `ignore` |  |
-| semver | `semver` |  |
+| semver | `semver`, `nodejs-semver` | semver is Cargo's flavour, not npm's: no \|\|, hyphen ranges or v prefix, and comparators need commas. nodejs-semver is closer, still not identical: diff it against node-semver's fixtures |
 | bullmq, bull, bee-queue | `apalis` |  |
 | kafkajs, node-rdkafka | `rdkafka` |  |
 | amqplib | `lapin` |  |

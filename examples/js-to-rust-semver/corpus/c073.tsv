@@ -1,0 +1,20 @@
+range	x.1.2
+range	x.x.1
+range	x
+range	vvv1
+range	>= vvv1
+range	vvv1.2.3
+range	===1.2.3
+range	v=1.2.3
+range	2.*.*
+range	1.2.*
+range	1.2.* || 2.*
+range	2
+range	2.3
+range	~2.4
+range	~>3.2.1
+range	~1
+range	~>1
+range	~> 1
+range	~1.0
+range	~ 1.0

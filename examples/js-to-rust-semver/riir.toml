@@ -1,0 +1,5 @@
+# Parity contract: the npm `semver` package vs the Rust port, same input files.
+[diff]
+old = "node old/cli.js {}"
+new = "./faithful/target/release/semver-faithful {}"
+inputs = ["corpus"]
