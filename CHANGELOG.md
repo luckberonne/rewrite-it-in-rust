@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `examples/c-to-rust-jsmn`: a real C library (jsmn) ported to Rust behind its own header, with the upstream tests and a differential fuzz run in CI.
+
 ## 0.5.3 — 2026-12-18
 
 - The tribunal has seven new defendants: Linux, xz, fish, Blender, Bitcoin Core, TypeScript and Bun.

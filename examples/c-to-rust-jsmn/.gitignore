@@ -1,0 +1,8 @@
+rust/target/
+rust/*.a
+parity/bin/
+test/test_*
+!test/test.h
+!test/tests.c
+!test/testutil.h
+.riir/

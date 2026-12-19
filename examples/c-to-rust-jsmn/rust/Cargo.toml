@@ -1,0 +1,19 @@
+[package]
+name = "jsmn-rs"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Rust implementation of the jsmn JSON tokenizer, ABI-compatible with jsmn.h"
+
+[lib]
+name = "jsmn_rs"
+crate-type = ["staticlib", "rlib"]
+
+[features]
+# Mirror the C macros of the same name. They change the ABI of jsmntok_t
+# (parent_links) and the grammar (strict), so build one library per variant.
+strict = []
+parent_links = []
+
+[profile.release]
+panic = "abort"
