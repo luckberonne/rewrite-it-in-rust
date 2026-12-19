@@ -103,6 +103,25 @@ jobs:
             exit 1
           fi
 
+  example-c:
+    name: jsmn C-to-Rust parity
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            .
+            examples/c-to-rust-jsmn/rust
+      - run: cargo build --release --locked
+      - name: Upstream C tests pass against the Rust library, in all four variants
+        working-directory: examples/c-to-rust-jsmn
+        run: make test_rust
+      - name: C and Rust agree on 2000 mutated inputs per variant
+        working-directory: examples/c-to-rust-jsmn
+        run: PATH="$GITHUB_WORKSPACE/target/release:$PATH" parity/run.sh 2000
+
   action:
     name: action.yml installs cargo-riir (${{ matrix.os }})
     strategy:

@@ -200,6 +200,8 @@ $ cargo riir diff --old 'python3 legacy/wordfreq.py {}' --new './target/release/
 The naive port assumed ASCII. It passed the author's quick manual test in English. It failed on the
 first accented word. That's the whole point of this repo.
 
+A C example is in [`examples/c-to-rust-jsmn`](examples/c-to-rust-jsmn): the jsmn JSON tokenizer ported behind its own header, checked with the upstream test-suite and `diff --fuzz`.
+
 Write the check down once, next to the code, so CI, the PR and every laptop run the same thing.
 `cargo riir diff` with no `--old`/`--new` reads `riir.toml`:
 
