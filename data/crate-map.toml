@@ -1596,6 +1596,24 @@ note = "not needed: the Rust server is the binary"
 
 [[entry]]
 from = "ruby"
+names = ["rubocop"]
+crates = []
+note = "use cargo clippy for lints and cargo fmt for formatting"
+
+[[entry]]
+from = "ruby"
+names = ["rake"]
+crates = []
+note = "use Cargo for standard build tasks; port custom Rake tasks separately"
+
+[[entry]]
+from = "ruby"
+names = ["bundler"]
+crates = []
+note = "Cargo manages dependencies and the lockfile"
+
+[[entry]]
+from = "ruby"
 names = ["rb-sys", "ffi", "magnus"]
 crates = ["magnus", "rb-sys"]
 note = "native gems -> magnus; see other-languages-to-rust"
