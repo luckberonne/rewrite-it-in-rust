@@ -8,6 +8,7 @@ use super::check::{compared_files, describe};
 use super::files::{Modes, record};
 use super::format::{Case, Contents, Header, Recorded, VERSION, check_version};
 use super::{platform, shown};
+use crate::diff::accept::KILLED;
 use crate::diff::cases::{accept_for, build_cases};
 use crate::diff::compare::{changed_between_runs, leaves_nothing, prepare};
 use crate::diff::exec::{RunOutput, at, broken, exit_name, quoted_placeholder};
@@ -228,7 +229,7 @@ fn check_answers(
             .find(|(name, _)| opts.files.ignored(name, false).is_none());
         if let Some(problem) = broken("the original", ran) {
             problems.push((case.name.as_str(), problem));
-        } else if ran.signal.is_some() && !crash_is_accepted(opts, case) {
+        } else if crashed(ran) && !crash_is_accepted(opts, case) {
             problems.push((
                 case.name.as_str(),
                 format!(
@@ -259,6 +260,11 @@ fn check_answers(
         bail!("not recorded: {}", output.never_written());
     }
     Ok(())
+}
+
+/// Also when a shell says so: a program that ran out of memory has not answered.
+fn crashed(ran: &RunOutput) -> bool {
+    ran.signal.is_some() || ran.code == Some(KILLED)
 }
 
 /// The same rule as when both programs run: only an entry that pins the difference covers a crash.

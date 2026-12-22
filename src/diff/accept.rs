@@ -16,7 +16,7 @@ use std::io::{BufReader, Write};
 const PANIC: i32 = 101;
 
 /// What a shell exits with when something killed the program: most often, the system ran out of memory.
-const KILLED: i32 = 128 + 9;
+pub(super) const KILLED: i32 = 128 + 9;
 
 /// What the contract says about a case that differs.
 #[derive(Default)]

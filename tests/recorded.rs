@@ -336,6 +336,7 @@ stdin = "words.txt"
                 &[],
                 "the original crashes (signal 11)",
             ),
+            ("cat {}; exit 137", &[], "the original crashes (137)"),
             ("cat {}/nope", &[], "fails without output on every case"),
             (
                 "cat {}; true {out}",
@@ -360,6 +361,28 @@ stdin = "words.txt"
             assert_eq!(read(&dir, FILE), before, "{old}");
             write(&dir, "corpus/a.txt", "uno\ndos\n");
         }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A recording has no room for it. Without a word about it, a port that doesn't write it matches.
+    #[test]
+    fn an_ignored_file_that_was_not_recorded_can_not_be_compared_later() {
+        let old = "cat {}; echo x > {out}/a; head -c 17000000 /dev/zero > {out}/big.log";
+        let contract = format!(
+            "[diff]\nold = '{old}'\nnew = 'cat {{}}; echo x > {{out}}/a'\ninputs = ['corpus']\n\
+             old_recorded = '{FILE}'\nclean_env = true\n"
+        );
+        let ignore = "[diff.files]\nignore = ['*.log']\n";
+        let dir = project("left-out", &format!("{contract}{ignore}"));
+        save(&dir);
+        let r = json(&dir, &[]);
+        assert_eq!((&r["matched"], &r["failed"]), (&2.into(), &0.into()), "{r}");
+        write(&dir, "riir.toml", &contract);
+        let out = riir(&dir, &[]);
+        assert_eq!(out.status.code(), Some(1), "{}", text(&out));
+        let why =
+            "`{out}/big.log` can't be read in old: the contract ignored it when it was recorded";
+        assert!(text(&out).contains(why), "{}", text(&out));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
