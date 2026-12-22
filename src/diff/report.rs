@@ -1,5 +1,6 @@
 //! Reports for people and CI: Markdown and JUnit. The terminal one is in `console`.
 
+use super::notes::SUGGESTED;
 use super::{CaseResult, DiffReport, FuzzSummary, Partial, Speed, slower_text, unused_text};
 use std::fmt::Write as _;
 
@@ -92,6 +93,12 @@ pub fn markdown(r: &DiffReport, show: usize) -> String {
     if let Some(unused) = unused_text(&r.unused_replace) {
         let _ = writeln!(md, "- {unused}");
     }
+    if let Some(deviation) = r.comparison.deviation_text() {
+        let _ = writeln!(md, "- {deviation}");
+    }
+    if let Some(stderr) = r.stderr_text() {
+        let _ = writeln!(md, "- {stderr}");
+    }
     if let Some(speed) = speed_text(r.speedup, r.speed) {
         let _ = writeln!(
             md,
@@ -128,6 +135,9 @@ pub fn markdown(r: &DiffReport, show: usize) -> String {
     }
     if r.has_unstable() {
         let _ = writeln!(md, "\n**{UNSTABLE}**");
+    }
+    if let Some(entries) = r.suggested_toml() {
+        let _ = writeln!(md, "\n{SUGGESTED}\n\n```toml\n{entries}```");
     }
     let accepted: Vec<_> = r.cases.iter().filter(|c| c.accepted.is_some()).collect();
     if !accepted.is_empty() {
@@ -323,6 +333,12 @@ pub fn junit(r: &DiffReport) -> String {
             .chain(r.comparison.planted_text())
             .chain(slower_text(&r.slower_cases))
             .chain(unused_text(&r.unused_replace))
+            .chain(r.comparison.deviation_text())
+            .chain(r.stderr_text())
+            .chain(
+                r.suggested_toml()
+                    .map(|toml| format!("{SUGGESTED}\n\n{toml}")),
+            )
             .collect();
         if class == "riir.parity" && !lines.is_empty() {
             let _ = writeln!(

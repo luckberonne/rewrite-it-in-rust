@@ -9,16 +9,19 @@ mod compare;
 mod console;
 mod env;
 mod exec;
+mod notes;
 mod report;
 mod select;
 mod show;
+mod suggest;
 #[cfg(test)]
 mod tests;
 mod time;
 mod unused;
 
 pub use cases::{FINDINGS, collect_inputs};
-pub(crate) use compare::{first_diff, prepare};
+pub use compare::Deviation;
+pub(crate) use compare::{first_diff, largest_deviation, prepare};
 pub use console::print;
 pub use report::{
     ALL_BLIND, NOTHING_COMPARED, ONLY_EXIT_CODES, UNSTABLE, junit, markdown, skipped_seeds,
@@ -27,6 +30,8 @@ pub use report::{
 pub use select::{Partial, Selection, remember};
 pub use time::{SlowerCase, slower_text};
 pub use unused::unused_text;
+
+pub use suggest::SuggestedReplace;
 
 use crate::evidence::{Collector, Comparison};
 use anyhow::{Result, bail};
@@ -76,6 +81,8 @@ pub struct DiffOptions {
     /// Start from the same small environment on every machine, instead of inheriting this one's.
     pub clean_env: bool,
     pub compare_stderr: bool,
+    /// When stderr is not compared, don't warn that it differs: the contract says it may.
+    pub ignore_stderr: bool,
     pub ignore_trailing_whitespace: bool,
     /// CRLF and LF are the same line ending. Other blanks still count.
     pub ignore_crlf: bool,
@@ -110,6 +117,7 @@ impl Default for DiffOptions {
             env: Vec::new(),
             clean_env: false,
             compare_stderr: false,
+            ignore_stderr: false,
             ignore_trailing_whitespace: false,
             ignore_crlf: false,
             timeout: Duration::from_secs(10),
@@ -168,6 +176,9 @@ pub struct CaseResult {
     /// A program answered differently when it ran again on this same case.
     pub unstable: bool,
     pub first_diff: Option<FirstDiff>,
+    /// Where stderr differs, when it is not compared. It never fails the case.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stderr_diff: Option<FirstDiff>,
     pub old_ms: f64,
     pub new_ms: f64,
     /// Set for generated cases: where they came from and where a failing one was saved.
@@ -226,6 +237,12 @@ pub struct DiffReport {
     pub only_exit_codes: bool,
     /// What a match means under this contract's rules.
     pub comparison: Comparison,
+    /// Cases whose stderr differs, when it is not compared.
+    pub stderr_differs: usize,
+    /// The contract says that stderr may differ (`stderr = "ignore"`).
+    pub stderr_ignored: bool,
+    /// Masks for what changed between two runs of a program, to consider: none is applied.
+    pub suggested_replace: Vec<SuggestedReplace>,
     /// Accept entries that no longer match a difference.
     pub stale_accepts: Vec<String>,
     /// `replace` patterns that match no output: a typo hides nothing, and nobody notices.
@@ -306,6 +323,7 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
     // Per case: what to report if it turns out that no case compared anything.
     let mut silent: Vec<Option<Vec<String>>> = Vec::with_capacity(specs.len());
     let mut printed = false;
+    let mut masks = Vec::new();
     let mut evidence = Collector::new(opts);
     let mut unused = Unused::new(opts);
     let (mut old_total, mut new_total) = (Duration::ZERO, Duration::ZERO);
@@ -374,17 +392,23 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
                 },
             }
         });
+        let accepted = if ok {
+            None
+        } else {
+            accept_for(opts, &case.name).map(|a| a.reason.clone())
+        };
+        let stderr_diff = compare::stderr_left_out(&ran, opts);
+        if accepted.is_none() {
+            masks.extend(ran.masks);
+        }
         cases.push(CaseResult {
             input: case.name.clone(),
             ok,
-            accepted: if ok {
-                None
-            } else {
-                accept_for(opts, &case.name).map(|a| a.reason.clone())
-            },
+            accepted,
             problems,
             unstable: !ran.changes.is_empty(),
             first_diff,
+            stderr_diff,
             old_ms: old_time.as_secs_f64() * 1000.0,
             new_ms: new_time.as_secs_f64() * 1000.0,
             fuzz,
@@ -485,6 +509,9 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
         nothing_compared,
         only_exit_codes: matched > 0 && matched + accepted == ran && !printed && !nothing_compared,
         comparison: evidence.finish(),
+        stderr_differs: cases.iter().filter(|c| c.stderr_diff.is_some()).count(),
+        stderr_ignored: opts.ignore_stderr && !opts.compare_stderr,
+        suggested_replace: suggest::collect(masks),
         stale_accepts,
         unused_replace,
         old_total_ms: old_total.as_secs_f64() * 1000.0,

@@ -62,7 +62,7 @@ paths start, in the file's directory. Unknown keys are an error, so a typo can't
 old = "python3 legacy/tool.py {}"
 new = "./target/release/tool {}"
 inputs = ["tests/parity"]
-compare_stderr = true
+stderr = "strict"                      # compare it too. "warn" (default) reports a difference, "ignore" allows it
 clean_env = true                       # the same environment on every machine, see below
 # ignore_trailing_whitespace = true    timeout = 10    runs = 3    timeout_factor = 10
 float_tolerance = 1e-9                 # relative; absolute below 1. Only if the algorithm changed
@@ -101,11 +101,22 @@ An accepted difference needs a reason, no longer fails the run, and is reported 
 on every run; once it stops differing, `cargo riir diff` asks you to remove the entry. Accept
 sparingly: each entry is a behaviour change that someone downstream may notice.
 
+Unless stderr is compared (`stderr = "strict"`, the same as `compare_stderr = true` or `--compare-stderr`),
+the report says in how many cases it differs and shows the first line. That fails nothing: decide whether
+someone reads those messages, and write `"strict"` or `"ignore"` in the contract.
+
+When a program changes its answer between runs and the change is a timestamp, a duration, a pid, an address,
+a UUID or a temporary path, the report prints the `[[diff.replace]]` entry that masks exactly that. Nothing is
+applied: read it and paste it only if that text is not part of the contract. A count or a word that changes
+gets no suggestion, because that is a race or an unordered map: fix the program. The entry follows the format of
+the original, so a port that prints the same time in another format still differs.
+
 When the contract has `replace` or `float_tolerance`, the report counts the matches that needed each rule,
 and plants one-character changes in the old outputs, in memory, to see whether the comparison notices them.
 "None in N case(s)" means the rules hide those outputs completely: narrow the patterns. A rule that no match
-needs, run after run, can go; "any one of several" means that two rules cover each other.
-A pattern that "matched nothing in any output" is usually a typo.
+needs, run after run, can go; "any one of several" means that two rules cover each other. With a
+`float_tolerance` it also shows the two numbers furthest apart that were accepted: if they are far below the
+tolerance, lower it. A pattern that "matched nothing in any output" is usually a typo.
 
 The first difference is shown so that it can be seen: control and zero-width characters and a blank at the end of a
 line are escaped (`\t`, `\r`, `\u{feff}`, `\x20`), a long line starts near the difference, and binary output shows
