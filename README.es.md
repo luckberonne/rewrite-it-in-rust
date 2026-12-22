@@ -151,8 +151,8 @@ cada máquina corren lo mismo con `cargo riir diff`. `--markdown` arma el resume
 `--record` guarda cada corrida y `cargo riir status` muestra la paridad en el tiempo y el commit
 donde se rompió. `--fuzz 200` suma 200 entradas mutadas a partir del corpus (unicode, UTF-8 inválido,
 CRLF, números límite, líneas mezcladas…): un port que solo memorizó las salidas del corpus pasa el
-corpus y falla acá. Las entradas que fallan quedan en `.riir/findings/` y la semilla impresa las
-reproduce.
+corpus y falla acá. De cada tipo de falla guarda en `.riir/findings/` un ejemplo reducido a los pocos
+bytes que importan, y la semilla impresa reproduce todo.
 
 En CI, `--junit riir-junit.xml` escribe un reporte que muestra cualquier visor de JUnit, y el action
 instala el binario precompilado (con el checksum verificado).
