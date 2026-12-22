@@ -101,6 +101,13 @@ On Linux, npm and the GitHub action install the static build (`-musl`), which ru
 included; cargo-binstall takes it where the `-gnu` one does not run. The `-gnu` archives scan a little faster
 and need glibc 2.34 or newer (Ubuntu 22.04+, Debian 12+). Releases up to v0.5.3 only have those.
 
+After v0.5.3, each file of a release comes with a signed record of the commit and the workflow that built it.
+To check a download with the [GitHub CLI](https://cli.github.com):
+
+```bash
+gh attestation verify cargo-riir-vX.Y.Z-x86_64-unknown-linux-musl.tar.gz --repo luckberonne/rewrite-it-in-rust
+```
+
 **As an MCP server** (for agents that prefer tools to shell commands)
 
 ```bash
