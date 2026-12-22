@@ -285,8 +285,8 @@ fn a_signature_exists_exactly_when_a_case_fails() {
                     ..CaseSpec::default()
                 };
                 let files = Files::new(&opts, std::slice::from_ref(&case)).unwrap();
-                let ran = run_case(&case, 0, 1, &opts, &files);
-                let written = files.judge(&ran);
+                let ran = run_case(&case, 0, 1, &opts, &files, None);
+                let written = files.judge(&ran, &opts);
                 let (problems, _) = compare::problems(&ran, &written, &opts);
                 let signature = Signature::of(&ran, &written, &opts);
                 assert_eq!(

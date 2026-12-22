@@ -54,6 +54,8 @@ pub(super) struct Seen {
     pub build_system: Option<&'static str>,
     pub cargo_toml: bool,
     pub ui: bool,
+    /// The licence its first lines name.
+    pub license_header: Option<String>,
     /// The path of a file that a generator wrote.
     pub generated: Option<String>,
     /// What a generated Go file imports: the rest of its package needs it too.
@@ -187,6 +189,7 @@ fn read_one(path: &Path, rel: String, opts: &ScanOptions) -> Seen {
         }
     };
     let Some(lang) = lang else { return seen };
+    seen.license_header = super::license::header(content);
     if !opts.all_dirs && classify::is_generated(&rel, content) {
         if lang == Lang::Go && !lang::is_test_path(&rel) {
             let imports = graph::extract_imports(lang, &rel, content);

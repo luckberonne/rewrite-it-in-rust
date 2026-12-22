@@ -10,6 +10,7 @@ on:
     paths:
       - ".github/workflows/build-binaries.yml"
       - ".github/workflows/release.yml"
+      - "npm/**"
       - "Cargo.toml"
       - "Cargo.lock"
   push:
@@ -17,6 +18,7 @@ on:
     paths:
       - ".github/workflows/build-binaries.yml"
       - ".github/workflows/release.yml"
+      - "npm/**"
       - "Cargo.toml"
       - "Cargo.lock"
 
@@ -34,6 +36,10 @@ jobs:
             target: x86_64-unknown-linux-gnu
           - os: ubuntu-22.04-arm
             target: aarch64-unknown-linux-gnu
+          - os: ubuntu-22.04
+            target: x86_64-unknown-linux-musl
+          - os: ubuntu-22.04-arm
+            target: aarch64-unknown-linux-musl
           - os: macos-latest
             target: aarch64-apple-darwin
           - os: windows-latest
@@ -47,21 +53,23 @@ jobs:
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
         with:
           toolchain: stable
-      - run: cargo build --release --locked
+          targets: ${{ matrix.target }}
+      - run: cargo build --release --locked --target ${{ matrix.target }}
       - name: Package
         shell: bash
         run: |
           # The binary names the archive, so one that does not start is never packaged.
-          version="$(target/release/cargo-riir --version)"
+          bin="target/${{ matrix.target }}/release/cargo-riir"
+          version="$("$bin" --version)"
           name="cargo-riir-v${version##* }-${{ matrix.target }}"
           mkdir "$name"
           cp README.md LICENSE "$name"/
           if [ "$RUNNER_OS" = "Windows" ]; then
-            cp target/release/cargo-riir.exe "$name"/
+            cp "$bin.exe" "$name"/
             7z a "$name.zip" "$name" > /dev/null
             echo "ASSET=$name.zip" >> "$GITHUB_ENV"
           else
-            cp target/release/cargo-riir "$name"/
+            cp "$bin" "$name"/
             tar czf "$name.tar.gz" "$name"
             echo "ASSET=$name.tar.gz" >> "$GITHUB_ENV"
           fi
@@ -85,9 +93,51 @@ jobs:
         run: |
           sha256sum -- *.tar.gz *.zip > SHA256SUMS
           cat SHA256SUMS
-          test "$(wc -l < SHA256SUMS)" -eq 4
+          test "$(wc -l < SHA256SUMS)" -eq 6
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-files
           path: dist/
           if-no-files-found: error
+
+  npm:
+    name: npm package installs (${{ matrix.os }})
+    needs: checksums
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-files
+          path: ${{ runner.temp }}/assets
+      - name: Build the packages
+        shell: bash
+        run: |
+          tag="v$(node -p "require('./server.json').version")"
+          node npm/build.mjs "$tag" "$RUNNER_TEMP/assets" "$RUNNER_TEMP/npm" > "$RUNNER_TEMP/dirs.txt"
+          platform=$(node -p "process.platform + '-' + process.arch")
+          npm pack "$(grep -- "cargo-riir-$platform\$" "$RUNNER_TEMP/dirs.txt")" "$RUNNER_TEMP/npm/cargo-riir" \
+            --pack-destination "$RUNNER_TEMP"
+      - name: Install globally and run
+        shell: bash
+        run: |
+          cd "$RUNNER_TEMP"
+          npm install -g --no-audit --no-fund ./*cargo-riir-*.tgz
+          cargo-riir --version
+          cargo-riir crates requests
+          if cargo-riir audit does/not/exist; then exit 1; fi
+      - name: Install the same packages on Alpine
+        if: runner.os == 'Linux'
+        run: |
+          docker run --rm -v "$RUNNER_TEMP:/packages:ro" node:24-alpine sh -ec '
+            npm install -g --no-audit --no-fund /packages/*cargo-riir-*.tgz
+            cargo-riir --version
+            cargo-riir crates requests
+          '

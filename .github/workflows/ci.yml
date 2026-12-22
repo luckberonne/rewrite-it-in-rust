@@ -38,14 +38,19 @@ jobs:
             os: windows-latest
           - name: macOS
             os: macos-latest
+          # What the installers give Linux users.
+          - name: static Linux
+            os: ubuntu-latest
+            target: x86_64-unknown-linux-musl
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
         with:
           toolchain: stable
+          targets: ${{ matrix.target }}
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-      - run: cargo test --workspace --locked
+      - run: cargo test --workspace --locked ${{ matrix.target && format('--target {0}', matrix.target) }}
 
   example:
     name: wordfreq parity
@@ -161,37 +166,6 @@ jobs:
       - run: |
           cargo riir --version
           test "$(cargo-riir --version)" = "${{ steps.riir.outputs.version }}"
-
-  npm:
-    name: npm package installs (${{ matrix.os }})
-    strategy:
-      matrix:
-        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest, windows-latest]
-    runs-on: ${{ matrix.os }}
-    steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 24
-      - name: Build the packages from the latest release
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          tag=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName)
-          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --dir "$RUNNER_TEMP/assets"
-          node npm/build.mjs "$tag" "$RUNNER_TEMP/assets" "$RUNNER_TEMP/npm" > "$RUNNER_TEMP/dirs.txt"
-          platform=$(node -p "process.platform + '-' + process.arch")
-          npm pack "$(grep -- "cargo-riir-$platform\$" "$RUNNER_TEMP/dirs.txt")" "$RUNNER_TEMP/npm/cargo-riir" \
-            --pack-destination "$RUNNER_TEMP"
-      - name: Install globally and run
-        shell: bash
-        run: |
-          cd "$RUNNER_TEMP"
-          npm install -g --no-audit --no-fund ./*cargo-riir-*.tgz
-          cargo-riir --version
-          cargo-riir crates requests
-          if cargo-riir audit does/not/exist; then exit 1; fi
 
   msrv:
     name: MSRV (1.88)

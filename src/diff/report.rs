@@ -1,11 +1,12 @@
 //! Reports for people and CI: Markdown and JUnit. The terminal one is in `console`.
 
 use super::about::{findings_text, omitted, shown};
+use super::known;
 use super::notes::SUGGESTED;
 use super::quiet::reason;
 use super::{
-    CaseResult, DiffReport, FuzzSummary, Partial, Speed, current_difference, pin_hint, slower_text,
-    unused_text,
+    CaseResult, DiffReport, FuzzSummary, Partial, Speed, current_difference, groups, pin_hint,
+    slower_text, unused_text,
 };
 use crate::plan::code;
 use std::fmt::Write as _;
@@ -46,19 +47,27 @@ pub(super) fn warning(r: &DiffReport) -> Option<String> {
     } else if r.only_exit_codes {
         Some(ONLY_EXIT_CODES.to_string())
     } else if r.mostly_exit_codes() && !r.nothing_compared {
-        Some(MOSTLY_EXIT_CODES.to_string())
+        Some(match r.known {
+            0 => MOSTLY_EXIT_CODES.to_string(),
+            _ => MOSTLY_EXIT_CODES.replacen("Nothing differs", "Nothing new differs", 1),
+        })
     } else {
-        changed_inputs(r).or_else(|| uncompared(r))
+        changed_inputs(r).or_else(|| uncompared(&r.uncompared_files))
     }
 }
 
 /// Everything to say about files that the comparison did not see, but for what is `said` already.
 pub(super) fn file_notes(r: &DiffReport, said: Option<&String>) -> Vec<String> {
-    [changed_inputs(r), uncompared(r)]
+    [changed_inputs(r), uncompared(&r.uncompared_files)]
         .into_iter()
         .flatten()
         .filter(|note| Some(note) != said)
         .collect()
+}
+
+/// What can differ only because the original ran somewhere else.
+pub(super) fn recorded_notes(r: &DiffReport) -> &[String] {
+    r.old_recorded.as_ref().map_or(&[], |old| &old.notes)
 }
 
 /// Up to five names, and how many more there are.
@@ -84,14 +93,14 @@ fn changed_inputs(r: &DiffReport) -> Option<String> {
 }
 
 /// The files that nobody compared, and what to do about them.
-fn uncompared(r: &DiffReport) -> Option<String> {
-    let first = r.uncompared_files.first()?;
+pub(super) fn uncompared(files: &[String]) -> Option<String> {
+    let first = files.first()?;
     Some(format!(
         "Not compared: {} changed while the programs ran, and a run can see what the one before it \
          left. If they write it, delete it and add \
          `files = {{ compare = [\"{first}\"] }}` under [diff] in riir.toml, or let them write to \
          {{out}}. If it doesn't matter, say so with `ignore`.",
-        some_of(&r.uncompared_files)
+        some_of(files)
     ))
 }
 
@@ -134,6 +143,9 @@ pub fn partial_match(p: &Partial) -> String {
 /// `198 match, 2 differ`, and how many did not run.
 pub fn fuzz_tally(f: &FuzzSummary) -> String {
     let mut tally = format!("{} match, {} differ", f.matched, f.failed);
+    if f.known > 0 {
+        let _ = write!(tally, ", {} known to fail", f.known);
+    }
     if f.not_run > 0 {
         let _ = write!(tally, ", {} not run", f.not_run);
     }
@@ -175,31 +187,57 @@ pub fn quiet_fuzz(f: &FuzzSummary) -> Option<String> {
 pub fn markdown(r: &DiffReport, show: usize) -> String {
     let mut md = String::new();
     let warning = warning(r);
+    let known_verdict = known::verdict(r);
     let icon = match r.failed {
-        0 if r.partial.is_some() || warning.is_some() => "⚠️",
+        0 if r.partial.is_some() || warning.is_some() || known_verdict.is_some() => "⚠️",
         0 => "✅",
         _ => "❌",
     };
     let _ = writeln!(
         md,
-        "### {icon} {}: {}/{} match · {} accepted · {} differ{}\n",
+        "### {icon} {}: {}/{} match · {} accepted · {}{} {}{}\n",
         if r.partial.is_some() {
             "Partial run"
+        } else if known_verdict.is_some() {
+            "Not parity yet"
         } else {
             "Parity"
         },
         r.matched,
         r.total,
         r.accepted,
+        if r.known_failures.is_some() {
+            format!("{} known to fail · ", r.known)
+        } else {
+            String::new()
+        },
         r.failed,
+        if r.known_failures.is_some() {
+            "new failures"
+        } else {
+            "differ"
+        },
         r.partial
             .as_ref()
             .map(|p| format!(" · {} not run", p.not_run))
             .unwrap_or_default()
     );
-    let _ = writeln!(md, "- old: `{}`\n- new: `{}`", r.old, r.new);
+    let recorded = r
+        .old_recorded
+        .as_ref()
+        .map_or_else(String::new, |old| format!(", {}", old.line()));
+    let _ = writeln!(md, "- old: `{}`{recorded}\n- new: `{}`", r.old, r.new);
     if let Some(p) = &r.partial {
         let _ = writeln!(md, "- partial: {}", p.text());
+    }
+    let known_lines = known::lines(r);
+    for line in &known_lines {
+        // The ways to fail hang from the line before them.
+        match line.strip_prefix("  ") {
+            Some(way) => writeln!(md, "  - {}", code(way)),
+            None => writeln!(md, "- {line}"),
+        }
+        .unwrap_or_default();
     }
     let _ = writeln!(md, "- compared: {}", r.comparison.text());
     if let Some(planted) = r.comparison.planted_text() {
@@ -207,6 +245,9 @@ pub fn markdown(r: &DiffReport, show: usize) -> String {
     }
     if let Some(unused) = unused_text(&r.unused_replace) {
         let _ = writeln!(md, "- {unused}");
+    }
+    for note in r.compare_texts() {
+        let _ = writeln!(md, "- {note}");
     }
     if let Some(deviation) = r.comparison.deviation_text() {
         let _ = writeln!(md, "- {deviation}");
@@ -252,10 +293,16 @@ pub fn markdown(r: &DiffReport, show: usize) -> String {
     if r.nothing_compared && !r.passed() {
         let _ = writeln!(md, "\n**{NOTHING_COMPARED}**");
     }
+    if let Some(verdict) = &known_verdict {
+        let _ = writeln!(md, "\n**{verdict}**");
+    }
     if let Some(warning) = &warning {
         let _ = writeln!(md, "\n**{warning}**");
     }
-    for note in file_notes(r, warning.as_ref()) {
+    for note in file_notes(r, warning.as_ref())
+        .iter()
+        .chain(recorded_notes(r))
+    {
         let _ = writeln!(md, "\n{note}");
     }
     if r.has_unstable() {
@@ -288,9 +335,10 @@ pub fn markdown(r: &DiffReport, show: usize) -> String {
     }
     let failing = r.failing();
     if !failing.is_empty() {
+        md.push_str(&groups::table(r));
         let _ = writeln!(md, "\n**Differences**\n");
         for c in failing.iter().take(show) {
-            let shown = shown(c);
+            let shown = shown(r, c);
             let _ = writeln!(md, "- `{}`: {}", c.input, shown.problems.join("; "));
             for line in &shown.about {
                 let _ = writeln!(md, "  - {}", code(line));
@@ -299,7 +347,7 @@ pub fn markdown(r: &DiffReport, show: usize) -> String {
                 let _ = writeln!(md, "  ```\n  old: {}\n  new: {}\n  ```", d.old, d.new);
             }
         }
-        if let Some(rest) = omitted(&failing, show) {
+        if let Some(rest) = omitted(r, show) {
             let _ = writeln!(md, "- …and {rest}");
         }
     }
@@ -327,7 +375,7 @@ pub(super) fn xml(text: &str) -> String {
     out
 }
 
-pub(super) fn junit_case(md: &mut String, class: &str, c: &CaseResult) {
+fn junit_case(md: &mut String, class: &str, r: &DiffReport, c: &CaseResult) {
     let _ = write!(
         md,
         "    <testcase classname=\"{}\" name=\"{}\" time=\"{:.3}\"",
@@ -351,8 +399,15 @@ pub(super) fn junit_case(md: &mut String, class: &str, c: &CaseResult) {
             xml(reason),
             xml(&current_difference(c))
         );
+    } else if let Some(reason) = known::junit_reason(r, c) {
+        let _ = writeln!(
+            md,
+            "      <skipped message=\"{}\">{}</skipped>",
+            xml(&reason),
+            xml(&c.problems.join("; "))
+        );
     } else {
-        let shown = shown(c);
+        let shown = shown(r, c);
         let mut body = shown.problems.join("\n");
         for line in &shown.about {
             let _ = write!(body, "\n{line}");
@@ -393,8 +448,8 @@ pub fn junit(r: &DiffReport) -> String {
     let count = |cases: &[CaseResult], pick: fn(&CaseResult) -> bool| {
         cases.iter().filter(|c| pick(c)).count()
     };
-    let failed = |c: &CaseResult| !c.ok && c.accepted.is_none();
-    let skipped = |c: &CaseResult| c.accepted.is_some();
+    let failed = CaseResult::fails;
+    let skipped = |c: &CaseResult| c.accepted.is_some() || c.known.is_some();
     // Not `sum`: the sum of nothing is -0.0, and a suite can be empty.
     let seconds = |cases: &[CaseResult]| cases.iter().fold(0.0, |t, c| t + c.new_ms) / 1000.0;
 
@@ -421,13 +476,19 @@ pub fn junit(r: &DiffReport) -> String {
         if class == "riir.parity" {
             let _ = writeln!(
                 md,
-                "    <properties>\n      <property name=\"old\" value=\"{}\"/>\n      <property name=\"new\" value=\"{}\"/>\n    </properties>",
+                "    <properties>\n      <property name=\"old\" value=\"{}\"/>\n{}      <property name=\"new\" value=\"{}\"/>\n    </properties>",
                 xml(&r.old),
+                r.old_recorded.as_ref().map_or_else(String::new, |old| {
+                    format!(
+                        "      <property name=\"old_recorded\" value=\"{}\"/>\n",
+                        xml(&old.text())
+                    )
+                }),
                 xml(&r.new)
             );
         }
         for c in cases {
-            junit_case(&mut md, class, c);
+            junit_case(&mut md, class, r, c);
         }
         for name in not_run {
             let _ = writeln!(
@@ -440,14 +501,23 @@ pub fn junit(r: &DiffReport) -> String {
             .partial
             .iter()
             .map(|p| format!("partial run: {}", p.text()))
+            .chain(groups::lines(r))
+            .chain(known::lines(r))
+            .chain(known::verdict(r))
             .chain(
                 r.stale_accepts
                     .iter()
                     .map(|s| format!("out-of-date accept entry {s}")),
             )
             .chain(r.only_exit_codes.then(|| ONLY_EXIT_CODES.to_string()))
+            .chain(
+                r.old_recorded
+                    .iter()
+                    .map(|old| format!("old: {}", old.line())),
+            )
             .chain(files_text(r).map(|files| format!("files: {files}")))
             .chain(file_notes(r, None))
+            .chain(recorded_notes(r).iter().cloned())
             .chain(quiet_lines(r))
             .chain(r.fuzz.as_ref().and_then(quiet_fuzz))
             .chain(
@@ -457,6 +527,7 @@ pub fn junit(r: &DiffReport) -> String {
             .chain(r.comparison.planted_text())
             .chain(slower_text(&r.slower_cases))
             .chain(unused_text(&r.unused_replace))
+            .chain(r.compare_texts())
             .chain(r.comparison.deviation_text())
             .chain(r.stderr_text())
             .chain(

@@ -1,12 +1,12 @@
 //! The report of `cargo riir diff` on the terminal.
 
-use super::about::{findings_text, omitted, shown};
+use super::about::{findings_text, omitted, other_ways, shown};
 use super::notes::SUGGESTED;
 use super::report::{
     NOTHING_COMPARED, UNSTABLE, file_notes, files_text, fuzz_tally, partial_match, quiet_fuzz,
-    quiet_lines, skipped_seeds, warning,
+    quiet_lines, recorded_notes, skipped_seeds, warning,
 };
-use super::{DiffReport, Speed, current_difference, pin_hint, slower_text, unused_text};
+use super::{DiffReport, Speed, current_difference, known, pin_hint, slower_text, unused_text};
 use crate::ui::{bold, dim, green, orange, red, yellow};
 
 /// The report on the terminal, with the first `show` failing cases.
@@ -22,25 +22,19 @@ pub fn print(r: &DiffReport, show: usize) {
     }
     println!("{} {}", orange("🦀 cargo riir diff"), dim(&header));
     println!();
+    let mut tally = format!("  {} {} match", green("✓"), r.matched);
     if r.accepted > 0 {
-        println!(
-            "  {} {} match   {} {} accepted   {} {} differ",
-            green("✓"),
-            r.matched,
-            yellow("≈"),
-            r.accepted,
-            red("✗"),
-            r.failed
-        );
-    } else {
-        println!(
-            "  {} {} match   {} {} differ",
-            green("✓"),
-            r.matched,
-            red("✗"),
-            r.failed
-        );
+        tally.push_str(&format!("   {} {} accepted", yellow("≈"), r.accepted));
     }
+    if r.known_failures.is_some() {
+        tally.push_str(&format!("   {} {} known to fail", yellow("…"), r.known));
+    }
+    let new = if r.known_failures.is_some() {
+        "new failures"
+    } else {
+        "differ"
+    };
+    println!("{tally}   {} {} {new}{}", red("✗"), r.failed, r.ways());
     if let Some(p) = &r.partial {
         println!(
             "  {} {} not run: {}",
@@ -49,8 +43,18 @@ pub fn print(r: &DiffReport, show: usize) {
             p.by.join(", ")
         );
     }
+    if let Some(old) = &r.old_recorded {
+        println!("  {} old: {}", yellow("≈"), old.line());
+    }
     for line in quiet_lines(r) {
         println!("  {} {line}", yellow("≈"));
+    }
+    for line in known::lines(r) {
+        // The ways to fail hang from the line before them.
+        match line.strip_prefix("  ") {
+            Some(way) => println!("      {}", dim(way)),
+            None => println!("  {} {line}", yellow("…")),
+        }
     }
     for c in r.cases.iter().filter(|c| c.accepted.is_some()) {
         println!(
@@ -69,6 +73,9 @@ pub fn print(r: &DiffReport, show: usize) {
     }
     if let Some(unused) = unused_text(&r.unused_replace) {
         println!("  {} {unused}", yellow("!"));
+    }
+    for note in r.compare_texts() {
+        println!("  {} {note}", yellow("!"));
     }
     if r.comparison.rules.is_empty() {
         println!("  {}", dim(&format!("compared: {}", r.comparison.text())));
@@ -91,9 +98,8 @@ pub fn print(r: &DiffReport, show: usize) {
             println!("  {} {stderr}", yellow("!"));
         }
     }
-    let failing = r.failing();
-    for c in failing.iter().take(show) {
-        let shown = shown(c);
+    for c in r.failing().iter().take(show) {
+        let shown = shown(r, c);
         println!();
         println!("  {} {}", red("✗"), bold(&c.input));
         for line in &shown.about {
@@ -107,8 +113,15 @@ pub fn print(r: &DiffReport, show: usize) {
             println!("       {} {}", dim("new:"), d.new);
         }
     }
-    if let Some(rest) = omitted(&failing, show) {
+    if let Some(rest) = omitted(r, show) {
         println!("\n  {}", dim(&format!("…{rest} (use --show or --json)")));
+        for way in other_ways(r, show) {
+            println!("     {} · {}", way.count(), way.failure.how);
+            println!(
+                "       {}",
+                dim(&format!("{} · {}", way.failure.id, way.example))
+            );
+        }
     }
     if let Some(entries) = r.suggested_toml() {
         println!("\n  {} {SUGGESTED}\n", yellow("?"));
@@ -117,6 +130,14 @@ pub fn print(r: &DiffReport, show: usize) {
         }
     }
     println!();
+    if r.old_recorded.is_some() {
+        println!(
+            "  {}",
+            dim(
+                "⏱  no speed: nobody timed the original here, and times from another machine prove nothing"
+            )
+        );
+    }
     if let (Some(s), Some(speed)) = (r.speedup, r.speed) {
         let verdict = match speed {
             Speed::Faster => green(&format!("🚀 {s:.1}x faster")),
@@ -183,6 +204,8 @@ pub fn print(r: &DiffReport, show: usize) {
         println!();
         let hint = if r.fuzz.is_some() {
             "add edge cases and real-world samples."
+        } else if r.old_recorded.is_some() {
+            "add edge cases, real-world samples and, where the original runs, generated inputs (--run-old --fuzz 200)."
         } else {
             "add edge cases, real-world samples, and generated inputs (--fuzz 200)."
         };
@@ -193,10 +216,25 @@ pub fn print(r: &DiffReport, show: usize) {
     }
     println!();
     let warning = warning(r);
-    for note in file_notes(r, warning.as_ref()) {
+    for note in file_notes(r, warning.as_ref())
+        .iter()
+        .chain(recorded_notes(r))
+    {
         println!("  {} {note}\n", yellow("!"));
     }
-    if let (0, Some(p)) = (r.failed, &r.partial) {
+    if let Some(verdict) = known::verdict(r) {
+        // With a list, never the words for parity, nor the ones for a port nobody gated yet.
+        for why in warning.iter().filter(|_| r.failed == 0) {
+            println!("  {}", yellow(why));
+        }
+        if r.nothing_compared {
+            println!("  {}", red(NOTHING_COMPARED));
+        } else if r.has_unstable() {
+            println!("  {}", red(UNSTABLE));
+        }
+        let color = if r.failed > 0 { red } else { yellow };
+        println!("  {}", color(&verdict));
+    } else if let (0, Some(p)) = (r.failed, &r.partial) {
         if r.nothing_compared {
             println!("  {}", yellow(NOTHING_COMPARED));
         } else if let Some(warning) = warning {

@@ -100,7 +100,7 @@ pub(super) fn replay(requested: usize, seed: u64, cases: &[String]) -> String {
     flags
 }
 
-fn glob(pattern: &str) -> Result<Regex> {
+pub(super) fn glob(pattern: &str) -> Result<Regex> {
     let mut re = String::from("(?s)^");
     for c in clean(pattern).chars() {
         match c {
@@ -216,10 +216,12 @@ pub fn remember(opts: &DiffOptions, report: &DiffReport) -> Result<()> {
         .iter()
         .flat_map(|p| p.names.iter().map(|n| clean(n)))
         .collect();
+    // What just broke comes before what never worked.
+    let new = report.cases.iter().any(|c| c.fuzz.is_none() && c.fails());
     let failing = report
         .cases
         .iter()
-        .filter(|c| c.fuzz.is_none() && !c.ok && c.accepted.is_none())
+        .filter(|c| c.fuzz.is_none() && if new { c.fails() } else { c.known.is_some() })
         .map(|c| clean(&c.input));
     let cases = failing
         .chain(

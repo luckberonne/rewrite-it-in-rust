@@ -20,6 +20,10 @@ defend in a design review a year from now — including "no".
 - **Pain evidence** — search the issue tracker / git log for: `segfault`, `crash`, `use-after-free`,
   `double free`, `overflow`, `data race`, `deadlock`, `memory leak`, `OOM`, `CVE`, `latency`, `GC pause`.
   Count them. This is the strongest argument either way.
+- **Licence of the original** — `scan` states it (`license` in `--json`), from LICENSE/COPYING
+  files, package manifests or `SPDX-License-Identifier` headers. A port may count as a derivative
+  work: the new code's licence has to be settled before anyone ports a line. This is not legal
+  advice; say who should decide.
 - **Performance evidence** — is there a profile? Which functions are hot? "Python is slow" is not
   a profile.
 - **People** — who will maintain the Rust code? Does anyone on the team know Rust? Bus factor of
@@ -31,10 +35,12 @@ defend in a design review a year from now — including "no".
 
 | Signal | Effect |
 |---|---|
-| Share of C/C++/Objective-C code | + up to 30 (memory safety is the textbook case) |
-| Mostly Go/Java/Kotlin/C#/Swift (already memory-safe, fast) | −10 |
+| Share of C/C++/Objective-C/Zig/Pascal code (from 10 %) | + up to 30 (memory safety is the textbook case) |
+| ≥ 10 % is already Rust | +5 (from 80 % on, the verdict is "already Rust") |
+| Mostly Go, Java, Kotlin, Scala, C#, F#, Swift, Haskell or OCaml (already memory-safe, fast) | −10 |
 | Mostly Python/JS/Ruby/PHP (dynamic) | −10 for a full port (but hot paths are a great fit) |
-| Shell scripts | +15 (typed CLI, real error handling) |
+| ≥ 30 % shell scripts | +15 (typed CLI, real error handling) |
+| Any COBOL | −5 |
 | Tests ≥ 10 % of lines / some / none | +10 / +5 / −15 |
 | Size < 2k / < 20k / < 200k / bigger lines | +10 / +5 / 0 / −10 |
 | ≥ 80 % of runtime deps have Rust equivalents / < 50 % | +5 / −10 |
@@ -85,6 +91,7 @@ boundary and build work.
 
 **Verdict:** <tier> (crab score NN/100) — <one sentence>
 **Recommended scope:** <one of the four>
+**Licence:** <original's licence> — <what the port's will be, or who has to decide>
 
 **Why**
 - ✅ <evidence-backed pro>

@@ -5,7 +5,7 @@ mod write;
 
 pub use write::write;
 
-use crate::scan::{ScanReport, Unit, describe_uncounted};
+use crate::scan::{License, ScanReport, Unit, describe_uncounted};
 use crate::ui::{pct, thousands};
 use crate::verdict::Tier;
 use std::collections::{BTreeMap, HashSet};
@@ -36,7 +36,7 @@ pub(crate) fn code(text: &str) -> String {
 }
 
 /// [`code`] inside a table, where a `|` would end the cell.
-fn cell(text: &str) -> String {
+pub(crate) fn cell(text: &str) -> String {
     code(text).replace('|', "\\|")
 }
 
@@ -170,6 +170,10 @@ Keep this file in the repo and tick the boxes as you go.\n",
         let _ = writeln!(md, "- ⚠️ {c}");
     }
     md.push('\n');
+
+    if !matches!(v.tier, Tier::AlreadyRust) {
+        let _ = writeln!(md, "{}\n", License::sentence(r.license.as_ref()));
+    }
 
     // ── Inventory ──
     let _ = writeln!(md, "## Inventory\n");
