@@ -6,6 +6,7 @@
 //! new = "./target/release/tool {}"
 //! inputs = ["tests/parity"]          # one case per file
 //! clean_env = true                   # optional: the same environment on every machine
+//! known = "riir-known.toml"          # optional: cases that fail for now (this is the default)
 //! timeout_factor = 10                # optional: the port gets 10 times the original's time
 //! stderr = "strict"                  # "warn" (default) reports a difference, "ignore" allows it
 //! float_tolerance = 1e-9             # optional
@@ -29,7 +30,10 @@
 //! difference = "0b5c1f2e9a7d4c33"   # optional: only this difference, as the report prints it
 //! ```
 
-use crate::diff::{Accept, CaseSpec, DiffOptions, FileRules, Ignore, Selection, is_fingerprint};
+use crate::diff::{
+    Accept, CaseSpec, DiffOptions, FileRules, Ignore, Known, KnownList, Selection, Update,
+    is_fingerprint,
+};
 use anyhow::{Context, Result, bail};
 use regex::bytes::Regex;
 use serde::Deserialize;
@@ -75,6 +79,7 @@ struct Section {
     cases: Vec<Case>,
     #[serde(default)]
     accept: Vec<AcceptEntry>,
+    known: Option<PathBuf>,
 }
 
 /// What to do when stderr differs. `Strict` is `compare_stderr = true` by another name.
@@ -159,6 +164,10 @@ pub fn parse(text: &str, dir: PathBuf) -> Result<DiffOptions> {
         ignore_stderr: d.stderr == Some(Stderr::Ignore),
         ignore_trailing_whitespace: d.ignore_trailing_whitespace,
         ignore_crlf: d.ignore_crlf,
+        known: Known {
+            file: d.known.map(|k| dir.join(k)),
+            ..Known::default()
+        },
         dir: Some(dir),
         files: FileRules {
             compare: d.files.compare,
@@ -250,6 +259,9 @@ pub struct Overrides {
     pub no_shrink: bool,
     /// The part of the contract to run (`--case`, `--failed`, `--fail-fast`).
     pub select: Selection,
+    /// The list of cases that fail for now. Default: the contract's.
+    pub known: Option<PathBuf>,
+    pub update_known: Option<Update>,
 }
 
 /// The options a diff runs with: the contract, if any, with the overrides on top.
@@ -292,7 +304,47 @@ pub fn resolve(o: Overrides) -> Result<DiffOptions> {
         bail!("--failed runs cases that failed before, and --fuzz makes new ones: use one of them");
     }
     opts.select = o.select;
+    opts.known.update = o.update_known;
+    opts.known.other_inputs = !o.inputs.is_empty();
+    find_known(&mut opts.known, o.known, config.as_deref())?;
     Ok(opts)
+}
+
+/// Read the list of known failures: the one of `--known`, the one the contract names, or the file
+/// next to the contract, `riir-known.toml` for `riir.toml`, if it is there.
+fn find_known(known: &mut Known, flag: Option<PathBuf>, config: Option<&Path>) -> Result<()> {
+    let named = match flag {
+        Some(path) => Some(std::path::absolute(&path).unwrap_or(path)),
+        None => known.file.take(),
+    };
+    let default = || {
+        let config = config?;
+        let mut name = config.file_stem()?.to_os_string();
+        name.push("-known.toml");
+        let path = config.with_file_name(name);
+        Some(std::path::absolute(&path).unwrap_or(path))
+    };
+    let must_exist = named.is_some();
+    let Some(path) = named.or_else(default) else {
+        if known.update.is_some() {
+            bail!(
+                "say where the list of known failures goes: --known FILE (without a {FILE} there is no default)"
+            );
+        }
+        return Ok(());
+    };
+    known.list = KnownList::read(&path)?;
+    // A name with a typo would turn every known failure into a new one, or hide that there are any.
+    if known.list.is_none()
+        && (known.update == Some(Update::Shrink) || must_exist && known.update.is_none())
+    {
+        bail!(
+            "there is no {}: write it with --update-known --allow-new",
+            path.display()
+        );
+    }
+    known.file = Some(path);
+    Ok(())
 }
 
 pub fn positive_seconds(seconds: f64) -> Result<Duration> {

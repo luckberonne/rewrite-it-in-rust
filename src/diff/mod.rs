@@ -15,6 +15,7 @@ mod files;
 mod findings;
 mod groups;
 mod input;
+mod known;
 mod masked;
 mod notes;
 mod panics;
@@ -42,6 +43,9 @@ pub use console::print;
 pub use files::{FileRules, Ignore};
 pub use findings::Shrunk;
 pub use groups::{Failure, FailureGroup};
+pub use known::{
+    Known, KnownAs, KnownFailures, KnownList, Update, save_known, verdict as known_verdict,
+};
 pub(crate) use masked::fully_masked;
 pub use quiet::{ExitCodeOnly, QuietMatch};
 pub use report::{
@@ -127,6 +131,8 @@ pub struct DiffOptions {
     /// Numbers that differ by at most this much are equal (relative; absolute below 1).
     pub float_tolerance: Option<f64>,
     pub accept: Vec<Accept>,
+    /// Cases that fail for now, and don't fail the run.
+    pub known: Known,
     /// Commands run here, and relative paths start here. `None`: the current directory.
     pub dir: Option<PathBuf>,
     /// Extra cases made by mutating the corpus (see [`crate::fuzz`]). 0: none.
@@ -161,6 +167,7 @@ impl Default for DiffOptions {
             replace: Vec::new(),
             float_tolerance: None,
             accept: Vec::new(),
+            known: Known::default(),
             dir: None,
             fuzz: 0,
             seed: None,
@@ -216,6 +223,9 @@ pub struct CaseResult {
     /// How it fails, if it does and is not accepted. Cases that fail alike share it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub failure: Option<Failure>,
+    /// It fails as the list of known failures says, so it does not fail the run.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub known: Option<KnownAs>,
     pub problems: Vec<String>,
     /// A program answered differently when it ran again on this same case.
     pub unstable: bool,
@@ -236,6 +246,11 @@ pub struct CaseResult {
 }
 
 impl CaseResult {
+    /// It differs, and neither the contract nor the list of known failures has it.
+    pub fn fails(&self) -> bool {
+        !self.ok && self.accepted.is_none() && self.known.is_none()
+    }
+
     /// Sorts failing cases by how much they add: first the corpus and one generated input of each
     /// kind, then more examples of a kind, then the ones that were not worth saving.
     pub fn novelty(&self) -> u8 {
@@ -266,6 +281,8 @@ pub struct FuzzCase {
     /// The corpus case it was mutated from.
     pub from: String,
     pub mutations: Vec<String>,
+    /// Identifies the input, whatever its number: what the list of known failures calls it.
+    pub input_id: String,
     /// The failing input, kept so it can join the corpus. Only some examples of each kind of
     /// failure are kept, and shrunk first, unless shrinking is off.
     pub saved: Option<String>,
@@ -300,6 +317,8 @@ pub struct FuzzSummary {
     /// Of those, the ones where both programs fail.
     pub both_reject: usize,
     pub failed: usize,
+    /// They fail as the list of known failures says.
+    pub known: usize,
     /// How many different ways of failing there are among them (see [`FuzzCase::signature`]).
     pub kinds: usize,
     /// Left out by `--fail-fast`.
@@ -331,7 +350,10 @@ pub struct DiffReport {
     pub matched: usize,
     /// Cases that differ in a way the contract accepts.
     pub accepted: usize,
-    /// Cases that differ. The command fails when this is not zero.
+    /// Cases that differ as the list of known failures says. They are no parity, and don't fail the
+    /// command.
+    pub known: usize,
+    /// The other cases that differ. The command fails when this is not zero.
     pub failed: usize,
     /// The failing cases, put together by how they fail. The most common failure first.
     pub groups: Vec<FailureGroup>,
@@ -362,6 +384,9 @@ pub struct DiffReport {
     pub suggested_replace: Vec<SuggestedReplace>,
     /// Accept entries that no longer match a difference.
     pub stale_accepts: Vec<String>,
+    /// The list of known failures against this run, when there is one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub known_failures: Option<KnownFailures>,
     /// `replace` patterns that match no output: a typo hides nothing, and nobody notices.
     pub unused_replace: Vec<String>,
     pub old_total_ms: f64,
@@ -379,9 +404,17 @@ pub struct DiffReport {
 }
 
 impl DiffReport {
-    /// The contract holds: every case ran, and none differs.
+    /// The contract holds: every case ran, none differs, and none is known to fail.
     pub fn passed(&self) -> bool {
-        self.failed == 0 && self.partial.is_none()
+        let known = self.known_failures.as_ref().map_or(0, |k| k.listed);
+        self.failed == 0 && self.partial.is_none() && known == 0
+    }
+
+    /// The list of known failures has entries to take out.
+    pub fn list_outdated(&self) -> bool {
+        self.known_failures
+            .as_ref()
+            .is_some_and(|k| !k.outdated.is_empty())
     }
 
     /// Most matches have no output behind them, only an exit code.
@@ -391,9 +424,7 @@ impl DiffReport {
 
     /// A failing case where a program changed its answer.
     pub fn has_unstable(&self) -> bool {
-        self.cases
-            .iter()
-            .any(|c| c.unstable && c.accepted.is_none())
+        self.cases.iter().any(|c| c.unstable && c.fails())
     }
 }
 
@@ -435,7 +466,10 @@ fn never_written(output: &files::Output<'_>) -> CaseResult {
         accepted: None,
         difference: None,
         pinned: false,
-        failure: Some(Failure::new("a file under comparison is never written")),
+        failure: Some(Failure::of_the_run(
+            "a file under comparison is never written",
+        )),
+        known: None,
         problems: vec![output.never_written()],
         unstable: false,
         only_exit_code: false,
@@ -543,10 +577,11 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
             None
         });
         let fuzz = fuzzed.as_ref().filter(|_| generated).map(|f| {
-            let (_, from, ops, _) = &f.cases[index - corpus];
+            let (_, from, ops, data) = &f.cases[index - corpus];
             FuzzCase {
                 from: from.clone(),
                 mutations: ops.clone(),
+                input_id: known::input_id(case, data),
                 ..FuzzCase::default()
             }
         });
@@ -561,8 +596,15 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
         } else {
             accept::judge(&case.name, &ran, &written, opts)
         };
+        let failure = Failure::of(&ran, &written, opts).filter(|_| judged.accepted.is_none());
+        let id = fuzz.as_ref().map(|f| f.input_id.as_str());
+        let known = failure.as_ref().and_then(|failure| {
+            let name = clean(&case.name);
+            opts.known.covers(id.unwrap_or(&name), failure)
+        });
         if let Some(f) = fuzzed.as_ref().filter(|_| generated)
             && judged.accepted.is_none()
+            && known.is_none()
             && let Some(signature) = Signature::of(&ran, &written, opts)
         {
             let failure = findings::Failure {
@@ -582,7 +624,8 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
             accepted: None,
             difference: None,
             pinned: false,
-            failure: Failure::of(&ran, &written, opts),
+            failure,
+            known,
             problems,
             unstable: !ran.changes.is_empty(),
             only_exit_code: quiet.last().is_some_and(Option::is_some),
@@ -601,7 +644,7 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
             silent.push(nothing.map(|problems| (problems, judged)));
         }
         cases.push(result);
-        if opts.select.fail_fast && cases.last().is_some_and(|c| !c.ok && c.accepted.is_none()) {
+        if opts.select.fail_fast && cases.last().is_some_and(CaseResult::fails) {
             break;
         }
     }
@@ -631,10 +674,13 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
             };
             if let Some((problems, judged)) = quiet.filter(keep) {
                 c.fail(problems, judged);
-                c.failure = Some(Failure::new("both programs fail without output"));
+                c.failure = Some(Failure::of_the_run("both programs fail without output"));
             }
         }
     }
+    groups::name_failures(&mut cases);
+    let known_failures =
+        known::settle(opts, &mut cases, partial.as_ref(), nothing_compared, &sizes);
 
     // An accepted difference that is gone, or that names no case, is a contract out of date.
     // Nothing is known about the cases that did not run.
@@ -661,10 +707,7 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
     let fuzz = fuzzed.as_ref().map(|f| {
         let generated = cases.get(corpus..).unwrap_or_default();
         let rejected = ExitCodeOnly::count(generated, quiet.get(corpus..).unwrap_or_default());
-        let failed: Vec<&CaseResult> = generated
-            .iter()
-            .filter(|c| !c.ok && c.accepted.is_none())
-            .collect();
+        let failed: Vec<&CaseResult> = generated.iter().filter(|c| c.fails()).collect();
         FuzzSummary {
             seed: f.seed,
             requested: opts.fuzz,
@@ -675,6 +718,7 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
             only_exit_code: rejected.matches,
             both_reject: rejected.both_fail,
             failed: failed.len(),
+            known: generated.iter().filter(|c| c.known.is_some()).count(),
             kinds: failed
                 .iter()
                 .filter_map(|c| c.fuzz.as_ref())
@@ -707,7 +751,8 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
     }
     slower_cases.sort_by(|a, b| b.ratio.total_cmp(&a.ratio));
     let accepted = cases.iter().filter(|c| c.accepted.is_some()).count();
-    let groups = groups::collect(&mut cases, &sizes);
+    let known = cases.iter().filter(|c| c.known.is_some()).count();
+    let groups = groups::collect(&cases, &sizes, CaseResult::fails);
     let new_ms = new_total.as_secs_f64() * 1000.0;
     let changes = watch.changes();
     Ok(DiffReport {
@@ -716,12 +761,13 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
         total: reported + partial.as_ref().map_or(0, |p| p.not_run),
         matched,
         accepted,
-        failed: reported - matched - accepted,
+        known,
+        failed: reported - matched - accepted - known,
         groups,
         partial,
         nothing_compared,
         only_exit_codes: matched > 0
-            && matched + accepted == reported
+            && matched + accepted + known == reported
             && !printed
             && !nothing_compared,
         exit_code_only,
@@ -733,6 +779,7 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
         stderr_ignored: opts.ignore_stderr && !opts.compare_stderr,
         suggested_replace: suggest::collect(masks),
         stale_accepts,
+        known_failures,
         unused_replace,
         old_total_ms: old_total.as_secs_f64() * 1000.0,
         new_total_ms: new_ms,

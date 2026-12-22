@@ -1,6 +1,6 @@
 //! What reports say about a failing input: where it came from, and what was made of it.
 
-use super::{CaseResult, DiffReport, FailureGroup, FirstDiff, FuzzSummary};
+use super::{CaseResult, DiffReport, FailureGroup, FirstDiff, FuzzSummary, known};
 use crate::ui::thousands;
 
 /// How many generated inputs fail, and where to look at them.
@@ -23,6 +23,7 @@ pub(super) struct Shown<'a> {
 /// is the one that was saved and the one that can be read.
 pub(super) fn shown<'a>(r: &DiffReport, c: &'a CaseResult) -> Shown<'a> {
     let mut about: Vec<String> = r.group_text(c).into_iter().collect();
+    about.extend(known::about(r, c));
     let shrunk = c.fuzz.as_ref().and_then(|z| z.shrunk.as_ref());
     if let Some(z) = &c.fuzz {
         about.push(format!("from {}: {}", z.from, z.mutations.join(", ")));
@@ -59,7 +60,7 @@ pub(super) fn shown<'a>(r: &DiffReport, c: &'a CaseResult) -> Shown<'a> {
 }
 
 /// The ways of failing listed after the cases, one line each. More than these, and they are no summary.
-const MORE_WAYS: usize = 20;
+pub(super) const MORE_WAYS: usize = 20;
 
 /// What to say about the failing cases that are not listed, when there are any.
 pub(super) fn omitted(r: &DiffReport, show: usize) -> Option<String> {

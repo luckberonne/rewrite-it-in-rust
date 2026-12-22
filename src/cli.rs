@@ -84,7 +84,7 @@ pub enum Command {
     },
     /// Differential testing: run old and new on the same inputs and compare the outputs.
     #[command(
-        after_help = "Exit status:\n  0  every case ran, and none differs (accepted differences aside)\n  1  a case differs\n  2  the comparison could not run\n  3  no case that ran differs, but --case or --failed left some out"
+        after_help = "Exit status:\n  0  every case ran, and none differs (accepted differences and known failures aside)\n  1  a case differs\n  2  the comparison could not run\n  3  no case that ran differs, but --case or --failed left some out\n  4  no new failure, but the list of known failures has cases that no longer fail\n\nThe first day of a port, when most cases fail:\n  cargo riir diff --update-known --allow-new   (writes riir-known.toml: commit it)\n  cargo riir diff                              (fails on anything that is not on the list)\n  cargo riir diff --update-known               (takes out what you fixed; the list only shrinks)"
     )]
     Diff {
         /// Original program. `{}` = input file path; without `{}` the file is piped to stdin.
@@ -145,6 +145,16 @@ pub enum Command {
         /// Save every failing input of --fuzz as it was generated.
         #[arg(long, requires = "fuzz")]
         no_shrink: bool,
+        /// List of cases that fail for now: they don't fail the run, and any other failure does.
+        /// Default: the contract's `known`, or riir-known.toml next to riir.toml, if it is there.
+        #[arg(long, value_name = "FILE")]
+        known: Option<PathBuf>,
+        /// Take the cases that no longer fail out of the list of known failures. Adds nothing.
+        #[arg(long)]
+        update_known: bool,
+        /// Let --update-known also add the new failures.
+        #[arg(long, requires = "update_known")]
+        allow_new: bool,
         /// Also write a JUnit XML report, for CI test views (GitHub, GitLab, Jenkins…).
         #[arg(long, value_name = "FILE.xml")]
         junit: Option<PathBuf>,
@@ -226,6 +236,10 @@ pub enum Format {
 /// Exit status of a `diff` that found no difference but left cases out: a CI job with a forgotten
 /// `--case` must not pass.
 const PARTIAL: u8 = 3;
+
+/// Exit status of a `diff` without new failures whose list of known ones has to shrink. Passing would
+/// let the next change break again what this one fixed, and nobody would notice.
+const OUTDATED: u8 = 4;
 
 /// Entry point used by main.rs. Accepts both `cargo riir <cmd>` and `cargo-riir <cmd>`.
 pub fn main() -> ExitCode {
@@ -352,6 +366,9 @@ pub fn run(cmd: Command) -> Result<ExitCode> {
             fuzz,
             seed,
             no_shrink,
+            known,
+            update_known,
+            allow_new,
             junit,
         } => {
             let opts = contract::resolve(contract::Overrides {
@@ -372,6 +389,12 @@ pub fn run(cmd: Command) -> Result<ExitCode> {
                     failed,
                     fail_fast,
                 },
+                known,
+                update_known: update_known.then_some(if allow_new {
+                    diff::Update::Grow
+                } else {
+                    diff::Update::Shrink
+                }),
             })?;
             if record {
                 status::check_recordable(&opts)?;
@@ -380,6 +403,9 @@ pub fn run(cmd: Command) -> Result<ExitCode> {
             // Being unable to write the list for --failed does not change the verdict.
             if let Err(e) = diff::remember(&opts, &report) {
                 eprintln!("{} {e:#}", yellow("warning:"));
+            }
+            if let Some(done) = diff::save_known(&opts, &report)? {
+                eprintln!("{}", dim(&done));
             }
             if json {
                 println!("{}", serde_json::to_string_pretty(&report)?);
@@ -402,16 +428,22 @@ pub fn run(cmd: Command) -> Result<ExitCode> {
                     .unwrap_or(path);
                 eprintln!("{}", dim(&format!("recorded in {}", shown.display())));
             }
-            Ok(if report.passed() {
-                ExitCode::SUCCESS
-            } else if report.failed == 0 {
-                // The other formats go to a file more often than not: say why the job stops.
-                if let Some(p) = report.partial.as_ref().filter(|_| json || markdown) {
+            // The other formats go to a file more often than not: say why the job stops.
+            let quiet = json || markdown;
+            Ok(if report.failed > 0 {
+                ExitCode::from(1)
+            } else if report.list_outdated() {
+                if let Some(why) = diff::known_verdict(&report).filter(|_| quiet) {
+                    eprintln!("{why}");
+                }
+                ExitCode::from(OUTDATED)
+            } else if let Some(p) = &report.partial {
+                if quiet {
                     eprintln!("partial run: only {}", p.text());
                 }
                 ExitCode::from(PARTIAL)
             } else {
-                ExitCode::from(1)
+                ExitCode::SUCCESS
             })
         }
         Command::Status { path, last, json } => {
@@ -951,14 +983,14 @@ fn print_status(records: &[Record], last: usize) {
     );
     for r in &records[records.len().saturating_sub(last)..] {
         let matched = format!("{}/{}", r.matched, r.total);
-        let failed = format!("{:>6}", r.failed);
+        let failed = format!("{:>6}", r.differing());
         println!(
             "  {:<16}  {:<14}  {:>9}  {:>8}  {}  {}",
             status::utc(r.time),
             r.commit.as_deref().unwrap_or("—"),
             matched,
             r.accepted,
-            if r.failed == 0 {
+            if r.differing() == 0 {
                 green(&failed)
             } else {
                 red(&failed)
@@ -966,23 +998,29 @@ fn print_status(records: &[Record], last: usize) {
             status::speed(r)
         );
     }
+    let known = |r: &Record| match r.known {
+        0 => String::new(),
+        n => format!(", {n} of them on the list of known failures"),
+    };
     println!();
     match status::broken_since(records) {
         None => println!("  {}", green("Parity holds in the latest run. 🦀")),
-        Some(_) if records.iter().all(|r| r.failed > 0) => println!(
+        Some(_) if records.iter().all(|r| r.differing() > 0) => println!(
             "  {}",
             red(&format!(
-                "Never fully matched yet: {} input(s) still differ.",
-                latest.failed
+                "Never fully matched yet: {} input(s) still differ{}.",
+                latest.differing(),
+                known(latest)
             ))
         ),
         Some(b) => println!(
             "  {}",
             red(&format!(
-                "Parity broke at {} ({}), and {} input(s) still differ.",
+                "Parity broke at {} ({}), and {} input(s) still differ{}.",
                 b.commit.as_deref().unwrap_or("an unknown commit"),
                 status::utc(b.time),
-                latest.failed
+                latest.differing(),
+                known(latest)
             ))
         ),
     }

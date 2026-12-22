@@ -119,7 +119,7 @@ fn fingerprint(run: &CaseRun, files: &Written<'_>, opts: &DiffOptions) -> String
     if !files.diffs.is_empty() {
         add_files(&mut hash, files, opts);
     }
-    format!("{:016x}", hash.0)
+    hash.text()
 }
 
 fn add_files(hash: &mut Hash, files: &Written<'_>, opts: &DiffOptions) {
@@ -167,10 +167,14 @@ impl Hash {
     pub(super) fn of(text: &str) -> String {
         let mut hash = Hash::new();
         hash.add(Some(text.as_bytes()));
-        format!("{:016x}", hash.0)
+        hash.text()
     }
 
-    fn new() -> Self {
+    pub(super) fn text(&self) -> String {
+        format!("{:016x}", self.0)
+    }
+
+    pub(super) fn new() -> Self {
         Hash(0xcbf2_9ce4_8422_2325)
     }
 
@@ -207,7 +211,7 @@ impl Hash {
 
     /// One field. The marks around it keep `ab`, `c` apart from `a`, `bc`, and a missing line from
     /// an empty one.
-    fn add(&mut self, field: Option<&[u8]>) {
+    pub(super) fn add(&mut self, field: Option<&[u8]>) {
         match field {
             None => self.byte(0),
             Some(bytes) => {
