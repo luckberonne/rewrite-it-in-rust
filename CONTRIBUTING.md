@@ -57,7 +57,8 @@ The CLI must keep `#![forbid(unsafe_code)]` and must not use the network.
 2. Merge it and wait until CI and **Build binaries** pass on `main`.
 3. Tag that commit: `git tag vX.Y.Z && git push origin vX.Y.Z`. **Release** builds the files again and
    creates the GitHub release with all of them, then **Publish to npm and the MCP Registry** starts.
-   **Publish to crates.io** starts with the tag and does not wait for either.
+   **Publish to crates.io** starts with the tag and does not wait for either. When they finish, download
+   an archive and check it with the `gh attestation verify` command of the README.
 4. If a job fails because of the network, re-run the failed jobs. If the code or a workflow needs a
    change, release the next version: crates.io and npm never accept the same number twice.
 
