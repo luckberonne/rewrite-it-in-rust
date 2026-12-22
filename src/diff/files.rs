@@ -8,6 +8,7 @@
 use super::exec::{CaseRun, RunOutput, at, broken, run_one};
 use super::input::Original;
 use super::spelling::Spelling;
+use super::time::Limit;
 use super::tree::{Kind, Name, OUT_DIR, Scratch, Tree, show_path, take};
 use super::written::{self, Written};
 use super::{CaseSpec, DiffOptions};
@@ -183,13 +184,14 @@ impl<'a> Files<'a> {
         template: &str,
         case: &CaseSpec,
         index: usize,
+        limit: Limit,
         original: Option<&Original>,
     ) -> RunOutput {
         let place = match self.prepare(template, case, index) {
             Ok(place) => place,
             Err(e) => return RunOutput::failed(format!("{e:#}")),
         };
-        let mut ran = run_one(template, case, self.opts, &place);
+        let mut ran = run_one(template, case, limit, self.opts, &place);
         if place.collects {
             ran.files = self.collect(label, index, &place);
             ran.spell(self.opts);
@@ -258,7 +260,7 @@ impl<'a> Files<'a> {
     /// that is what the report has to say.
     pub(super) fn judge<'r>(&self, ran: &'r CaseRun) -> Written<'r> {
         let (old, new) = (&ran.old, &ran.new);
-        let finished = |r: &RunOutput| broken("", r, self.opts.timeout).is_none();
+        let finished = |r: &RunOutput| broken("", r).is_none();
         let edited = old.files.edits_input() || new.files.edits_input();
         if !(self.compares() || edited) || !finished(old) || !finished(new) {
             return Written::nothing(&old.files, &new.files);

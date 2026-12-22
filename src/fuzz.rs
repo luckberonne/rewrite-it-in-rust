@@ -74,7 +74,7 @@ const BYTES: [u8; 16] = [
 ];
 
 /// Numbers at the edges: zero, signs, overflow of i32/i64/u64, floats out of range, NaN.
-const NUMBERS: [&str; 12] = [
+pub(crate) const NUMBERS: [&str; 12] = [
     "0",
     "-0",
     "-1",

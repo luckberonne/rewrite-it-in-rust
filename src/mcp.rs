@@ -322,6 +322,8 @@ impl Server {
                     "compare_stderr": { "type": "boolean", "default": false,
                                         "description": "Also require identical stderr." },
                     "ignore_trailing_whitespace": { "type": "boolean", "default": false },
+                    "ignore_crlf": { "type": "boolean", "default": false,
+                                     "description": "Treat CRLF and LF as the same line ending." },
                     "timeout": { "type": "number", "exclusiveMinimum": 0,
                                  "description": "Per-run timeout in seconds (default: the contract's, or 10)." },
                     "runs": { "type": "integer", "minimum": 1,
@@ -720,6 +722,8 @@ struct DiffArgs {
     compare_stderr: bool,
     #[serde(default)]
     ignore_trailing_whitespace: bool,
+    #[serde(default)]
+    ignore_crlf: bool,
     timeout: Option<f64>,
     runs: Option<usize>,
     #[serde(default)]
@@ -755,6 +759,7 @@ fn diff_tool(a: DiffArgs) -> Result<Output> {
         config: Some(contract_path),
         compare_stderr: a.compare_stderr,
         ignore_trailing_whitespace: a.ignore_trailing_whitespace,
+        ignore_crlf: a.ignore_crlf,
         timeout: a.timeout,
         runs: a.runs,
         fuzz: a.fuzz,

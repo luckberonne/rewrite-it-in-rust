@@ -282,7 +282,7 @@ impl Judge<'_> {
         let (old, new) = (prepare(&old, self.opts), prepare(&new, self.opts));
         let stream = format!("file {}", name.show());
         if let Some(d) = first_diff(&stream, &old, &new, self.opts.float_tolerance) {
-            let text = format!("differs at line {}", d.line);
+            let text = format!("differs at {}", d.at());
             return Ok(Contents::Different(text, Some(d)));
         }
         if seen_old != seen_new {
@@ -344,17 +344,62 @@ impl<'a> Written<'a> {
             .filter_map(|name| self.texts(name))
     }
 
-    fn texts(&self, name: &Name) -> Option<(String, Vec<u8>, Vec<u8>)> {
-        let read = |tree: &Tree| {
-            let data = std::fs::read(&tree.get(name)?.at).ok()?;
-            is_text(&data).then(|| {
-                tree.spelling
-                    .apply(&data, &mut BTreeSet::new())
-                    .into_owned()
-            })
-        };
+    pub(super) fn texts(&self, name: &Name) -> Option<(String, Vec<u8>, Vec<u8>)> {
+        let read = |tree: &Tree| text(tree, tree.get(name)?);
         Some((name.show(), read(self.old)?, read(self.new)?))
     }
+
+    /// Every text the programs wrote, one at a time, as `replace` patterns see it.
+    pub(super) fn each_text(&self, mut see: impl FnMut(&[u8])) {
+        for tree in [self.old, self.new] {
+            let input = tree.input.as_ref().filter(|after| after.edited);
+            let edited = input.and_then(|after| after.entry.as_ref());
+            for entry in tree.entries.values().chain(edited) {
+                if let Some(text) = text(tree, entry) {
+                    see(&text);
+                }
+            }
+        }
+    }
+
+    /// A file that nobody could read was not compared.
+    pub(super) fn unreadable(&self) -> bool {
+        self.diffs
+            .iter()
+            .any(|d| d.problem == FileProblem::Unreadable)
+    }
+
+    /// The names in both trees, by the path that reports show.
+    pub(super) fn names(&self) -> BTreeMap<String, &'a Name> {
+        [self.old, self.new]
+            .into_iter()
+            .flat_map(|tree| {
+                let input = tree.input.as_ref().map(|after| &after.name);
+                tree.entries.keys().chain(input)
+            })
+            .map(|name| (name.show(), name))
+            .collect()
+    }
+
+    /// What each program has under a name.
+    pub(super) fn sides(&self, name: &Name) -> [Option<&'a Entry>; 2] {
+        [self.old.get(name), self.new.get(name)]
+    }
+}
+
+/// The text of a file as the comparison reads it. `None` for anything else, and for files that are
+/// too large for the rules of the contract.
+fn text(tree: &Tree, entry: &Entry) -> Option<Vec<u8>> {
+    let small = std::fs::metadata(&entry.at).is_ok_and(|m| m.len() <= MAX_OUTPUT as u64);
+    if entry.kind != Kind::File || !small {
+        return None;
+    }
+    let data = std::fs::read(&entry.at).ok()?;
+    is_text(&data).then(|| {
+        tree.spelling
+            .apply(&data, &mut BTreeSet::new())
+            .into_owned()
+    })
 }
 
 /// Where two files stop being the same.

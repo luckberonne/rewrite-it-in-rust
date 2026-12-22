@@ -189,3 +189,16 @@ fn a_file_shared_by_both_programs_is_no_proof() {
     .report();
     assert_eq!(r.failed, 1, "{r:?}");
 }
+
+/// The directory is gone too, so there is nowhere to put the input back.
+#[test]
+fn an_input_that_cannot_be_written_is_kept_elsewhere() {
+    let p = Project::new("gone", "rm -r $(dirname {})", "true {}");
+    let r = p.report();
+    assert_eq!(r.failed, 1);
+    let problems = r.cases[0].problems.join("\n");
+    let copy = problems.split("the original is in ").nth(1).unwrap();
+    let copy = PathBuf::from(copy.split("): let").next().unwrap());
+    assert_eq!(std::fs::read_to_string(&copy).unwrap(), INPUT);
+    std::fs::remove_dir_all(copy.parent().unwrap()).unwrap();
+}

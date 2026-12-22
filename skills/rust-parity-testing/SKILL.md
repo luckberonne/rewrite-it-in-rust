@@ -62,9 +62,9 @@ paths start, in the file's directory. Unknown keys are an error, so a typo can't
 old = "python3 legacy/tool.py {}"
 new = "./target/release/tool {}"
 inputs = ["tests/parity"]
-compare_stderr = true
+stderr = "strict"                      # compare it too. "warn" (default) reports a difference, "ignore" allows it
 clean_env = true                       # the same environment on every machine, see below
-# ignore_trailing_whitespace = true    timeout = 10    runs = 3
+# ignore_trailing_whitespace = true    timeout = 10    runs = 3    timeout_factor = 10
 float_tolerance = 1e-9                 # relative; absolute below 1. Only if the algorithm changed
 
 [diff.env]                             # for every case; a case's own env wins
@@ -79,6 +79,7 @@ name = "reads stdin, honours LANG"
 args = "--verbose -"                   # appended to the command; no input, so no {}
 stdin = "tests/parity/big.csv"
 env = { LANG = "C" }
+timeout = 60                           # seconds, for this case only
 
 [diff.files]                           # files written where the commands run; see below
 compare = ["report.html"]
@@ -87,6 +88,7 @@ ignore = ["*.log"]
 [[diff.accept]]                        # a difference kept on purpose
 case = "tests/parity/legacy-bug.txt"
 reason = "the original counts hyphens twice (issue #12); the port fixes it"
+difference = "f93e76970bf70eac"        # optional: only this difference, see below
 ```
 
 Time zone, language and terminal width change what programs print, so a contract that inherits them can pass
@@ -96,19 +98,49 @@ programs need to start), and nothing else. `[diff.env]` adds or changes variable
 `C` locale: if production runs in UTF-8, set `LANG` to a UTF-8 locale that every machine has. Without
 `clean_env`, set `LC_ALL` instead: a machine's own `LC_ALL` wins over `LANG`.
 
+`timeout_factor = 10` gives the port 10 times what the original took on the same case, within `timeout` and never
+less than 2 seconds: a port that hangs or goes quadratic fails soon, and says why. The report also names the cases
+where the port took at least twice as long in every run. A faster total hides them, so profile those first.
+
 An accepted difference needs a reason, no longer fails the run, and is reported (with the reason)
 on every run; once it stops differing, `cargo riir diff` asks you to remove the entry. Accept
 sparingly: each entry is a behaviour change that someone downstream may notice.
 
+An entry without `difference` accepts whatever that case does later, as long as both programs run to the end. So pin
+it: the report shows what differs today next to the reason, with the `difference = "…"` line to paste. When the case
+differs in another way, the run fails and prints the new line; look at the difference before you paste it. Masked text and
+numbers within the tolerance do not change it. No entry covers a port that panics, crashes, times out, is not found
+or changes its answer. A crash of the original can be accepted only with `difference`.
+
+Unless stderr is compared (`stderr = "strict"`, the same as `compare_stderr = true` or `--compare-stderr`),
+the report says in how many cases it differs and shows the first line. That fails nothing: decide whether
+someone reads those messages, and write `"strict"` or `"ignore"` in the contract.
+
+When a program changes its answer between runs and the change is a timestamp, a duration, a pid, an address,
+a UUID or a temporary path, the report prints the `[[diff.replace]]` entry that masks exactly that. Nothing is
+applied: read it and paste it only if that text is not part of the contract. A count or a word that changes
+gets no suggestion, because that is a race or an unordered map: fix the program. The entry follows the format of
+the original, so a port that prints the same time in another format still differs.
+
 When the contract has `replace` or `float_tolerance`, the report counts the matches that needed each rule,
 and plants one-character changes in the old outputs, in memory, to see whether the comparison notices them.
-"None in N case(s)" means the rules hide those outputs completely: narrow the patterns. A rule that no match
-needs, run after run, can go; "any one of several" means that two rules cover each other.
+"The rules hide everything in N case(s)" means that nothing in those outputs is compared: a mask such as `^error.*`
+covers all of it and accepts any text. Narrow the patterns. With `compare_stderr`, stdout and stderr are checked
+apart. A rule that no match needs, run after run, can go; "any one of several" means that two rules cover each other.
+With a `float_tolerance` it also shows the two numbers furthest apart that were accepted: if they are far below the
+tolerance, lower it. A pattern that "matched nothing in any output" is usually a typo.
+
+The first difference is shown so that it can be seen: control and zero-width characters and a blank at the end of a
+line are escaped (`\t`, `\r`, `\u{feff}`, `\x20`), a long line starts near the difference, and binary output shows
+its size and the first byte that differs, in hexadecimal.
 
 If both programs fail with nothing on stdout on *every* case, the run fails with "nothing compared":
 that is what a wrong path or flag looks like. Fix the command, add an input that succeeds, or set
 `compare_stderr` when the error text is the contract. If no matching case prints anything, it
-passes with a warning: only exit codes were compared.
+passes with a warning: only exit codes were compared. With some output, the report still counts apart the matches
+that compare only an exit code, with an example of what each program wrote to stderr: a missing file belongs there,
+`not yet implemented` or a usage message does not. If they are most of the matches, the run does not end in "Parity
+holds"; for `--fuzz` it says how many inputs both programs reject.
 
 ### Programs that write files
 
@@ -256,9 +288,10 @@ Decide explicitly, write it down, normalise in the comparison — never "eyeball
   for a straight port, expect bit-identical results.
 - Error messages → decide whether text is part of the contract (it often is for CLIs and logs that
   someone parses).
-- Trailing whitespace / CRLF → `cargo riir diff --ignore-trailing-whitespace` if not part of the contract.
+- CRLF against LF → `cargo riir diff --ignore-crlf`; any trailing whitespace → `--ignore-trailing-whitespace`. Only if
+  it is not part of the contract. Both are also keys of `riir.toml`.
 - In `riir.toml`: `[[diff.replace]]` masks, `float_tolerance` compares decimals
-  (integers must be equal, and whitespace still counts, except the padding of a fixed-width column
+  (integers and numbers beyond `f64`, such as `1e309`, must be equal, and whitespace still counts, except the padding of a fixed-width column
   whose number changed), and `[[diff.accept]]`
   records each difference you keep, with its reason. Never mask what the contract covers.
 

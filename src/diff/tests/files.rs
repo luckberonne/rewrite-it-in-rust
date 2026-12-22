@@ -462,7 +462,11 @@ fn cleans_up_what_programs_lock() {
     while ours(&leftovers()) > 0 && start.elapsed() < Duration::from_secs(30) {
         std::thread::sleep(Duration::from_millis(50));
     }
-    assert_eq!(ours(&leftovers()), 0);
+    let left: Vec<_> = leftovers()
+        .into_iter()
+        .filter(|p| !before.contains(p))
+        .collect();
+    assert!(left.is_empty(), "{left:?}");
 }
 
 /// The directories this process keeps in the temporary directory.
@@ -613,4 +617,94 @@ fn a_case_can_send_its_files_to_out() {
         "{:?}",
         r.cases
     );
+}
+
+/// A pinned entry is about one difference, and what is in the files is part of it.
+#[test]
+fn a_pinned_difference_includes_the_files() {
+    let write = |text: &str| format!("printf '{text}' > {{out}}/a; echo done");
+    let mut p = Project::new("pin", &write("one"), &write("two"));
+    let accept = |difference: Option<String>| {
+        vec![Accept {
+            case: "corpus/a.txt".into(),
+            reason: "known".into(),
+            difference,
+        }]
+    };
+    p.opts.accept = accept(None);
+    let pin = p.report().cases[0].difference.clone();
+    p.opts.accept = accept(pin);
+    assert_eq!(p.report().accepted, 1);
+    // Another text, another kind of file, a binary one, other permissions, and one more file.
+    for new in [
+        write("three"),
+        "mkdir {out}/a; echo done".into(),
+        write(r"\000\001"),
+        write("two") + "; chmod 600 {out}/a",
+        write("two") + "; touch {out}/b",
+    ] {
+        p.opts.new = new;
+        let r = p.report();
+        assert_eq!((r.accepted, r.failed), (0, 1), "{r:?}");
+        let refused = r.cases[0].problems.last().unwrap();
+        assert!(refused.contains("differs in another way"), "{refused}");
+    }
+    // Two binary files that differ after the same first bytes.
+    let binary = |end: &str| write(&format!(r"\000{}{end}", "x".repeat(20)));
+    p.opts.accept = accept(None);
+    p.opts.new = binary("1");
+    let one = p.report().cases[0].difference.clone();
+    p.opts.new = binary("2");
+    assert_ne!(one, p.report().cases[0].difference);
+}
+
+#[test]
+fn a_file_nobody_can_read_is_never_accepted() {
+    let mut p = Project::new(
+        "pin-unreadable",
+        "touch {out}/a",
+        "touch {out}/a; chmod 0 {out}/a",
+    );
+    p.opts.accept = vec![Accept {
+        case: "corpus/a.txt".into(),
+        reason: "known".into(),
+        difference: None,
+    }];
+    let r = p.report();
+    // Root reads it anyway, and then only the permissions differ.
+    if r.cases[0].files[0].problem == FileProblem::Unreadable {
+        assert_eq!((r.accepted, r.failed), (0, 1), "{r:?}");
+    }
+}
+
+#[test]
+fn a_mask_for_the_files_is_not_unused() {
+    let mut p = Project::new("mask", "echo at 1 > {out}/a", "echo at 2 > {out}/a");
+    p.opts.replace = vec![
+        (Regex::new(r"at \d").unwrap(), "<at>".into()),
+        (Regex::new("typo").unwrap(), String::new()),
+    ];
+    let r = p.report();
+    assert_eq!((r.matched, r.unused_replace), (1, vec!["typo".to_string()]));
+}
+
+/// What no case wrote is one more failure, next to the corpus. The counts of the cases that match
+/// on an exit code go by position.
+#[test]
+fn an_unwritten_file_does_not_disturb_the_other_counts() {
+    let cmd = "grep -q nothing {} && echo found";
+    let mut p = Project::new("counts", cmd, cmd).compare(&["out.jsn"]);
+    p.opts.cases = vec![CaseSpec {
+        name: "prints".into(),
+        args: "|| echo x".into(),
+        input: Some("corpus/a.txt".into()),
+        ..CaseSpec::default()
+    }];
+    (p.opts.fuzz, p.opts.seed) = (6, Some(1));
+    let r = p.report();
+    let fuzz = r.fuzz.as_ref().unwrap();
+    let quiet = r.cases.iter().filter(|c| c.only_exit_code).count();
+    assert_eq!((r.failed, r.matched), (1, 2 + fuzz.matched), "{r:?}");
+    assert_eq!(r.exit_code_only.matches, quiet);
+    assert_eq!(quiet, 1 + fuzz.only_exit_code);
 }

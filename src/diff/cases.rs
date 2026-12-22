@@ -1,6 +1,7 @@
 //! The cases to run: corpus files, the entries of the contract and generated inputs.
 
 use super::exec::{at, quoted_placeholder};
+use super::files::fresh_temp_dir;
 use super::tree::Scratch;
 use super::{Accept, CaseSpec, DiffOptions};
 use anyhow::{Context, Result, bail};
@@ -184,11 +185,7 @@ pub(super) fn fuzz_cases(opts: &DiffOptions, corpus: &[CaseSpec]) -> Result<Fuzz
             }
         );
     }
-    let scratch =
-        Scratch(std::env::temp_dir().join(format!("riir-fuzz-{}-{seed}", std::process::id())));
-    let _ = std::fs::remove_dir_all(&scratch.0);
-    std::fs::create_dir_all(&scratch.0)
-        .with_context(|| format!("cannot create {}", scratch.0.display()))?;
+    let scratch = fresh_temp_dir()?;
     let mut cases = Vec::new();
     for (i, m) in crate::fuzz::generate(&contents, opts.fuzz, seed)
         .into_iter()

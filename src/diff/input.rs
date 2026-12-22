@@ -8,6 +8,7 @@
 
 use super::files::fresh_temp_dir;
 use super::tree::{Entry, Kind, Name, Tree, entry, remove, writable};
+use std::cell::OnceCell;
 use std::fs::{File, Permissions};
 use std::io;
 use std::path::{Path, PathBuf};
@@ -28,6 +29,8 @@ pub(super) struct Original {
     size: u64,
     modified: Option<SystemTime>,
     permissions: Permissions,
+    /// A copy of it, once it could not be put back.
+    kept: OnceCell<Option<PathBuf>>,
 }
 
 /// The input after a run.
@@ -53,6 +56,7 @@ impl Original {
             size: meta.len(),
             modified: meta.modified().ok(),
             permissions: meta.permissions(),
+            kept: OnceCell::new(),
             path,
         })
     }
@@ -141,16 +145,35 @@ impl Original {
             }
         }
         match std::fs::metadata(&self.path) {
+            // Only its owner can do this. Others may still be able to write.
             Ok(meta) if meta.is_file() => {
-                std::fs::set_permissions(&self.path, writable(&meta))?;
+                let _ = std::fs::set_permissions(&self.path, writable(&meta));
             }
             Ok(_) => remove(&self.path)?,
             Err(_) => {}
         }
-        std::fs::write(&self.path, data)?;
-        std::fs::set_permissions(&self.path, self.permissions.clone())?;
+        std::fs::write(&self.path, data).map_err(|e| self.keep_original(data, e))?;
+        if std::fs::metadata(&self.path)?.permissions() != self.permissions {
+            std::fs::set_permissions(&self.path, self.permissions.clone())?;
+        }
         self.restore_date();
         Ok(())
+    }
+
+    /// The input can't be written, so this is the last chance to keep what it was.
+    fn keep_original(&self, data: &[u8], e: io::Error) -> io::Error {
+        let kept = self.kept.get_or_init(|| {
+            let home = fresh_temp_dir().ok()?;
+            let copy = home.0.join(self.path.file_name()?);
+            std::fs::write(&copy, data).ok()?;
+            // Not deleted when this run ends.
+            std::mem::forget(home);
+            Some(copy)
+        });
+        match kept {
+            Some(copy) => io::Error::other(format!("{e}; the original is in {}", copy.display())),
+            None => e,
+        }
     }
 
     /// As well as possible: a program that prints the date sees the same one twice, and build

@@ -320,6 +320,8 @@ pub mod shared {
         "🦀 cargo riir diff — 44 inputs",
         "",
         "  ✓ 44 match   ✗ 0 differ",
+        "  ≈ 2 of 44 matches compare only the exit code: both programs fail without output",
+        "  ≈ stderr is not compared, e.g. no arguments: exit 1, old: IndexError: list index out of range, new: usage: wordfreq <file>",
         "  compared: exit code and stdout, byte for byte",
         "",
         "  ⏱  old 0.79s · new 0.13s → 🚀 5.9x faster",

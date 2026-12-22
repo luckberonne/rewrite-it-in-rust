@@ -1,10 +1,11 @@
 //! The report of `cargo riir diff` on the terminal.
 
+use super::notes::SUGGESTED;
 use super::report::{
-    NOTHING_COMPARED, UNSTABLE, file_notes, files_text, fuzz_tally, partial_match, skipped_seeds,
-    warning,
+    NOTHING_COMPARED, UNSTABLE, file_notes, files_text, fuzz_tally, partial_match, quiet_fuzz,
+    quiet_lines, skipped_seeds, warning,
 };
-use super::{DiffReport, Speed};
+use super::{DiffReport, Speed, current_difference, pin_hint, slower_text, unused_text};
 use crate::ui::{bold, dim, green, orange, red, yellow};
 
 /// The report on the terminal, with the first `show` failing cases.
@@ -47,6 +48,9 @@ pub fn print(r: &DiffReport, show: usize) {
             p.by.join(", ")
         );
     }
+    for line in quiet_lines(r) {
+        println!("  {} {line}", yellow("≈"));
+    }
     for c in r.cases.iter().filter(|c| c.accepted.is_some()) {
         println!(
             "  {} {} {}",
@@ -54,9 +58,16 @@ pub fn print(r: &DiffReport, show: usize) {
             c.input,
             dim(&format!("— {}", c.accepted.as_deref().unwrap_or("")))
         );
+        println!("     {}", dim(&current_difference(c)));
+        if let Some(pin) = pin_hint(c) {
+            println!("     {}", dim(&format!("to accept only this: {pin}")));
+        }
     }
     for s in &r.stale_accepts {
         println!("  {} accept {s}", yellow("!"));
+    }
+    if let Some(unused) = unused_text(&r.unused_replace) {
+        println!("  {} {unused}", yellow("!"));
     }
     if r.comparison.rules.is_empty() {
         println!("  {}", dim(&format!("compared: {}", r.comparison.text())));
@@ -68,6 +79,16 @@ pub fn print(r: &DiffReport, show: usize) {
     }
     if let Some(files) = files_text(r) {
         println!("  {} files: {files}", dim("·"));
+    }
+    if let Some(deviation) = r.comparison.deviation_text() {
+        println!("  {} {deviation}", yellow("≈"));
+    }
+    if let Some(stderr) = r.stderr_text() {
+        if r.stderr_ignored {
+            println!("  {}", dim(&stderr));
+        } else {
+            println!("  {} {stderr}", yellow("!"));
+        }
     }
     for c in r
         .cases
@@ -109,6 +130,12 @@ pub fn print(r: &DiffReport, show: usize) {
             ))
         );
     }
+    if let Some(entries) = r.suggested_toml() {
+        println!("\n  {} {SUGGESTED}\n", yellow("?"));
+        for line in entries.lines() {
+            println!("     {line}");
+        }
+    }
     println!();
     if let (Some(s), Some(speed)) = (r.speedup, r.speed) {
         let verdict = match speed {
@@ -135,6 +162,9 @@ pub fn print(r: &DiffReport, show: usize) {
                 r.runs
             ))
         );
+        if let Some(slower) = slower_text(&r.slower_cases) {
+            println!("  {} {slower}", yellow("!"));
+        }
     }
     if let Some(f) = &r.fuzz {
         println!();
@@ -155,8 +185,8 @@ pub fn print(r: &DiffReport, show: usize) {
                 green(&tally)
             }
         );
-        if let Some(skipped) = skipped_seeds(f) {
-            println!("  {}", dim(&skipped));
+        for line in quiet_fuzz(f).into_iter().chain(skipped_seeds(f)) {
+            println!("  {}", dim(&line));
         }
         if let Some(dir) = &f.findings {
             println!(
@@ -204,14 +234,18 @@ pub fn print(r: &DiffReport, show: usize) {
         println!(
             "  {}",
             green(&format!(
-                "Parity holds, with {} accepted difference(s) on record. Ship the PR, keep the contract. 🦀",
+                "Parity holds{}, with {} accepted difference(s) on record. Ship the PR, keep the contract. 🦀",
+                r.aside(),
                 r.accepted
             ))
         );
     } else if r.failed == 0 {
         println!(
             "  {}",
-            green("Parity holds on every input. Ship the PR, keep the corpus. 🦀")
+            green(&format!(
+                "Parity holds on every input{}. Ship the PR, keep the corpus. 🦀",
+                r.aside()
+            ))
         );
     } else if r.nothing_compared {
         println!("  {}", red(NOTHING_COMPARED));
