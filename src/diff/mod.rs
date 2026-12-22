@@ -174,7 +174,7 @@ pub struct DiffReport {
     /// Both programs failed without output on every case that would have matched, so those cases
     /// count as failed: a wrong path or flag makes any two programs agree on nothing.
     pub nothing_compared: bool,
-    /// Every case matches, but no program printed anything: only exit codes were compared.
+    /// Nothing failed, but no matching case printed anything: only exit codes were compared.
     pub only_exit_codes: bool,
     /// What a match means under this contract's rules.
     pub comparison: Comparison,
@@ -260,7 +260,6 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
         let generated = index >= corpus;
         let ran = run_case(case, index, if generated { 1 } else { runs }, opts);
         let (old, new, times) = (&ran.old, &ran.new, &ran.times);
-        printed |= !prints_nothing(old, opts) || !prints_nothing(new, opts);
         let old_time = median(times.iter().map(|t| t.0).collect());
         let new_time = median(times.iter().map(|t| t.1).collect());
         if ran.complete && !generated {
@@ -283,6 +282,8 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
                 .collect();
             evidence.matched(&case.name, &streams, generated);
         }
+        // An accepted difference says nothing about the cases that match.
+        printed |= ok && !(prints_nothing(old, opts) && prints_nothing(new, opts));
         silent.push(if ok {
             silent_failure(old, new, opts)
         } else {
@@ -384,7 +385,7 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
         accepted,
         failed: cases.len() - matched - accepted,
         nothing_compared,
-        only_exit_codes: matched == cases.len() && !printed,
+        only_exit_codes: matched > 0 && matched + accepted == cases.len() && !printed,
         comparison: evidence.finish(),
         stale_accepts,
         old_total_ms: old_total.as_secs_f64() * 1000.0,

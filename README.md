@@ -173,6 +173,7 @@ $ cargo riir diff --old 'python3 legacy/wordfreq.py {}' --new './target/release/
 🦀 cargo riir diff — 42 inputs
 
   ✓ 42 match   ✗ 0 differ
+  compared: exit code and stdout, byte for byte
 
   ⏱  old 0.67s · new 0.12s → 🚀 5.5x faster
   (median of 3 run(s), wall time incl. process start-up; use hyperfine/criterion for real benchmarks)
@@ -185,6 +186,7 @@ $ cargo riir diff --old 'python3 legacy/wordfreq.py {}' --new './target/release/
 🦀 cargo riir diff — 42 inputs
 
   ✓ 9 match   ✗ 33 differ
+  compared: exit code and stdout, byte for byte
 
   ✗ tests/parity/gen-01-es.txt
      stdout differs at line 1

@@ -5,8 +5,9 @@ use crate::cratemap;
 use regex::Regex;
 use std::sync::LazyLock;
 
+/// `#[[ … ]]`, or `#[=[ … ]=]` when the text holds a `]]`.
 static CMAKE_BLOCK_COMMENT: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?s)#\[\[.*?\]\]").unwrap());
+    LazyLock::new(|| Regex::new(r"(?s)#\[\[.*?\]\]|#\[=+\[.*?\]=+\]").unwrap());
 static CMAKE_FIND: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?i)find_package\s*\(\s*([A-Za-z0-9_\-]+)").unwrap());
 static CMAKE_PKG: LazyLock<Regex> = LazyLock::new(|| {

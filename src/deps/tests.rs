@@ -82,7 +82,7 @@ fn commented_out_dependencies_do_not_count() {
     assert_eq!(
         found(
             "CMakeLists.txt",
-            "# find_package(CURL)\n#[[ find_package(ZLIB)\n find_package(PNG) ]]\nmessage(\"a # b\") # it's\nfind_package(OpenSSL) # find_package(SQLite3)\n"
+            "# find_package(CURL)\n#[[ find_package(ZLIB)\n find_package(PNG) ]]\n#[=[ [[x]]\n find_package(LibXml2)\n]=]\nmessage(\"a # b\") # it's\nfind_package(OpenSSL) # find_package(SQLite3)\n"
         ),
         ["OpenSSL"]
     );
@@ -112,10 +112,10 @@ fn commented_out_dependencies_do_not_count() {
 
 #[test]
 fn package_references_in_any_attribute_order() {
-    let csproj = "<!-- <PackageReference Include=\"Serilog\" Version=\"1\"/> -->\n<PackageReference Version=\"13\" Include=\"Newtonsoft.Json\"/>\n<PackageReference\n  Include='Dapper'>\n<Version>2</Version></PackageReference>\n<PackageReference Update=\"NUnit\" Version=\"4\"/><Compile Include=\"A.cs\"/>";
+    let csproj = "<!-- <PackageReference Include=\"Serilog\" Version=\"1\"/> -->\n<PackageReference Version=\"13\" Include=\"Newtonsoft.Json\"/>\n<PackageReference\n  Include='Dapper'>\n<Version>2</Version></PackageReference>\n<PackageReference Update=\"NUnit\" Version=\"4\"/><Compile Include=\"A.cs\"/><PackageReference Condition=\"$(V) > 6\" Include=\"Polly\"/>";
     assert_eq!(
         names(&parse_manifest("a.csproj", "a.csproj", csproj)),
-        ["Newtonsoft.Json", "Dapper"]
+        ["Newtonsoft.Json", "Dapper", "Polly"]
     );
 }
 
