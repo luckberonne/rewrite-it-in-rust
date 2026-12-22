@@ -103,6 +103,15 @@ impl Mask {
         let label = self.label.replace('$', "$$");
         format!("{label}{}", self.kind.placeholder())
     }
+
+    /// There is something for this mask in what a program printed.
+    pub(super) fn covers(&self, output: &RunOutput, opts: &DiffOptions) -> bool {
+        let Ok(pattern) = Regex::new(&self.pattern()) else {
+            return false;
+        };
+        let found = |stream: &[u8]| prepare(stream, opts).iter().any(|l| pattern.is_match(l));
+        found(&output.stdout) || (opts.compare_stderr && found(&output.stderr))
+    }
 }
 
 /// Everything that is known to change. At the same place, the first alternative wins. The group is the

@@ -311,7 +311,11 @@ pub(super) fn run_case(case: &CaseSpec, index: usize, runs: usize, opts: &DiffOp
                 if change.is_none() {
                     *change = changed_between_runs(who, first, again, round + 1, opts);
                     if change.is_some() {
-                        masks.extend(suggest::masks(&case.name, first, again, opts));
+                        let mut found = suggest::masks(&case.name, first, again, opts);
+                        // The original sets the format. A mask that only covers what the port
+                        // prints would hide that it prints something else.
+                        found.retain(|m| who == "old" || m.covers(&old, opts));
+                        masks.extend(found);
                     }
                 }
             }

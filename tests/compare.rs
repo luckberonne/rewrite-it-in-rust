@@ -161,6 +161,25 @@ fn an_unstable_program_gets_the_mask_for_what_changed() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// Two masks, one per format, would turn both into `<pid>` and hide that the port prints another text.
+#[test]
+fn a_mask_does_not_hide_that_the_port_prints_another_format() {
+    let contract = "[diff]\nold = \"echo pid $$\"\nnew = \"echo pid=$$\"\nruns = 2\n[[diff.case]]\nname = \"x\"\n";
+    let dir = project("format", contract);
+    let r = reports(&dir, &[]);
+    let mask = &r.json["suggested_replace"];
+    assert_eq!(mask.as_array().unwrap().len(), 1, "{mask}");
+    assert_eq!(mask[0]["pattern"], r"pid \d+");
+    let snippet = r.markdown.split("```toml\n").nth(1).unwrap();
+    let snippet = snippet.split("```").next().unwrap();
+    std::fs::write(dir.join("riir.toml"), format!("{contract}\n{snippet}")).unwrap();
+    let r = reports(&dir, &[]);
+    assert_eq!(r.code, Some(1), "{}", r.terminal);
+    assert_eq!(r.json["cases"][0]["first_diff"]["old"], "pid <pid>");
+    assert_eq!(r.json["suggested_replace"], Value::Array(Vec::new()));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn a_race_gets_no_mask() {
     // Counts its runs: the answer depends on when you ask, and no mask should hide that.

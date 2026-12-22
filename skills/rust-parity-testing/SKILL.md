@@ -108,7 +108,8 @@ someone reads those messages, and write `"strict"` or `"ignore"` in the contract
 When a program changes its answer between runs and the change is a timestamp, a duration, a pid, an address,
 a UUID or a temporary path, the report prints the `[[diff.replace]]` entry that masks exactly that. Nothing is
 applied: read it and paste it only if that text is not part of the contract. A count or a word that changes
-gets no suggestion, because that is a race or an unordered map: fix the program.
+gets no suggestion, because that is a race or an unordered map: fix the program. The entry follows the format of
+the original, so a port that prints the same time in another format still differs.
 
 When the contract has `replace` or `float_tolerance`, the report counts the matches that needed each rule,
 and plants one-character changes in the old outputs, in memory, to see whether the comparison notices them.
