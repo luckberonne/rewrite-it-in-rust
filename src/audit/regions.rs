@@ -72,6 +72,12 @@ fn syntax(lang: Lang) -> Syntax {
             ..hash
         },
         Lang::R => hash,
+        // Only double quotes make a string: an apostrophe is text, and braces hold code.
+        Lang::Tcl => Syntax {
+            quotes: &[],
+            long: &[("\"", "\"")],
+            ..hash
+        },
         Lang::Ruby | Lang::Crystal => Syntax {
             block: &[("\n=begin", "\n=end")],
             quotes: &[],

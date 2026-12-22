@@ -1,6 +1,6 @@
 ---
 name: cpp-to-rust
-description: Migrate C++ code to Rust incrementally - choosing between cxx, autocxx, a C ABI shim and a process boundary, CMake integration with corrosion, mapping C++ concepts (RAII, smart pointers, templates, inheritance and virtual functions, exceptions, move semantics, STL, Boost, Qt) to Rust, and the C++ behaviours that change in a port. Use when rewriting C++ libraries, services, game or engine code, Qt apps or performance-critical modules in Rust, or when cargo riir recommends the cpp-to-rust skill.
+description: Migrate C++ code to Rust incrementally - choosing between cxx, a C ABI shim and a process boundary, CMake integration with corrosion, mapping C++ concepts (RAII, smart pointers, templates, inheritance and virtual functions, exceptions, move semantics, STL, Boost, Qt) to Rust, and the C++ behaviours that change in a port. Use when rewriting C++ libraries, services, game or engine code, Qt apps or performance-critical modules in Rust, or when cargo riir recommends the cpp-to-rust skill.
 license: MIT
 metadata:
   version: "0.5.3"
@@ -17,15 +17,18 @@ Read `rewrite-it-in-rust` for the overall process and `rust-ffi-boundary` for bo
 | Tool | Use when | Notes |
 |---|---|---|
 | **cxx** (default) | You control both sides and can describe the boundary | Safe, typed bridge; supports `String`/`&str`, `Vec`, `Box`, `UniquePtr`, `SharedPtr`, `CxxString`, `CxxVector`, `Result` ↔ exceptions |
-| **autocxx** | Calling a large existing C++ API from Rust | Generates cxx bindings from headers; works best with simple types |
 | **C ABI shim** (`extern "C"` + cbindgen/bindgen) | Templates/complex types, other consumers need a C API too | Write a thin `extern "C"` layer in C++; most control, most boilerplate |
 | **Process boundary** | Separate services or tools | gRPC/HTTP/CLI contract, no shared ABI at all |
 | **cxx-qt** | Qt/QML applications | Rust objects exposed to QML; keep the UI in QML |
 
+`autocxx` generates cxx bindings from existing headers, but it is not a default choice: Google stopped developing it
+and archived its repository in September 2026. The crate is now published from a community fork
+(`Choochmeque/autocxx`) with one maintainer. For a large C++ API, bridge only the functions you call, or write a shim.
+
 ### cxx example
 
 ```rust
-// src/lib.rs
+// src/lib.rs — Cargo.toml: cxx = "1" and, under [build-dependencies], cxx-build = "1"
 #[cxx::bridge(namespace = "geo")]
 mod ffi {
     struct Point { x: f64, y: f64 }          // shared struct, same layout on both sides
@@ -59,8 +62,9 @@ fn main() {
 ```
 
 C++ includes the generated `rust/cxx.h` and `<crate>/src/lib.rs.h` headers. In CMake projects use
-`corrosion` (`corrosion_import_crate`, plus `corrosion_add_cxxbridge` for cxx bridges) so CMake keeps
-building the C++ and links the Rust crate.
+`corrosion` so CMake keeps building the C++ and links the Rust crate: `corrosion_import_crate`, then
+`corrosion_add_cxxbridge(geo_cxx CRATE geo_bridge FILES lib.rs)`, which makes a target to link and the header
+`geo_cxx/lib.h`.
 
 ## Concept map
 
@@ -92,7 +96,7 @@ building the C++ and links the Rust crate.
 | Boost.Program_options | `clap` |
 | Qt widgets | keep Qt via cxx-qt, or `slint`/`egui`/`iced` for new UIs |
 
-Run `cargo riir crates boost qt eigen opencv protobuf` for library equivalents.
+Run `cargo riir crates boost qt eigen protobuf` for library equivalents.
 
 ## Behaviour traps
 
@@ -106,6 +110,9 @@ Run `cargo riir crates boost qt eigen opencv protobuf` for library equivalents.
   panic through C++. cxx converts declared `Result`s; for C ABI shims, `try/catch` in the shim.
 - **Object identity:** C++ code that compares pointers or stores `this` in registries needs an
   explicit ID/handle design in Rust.
+- **Debug runtime on Windows (MSVC):** Rust and the C++ that `cc` or `cxx-build` compile always use the release runtime
+  (`/MD`), also in a debug build, so linking with C++ built with `/MDd` fails. Build that C++ with `/MD` (CMake:
+  `CMAKE_MSVC_RUNTIME_LIBRARY=MultiThreadedDLL`), or set `CFLAGS=-MDd` and `CXXFLAGS=-MDd` for cargo.
 - **Static initialisation order** and global constructors: make initialisation explicit (`OnceLock`).
 - **Floating point:** `-ffast-math`, x87 extended precision or FMA contraction in the original can
   change low bits; compare with documented tolerances only when proven necessary.
