@@ -23,7 +23,9 @@ Read `rewrite-it-in-rust` for the overall process and `rust-ffi-boundary` for bo
 
 `autocxx` generates cxx bindings from existing headers, but it is not a default choice: Google stopped developing it
 and archived its repository in September 2026. The crate is now published from a community fork
-(`Choochmeque/autocxx`) with one maintainer. For a large C++ API, bridge only the functions you call, or write a shim.
+([Choochmeque/autocxx](https://github.com/Choochmeque/autocxx)) with one maintainer: tell the user before you use it.
+For a large C++ API, bridge only the functions you call, or write a shim.
+[crubit](https://github.com/google/crubit) is Google's own alternative.
 
 ### cxx example
 
