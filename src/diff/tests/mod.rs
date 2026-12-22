@@ -555,6 +555,7 @@ fn case(input: &str, ok: bool, accepted: Option<&str>) -> CaseResult {
         first_diff: (!ok).then(|| FirstDiff {
             stream: "stdout".into(),
             line: 1,
+            offset: None,
             old: "a<b & \"c\"".into(),
             new: "nul\u{0}here".into(),
         }),
@@ -584,6 +585,7 @@ fn junit_counts_escapes_and_splits_fuzz() {
         only_exit_codes: false,
         comparison: Comparison::default(),
         stale_accepts: vec!["`gone`: no case has this name".into()],
+        unused_replace: vec![],
         old_total_ms: 0.0,
         new_total_ms: 0.0,
         speedup: None,

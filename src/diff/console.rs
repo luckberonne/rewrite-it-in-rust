@@ -4,7 +4,7 @@ use super::report::{
     ALL_BLIND, NOTHING_COMPARED, ONLY_EXIT_CODES, UNSTABLE, fuzz_tally, partial_match,
     skipped_seeds,
 };
-use super::{DiffReport, Speed, current_difference, pin_hint, slower_text};
+use super::{DiffReport, Speed, current_difference, pin_hint, slower_text, unused_text};
 use crate::ui::{bold, dim, green, orange, red, yellow};
 
 /// The report on the terminal, with the first `show` failing cases.
@@ -61,6 +61,9 @@ pub fn print(r: &DiffReport, show: usize) {
     }
     for s in &r.stale_accepts {
         println!("  {} accept {s}", yellow("!"));
+    }
+    if let Some(unused) = unused_text(&r.unused_replace) {
+        println!("  {} {unused}", yellow("!"));
     }
     if r.comparison.rules.is_empty() {
         println!("  {}", dim(&format!("compared: {}", r.comparison.text())));

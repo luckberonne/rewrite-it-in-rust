@@ -12,9 +12,11 @@ mod env;
 mod exec;
 mod report;
 mod select;
+mod show;
 #[cfg(test)]
 mod tests;
 mod time;
+mod unused;
 
 pub(crate) use accept::is_fingerprint;
 pub use accept::{current_difference, pin_hint};
@@ -27,6 +29,7 @@ pub use report::{
 };
 pub use select::{Partial, Selection, remember};
 pub use time::{SlowerCase, slower_text};
+pub use unused::unused_text;
 
 use crate::evidence::{Collector, Comparison};
 use accept::Judged;
@@ -39,6 +42,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::path::PathBuf;
 use std::time::Duration;
+use unused::Unused;
 
 /// One comparison: the same input, arguments and environment for both programs.
 #[derive(Debug, Clone, Default)]
@@ -79,6 +83,8 @@ pub struct DiffOptions {
     pub clean_env: bool,
     pub compare_stderr: bool,
     pub ignore_trailing_whitespace: bool,
+    /// CRLF and LF are the same line ending. Other blanks still count.
+    pub ignore_crlf: bool,
     pub timeout: Duration,
     /// The port may take this many times what the original takes, within `timeout`.
     pub timeout_factor: Option<f64>,
@@ -111,6 +117,7 @@ impl Default for DiffOptions {
             clean_env: false,
             compare_stderr: false,
             ignore_trailing_whitespace: false,
+            ignore_crlf: false,
             timeout: Duration::from_secs(10),
             timeout_factor: None,
             runs: 3,
@@ -138,8 +145,21 @@ pub enum Speed {
 pub struct FirstDiff {
     pub stream: String,
     pub line: usize,
+    /// Set for binary outputs, where a line means nothing: the first byte that differs, from 0.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub offset: Option<usize>,
     pub old: String,
     pub new: String,
+}
+
+impl FirstDiff {
+    /// `line 3`, or `byte 1042` of a binary output.
+    pub fn at(&self) -> String {
+        match self.offset {
+            Some(offset) => format!("byte {offset}"),
+            None => format!("line {}", self.line),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -234,6 +254,8 @@ pub struct DiffReport {
     pub comparison: Comparison,
     /// Accept entries that no longer match a difference.
     pub stale_accepts: Vec<String>,
+    /// `replace` patterns that match no output: a typo hides nothing, and nobody notices.
+    pub unused_replace: Vec<String>,
     pub old_total_ms: f64,
     pub new_total_ms: f64,
     /// old / new wall time. > 1 means the new program is faster.
@@ -311,6 +333,7 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
     let mut silent: Vec<Option<(Vec<String>, Judged)>> = Vec::with_capacity(specs.len());
     let mut printed = false;
     let mut evidence = Collector::new(opts);
+    let mut unused = Unused::new(opts);
     let (mut old_total, mut new_total) = (Duration::ZERO, Duration::ZERO);
     let runs = opts.runs.max(1);
     let mut rounds = vec![(Duration::ZERO, Duration::ZERO); runs];
@@ -346,6 +369,10 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
 
         let (problems, first_diff) = compare::problems(&ran, opts);
         let ok = problems.is_empty();
+        for (_, old, new) in compare::compared(&ran, opts) {
+            unused.saw(old);
+            unused.saw(new);
+        }
         if ok {
             let streams: Vec<_> = compare::compared(&ran, opts)
                 .into_iter()
@@ -474,6 +501,11 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
                 .then(|| FINDINGS.to_string()),
         }
     });
+    // In a partial run, the output a pattern is for may be one that was not printed.
+    let unused_replace = match partial {
+        Some(_) => Vec::new(),
+        None => unused.finish(),
+    };
     let matched = cases.iter().filter(|c| c.ok).count();
     if matched == 0 {
         slower_cases.clear();
@@ -493,6 +525,7 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
         only_exit_codes: matched > 0 && matched + accepted == ran && !printed && !nothing_compared,
         comparison: evidence.finish(),
         stale_accepts,
+        unused_replace,
         old_total_ms: old_total.as_secs_f64() * 1000.0,
         new_total_ms: new_ms,
         // Speed means nothing if not a single output matches.

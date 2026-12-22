@@ -55,6 +55,8 @@ struct Section {
     compare_stderr: bool,
     #[serde(default)]
     ignore_trailing_whitespace: bool,
+    #[serde(default)]
+    ignore_crlf: bool,
     timeout: Option<f64>,
     timeout_factor: Option<f64>,
     runs: Option<usize>,
@@ -121,6 +123,7 @@ pub fn parse(text: &str, dir: PathBuf) -> Result<DiffOptions> {
         clean_env: d.clean_env,
         compare_stderr: d.compare_stderr,
         ignore_trailing_whitespace: d.ignore_trailing_whitespace,
+        ignore_crlf: d.ignore_crlf,
         dir: Some(dir),
         ..DiffOptions::default()
     };
@@ -192,6 +195,7 @@ pub struct Overrides {
     pub config: Option<PathBuf>,
     pub compare_stderr: bool,
     pub ignore_trailing_whitespace: bool,
+    pub ignore_crlf: bool,
     pub timeout: Option<f64>,
     pub runs: Option<usize>,
     /// Generated cases to add (`--fuzz`), and their seed.
@@ -227,6 +231,7 @@ pub fn resolve(o: Overrides) -> Result<DiffOptions> {
     }
     opts.compare_stderr |= o.compare_stderr;
     opts.ignore_trailing_whitespace |= o.ignore_trailing_whitespace;
+    opts.ignore_crlf |= o.ignore_crlf;
     if let Some(t) = o.timeout {
         opts.timeout = positive_seconds(t).context("--timeout")?;
     }
