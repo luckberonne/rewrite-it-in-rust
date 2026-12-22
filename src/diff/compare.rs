@@ -290,21 +290,26 @@ pub(crate) fn largest_deviation(
     largest
 }
 
+/// The first line where two outputs differ, from 0.
+pub(super) fn first_difference(
+    old: &[Vec<u8>],
+    new: &[Vec<u8>],
+    tolerance: Option<f64>,
+) -> Option<usize> {
+    let n = old.len().max(new.len());
+    (0..n).find(|i| match (old.get(*i), new.get(*i)) {
+        (Some(a), Some(b)) => !same_line(a, b, tolerance),
+        _ => true,
+    })
+}
+
 pub(crate) fn first_diff(
     stream: &str,
     old: &[Vec<u8>],
     new: &[Vec<u8>],
     tolerance: Option<f64>,
 ) -> Option<FirstDiff> {
-    let n = old.len().max(new.len());
-    (0..n).find_map(|i| {
-        let (a, b) = (old.get(i), new.get(i));
-        let same = match (a, b) {
-            (Some(a), Some(b)) => same_line(a, b, tolerance),
-            _ => false,
-        };
-        (!same).then(|| describe(stream, i, old, new))
-    })
+    first_difference(old, new, tolerance).map(|i| describe(stream, i, old, new))
 }
 
 /// Files named in the problems of a case: a wrong path makes them all differ.

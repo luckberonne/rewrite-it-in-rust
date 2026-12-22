@@ -6,9 +6,17 @@
 use anyhow::{Context, Result, bail};
 use regex::Regex;
 use serde::Serialize;
-use std::collections::HashSet;
 use std::path::Path;
 use std::sync::LazyLock;
+
+mod processes;
+mod source;
+mod test_code;
+
+use processes::Names;
+use source::ffi_lines;
+pub use source::strip_comments_and_strings;
+use test_code::{Source, only_for_tests};
 
 #[derive(Debug, Clone, Copy, Default, Serialize, PartialEq, Eq)]
 pub struct Counts {
@@ -99,229 +107,8 @@ static RE_CAST: LazyLock<Regex> = LazyLock::new(|| {
 });
 static RE_PANIC: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\b(?:panic|todo|unimplemented)!").unwrap());
-/// `Command` from `std::process`, `tokio::process`, `async_process`… or all of `process::*`.
-/// `clap::Command` starts nothing.
-static RE_PROCESS_COMMAND: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?:\b|_)process::(?:(?:\{[^}]*\b)?Command\b|\*)").unwrap());
-static RE_COMMAND_NEW: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"\bCommand::new\s*\(").unwrap());
-static RE_SPAWN: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"\bcmd!\s*\(|\blibc::(?:system|popen|posix_spawnp?|exec[lv]\w*)\b").unwrap()
-});
 static RE_RC_REFCELL: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\b(?:Rc|Arc)<\s*(?:RefCell|Mutex|RwLock)<").unwrap());
-/// Runs on stripped code, where the ABI string `"C"` has been blanked to `" "`. With the group, it
-/// is a function pointer type (`extern "C" fn(i32)`), not an item: those have a name after `fn`.
-static RE_FFI: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r#"\bextern\s+"[^"]*"(\s*fn\s*\()?|\bno_mangle\b"#).unwrap());
-
-fn is_ident(c: char) -> bool {
-    c.is_alphanumeric() || c == '_'
-}
-
-/// Replace comments and the contents of string/char literals with spaces,
-/// keeping newlines so line numbers survive.
-pub fn strip_comments_and_strings(src: &str) -> String {
-    let s: Vec<char> = src.chars().collect();
-    let mut out = String::with_capacity(src.len());
-    let blank = |c: char| if c == '\n' { '\n' } else { ' ' };
-    let mut i = 0;
-    while i < s.len() {
-        let c = s[i];
-        let next = s.get(i + 1).copied();
-        // Line comment
-        if c == '/' && next == Some('/') {
-            while i < s.len() && s[i] != '\n' {
-                i += 1;
-            }
-            continue;
-        }
-        // Block comment (nestable)
-        if c == '/' && next == Some('*') {
-            let mut depth = 0;
-            while i < s.len() {
-                if s[i] == '/' && s.get(i + 1) == Some(&'*') {
-                    depth += 1;
-                    out.push_str("  ");
-                    i += 2;
-                } else if s[i] == '*' && s.get(i + 1) == Some(&'/') {
-                    depth -= 1;
-                    out.push_str("  ");
-                    i += 2;
-                    if depth == 0 {
-                        break;
-                    }
-                } else {
-                    out.push(blank(s[i]));
-                    i += 1;
-                }
-            }
-            continue;
-        }
-        // Raw strings: r"..", r#".."#, br"..", cr".."
-        if c == 'r' {
-            let prev = if i > 0 { Some(s[i - 1]) } else { None };
-            let prev2 = if i > 1 { Some(s[i - 2]) } else { None };
-            let prefix_ok = match prev {
-                None => true,
-                Some('b' | 'c') => !prev2.is_some_and(is_ident),
-                Some(p) => !is_ident(p),
-            };
-            let mut j = i + 1;
-            while j < s.len() && s[j] == '#' {
-                j += 1;
-            }
-            if prefix_ok && j < s.len() && s[j] == '"' {
-                let hashes = j - i - 1;
-                out.extend(&s[i..=j]);
-                i = j + 1;
-                while i < s.len() {
-                    if s[i] == '"' && (0..hashes).all(|h| s.get(i + 1 + h) == Some(&'#')) {
-                        out.push('"');
-                        for _ in 0..hashes {
-                            out.push('#');
-                        }
-                        i += 1 + hashes;
-                        break;
-                    }
-                    out.push(blank(s[i]));
-                    i += 1;
-                }
-                continue;
-            }
-        }
-        // Normal strings
-        if c == '"' {
-            out.push('"');
-            i += 1;
-            while i < s.len() {
-                if s[i] == '\\' {
-                    out.push(' ');
-                    if let Some(&e) = s.get(i + 1) {
-                        out.push(blank(e));
-                    }
-                    i += 2;
-                    continue;
-                }
-                if s[i] == '"' {
-                    out.push('"');
-                    i += 1;
-                    break;
-                }
-                out.push(blank(s[i]));
-                i += 1;
-            }
-            continue;
-        }
-        // Char literals vs lifetimes
-        if c == '\'' {
-            if next == Some('\\') {
-                // '\n', '\x7f', '\u{1F980}'
-                let mut j = i + 3;
-                while j < s.len() && s[j] != '\'' && j - i < 12 {
-                    j += 1;
-                }
-                if s.get(j) == Some(&'\'') {
-                    for _ in i..=j {
-                        out.push(' ');
-                    }
-                    i = j + 1;
-                    continue;
-                }
-            } else if s.get(i + 2) == Some(&'\'') {
-                out.push_str("   ");
-                i += 3;
-                continue;
-            }
-        }
-        out.push(c);
-        i += 1;
-    }
-    out
-}
-
-/// End (exclusive) of the item starting at `from`: its closing brace, or the `;` if it has no body.
-fn item_end(code: &[u8], from: usize) -> usize {
-    let (mut nesting, mut braces) = (0usize, 0usize);
-    for (i, b) in code.iter().enumerate().skip(from) {
-        match b {
-            b'(' | b'[' => nesting += 1,
-            b')' | b']' => nesting = nesting.saturating_sub(1),
-            b'{' => braces += 1,
-            b'}' => {
-                braces = braces.saturating_sub(1);
-                if braces == 0 {
-                    return i + 1;
-                }
-            }
-            b';' if braces == 0 && nesting == 0 => return i + 1,
-            _ => {}
-        }
-    }
-    code.len()
-}
-
-/// Blank out every `#[cfg(test)]` item, keeping line numbers, so code after it is still audited.
-fn blank_test_items(stripped: &str) -> String {
-    if stripped.contains("#![cfg(test)]") {
-        return String::new();
-    }
-    const ATTR: &str = "#[cfg(test)]";
-    let mut code = stripped.as_bytes().to_vec();
-    let mut from = 0;
-    while let Some(found) = stripped[from..].find(ATTR) {
-        let start = from + found;
-        let end = item_end(&code, start + ATTR.len());
-        for b in &mut code[start..end] {
-            if *b != b'\n' {
-                *b = b' ';
-            }
-        }
-        from = start + ATTR.len();
-    }
-    String::from_utf8_lossy(&code).into_owned()
-}
-
-/// End (exclusive) of the parameter list whose `(` is just before `from`.
-fn params_end(code: &[u8], from: usize) -> usize {
-    let mut open = 1usize;
-    for (i, b) in code.iter().enumerate().skip(from) {
-        match b {
-            b'(' => open += 1,
-            b')' => open -= 1,
-            _ => {}
-        }
-        if open == 0 {
-            return i + 1;
-        }
-    }
-    code.len()
-}
-
-/// Line numbers covered by `extern` items, `no_mangle` functions and `extern` function pointer
-/// types. A type covers only itself: a function that takes a C callback is not an FFI function.
-fn ffi_lines(code: &str) -> HashSet<usize> {
-    // Newline offsets once, then a binary search per match: counting newlines from the start
-    // for every match is quadratic on files with thousands of `no_mangle` functions.
-    let newlines: Vec<usize> = code
-        .bytes()
-        .enumerate()
-        .filter_map(|(i, b)| (b == b'\n').then_some(i))
-        .collect();
-    let line_of = |at: usize| newlines.partition_point(|&n| n < at);
-    let mut lines = HashSet::new();
-    for c in RE_FFI.captures_iter(code) {
-        let Some(m) = c.get(0) else { continue };
-        let end = if c.get(1).is_some() {
-            params_end(code.as_bytes(), m.end())
-        } else {
-            item_end(code.as_bytes(), m.start())
-        };
-        lines.extend(line_of(m.start())..=line_of(end.saturating_sub(1)));
-    }
-    lines
-}
-
 /// A build script runs git or a compiler as a matter of course, and does not ship. It sits next to
 /// `Cargo.toml`: a `build.rs` under `src/` is a module like any other.
 fn is_build_script(path: &str) -> bool {
@@ -329,15 +116,17 @@ fn is_build_script(path: &str) -> bool {
     parts.next() == Some("build.rs") && parts.all(|dir| dir != "src")
 }
 
-/// Audit one Rust source file. `#[cfg(test)]` items are skipped.
+/// Audit one Rust source file. Code that only builds for tests is skipped.
 pub fn audit_source(path: &str, src: &str) -> FileAudit {
-    let code = blank_test_items(&strip_comments_and_strings(src));
-    let ffi = ffi_lines(&code);
+    let file = Source::new(path.to_string(), src);
+    audit_code(&file, &Names::default())
+}
+
+fn audit_code(file: &Source, project: &Names) -> FileAudit {
+    let code = &file.code;
+    let ffi = ffi_lines(code);
     let (mut counts, mut at_boundary) = (Counts::default(), Counts::default());
     let mut code_lines = 0;
-    let mut spawns = Vec::new();
-    let ships = !is_build_script(path);
-    let has_command = RE_PROCESS_COMMAND.is_match(&code);
     for (number, line) in code.lines().enumerate() {
         if line.trim().is_empty() {
             continue;
@@ -361,16 +150,18 @@ pub fn audit_source(path: &str, src: &str) -> FileAudit {
             rc_refcell: n(&RE_RC_REFCELL),
         };
         counts.add(&found);
-        if ships && (RE_SPAWN.is_match(line) || has_command && RE_COMMAND_NEW.is_match(line)) {
-            spawns.push(number + 1);
-        }
         if ffi.contains(&number) {
             at_boundary.add(&found);
         }
     }
     let weight = penalty_points(&counts, &at_boundary);
+    let spawns = if is_build_script(&file.path) {
+        Vec::new()
+    } else {
+        processes::spawns(code, project)
+    };
     FileAudit {
-        path: path.to_string(),
+        path: file.path.clone(),
         code_lines,
         ffi_boundary: !ffi.is_empty(),
         unsafe_at_boundary: at_boundary.unsafe_kw,
@@ -396,11 +187,6 @@ fn penalty_points(c: &Counts, at_boundary: &Counts) -> f64 {
         + 0.5 * c.rc_refcell as f64
 }
 
-fn is_test_file(rel: &str) -> bool {
-    rel.split('/')
-        .any(|seg| matches!(seg, "tests" | "benches" | "examples" | "fuzz"))
-}
-
 pub fn grade(score: u8) -> &'static str {
     match score {
         90..=100 => "🦀 CERTIFIED CRAB",
@@ -424,8 +210,7 @@ pub fn audit(root: &Path) -> Result<AuditReport> {
         !build_output
     });
 
-    let mut files = Vec::new();
-    let mut skipped = 0;
+    let mut sources = Vec::new();
     for entry in builder.build().flatten() {
         let path = entry.path();
         if !entry.file_type().is_some_and(|t| t.is_file())
@@ -438,15 +223,17 @@ pub fn audit(root: &Path) -> Result<AuditReport> {
             .unwrap_or(path)
             .to_string_lossy()
             .replace('\\', "/");
-        if is_test_file(&rel) {
-            skipped += 1;
-            continue;
-        }
         let Ok(src) = std::fs::read_to_string(path) else {
             continue;
         };
-        files.push(audit_source(&rel, &src));
+        sources.push(Source::new(rel, &src));
     }
+    let read = sources.len();
+    let mut tests = only_for_tests(&sources).into_iter();
+    sources.retain(|_| !tests.next().unwrap_or(false));
+    let skipped = read - sources.len();
+    let project = Names::of_project(sources.iter().map(|s| s.code.as_str()));
+    let files: Vec<FileAudit> = sources.iter().map(|s| audit_code(s, &project)).collect();
 
     if files.is_empty() {
         bail!("no Rust files to audit under {}", root.display());
@@ -546,35 +333,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn ffi_lines_cover_each_item() {
-        let code = "fn a() {}\n#[no_mangle]\npub extern \"C\" fn b() {\n    1;\n}\nfn c() {}\n";
-        let mut lines: Vec<usize> = ffi_lines(code).into_iter().collect();
-        lines.sort();
-        assert_eq!(lines, [1, 2, 3, 4]);
-    }
-
-    #[test]
-    fn many_ffi_functions_stay_fast() {
-        let code = "#[no_mangle]\npub extern \"C\" fn f() { 1; }\n".repeat(10_000);
-        let start = std::time::Instant::now();
-        assert_eq!(ffi_lines(&code).len(), 20_000);
-        assert!(
-            start.elapsed() < std::time::Duration::from_secs(2),
-            "{:?}",
-            start.elapsed()
-        );
-    }
-
-    #[test]
-    fn strips_comments_and_literals() {
-        let src = "let a = \"unsafe { }\"; // unsafe\n/* unsafe /* nested */ unsafe */ let c = '\"'; let r = r#\"unsafe\"#; fn f<'a>(x: &'a str) {}";
-        let out = strip_comments_and_strings(src);
-        assert!(!out.contains("unsafe"), "{out}");
-        assert!(out.contains("fn f<'a>(x: &'a str)"), "{out}");
-        assert_eq!(out.lines().count(), src.lines().count());
-    }
-
-    #[test]
     fn counts_smells_and_skips_tests() {
         let src = r#"
 use std::mem;
@@ -654,30 +412,6 @@ fn g() -> &'static str { "unsafe { transmute(x) } extern \"C\"" }
         assert_eq!(f.counts.unsafe_kw, 5);
         // Only the block in `register`: the types and the exported function are the boundary.
         assert_eq!(f.counts.unsafe_kw - f.unsafe_at_boundary, 1);
-    }
-
-    #[test]
-    fn finds_code_that_starts_processes() {
-        let lines = |path: &str, src: &str| audit_source(path, src).spawns;
-        let port = "use std::process::{self, Command};\nfn main() {\n    Command::new(\"python3\").arg(\"legacy.py\");\n}\n#[cfg(test)]\nmod t { fn a() { Command::new(\"x\"); } }\n";
-        assert_eq!(lines("src/main.rs", port), [3]);
-        assert_eq!(lines("build.rs", port), [0usize; 0]);
-        assert_eq!(lines("crates/a/build.rs", port), [0usize; 0]);
-        assert_eq!(lines("src/build.rs", port), [3]);
-        assert_eq!(
-            lines(
-                "src/a.rs",
-                "fn f() { tokio::process::Command::new(p); }\nfn g() { cmd!(sh, \"ls\"); }\nfn h() { unsafe { libc::execvp(a, b) }; }"
-            ),
-            [1, 2, 3]
-        );
-        for import in ["use std::process::*;", "use async_process::Command;"] {
-            let src = format!("{import}\nfn f() {{ Command::new(p); }}\n");
-            assert_eq!(lines("src/a.rs", &src), [2], "{import}");
-        }
-        // clap's builder, a comment and a string.
-        let clap = "use clap::Command;\nfn f() { Command::new(\"app\"); } // process::Command\nconst S: &str = \"process::Command\";\n";
-        assert_eq!(lines("src/cli.rs", clap), [0usize; 0]);
     }
 
     #[test]

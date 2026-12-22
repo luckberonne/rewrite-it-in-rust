@@ -48,6 +48,22 @@ claude plugin validate .    # optional, needs the claude CLI
 
 The CLI must keep `#![forbid(unsafe_code)]` and must not use the network.
 
+## Releasing (maintainers)
+
+1. In a pull request, put the new version wherever `git grep -nF` finds the old one (not in the
+   history of `CHANGELOG.md`), run `cargo check` to update `Cargo.lock`, and give the `Unreleased`
+   section of the changelog its number. **Build binaries** runs on that pull request: it builds the
+   files of the release without releasing them.
+2. Merge it and wait until CI and **Build binaries** pass on `main`.
+3. Tag that commit: `git tag vX.Y.Z && git push origin vX.Y.Z`. **Release** builds the files again and
+   creates the GitHub release with all of them, then **Publish to npm and the MCP Registry** starts.
+   **Publish to crates.io** starts with the tag and does not wait for either.
+4. If a job fails because of the network, re-run the failed jobs. If the code or a workflow needs a
+   change, release the next version: crates.io and npm never accept the same number twice.
+
+The workflows pin actions to commits, and Dependabot proposes the updates once a month. Merge them
+like any other pull request, but not between steps 2 and 3.
+
 ## Commit messages
 
 One short line in the imperative mood, e.g. `Add PHP Composer mappings for Laravel packages`.
