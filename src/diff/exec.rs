@@ -134,13 +134,27 @@ pub(super) fn capture(pipe: Option<impl Read + Send + 'static>) -> Receiver<(Vec
     rx
 }
 
-pub(super) fn exit_signal(status: &ExitStatus) -> Option<i32> {
-    #[cfg(unix)]
-    return std::os::unix::process::ExitStatusExt::signal(status);
-    #[cfg(not(unix))]
-    {
-        let _ = status;
-        None
+/// The exit code, or the signal that ended the program. A shell that waits for a program that
+/// crashes (`cd x && ./tool`, on some shells) exits with 128 plus the signal; that is a crash too,
+/// or the same contract would mean something else with another `sh`.
+#[cfg(unix)]
+pub(super) fn exit(status: ExitStatus) -> (Option<i32>, Option<i32>) {
+    // SIGILL, SIGABRT, SIGBUS on Linux and on macOS, SIGFPE and SIGSEGV: what a program does to
+    // itself. Not SIGKILL or SIGTERM, which others send.
+    const CRASHES: [i32; 6] = [4, 6, 7, 10, 8, 11];
+    match status.code() {
+        Some(code) if CRASHES.contains(&(code - 128)) => (None, Some(code - 128)),
+        code => (code, std::os::unix::process::ExitStatusExt::signal(&status)),
+    }
+}
+
+/// Windows has no signals: a crash is an exit code from `0xC0000000` (an access violation is
+/// `0xC0000005`), which is what we call the signal.
+#[cfg(not(unix))]
+pub(super) fn exit(status: ExitStatus) -> (Option<i32>, Option<i32>) {
+    match status.code() {
+        Some(code) if (-0x4000_0000..-0x3000_0000).contains(&code) => (None, Some(code)),
+        code => (code, None),
     }
 }
 
@@ -227,11 +241,12 @@ pub(super) fn run_one(
     };
     let (stdout, out_cut) = collect(out_rx);
     let (stderr, err_cut) = collect(err_rx);
+    let (code, signal) = status.map_or((None, None), exit);
     RunOutput {
         stdout,
         stderr,
-        code: status.and_then(|s| s.code()),
-        signal: status.as_ref().and_then(exit_signal),
+        code,
+        signal,
         truncated: out_cut || err_cut,
         timed_out,
         elapsed,
@@ -242,6 +257,7 @@ pub(super) fn run_one(
 pub(super) fn exit_name(r: &RunOutput) -> String {
     match (r.code, r.signal) {
         (Some(c), _) => c.to_string(),
+        (None, Some(s)) if s < 0 => format!("{s:#010X}"),
         (None, Some(s)) => format!("signal {s}"),
         _ => "unknown".to_string(),
     }

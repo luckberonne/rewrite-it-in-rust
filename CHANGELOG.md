@@ -40,6 +40,11 @@
   "Parity holds" when they are most of the matches.
 - The recommended way to compare written files removes the file first, so a port that writes nothing no
   longer matches.
+- `[[diff.accept]]` no longer covers a port that panics, crashes, times out, is not found or changes
+  its answer: those cases fail now.
+- `[[diff.accept]]` takes `difference`, which limits the entry to the difference that was looked at. The
+  reports print it, and show what differs next to the reason.
+- `diff` recognises a crash behind a shell (exit codes such as 139), and crashes on Windows.
 - `float_tolerance` applies to decimals only: two integers must be equal, so ids, counts and years
   no longer pass for being close.
 - `diff` on Windows: programs got the `{}` path with literal quotes in it, and `riir.toml` commands

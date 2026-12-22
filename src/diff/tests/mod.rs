@@ -314,6 +314,7 @@ fn says_when_only_exit_codes_were_compared() {
         accept: vec![Accept {
             case: "kept".into(),
             reason: "known".into(),
+            difference: None,
         }],
         runs: 1,
         ..DiffOptions::default()
@@ -398,6 +399,7 @@ fn agreeing_on_nothing_is_not_parity() {
     opts.accept = vec![Accept {
         case: "missing file".into(),
         reason: "only the exit code matters".into(),
+        difference: None,
     }];
     let r = run(&opts).unwrap();
     assert_eq!((r.accepted, r.failed), (1, 0), "{r:?}");
@@ -418,6 +420,7 @@ fn accepted_cases_do_not_seed_the_fuzzer() {
         accept: vec![Accept {
             case: "./bug.txt".into(),
             reason: "known".into(),
+            difference: None,
         }],
         dir: Some(dir.clone()),
         runs: 1,
@@ -505,14 +508,17 @@ fn replace_and_accept_settle_known_differences() {
         Accept {
             case: "a.txt".into(),
             reason: "the port shouts on purpose".into(),
+            difference: None,
         },
         Accept {
             case: "./b.txt".into(),
             reason: "fixed long ago".into(),
+            difference: None,
         },
         Accept {
             case: "gone.txt".into(),
             reason: "removed".into(),
+            difference: None,
         },
     ];
     let r = run(&opts).unwrap();
@@ -614,6 +620,8 @@ fn case(input: &str, ok: bool, accepted: Option<&str>) -> CaseResult {
         input: input.into(),
         ok,
         accepted: accepted.map(Into::into),
+        difference: None,
+        pinned: false,
         problems: if ok {
             vec![]
         } else {
@@ -699,7 +707,9 @@ fn junit_counts_escapes_and_splits_fuzz() {
         "{x}"
     );
     assert!(
-        x.contains("<skipped message=\"accepted in riir.toml: kept &lt;on purpose&gt;\"/>"),
+        x.contains(
+            "<skipped message=\"accepted in riir.toml: kept &lt;on purpose&gt;\">now: stdout differs at line 1"
+        ),
         "{x}"
     );
     assert!(x.contains("old: a&lt;b &amp; &quot;c&quot;"), "{x}");

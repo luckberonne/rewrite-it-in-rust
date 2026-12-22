@@ -222,6 +222,7 @@ args = "does-not-exist.txt"
 [[diff.accept]]                # a difference you keep, and why
 case = "tests/parity/legacy-bug.txt"
 reason = "the original counts hyphens twice (#12); the port fixes it"
+difference = "f93e76970bf70eac"  # this difference and no other; the report prints it
 ```
 
 It also takes `[diff.env]` variables for every case, `[[diff.replace]]` regexes for timestamps and temp
