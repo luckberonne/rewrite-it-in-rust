@@ -287,17 +287,29 @@ fn call(code: &str, name: &str, rest: &[Token]) -> Option<RawImport> {
     }
 }
 
+/// Tokens of a call that are read. Nobody writes an argument this long, and reading each of
+/// thousands of nested calls to its end would take minutes.
+const LONGEST_CALL: usize = 4096;
+
 /// `rest` starts at the `(` of the call.
 fn computed(code: &str, name: &str, rest: &[Token]) -> Option<RawImport> {
     let mut depth = 0usize;
-    let close = rest.iter().position(|t| {
+    let end = rest.iter().take(LONGEST_CALL).position(|t| {
         if t.is("(") {
             depth += 1;
         } else if t.is(")") {
             depth = depth.saturating_sub(1);
         }
         depth == 0
-    })?;
+    });
+    let close = match end {
+        Some(close) => close,
+        // It may load anything: say so.
+        None if rest.len() > LONGEST_CALL => {
+            return Some(RawImport::Computed(format!("{name}(…)")));
+        }
+        None => return None,
+    };
     // `import(file) { … }` declares a method.
     if is(rest, close + 1, "{") {
         return None;
@@ -337,6 +349,15 @@ mod tests {
 
     fn computed(expression: &str) -> RawImport {
         RawImport::Computed(expression.to_string())
+    }
+
+    #[test]
+    fn a_call_without_end_is_not_read_again_and_again() {
+        let nested = "require(a(".repeat(40_000);
+        let found = imports(&nested);
+        assert!(found.len() > 30_000);
+        assert_eq!(found[0], computed("require(…)"));
+        assert_eq!(imports("import(x"), []);
     }
 
     #[test]
