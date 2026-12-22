@@ -211,6 +211,25 @@ fn workflows_pin_actions_to_commits() {
     }
 }
 
+/// npm, binstall and the action download archives by name: each one must be in the next release.
+#[test]
+fn installers_only_ask_for_archives_the_release_has() {
+    let read = |p: &str| fs::read_to_string(root().join(p)).unwrap();
+    let built = read(".github/workflows/build-binaries.yml");
+    let triple = regex::Regex::new(r"(?:x86_64|aarch64)-[a-z]+-[a-z]+(?:-[a-z]+)?").unwrap();
+    for path in ["npm/build.mjs", "Cargo.toml", "action.yml"] {
+        let text = read(path);
+        let targets: Vec<&str> = triple.find_iter(&text).map(|m| m.as_str()).collect();
+        assert!(!targets.is_empty(), "{path}");
+        for target in targets {
+            assert!(
+                built.contains(&format!("target: {target}\n")),
+                "{path}: nothing builds {target}"
+            );
+        }
+    }
+}
+
 /// Whoever controls a step has what its job may do: a job that needs more than reading asks for it.
 #[test]
 fn workflows_start_with_a_read_only_token() {
