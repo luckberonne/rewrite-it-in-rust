@@ -139,6 +139,11 @@ primera palabra con tilde:
 
 Para eso existe este repo.
 
+Hay dos ejemplos más: [`examples/c-to-rust-jsmn`](examples/c-to-rust-jsmn), el tokenizador de JSON jsmn
+(C) portado detrás de su propio header, y [`examples/js-to-rust-semver`](examples/js-to-rust-semver), el
+`semver` de npm contra el crate del mismo nombre, que falla en una de cada diez preguntas de sí o no, y
+un port a mano que no falla en ninguna.
+
 El chequeo se escribe una vez, junto al código, en `riir.toml`: comandos, corpus, casos con
 argumentos, stdin o variables de entorno, regex para enmascarar horas y rutas temporales, tolerancia
 para decimales, y las diferencias que se aceptan a propósito, cada una con su motivo. Así CI, el PR y

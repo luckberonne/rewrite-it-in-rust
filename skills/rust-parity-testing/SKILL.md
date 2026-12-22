@@ -83,18 +83,24 @@ An accepted difference needs a reason, no longer fails the run, and is reported 
 on every run; once it stops differing, `cargo riir diff` asks you to remove the entry. Accept
 sparingly: each entry is a behaviour change that someone downstream may notice.
 
+If both programs fail with nothing on stdout on *every* case, the run fails with "nothing compared":
+that is what a wrong path or flag looks like. Fix the command, add an input that succeeds, or set
+`compare_stderr` when the error text is the contract.
+
 - `cargo riir diff --markdown` prints a summary to paste into the PR; `--junit FILE.xml` writes a
   JUnit report for CI (accepted differences are skipped tests, generated inputs a suite of their
   own). `examples/github-actions/riir.yml` in this repository is a complete workflow, and
   `uses: luckberonne/rewrite-it-in-rust@<tag>` installs the CLI in a job.
 - `cargo riir diff --record` appends the result, with the git commit, to `.riir/history.jsonl`;
   `cargo riir status` shows parity over time and the commit where it broke (`--json` for scripts).
-  Commit the history to share it, or add `.riir/` to `.gitignore`.
+  Commit the history to share it, or add `.riir/` to `.gitignore`. A CI runner starts without it:
+  the example workflow keeps it in the Actions cache.
 - `cargo riir diff --fuzz 200` also runs 200 inputs made by mutating the corpus (bit flips, unicode
   and invalid UTF-8, dropped/duplicated/swapped lines, CRLF, edge numbers, splices, repeats, the empty
   input). They run once each and don't count toward the speed. A port fitted to the corpus, down to
   one that replays memorized outputs, fails here. Failing inputs are saved in `.riir/findings/`:
-  fix the port, then move each one into the corpus. The report prints the seed; `--seed N` replays
+  fix the port, then move each one into the corpus. Accepted cases are not mutated, since most of
+  their mutants would repeat the accepted difference. The report prints the seed; `--seed N` replays
   the same inputs. A pass covers the inputs that ran, not every input, so keep the corpus and the
   mutants check too.
 
@@ -187,7 +193,8 @@ Decide explicitly, write it down, normalise in the comparison — never "eyeball
 - Error messages → decide whether text is part of the contract (it often is for CLIs and logs that
   someone parses).
 - Trailing whitespace / CRLF → `cargo riir diff --ignore-trailing-whitespace` if not part of the contract.
-- In `riir.toml`: `[[diff.replace]]` masks, `float_tolerance` compares numbers, and `[[diff.accept]]`
+- In `riir.toml`: `[[diff.replace]]` masks, `float_tolerance` compares numbers (whitespace still
+  counts, except the padding of a fixed-width column whose number changed), and `[[diff.accept]]`
   records each difference you keep, with its reason. Never mask what the contract covers.
 
 ## When a diff shows up

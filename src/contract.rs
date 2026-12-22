@@ -89,8 +89,10 @@ pub fn load(path: &Path) -> Result<DiffOptions> {
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
         .unwrap_or(Path::new("."));
-    let dir = std::fs::canonicalize(parent)
-        .with_context(|| format!("cannot open {}", parent.display()))?;
+    // Not `canonicalize`: on Windows it returns `\\?\C:\…`, which cmd rejects as a directory
+    // to run in, falling back to C:\Windows.
+    let dir =
+        std::path::absolute(parent).with_context(|| format!("cannot open {}", parent.display()))?;
     parse(&text, dir).with_context(|| format!("in {}", path.display()))
 }
 

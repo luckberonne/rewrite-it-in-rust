@@ -35,6 +35,9 @@ Layout:
 | `data/crate-map.toml` | single source of truth for library → crate mappings |
 | `skills/rust-crate-equivalents/references/crate-map.md` | generated from the TOML — never edit by hand |
 | `examples/wordfreq/` | Python → Rust example with a parity corpus, a `riir.toml` and a parity test for `cargo mutants` |
+| `examples/c-to-rust-jsmn/` | C → Rust example: jsmn behind its own header, with the upstream tests and `diff --fuzz` in four variants |
+| `examples/js-to-rust-semver/` | JS → Rust example: npm `semver` against the crates that claim to match it, and a hand port that does |
+| `examples/github-actions/riir.yml` | the workflow users copy as a parity gate |
 | `site/` | `riir-site`, a dependency-free Rust binary that generates the GitHub Pages site (en, es, zh-CN) into `site/dist/` |
 | `tests/repo.rs` | checks skills, commands, agents, manifests and the generated table |
 

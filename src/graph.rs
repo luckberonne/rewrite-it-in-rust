@@ -127,7 +127,7 @@ static RUBY_REL: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r#"require_relative\s*\(?\s*['"]([^'"]+)['"]"#).unwrap());
 
 /// Blank out `//` and `/* */` comments, leaving strings alone.
-fn strip_js_comments(src: &str) -> String {
+pub(crate) fn strip_js_comments(src: &str) -> String {
     let mut out = String::with_capacity(src.len());
     let mut chars = src.chars().peekable();
     let mut quote = None;

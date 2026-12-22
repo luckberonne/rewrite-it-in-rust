@@ -976,6 +976,9 @@ fn print_diff(r: &DiffReport, show: usize) {
                 red(&tally)
             }
         );
+        if let Some(skipped) = diff::skipped_seeds(f) {
+            println!("  {}", dim(&skipped));
+        }
         if let Some(dir) = &f.findings {
             println!(
                 "  {}",
@@ -1019,6 +1022,8 @@ fn print_diff(r: &DiffReport, show: usize) {
             "  {}",
             green("Parity holds on every input. Ship the PR, keep the corpus. 🦀")
         );
+    } else if r.nothing_compared {
+        println!("  {}", red(diff::NOTHING_COMPARED));
     } else if r.speed == Some(Speed::Faster) {
         println!(
             "  {}",

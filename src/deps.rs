@@ -1,5 +1,6 @@
 //! Third-party dependency detection from manifests and imports.
 
+use crate::graph::strip_js_comments;
 use regex::Regex;
 use std::sync::LazyLock;
 
@@ -119,9 +120,18 @@ static GRADLE_CONFIG: LazyLock<Regex> = LazyLock::new(|| {
     )
     .unwrap()
 });
+/// Attributes come in any order, and a value may hold a `>`:
+/// `<PackageReference Condition="$(V) > 6" Include="X" />`.
 static NUGET: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r#"Package(?:Reference|Version)\s+Include\s*=\s*"([^"]+)""#).unwrap()
+    Regex::new(
+        r#"Package(?:Reference|Version)\s(?:[^>"']|"[^"]*"|'[^']*')*?\bInclude\s*=\s*["']([^"']+)"#,
+    )
+    .unwrap()
 });
+static XML_COMMENT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?s)<!--.*?-->").unwrap());
+/// `#[[ … ]]`, or `#[=[ … ]=]` when the text holds a `]]`.
+static CMAKE_BLOCK_COMMENT: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?s)#\[\[.*?\]\]|#\[=+\[.*?\]=+\]").unwrap());
 static GEM: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r#"(?m)^\s*gem\s+['"]([^'"]+)['"]"#).unwrap());
 static GEMSPEC_DEP: LazyLock<Regex> = LazyLock::new(|| {
@@ -148,6 +158,36 @@ static MESON_DEP: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r#"dependency\s*\(\s*['"]([^'"]+)['"]"#).unwrap());
 static MAKE_LIB: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?:^|\s)-l([A-Za-z0-9_+\-]+)").unwrap());
+
+/// Drop `#` comments, leaving a `#` inside quotes alone. Quotes end with the line: an apostrophe
+/// in a recipe must not swallow the rest of the file.
+fn strip_hash_comments(src: &str) -> String {
+    let mut out = String::with_capacity(src.len());
+    for line in src.split_inclusive('\n') {
+        let mut quote = None;
+        let mut chars = line.char_indices();
+        let mut end = line.len();
+        while let Some((i, c)) = chars.next() {
+            match (quote, c) {
+                (_, '\\') => {
+                    chars.next();
+                }
+                (Some(q), c) if c == q => quote = None,
+                (None, '"' | '\'') => quote = Some(c),
+                (None, '#') => {
+                    end = i;
+                    break;
+                }
+                _ => {}
+            }
+        }
+        out.push_str(&line[..end]);
+        if end < line.len() {
+            out.push('\n');
+        }
+    }
+    out
+}
 
 fn hit(ecosystem: &'static str, name: &str, source: &str) -> DepHit {
     DepHit {
@@ -540,7 +580,7 @@ pub fn parse_manifest(rel: &str, file_name: &str, content: &str) -> Vec<DepHit> 
         }
         "libs.versions.toml" => out = parse_version_catalog(rel, content),
         "build.gradle" | "build.gradle.kts" => {
-            for line in content.lines() {
+            for line in strip_js_comments(content).lines() {
                 let dev = line.trim_start().to_ascii_lowercase().starts_with("test")
                     || line.contains("androidTest")
                     || line.contains("testImplementation");
@@ -564,7 +604,7 @@ pub fn parse_manifest(rel: &str, file_name: &str, content: &str) -> Vec<DepHit> 
             || f == "Directory.Packages.props" =>
         {
             let dev = rel.to_ascii_lowercase().contains("test");
-            for c in NUGET.captures_iter(content) {
+            for c in NUGET.captures_iter(&XML_COMMENT.replace_all(content, "")) {
                 out.push(DepHit {
                     dev,
                     ..hit("nuget", &c[1], rel)
@@ -604,12 +644,13 @@ pub fn parse_manifest(rel: &str, file_name: &str, content: &str) -> Vec<DepHit> 
             }
         }
         "CMakeLists.txt" => {
-            for c in CMAKE_FIND.captures_iter(content) {
+            let content = strip_hash_comments(&CMAKE_BLOCK_COMMENT.replace_all(content, ""));
+            for c in CMAKE_FIND.captures_iter(&content) {
                 if !is_build_tool(&c[1]) {
                     out.push(hit("c", &c[1], rel));
                 }
             }
-            for c in CMAKE_PKG.captures_iter(content) {
+            for c in CMAKE_PKG.captures_iter(&content) {
                 for module in c[1].split_whitespace() {
                     let name = module
                         .split(['>', '<', '='])
@@ -623,17 +664,17 @@ pub fn parse_manifest(rel: &str, file_name: &str, content: &str) -> Vec<DepHit> 
             }
         }
         "conanfile.txt" | "conanfile.py" => {
-            for c in CONAN.captures_iter(content) {
+            for c in CONAN.captures_iter(&strip_hash_comments(content)) {
                 out.push(hit("c", &c[1], rel));
             }
         }
         "meson.build" => {
-            for c in MESON_DEP.captures_iter(content) {
+            for c in MESON_DEP.captures_iter(&strip_hash_comments(content)) {
                 out.push(hit("c", &c[1], rel));
             }
         }
         "Makefile" | "makefile" | "GNUmakefile" => {
-            for c in MAKE_LIB.captures_iter(content) {
+            for c in MAKE_LIB.captures_iter(&strip_hash_comments(content)) {
                 let mut d = hit("c", &c[1], rel);
                 // -lm, -ldl… are noise unless they map to something.
                 d.declared = false;
@@ -814,6 +855,49 @@ mod tests {
         assert_eq!(
             names(&parse_manifest("a.csproj", "a.csproj", csproj)),
             ["Newtonsoft.Json"]
+        );
+    }
+
+    #[test]
+    fn commented_out_dependencies_do_not_count() {
+        let found = |file: &str, content: &str| names(&parse_manifest(file, file, content));
+        assert_eq!(
+            found(
+                "CMakeLists.txt",
+                "# find_package(CURL)\n#[[ find_package(ZLIB)\n find_package(PNG) ]]\n#[=[ [[x]]\n find_package(LibXml2)\n]=]\nmessage(\"a # b\") # it's\nfind_package(OpenSSL) # find_package(SQLite3)\n"
+            ),
+            ["OpenSSL"]
+        );
+        assert_eq!(
+            found(
+                "build.gradle",
+                "repositories { maven { url 'https://x.org/m2' } }\n// implementation 'com.squareup.okhttp3:okhttp:4'\n/* api 'a.b:old:1'\n api 'a.b:older:1' */\nimplementation 'com.google.guava:guava:33' // api 'a.b:c:1'\n"
+            ),
+            ["guava"]
+        );
+        assert_eq!(
+            found("meson.build", "# dependency('zlib')\ndependency('sdl2')\n"),
+            ["sdl2"]
+        );
+        assert_eq!(
+            found(
+                "conanfile.txt",
+                "[requires]\n# zlib/1.2.11\nfmt/10.1.0#rev\n"
+            ),
+            ["fmt"]
+        );
+        assert_eq!(
+            found("Makefile", "# LIBS = -lz\nLIBS = -lcurl # -lssl\n"),
+            ["curl"]
+        );
+    }
+
+    #[test]
+    fn package_references_in_any_attribute_order() {
+        let csproj = "<!-- <PackageReference Include=\"Serilog\" Version=\"1\"/> -->\n<PackageReference Version=\"13\" Include=\"Newtonsoft.Json\"/>\n<PackageReference\n  Include='Dapper'>\n<Version>2</Version></PackageReference>\n<PackageReference Update=\"NUnit\" Version=\"4\"/><Compile Include=\"A.cs\"/><PackageReference Condition=\"$(V) > 6\" Include=\"Polly\"/>";
+        assert_eq!(
+            names(&parse_manifest("a.csproj", "a.csproj", csproj)),
+            ["Newtonsoft.Json", "Dapper", "Polly"]
         );
     }
 
