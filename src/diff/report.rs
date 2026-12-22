@@ -1,7 +1,6 @@
 //! Reports for people and CI: Markdown and JUnit. The terminal one is in `console`.
 
-use super::{CaseResult, DiffReport, FuzzSummary, Partial, Speed};
-use super::{CaseResult, DiffReport, FuzzSummary, Speed, slower_text};
+use super::{CaseResult, DiffReport, FuzzSummary, Partial, Speed, slower_text};
 use std::fmt::Write as _;
 
 /// How the speed claim reads in reports.
