@@ -20,6 +20,7 @@ mod known;
 mod masked;
 mod notes;
 mod panics;
+mod process;
 mod quiet;
 mod recorded;
 mod report;
