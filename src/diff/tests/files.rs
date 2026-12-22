@@ -487,6 +487,10 @@ fn odd_names_are_shown_without_breaking_the_report() {
     assert_eq!(show(b"a/b c"), "a/b c");
     assert_eq!(show(b"a\n\x1b[31m"), r"a\n\u{1b}[31m");
     assert_eq!(show(b"caf\xe9"), r"caf\xe9");
+    if cfg!(target_os = "macos") {
+        // Its file system only takes names that are valid UTF-8.
+        return;
+    }
     // Different names that would look the same after a lossy conversion.
     let r = Project::new(
         "names",
