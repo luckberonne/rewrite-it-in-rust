@@ -921,7 +921,7 @@ mod tests {
     #[test]
     fn lines_are_classified_for_colour() {
         assert_eq!(line_class("$ cargo riir scan ."), "cmd");
-        assert_eq!(line_class("  ✓ 42 match   ✗ 0 differ"), "mixed");
+        assert_eq!(line_class("  ✓ 45 match   ✗ 0 differ"), "mixed");
         assert_eq!(line_class("  ✗ tests/parity/x.txt"), "bad");
         assert_eq!(line_class("   + 98% of the code is C"), "ok");
         assert_eq!(line_class("   − Large (22,606 lines)"), "bad");
@@ -932,7 +932,7 @@ mod tests {
         assert_eq!(line_class("  Next: cargo riir plan"), "dim");
         assert_eq!(line_class("# Parity contract for this port."), "dim");
         assert_eq!(line_class("  Parity broke at d8e7eb4"), "bad");
-        assert_eq!(line_class("  ██▄▃  44/44 → 11/44 match"), "score");
+        assert_eq!(line_class("  ██▄▃  47/47 → 12/47 match"), "score");
         assert_eq!(line_class(""), "");
     }
 

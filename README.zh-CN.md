@@ -101,8 +101,8 @@ $ cargo riir audit --fail-under 75    # "螃蟹纯度"评分
 **不会**因为"不是 Rust"就拿到绿灯。
 
 [`examples/wordfreq`](examples/wordfreq) 里有一个 Python 脚本和两个 Rust 移植版本。正确的版本在
-42 个输入上全部一致；草率的版本假设输入只有 ASCII，用英文手动测试时一切正常，遇到第一个带重音的
-单词就错了：`cargo riir diff` 报告 33 处差异，并提示 *"Blazingly fast and blazingly wrong"*。
+45 个输入上全部一致；草率的版本假设输入只有 ASCII，用英文手动测试时一切正常，遇到第一个带重音的
+单词就错了：`cargo riir diff` 报告 35 处差异，并提示 *"Blazingly fast and blazingly wrong"*。
 
 另有两个示例：[`examples/c-to-rust-jsmn`](examples/c-to-rust-jsmn) 把 C 语言的 JSON 分词器 jsmn 移植到它自己的
 头文件之后；[`examples/js-to-rust-semver`](examples/js-to-rust-semver) 把 npm 的 `semver` 与同名 crate 对比：
@@ -125,8 +125,8 @@ workflow：scan、带生成输入的一致性检查、status、audit，并把报
 ```
 
 测试真的能发现 bug 吗？[cargo-mutants](https://mutants.rs) 会在移植代码里植入小错误，看是否有测试失败：
-示例的一致性测试 9 个全部捕获。但要注意：只用一份英文样本测试时，草率版本*同样*拿到 7/7，却在 44 个用例中
-错了 35 个。变异测试改的是代码，不是输入。两者缺一不可。
+示例的一致性测试 15 个全部捕获。但要注意：只用一份英文样本测试时，草率版本*同样*拿到 7/7，却在 47 个用例中
+错了 37 个。变异测试改的是代码，不是输入。两者缺一不可。
 
 ## 分享你的结论
 

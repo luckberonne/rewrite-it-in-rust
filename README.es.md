@@ -124,17 +124,17 @@ Los veredictos van de `🦀🦀🦀 BLAZINGLY JUSTIFIED` a `🛑 PLEASE DON'T (y
 con tests **no** recibe luz verde solo por no estar en Rust.
 
 En [`examples/wordfreq`](examples/wordfreq) hay un script de Python y dos ports a Rust. El correcto
-coincide en las 42 entradas. El ingenuo asumió ASCII, pasó la prueba manual en inglés y falló con la
+coincide en las 45 entradas. El ingenuo asumió ASCII, pasó la prueba manual en inglés y falló con la
 primera palabra con tilde:
 
 ```console
-  ✓ 9 match   ✗ 33 differ, in 2 ways
+  ✓ 10 match   ✗ 35 differ, in 2 ways
 
-  ✗ tests/parity/gen-29-fr.txt
-     22 cases like this · d79e2069 · stdout: a number
+  ✗ tests/parity/sigma-marks.txt
+     24 cases like this · d79e2069 · stdout: a number
      stdout differs at line 1
-       old:      56 vu
-       new:      97 ve
+       old:       1 a
+       new:       2 a
 
   ✗ tests/parity/gen-19-ja.txt
      11 cases like this · 5fb9c59a · stdout: a symbol became text
@@ -173,8 +173,8 @@ paridad con entradas generadas, status, audit y los reportes como artefacto.
 ```
 
 ¿Las pruebas atrapan bugs? [cargo-mutants](https://mutants.rs) siembra errores chicos en el port y
-mira si alguna prueba falla: la de paridad del ejemplo atrapa 9 de 9. Pero ojo: con una sola muestra
-en inglés, el port ingenuo *también* saca 7 de 7 y falla en 35 de 44 casos. Los mutantes cambian el
+mira si alguna prueba falla: la de paridad del ejemplo atrapa 15 de 15. Pero ojo: con una sola muestra
+en inglés, el port ingenuo *también* saca 7 de 7 y falla en 37 de 47 casos. Los mutantes cambian el
 código, no las entradas. Hacen falta las dos cosas.
 
 ## Compartí tu veredicto

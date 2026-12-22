@@ -54,10 +54,10 @@ Hundreds of failing cases are usually a few problems. The report puts together t
 codes, same error, outputs that start to differ in the same way) and shows the shortest example of each first:
 
 ```
-  ✓ 9 match   ✗ 35 differ, in 4 ways
+  ✓ 10 match   ✗ 37 differ, in 4 ways
 
-  ✗ tests/parity/gen-29-fr.txt
-     22 cases like this · d79e2069 · stdout: a number
+  ✗ tests/parity/sigma-marks.txt
+     24 cases like this · d79e2069 · stdout: a number
 ```
 
 Fix one, run again, and see how many are left. `d79e2069` stands for that way of failing on every machine and after
@@ -360,9 +360,9 @@ cargo mutants                   # or: -f src/parse.rs (one file), -p mycrate, -j
 - Exclude code no test should defend (generated code, a deliberately wrong demo) with
   `exclude_globs` in `.cargo/mutants.toml`, or `#[mutants::skip]` on one function.
 
-Read the score with care. In `examples/wordfreq`, the correct port has 9 of 9 mutants caught. But the
-naive ASCII-only port, tested only on an English sample, *also* scores 7 of 7, while it fails 35 of
-44 parity cases. Mutants change the code you wrote; they never invent the input your code didn't
+Read the score with care. In `examples/wordfreq`, the correct port has 15 of 15 mutants caught. But the
+naive ASCII-only port, tested only on an English sample, *also* scores 7 of 7, while it fails 37 of
+47 parity cases. Mutants change the code you wrote; they never invent the input your code didn't
 consider. Use mutation testing to find blind spots in the tests, and a diverse corpus to find the
 inputs. A port needs both.
 

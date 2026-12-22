@@ -40,6 +40,10 @@ def main() -> None:
         "single-word.txt": "Ferris",
         "underscores.txt": "__ _a_ a_b ___",
         "tie-break.txt": "b a c b a c",
+        # Where `\w` and Rust's `is_alphanumeric` part: combining marks and some symbols.
+        "marks.txt": "a\u0610 a a\u07ad cafe\u0301 ЖА\u0612жа \u1072é हिन्दी भाषा ไม่ a\u0345b",
+        "symbols.txt": "a\U0001f180 aa\U0001f180a Ⓐⓐ x\U0001f170y \U0001f180",
+        "sigma-marks.txt": "ΟΔΟΣ\u0610 ΟΔΟΣ\U0001f180 Σ\u0345 aΣ\u0301a",
     }
     combos = [["en"], ["es"], ["de"], ["fr"], ["el"], ["ru"], ["ja"], ["misc"], ["en", "es"], ["en", "misc"],
               ["es", "fr", "de"], ["el", "ru", "ja"], list(WORDS)]
