@@ -77,6 +77,9 @@
   longer recommended by default.
 - Skills: new behaviour traps for `debug_assert!`, JS `||` and whole numbers, napi-rs `Either`, bindgen
   enums, Go libraries on musl, the MSVC debug runtime and Python type stubs.
+- Static Linux binaries for x86_64 and ARM64: npm and the GitHub action install them, so `cargo-riir`
+  runs on Alpine and on distributions with a glibc older than 2.34. The glibc archives are still there.
+- The GitHub action fails when the binary it installed does not start.
 - `float_tolerance` applies to decimals only: two integers must be equal, so ids, counts and years
   no longer pass for being close.
 - `diff` on Windows: programs got the `{}` path with literal quotes in it, and `riir.toml` commands

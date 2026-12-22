@@ -94,8 +94,9 @@ cargo riir --help                   # o cargo-riir --help
 
 O bajá un binario precompilado para Linux (x86_64, ARM64), macOS (Apple Silicon) o Windows desde
 [Releases](https://github.com/luckberonne/rewrite-it-in-rust/releases/latest) y poné `cargo-riir` en tu `PATH`.
-Los binarios de Linux requieren glibc 2.34 o superior (Ubuntu 22.04+, Debian 12+); en distribuciones
-más viejas, usá `cargo install`.
+En Linux, npm y la action de GitHub instalan la versión estática (`-musl`), que funciona en cualquier
+distribución, también en Alpine; cargo-binstall la usa donde la `-gnu` no funciona. Los archivos `-gnu` escanean un poco más rápido y requieren glibc
+2.34 o superior (Ubuntu 22.04+, Debian 12+). Hasta la v0.5.3 solo existen esos.
 
 **Como servidor MCP** (para agentes que prefieren herramientas a comandos de shell)
 
