@@ -1,7 +1,7 @@
 //! What is only compiled for tests: items behind `#[cfg(test)]`, `#[test]` functions and the files
 //! they bring in. None of it ships, so none of it is audited.
 
-use super::source::item_end;
+use super::source::{Literal, item_end, strip};
 use regex::Regex;
 use std::collections::HashMap;
 use std::sync::LazyLock;
@@ -118,14 +118,17 @@ pub(super) struct Source {
     /// Relative to the audited directory, with `/`.
     pub path: String,
     pub code: String,
+    /// The string literals of that code.
+    pub literals: Vec<Literal>,
     /// `mod name;` lines: the files each may stand for, and whether only tests see it.
     declares: Vec<(Vec<String>, bool)>,
 }
 
 impl Source {
     pub fn new(path: String, text: &str) -> Self {
-        let stripped = super::strip_comments_and_strings(text);
+        let (stripped, mut literals) = strip(text);
         let code = blank_test_items(&stripped);
+        literals.retain(|l| code.as_bytes().get(l.at) == Some(&b'"'));
         let paths: HashMap<&str, &str> = RE_MOD_PATH
             .captures_iter(text)
             .filter_map(|c| Some((c.get(2)?.as_str(), c.get(1)?.as_str())))
@@ -141,13 +144,14 @@ impl Source {
         Source {
             path,
             code,
+            literals,
             declares,
         }
     }
 }
 
 /// `a/b/../c` as `a/c`.
-fn clean(path: &str) -> String {
+pub(super) fn clean(path: &str) -> String {
     let mut out: Vec<&str> = Vec::new();
     for part in path.split('/') {
         match part {
@@ -184,7 +188,7 @@ fn module_files(file: &str, name: &str, path: Option<&str>) -> Vec<String> {
 }
 
 /// Test code by its name alone.
-fn named_as_test(path: &str) -> bool {
+pub(super) fn named_as_test(path: &str) -> bool {
     let mut segments: Vec<&str> = path.split('/').collect();
     let stem = segments.pop().unwrap_or("").trim_end_matches(".rs");
     segments

@@ -29,8 +29,10 @@ evidence says otherwise. Follow the `rust-parity-testing` skill.
 5. Check the tests themselves: with the corpus wired into a Rust test, run `cargo mutants` on the
    ported files and list every missed mutant. A high score does not prove the corpus covers the
    inputs that matter; report both.
-6. Check that the port does the work itself: `cargo riir audit` lists the places that start a process.
-   None may run the original.
+6. Check that the port does the work itself: `cargo riir audit <port> --original <old program>`. Read
+   every process it starts, every dependency that can run other code, every piece of the original's
+   code and every piece of the corpus it lists, and what it says it could not compare. None may run
+   the original or answer from memory. Usage texts, messages and data tables may be the same.
 7. Measure performance with release builds (`hyperfine` or criterion) on representative inputs.
 
 ## Output

@@ -3,20 +3,32 @@
 //! A fast, dependency-free heuristic over the source text. It complements
 //! (never replaces) clippy, Miri and code review.
 
+use crate::diff::collect_inputs;
 use anyhow::{Context, Result, bail};
 use regex::Regex;
 use serde::Serialize;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
+mod carried;
+mod corpus;
+mod gates;
+mod original;
+mod pieces;
 mod processes;
+mod regions;
+mod runtimes;
 mod source;
 mod test_code;
 
+pub use corpus::{Answer, CorpusReport};
+pub use gates::{RealPort, print};
+pub use original::{Kind, OriginalReport, Piece};
 use processes::Names;
+pub use runtimes::Runtime;
 use source::ffi_lines;
 pub use source::strip_comments_and_strings;
-use test_code::{Source, only_for_tests};
+use test_code::{Source, named_as_test, only_for_tests};
 
 #[derive(Debug, Clone, Copy, Default, Serialize, PartialEq, Eq)]
 pub struct Counts {
@@ -88,6 +100,31 @@ pub struct AuditReport {
     pub grade: String,
     pub advice: Vec<String>,
     pub worst: Vec<FileAudit>,
+    /// Dependencies that can run code that is not Rust. Like `spawns`, they do not lower the score.
+    pub runtimes: Vec<Runtime>,
+    /// The `Cargo.toml` files read to find them.
+    pub manifests: usize,
+    /// Files and directories of the port that nobody could read.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub unreadable: Vec<String>,
+    /// What the port shares with the corpus of `riir.toml` or of `--corpus`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub corpus: Option<CorpusReport>,
+    /// What the port shares with the original, when it was given.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub original: Option<OriginalReport>,
+    /// What the port brings in and could not be compared.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub not_compared: Vec<String>,
+}
+
+/// What to compare the port with.
+#[derive(Debug, Clone, Default)]
+pub struct Options {
+    /// The program it replaces.
+    pub original: Option<PathBuf>,
+    /// Files or directories to add to the corpus of the contract, such as expected outputs.
+    pub corpus: Vec<PathBuf>,
 }
 
 static RE_UNSAFE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\bunsafe\b").unwrap());
@@ -197,6 +234,48 @@ pub fn grade(score: u8) -> &'static str {
 }
 
 pub fn audit(root: &Path) -> Result<AuditReport> {
+    audit_with(root, &Options::default())
+}
+
+/// What came out of comparing the port with the original and with the corpus.
+#[derive(Default)]
+struct Compared {
+    original: Option<OriginalReport>,
+    corpus: Option<CorpusReport>,
+    not_compared: Vec<String>,
+}
+
+fn compare(root: &Path, options: &Options, sources: &[Source]) -> Result<Compared> {
+    let mut compared = Compared::default();
+    // A contract that cannot be read does not stop an audit that never needed one.
+    let mut no_contract = None;
+    let mut corpus = corpus::of_contract(root).unwrap_or_else(|e| {
+        let why = format!("{e:#}");
+        compared.not_compared.push(why.clone());
+        no_contract = Some(why);
+        Vec::new()
+    });
+    if !options.corpus.is_empty() {
+        corpus.extend(collect_inputs(&options.corpus)?);
+    }
+    if corpus.is_empty() && options.original.is_none() {
+        return Ok(compared);
+    }
+    let port = carried::collect(root, sources);
+    let original = options.original.as_deref();
+    if let Some(dir) = original {
+        compared.original = Some(original::compare(dir, root, &port)?);
+    }
+    if !corpus.is_empty() {
+        let mut report = corpus::compare(root, &corpus, &port, original);
+        report.unreadable.extend(no_contract);
+        compared.corpus = Some(report);
+    }
+    compared.not_compared.extend(port.not_read);
+    Ok(compared)
+}
+
+pub fn audit_with(root: &Path, options: &Options) -> Result<AuditReport> {
     let root = root
         .canonicalize()
         .with_context(|| format!("cannot open {}", root.display()))?;
@@ -211,11 +290,21 @@ pub fn audit(root: &Path) -> Result<AuditReport> {
     });
 
     let mut sources = Vec::new();
-    for entry in builder.build().flatten() {
+    let mut runtimes = Vec::new();
+    let mut manifests = 0;
+    let mut unreadable = Vec::new();
+    for entry in builder.build() {
+        let entry = match entry {
+            Ok(entry) => entry,
+            Err(e) => {
+                unreadable.push(e.to_string());
+                continue;
+            }
+        };
         let path = entry.path();
-        if !entry.file_type().is_some_and(|t| t.is_file())
-            || path.extension().and_then(|e| e.to_str()) != Some("rs")
-        {
+        let is_manifest = entry.file_name() == "Cargo.toml";
+        let is_rust = path.extension().and_then(|e| e.to_str()) == Some("rs");
+        if !entry.file_type().is_some_and(|t| t.is_file()) || !(is_rust || is_manifest) {
             continue;
         }
         let rel = path
@@ -224,9 +313,20 @@ pub fn audit(root: &Path) -> Result<AuditReport> {
             .to_string_lossy()
             .replace('\\', "/");
         let Ok(src) = std::fs::read_to_string(path) else {
+            unreadable.push(rel);
             continue;
         };
-        sources.push(Source::new(rel, &src));
+        if is_rust {
+            sources.push(Source::new(rel, &src));
+        } else if !named_as_test(&rel) {
+            match runtimes::in_manifest(&rel, &src) {
+                Some(found) => {
+                    manifests += 1;
+                    runtimes.extend(found);
+                }
+                None => unreadable.push(rel),
+            }
+        }
     }
     let read = sources.len();
     let mut tests = only_for_tests(&sources).into_iter();
@@ -238,6 +338,8 @@ pub fn audit(root: &Path) -> Result<AuditReport> {
     if files.is_empty() {
         bail!("no Rust files to audit under {}", root.display());
     }
+    runtimes.sort();
+    let compared = compare(&root, options, &sources)?;
     let audited = files.len();
     let mut counts = Counts::default();
     let mut points = 0.0;
@@ -308,6 +410,21 @@ pub fn audit(root: &Path) -> Result<AuditReport> {
             if more > 0 { format!(", {more} more") } else { String::new() }
         ));
     }
+    if !runtimes.is_empty() {
+        const SHOWN: usize = 5;
+        let shown = runtimes.iter().take(SHOWN);
+        let mut names: Vec<String> = shown
+            .map(|r| format!("{} ({}, {})", r.name, r.manifest, r.runs))
+            .collect();
+        if runtimes.len() > SHOWN {
+            names.push(format!("{} more", runtimes.len() - SHOWN));
+        }
+        advice.push(format!(
+            "{} dependencies can run code that is not Rust: {}. In a port, check that none runs the original. `--max-runtimes` gates it.",
+            runtimes.len(),
+            names.join("; ")
+        ));
+    }
     advice.push("Next: `cargo clippy --all-targets -- -W clippy::pedantic`, `cargo +nightly miri test` for FFI code, `cargo fuzz` for parsers.".to_string());
 
     let mut worst: Vec<FileAudit> = files.into_iter().filter(|f| f.counts.total() > 0).collect();
@@ -325,6 +442,12 @@ pub fn audit(root: &Path) -> Result<AuditReport> {
         grade: grade(score).to_string(),
         advice,
         worst,
+        runtimes,
+        manifests,
+        unreadable,
+        corpus: compared.corpus,
+        original: compared.original,
+        not_compared: compared.not_compared,
     })
 }
 
