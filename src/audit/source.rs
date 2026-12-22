@@ -134,13 +134,28 @@ pub fn strip_comments_and_strings(src: &str) -> String {
     out
 }
 
-/// Words that start an item, whose generics and `where` clauses have commas of their own.
-static RE_ITEM: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(
-        r"\b(?:fn|mod|impl|struct|enum|union|trait|type|use|const|static|extern|macro_rules|let)\b",
-    )
-    .unwrap()
-});
+/// Whether the text has a word that starts an item, whose generics and `where` clauses have commas
+/// of their own.
+fn starts_an_item(text: &str) -> bool {
+    const WORDS: [&str; 14] = [
+        "const",
+        "enum",
+        "extern",
+        "fn",
+        "impl",
+        "let",
+        "macro_rules",
+        "mod",
+        "static",
+        "struct",
+        "trait",
+        "type",
+        "union",
+        "use",
+    ];
+    text.split(|c| !is_ident(c))
+        .any(|word| WORDS.contains(&word))
+}
 
 /// End (exclusive) of what starts at `from`: its closing brace, or the `;` if it has no body. A
 /// field, a match arm or a parameter ends at its comma, or where the list around it does.
@@ -161,7 +176,7 @@ pub(super) fn item_end(code: &str, from: usize) -> usize {
                 }
             }
             b';' if top => return i + 1,
-            b',' if top && !RE_ITEM.is_match(&code[from..i]) => return i + 1,
+            b',' if top && !starts_an_item(&code[from..i]) => return i + 1,
             _ => {}
         }
     }

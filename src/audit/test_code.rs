@@ -11,12 +11,8 @@ static RE_ATTR: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"#\s*(!?)\s*\[\s*([A-Za-z_][\w:]*)").unwrap());
 static RE_MOD: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\bmod\s+(?:r#)?(\w+)\s*;").unwrap());
 /// Runs on the source as written: the path is a string, which stripped code has lost.
-static RE_MOD_PATH: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(
-        r#"#\[path\s*=\s*"([^"]+)"\]\s*(?:#\[[^\]]*\]\s*)*(?:pub(?:\([^)]*\))?\s+)?mod\s+(\w+)\s*;"#,
-    )
-    .unwrap()
-});
+static RE_MOD_PATH: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r#"#\[path\s*=\s*"([^"]+)"\][^;{]*?\bmod\s+(\w+)\s*;"#).unwrap());
 
 /// The predicates between the commas of `a, all(b, c), d`.
 fn predicates(list: &str) -> Vec<&str> {
