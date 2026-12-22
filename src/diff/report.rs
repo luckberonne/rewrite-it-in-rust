@@ -22,9 +22,9 @@ Check the commands and paths, add an input that succeeds, or use --compare-stder
 pub const ONLY_EXIT_CODES: &str = "Only exit codes were compared: no matching case printed anything. \
 If they write files, make the commands print them (`tool {} out.json && cat out.json`).";
 
-/// What a pass means when the rules hide every output.
-pub const ALL_BLIND: &str = "The outputs match because the contract hides them: no planted change was noticed \
-in any case. Narrow the [[diff.replace]] patterns or the float_tolerance.";
+/// What a pass means when the rules hide all of stdout or all of stderr.
+pub const ALL_BLIND: &str = "The contract hides a whole output in every case, so a match says nothing about it. \
+Narrow the [[diff.replace]] patterns or the float_tolerance.";
 
 /// What to do about programs that change their answer.
 pub const UNSTABLE: &str = "A program gave different answers to the same input. Fix it, mask the part that \
@@ -339,6 +339,7 @@ pub fn junit(r: &DiffReport) -> String {
                 r.suggested_toml()
                     .map(|toml| format!("{SUGGESTED}\n\n{toml}")),
             )
+            .chain((r.failed == 0 && r.comparison.all_blind()).then(|| ALL_BLIND.to_string()))
             .collect();
         if class == "riir.parity" && !lines.is_empty() {
             let _ = writeln!(

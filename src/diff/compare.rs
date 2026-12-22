@@ -205,20 +205,31 @@ pub(super) fn same_line(a: &[u8], b: &[u8], tolerance: Option<f64>) -> bool {
     let ((gaps_a, nums_a), (gaps_b, nums_b)) = (split_numbers(a), split_numbers(b));
     nums_a.len() == nums_b.len()
         && same_text((&gaps_a, &nums_a), (&gaps_b, &nums_b))
-        && nums_a.iter().zip(&nums_b).all(|(x, y)| {
-            if x.as_bytes() == y.as_bytes() || (is_integer(x) && is_integer(y)) {
-                return x.as_bytes() == y.as_bytes();
-            }
-            let (x, y) = (value(x), value(y));
-            (x - y).abs() <= tolerance * scale(x, y)
-        })
+        && nums_a
+            .iter()
+            .zip(&nums_b)
+            .all(|(x, y)| same_number(x, y, tolerance))
 }
 
-fn value(m: &Match<'_>) -> f64 {
-    std::str::from_utf8(m.as_bytes())
-        .ok()
-        .and_then(|text| text.parse().ok())
-        .unwrap_or(f64::NAN)
+/// Two integers match only as text. So do numbers too large for an `f64` (`1e309`): they would all
+/// become infinity, which is within any tolerance of everything.
+fn same_number(x: &Match<'_>, y: &Match<'_>, tolerance: f64) -> bool {
+    if x.as_bytes() == y.as_bytes() {
+        return true;
+    }
+    if is_integer(x) && is_integer(y) {
+        return false;
+    }
+    let (Some(x), Some(y)) = (value(x), value(y)) else {
+        return false;
+    };
+    (x - y).abs() <= tolerance * scale(x, y)
+}
+
+/// `None` for a number too large for an `f64`.
+fn value(m: &Match<'_>) -> Option<f64> {
+    let number: f64 = std::str::from_utf8(m.as_bytes()).ok()?.parse().ok()?;
+    number.is_finite().then_some(number)
 }
 
 /// What a tolerance is relative to: the larger number, or 1 below it.
@@ -247,7 +258,9 @@ pub(crate) fn largest_deviation(
     let mut largest: Option<Deviation> = None;
     for (i, (a, b)) in old.iter().zip(new).enumerate().filter(|(_, (a, b))| a != b) {
         for (x, y) in NUMBER.find_iter(a).zip(NUMBER.find_iter(b)) {
-            let (p, q) = (value(&x), value(&y));
+            let (Some(p), Some(q)) = (value(&x), value(&y)) else {
+                continue;
+            };
             let found = (p - q).abs() / scale(p, q);
             if found > largest.as_ref().map_or(0.0, |l| l.deviation) {
                 largest = Some(Deviation {

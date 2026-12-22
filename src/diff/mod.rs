@@ -9,6 +9,7 @@ mod compare;
 mod console;
 mod env;
 mod exec;
+mod masked;
 mod notes;
 mod report;
 mod select;
@@ -23,6 +24,7 @@ pub use cases::{FINDINGS, collect_inputs};
 pub use compare::Deviation;
 pub(crate) use compare::{first_diff, largest_deviation, prepare};
 pub use console::print;
+pub(crate) use masked::fully_masked;
 pub use report::{
     ALL_BLIND, NOTHING_COMPARED, ONLY_EXIT_CODES, UNSTABLE, junit, markdown, skipped_seeds,
     speed_text,

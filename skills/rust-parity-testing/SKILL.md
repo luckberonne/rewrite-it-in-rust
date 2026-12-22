@@ -113,9 +113,10 @@ the original, so a port that prints the same time in another format still differ
 
 When the contract has `replace` or `float_tolerance`, the report counts the matches that needed each rule,
 and plants one-character changes in the old outputs, in memory, to see whether the comparison notices them.
-"None in N case(s)" means the rules hide those outputs completely: narrow the patterns. A rule that no match
-needs, run after run, can go; "any one of several" means that two rules cover each other. With a
-`float_tolerance` it also shows the two numbers furthest apart that were accepted: if they are far below the
+"The rules hide everything in N case(s)" means that nothing in those outputs is compared: a mask such as `^error.*`
+covers all of it and accepts any text. Narrow the patterns. With `compare_stderr`, stdout and stderr are checked
+apart. A rule that no match needs, run after run, can go; "any one of several" means that two rules cover each other.
+With a `float_tolerance` it also shows the two numbers furthest apart that were accepted: if they are far below the
 tolerance, lower it. A pattern that "matched nothing in any output" is usually a typo.
 
 The first difference is shown so that it can be seen: control and zero-width characters and a blank at the end of a
@@ -249,7 +250,7 @@ Decide explicitly, write it down, normalise in the comparison — never "eyeball
 - CRLF against LF → `cargo riir diff --ignore-crlf`; any trailing whitespace → `--ignore-trailing-whitespace`. Only if
   it is not part of the contract. Both are also keys of `riir.toml`.
 - In `riir.toml`: `[[diff.replace]]` masks, `float_tolerance` compares decimals
-  (integers must be equal, and whitespace still counts, except the padding of a fixed-width column
+  (integers and numbers beyond `f64`, such as `1e309`, must be equal, and whitespace still counts, except the padding of a fixed-width column
   whose number changed), and `[[diff.accept]]`
   records each difference you keep, with its reason. Never mask what the contract covers.
 

@@ -33,6 +33,9 @@
 - When a program changes its answer between runs, `diff` prints the `[[diff.replace]]` entry that would
   mask a timestamp, duration, pid, address, UUID or temporary path. It is never applied.
 - `diff` reports the largest difference that `float_tolerance` accepted.
+- `float_tolerance` no longer matches a number too large for an `f64` with any other number.
+- `diff` checks that the contract leaves something of stderr to compare, not only of stdout, and
+  recognises masks such as `^error.*` that accept any text.
 - `float_tolerance` applies to decimals only: two integers must be equal, so ids, counts and years
   no longer pass for being close.
 - `diff` on Windows: programs got the `{}` path with literal quotes in it, and `riir.toml` commands
