@@ -83,6 +83,7 @@ env = { LANG = "C" }
 [[diff.accept]]                        # a difference kept on purpose
 case = "tests/parity/legacy-bug.txt"
 reason = "the original counts hyphens twice (issue #12); the port fixes it"
+difference = "f93e76970bf70eac"        # optional: only this difference, see below
 ```
 
 Time zone, language and terminal width change what programs print, so a contract that inherits them can pass
@@ -95,6 +96,12 @@ programs need to start), and nothing else. `[diff.env]` adds or changes variable
 An accepted difference needs a reason, no longer fails the run, and is reported (with the reason)
 on every run; once it stops differing, `cargo riir diff` asks you to remove the entry. Accept
 sparingly: each entry is a behaviour change that someone downstream may notice.
+
+An entry without `difference` accepts whatever that case does later, as long as both programs run to the end. So pin
+it: the report shows what differs today next to the reason, with the `difference = "…"` line to paste. When the case
+differs in another way, the run fails and prints the new line; look at the difference before you paste it. Masked text and
+numbers within the tolerance do not change it. No entry covers a port that panics, crashes, times out, is not found
+or changes its answer. A crash of the original can be accepted only with `difference`.
 
 When the contract has `replace` or `float_tolerance`, the report counts the matches that needed each rule,
 and plants one-character changes in the old outputs, in memory, to see whether the comparison notices them.

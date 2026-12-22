@@ -19,9 +19,10 @@
 //! [[diff.accept]]                    # differences kept on purpose, always shown
 //! case = "tests/parity/legacy-bug.txt"
 //! reason = "the original double-counts hyphens; fixed on purpose"
+//! difference = "0b5c1f2e9a7d4c33"   # optional: only this difference, as the report prints it
 //! ```
 
-use crate::diff::{Accept, CaseSpec, DiffOptions};
+use crate::diff::{Accept, CaseSpec, DiffOptions, is_fingerprint};
 use anyhow::{Context, Result, bail};
 use regex::bytes::Regex;
 use serde::Deserialize;
@@ -87,6 +88,7 @@ struct Case {
 struct AcceptEntry {
     case: String,
     reason: String,
+    difference: Option<String>,
 }
 
 /// Read a contract. Commands run, and relative paths start, in the file's directory.
@@ -150,9 +152,16 @@ pub fn parse(text: &str, dir: PathBuf) -> Result<DiffOptions> {
         if a.reason.trim().is_empty() {
             bail!("accept `{}` needs a reason", a.case);
         }
+        if a.difference.as_deref().is_some_and(|d| !is_fingerprint(d)) {
+            bail!(
+                "accept `{}`: `difference` takes the 16 characters the report prints for that case",
+                a.case
+            );
+        }
         opts.accept.push(Accept {
             case: a.case,
             reason: a.reason,
+            difference: a.difference,
         });
     }
     Ok(opts)

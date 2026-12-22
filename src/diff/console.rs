@@ -1,7 +1,7 @@
 //! The report of `cargo riir diff` on the terminal.
 
 use super::report::{ALL_BLIND, NOTHING_COMPARED, ONLY_EXIT_CODES, UNSTABLE, skipped_seeds};
-use super::{DiffReport, Speed};
+use super::{DiffReport, Speed, current_difference, pin_hint};
 use crate::ui::{bold, dim, green, orange, red, yellow};
 
 /// The report on the terminal, with the first `show` failing cases.
@@ -42,6 +42,10 @@ pub fn print(r: &DiffReport, show: usize) {
             c.input,
             dim(&format!("— {}", c.accepted.as_deref().unwrap_or("")))
         );
+        println!("     {}", dim(&current_difference(c)));
+        if let Some(pin) = pin_hint(c) {
+            println!("     {}", dim(&format!("to accept only this: {pin}")));
+        }
     }
     for s in &r.stale_accepts {
         println!("  {} accept {s}", yellow("!"));

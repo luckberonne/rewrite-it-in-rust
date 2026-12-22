@@ -4,6 +4,7 @@
 //! A case is a corpus file, or an entry of a `riir.toml` contract with its own
 //! arguments, environment and stdin (see [`crate::contract`]).
 
+mod accept;
 mod cases;
 mod compare;
 mod console;
@@ -13,6 +14,8 @@ mod report;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use accept::is_fingerprint;
+pub use accept::{current_difference, pin_hint};
 pub use cases::{FINDINGS, collect_inputs};
 pub(crate) use compare::{first_diff, prepare};
 pub use console::print;
@@ -22,8 +25,9 @@ pub use report::{
 };
 
 use crate::evidence::{Collector, Comparison};
+use accept::Judged;
 use anyhow::{Result, bail};
-use cases::{accept_for, build_cases, clean, fuzz_cases, save_finding};
+use cases::{build_cases, clean, fuzz_cases, save_finding};
 use compare::{prints_nothing, silent_failure};
 use exec::{quoted_placeholder, run_case};
 use regex::bytes::Regex;
@@ -50,6 +54,8 @@ pub struct CaseSpec {
 pub struct Accept {
     pub case: String,
     pub reason: String,
+    /// The only difference it covers, as [`CaseResult::difference`] gives it. `None`: any.
+    pub difference: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -131,6 +137,10 @@ pub struct CaseResult {
     pub ok: bool,
     /// Why the difference is accepted, when it is.
     pub accepted: Option<String>,
+    /// Identifies how the case differs, to accept this difference and no other.
+    pub difference: Option<String>,
+    /// The accept entry is limited to this difference.
+    pub pinned: bool,
     pub problems: Vec<String>,
     /// A program answered differently when it ran again on this same case.
     pub unstable: bool,
@@ -140,6 +150,22 @@ pub struct CaseResult {
     /// Set for generated cases: where they came from and where a failing one was saved.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub fuzz: Option<FuzzCase>,
+}
+
+impl CaseResult {
+    /// The case differs, and this is what the contract says about it.
+    fn fail(&mut self, problems: Vec<String>, judged: Judged) {
+        self.ok = false;
+        self.problems = problems;
+        self.problems.extend(
+            judged
+                .refused
+                .map(|why| format!("the accept entry does not cover this: {why}")),
+        );
+        self.accepted = judged.accepted;
+        self.pinned = judged.pinned;
+        self.difference = judged.difference;
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -253,7 +279,7 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
     }
     let mut cases: Vec<CaseResult> = Vec::with_capacity(specs.len());
     // Per case: what to report if it turns out that no case compared anything.
-    let mut silent: Vec<Option<Vec<String>>> = Vec::with_capacity(specs.len());
+    let mut silent: Vec<Option<(Vec<String>, Judged)>> = Vec::with_capacity(specs.len());
     let mut printed = false;
     let mut evidence = Collector::new(opts);
     let (mut old_total, mut new_total) = (Duration::ZERO, Duration::ZERO);
@@ -291,11 +317,6 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
         }
         // An accepted difference says nothing about the cases that match.
         printed |= ok && !(prints_nothing(old, opts) && prints_nothing(new, opts));
-        silent.push(if ok {
-            silent_failure(old, new, opts)
-        } else {
-            None
-        });
         let fuzz = fuzzed.as_ref().filter(|_| generated).map(|f| {
             let i = index - corpus;
             let (spec, from, ops, data) = &f.cases[i];
@@ -309,21 +330,38 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
                 },
             }
         });
-        cases.push(CaseResult {
+        // A match on nothing may turn out to be a difference: see `nothing_compared`.
+        let quiet = if ok {
+            silent_failure(old, new, opts)
+        } else {
+            None
+        };
+        let judged = if ok && quiet.is_none() {
+            Judged::default()
+        } else {
+            accept::judge(&case.name, &ran, opts)
+        };
+        let mut result = CaseResult {
             input: case.name.clone(),
-            ok,
-            accepted: if ok {
-                None
-            } else {
-                accept_for(opts, &case.name).map(|a| a.reason.clone())
-            },
+            ok: true,
+            accepted: None,
+            difference: None,
+            pinned: false,
             problems,
             unstable: !ran.changes.is_empty(),
             first_diff,
             old_ms: old_time.as_secs_f64() * 1000.0,
             new_ms: new_time.as_secs_f64() * 1000.0,
             fuzz,
-        });
+        };
+        if !ok {
+            let problems = std::mem::take(&mut result.problems);
+            result.fail(problems, judged);
+            silent.push(None);
+        } else {
+            silent.push(quiet.map(|problems| (problems, judged)));
+        }
+        cases.push(result);
     }
 
     // Nothing failed, and nothing was compared either: not one match has an output behind it.
@@ -337,10 +375,8 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
         });
     if nothing_compared {
         for (c, quiet) in cases.iter_mut().zip(silent) {
-            if let Some(problems) = quiet {
-                c.ok = false;
-                c.problems = problems;
-                c.accepted = accept_for(opts, &c.input).map(|a| a.reason.clone());
+            if let Some((problems, judged)) = quiet {
+                c.fail(problems, judged);
             }
         }
     }

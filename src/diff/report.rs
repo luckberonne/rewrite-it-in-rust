@@ -1,6 +1,6 @@
 //! Reports for people and CI: Markdown and JUnit. The terminal one is in `console`.
 
-use super::{CaseResult, DiffReport, FuzzSummary, Speed};
+use super::{CaseResult, DiffReport, FuzzSummary, Speed, current_difference, pin_hint};
 use std::fmt::Write as _;
 
 /// How the speed claim reads in reports.
@@ -94,10 +94,14 @@ pub fn markdown(r: &DiffReport, show: usize) -> String {
         for c in accepted {
             let _ = writeln!(
                 md,
-                "- `{}`: {}",
+                "- `{}`: {}\n  - {}",
                 c.input,
-                c.accepted.as_deref().unwrap_or("")
+                c.accepted.as_deref().unwrap_or(""),
+                current_difference(c)
             );
+            if let Some(pin) = pin_hint(c) {
+                let _ = writeln!(md, "  - to accept only this: `{pin}`");
+            }
         }
     }
     if !r.stale_accepts.is_empty() {
@@ -175,8 +179,9 @@ pub(super) fn junit_case(md: &mut String, class: &str, c: &CaseResult) {
     if let Some(reason) = &c.accepted {
         let _ = writeln!(
             md,
-            "      <skipped message=\"accepted in riir.toml: {}\"/>",
-            xml(reason)
+            "      <skipped message=\"accepted in riir.toml: {}\">{}</skipped>",
+            xml(reason),
+            xml(&current_difference(c))
         );
     } else {
         let mut body = c.problems.join("\n");
