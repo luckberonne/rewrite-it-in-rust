@@ -83,6 +83,16 @@ const PROVIDED: [&str; 7] = [
     "@theme-original/",
 ];
 
+/// Test data and templates borrow the names of real packages.
+fn is_fixture(dir: &str) -> bool {
+    dir.split('/').any(|segment| {
+        matches!(
+            segment,
+            "test" | "tests" | "testdata" | "fixtures" | "__fixtures__" | "__tests__" | "templates"
+        )
+    })
+}
+
 pub(super) fn is_asset(spec: &str) -> bool {
     spec.rsplit_once('.')
         .is_some_and(|(_, ext)| ASSET_EXTS.contains(&ext))
@@ -105,7 +115,7 @@ pub(in crate::graph) struct Resolver<'a> {
     /// The `tsconfig.json` files, by directory.
     configs: HashMap<&'a str, Vec<Config>>,
     /// Packages of this repository by name. Examples and templates repeat names.
-    named: HashMap<&'a str, Vec<&'a Package>>,
+    by_name: HashMap<&'a str, Vec<&'a Package>>,
     by_dir: HashMap<&'a str, &'a Package>,
     /// Every dependency that some package.json mentions, except the local ones.
     declared: HashSet<&'a str>,
@@ -118,12 +128,12 @@ impl<'a> Resolver<'a> {
         project: &'a Project,
         files: impl Iterator<Item = &'a str>,
     ) -> Self {
-        let mut named: HashMap<&str, Vec<&Package>> = HashMap::new();
+        let mut by_name: HashMap<&str, Vec<&Package>> = HashMap::new();
         let mut declared = HashSet::new();
         let mut local = HashSet::new();
         for package in &project.packages {
-            if let Some(name) = package.name() {
-                named.entry(name).or_default().push(package);
+            if let Some(name) = package.name().filter(|_| !is_fixture(&package.dir)) {
+                by_name.entry(name).or_default().push(package);
             }
             for (name, version) in package.dependencies() {
                 let name = name.strip_prefix("@types/").unwrap_or(name);
@@ -137,7 +147,7 @@ impl<'a> Resolver<'a> {
         }
         declared.retain(|name| !local.contains(name));
         let dirs: HashSet<&str> = files.flat_map(|rel| ancestors(dir_of(rel))).collect();
-        let package_dir = |name: &str| Some(named.get(name)?.first()?.dir.as_str());
+        let package_dir = |name: &str| Some(by_name.get(name)?.first()?.dir.as_str());
         let reader = Reader {
             project,
             package_dir: &package_dir,
@@ -151,7 +161,7 @@ impl<'a> Resolver<'a> {
             index,
             project,
             configs,
-            named,
+            by_name,
             by_dir: project
                 .packages
                 .iter()
@@ -165,18 +175,46 @@ impl<'a> Resolver<'a> {
         // `style-loader!./a.css`, `./a.svg?raw`
         let spec = spec.rsplit('!').next().unwrap_or(spec);
         let spec = spec.split('?').next().unwrap_or(spec);
-        if spec.is_empty() || is_asset(spec) {
+        if spec.is_empty() {
             return Target::External;
         }
-        if spec.starts_with('.') {
-            return self.relative(from, spec);
+        let target = if spec.starts_with('.') {
+            self.relative(from, spec)
+        } else {
+            self.named(from, spec)
+        };
+        match target {
+            // `./notebook.json` may be `notebook.json.ts`; otherwise it is data.
+            Target::Unknown(_) if is_asset(spec) => Target::External,
+            other => other,
         }
-        self.aliased(from, spec)
-            .or_else(|| self.private(from, spec))
+    }
+
+    fn named(&self, from: &str, spec: &str) -> Target {
+        let aliased = self.aliased(from, spec);
+        if let Some(Target::Units(units)) = aliased {
+            return Target::Units(units);
+        }
+        self.private(from, spec)
             .or_else(|| self.library(spec))
+            .or(aliased)
             .or_else(|| self.workspace(from, spec))
             .or_else(|| self.conventional(from, spec))
             .unwrap_or_else(|| self.unmatched(spec))
+    }
+
+    /// What brings names into the scope of this file without an import.
+    pub fn implicit(&self, rel: &str) -> Option<&'static str> {
+        const TOOLS: [&str; 4] = [
+            "nuxt",
+            "nuxt-nightly",
+            "unplugin-auto-import",
+            "unplugin-vue-components",
+        ];
+        let package = ancestors(dir_of(rel)).find_map(|dir| self.by_dir.get(dir))?;
+        TOOLS
+            .into_iter()
+            .find(|tool| package.dependencies().any(|(name, _)| name == *tool))
     }
 
     fn relative(&self, from: &str, spec: &str) -> Target {
@@ -196,7 +234,13 @@ impl<'a> Resolver<'a> {
     /// The module at `path`, written with or without its extension.
     fn module(&self, path: &str) -> Option<Target> {
         let stem = stem(path);
-        if let Some(unit) = self.index.unit(Lang::JavaScript, stem) {
+        // `./state.svelte` is the component of that name, or else `state.svelte.ts`.
+        let unit = self
+            .index
+            .file(path)
+            .or_else(|| self.index.unit(Lang::JavaScript, path))
+            .or_else(|| self.index.unit(Lang::JavaScript, stem));
+        if let Some(unit) = unit {
             return Some(Target::Units(vec![unit]));
         }
         let platforms: Vec<usize> = PLATFORMS
@@ -285,7 +329,7 @@ impl<'a> Resolver<'a> {
         // `node:fs`, `virtual:pwa`, `astro:content`, `https://…`
         let known = spec.contains(':')
             || PROVIDED.iter().any(|prefix| spec.starts_with(prefix))
-            || !self.named.contains_key(name)
+            || !self.by_name.contains_key(name)
                 && (BUILTINS.contains(&name) || self.declared.contains(name));
         known.then_some(Target::External)
     }
@@ -308,7 +352,7 @@ impl<'a> Resolver<'a> {
             }
         }
         let package = self
-            .named
+            .by_name
             .get(name)
             .and_then(|all| all.iter().max_by_key(|p| common_prefix_len(&p.dir, from)));
         match package {

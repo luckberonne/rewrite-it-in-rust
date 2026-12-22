@@ -1,10 +1,12 @@
 //! Internal import graph: which module depends on which, so we can port leaves first.
 //!
-//! This is deliberately heuristic (regexes, not parsers). It is good enough to
-//! order work and spot cycles; it is not a build system.
+//! This is deliberately heuristic: it is good enough to order work and spot cycles, and it is not
+//! a build system. An import it cannot follow is not dropped: the unit that has it is marked, because
+//! "port this first" must be true or say that it may not be.
 
 mod c;
 mod go;
+mod index;
 mod js;
 mod jvm;
 mod paths;
@@ -20,9 +22,9 @@ pub use paths::{dir_of, normalize_path, strip_ext};
 pub use project::Project;
 
 use crate::lang::Lang;
-use paths::{common_prefix_len, file_name};
+use index::{Index, SuffixIndex, family};
 use serde::Serialize;
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::BTreeSet;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RawImport {
@@ -42,6 +44,8 @@ pub enum RawImport {
     JsTypes(String),
     /// An import whose target is known when the program runs, as it is written.
     Computed(String),
+    /// A JS/TS file that neither imports nor exports: other scripts may give it its globals.
+    ClassicScript,
     /// Go import path
     Go(String),
     /// Java/Kotlin/Scala import
@@ -77,6 +81,7 @@ impl RawImport {
             | Self::RubyLib(s) => s,
             Self::Py { module, .. } => module,
             Self::JvmScope { package, .. } => package,
+            Self::ClassicScript => "(globals)",
         }
     }
 }
@@ -131,6 +136,8 @@ pub struct UnitNode {
     pub tangled: bool,
     /// Units it only uses the types of: not needed at run time, but a port needs them.
     pub types: Vec<usize>,
+    /// Imports of code copied from other projects, such as `vendor/`: libraries inside the tree.
+    pub vendored: Vec<String>,
     /// Imports that may lead to internal units missing from `deps`.
     pub unresolved: Vec<Unresolved>,
     /// Nothing is unresolved here nor in the units below, so `wave` is right.
@@ -150,17 +157,21 @@ const NO_FILE: &str = "no file matches it";
 const LEFT_OUT: &str = "left out of the plan: a test, an example, generated or ignored by git";
 const OUTSIDE: &str = "outside the scanned folder";
 const COMPUTED: &str = "known only at run time";
+const GLOBALS: &str = "no import and no export: it may use what other scripts define";
+const IMPLICIT: &str = "this tool brings names into scope without an import";
 
 /// What an import leads to.
 enum Target {
     Units(Vec<usize>),
     /// A library, a style sheet…: nothing to port here.
     External,
+    /// Somebody else's code, copied into this repository.
+    Vendored,
     /// Perhaps an internal unit, and why we cannot tell.
     Unknown(&'static str),
 }
 
-/// Folders with copies of other people's code: a library like any other.
+/// Folders with copies of other people's code.
 const VENDORED: [&str; 9] = [
     "node_modules",
     "vendor",
@@ -176,7 +187,7 @@ const VENDORED: [&str; 9] = [
 /// An import of `rel`, a source file that exists and is not in the graph.
 fn left_out(rel: &str) -> Target {
     if dir_of(rel).split('/').any(|dir| VENDORED.contains(&dir)) {
-        Target::External
+        Target::Vendored
     } else {
         Target::Unknown(LEFT_OUT)
     }
@@ -194,148 +205,12 @@ pub struct Graph {
     pub cycles: Vec<Vec<usize>>,
 }
 
-/// Languages whose files with the same stem belong to one unit.
-fn family(lang: Lang) -> Lang {
-    match lang {
-        Lang::C | Lang::Cpp | Lang::ObjectiveC => Lang::C,
-        Lang::JavaScript | Lang::TypeScript => Lang::JavaScript,
-        other => other,
-    }
-}
-
-/// Every unit, and how to find one by name or by one of its files.
-struct Index {
-    units: Vec<UnitNode>,
-    /// The name of each unit before telling apart those that share it.
-    base_ids: Vec<String>,
-    by_name: HashMap<(Lang, String), usize>,
-    by_file: HashMap<String, usize>,
-    /// File name -> full paths, sorted.
-    by_file_name: HashMap<String, Vec<String>>,
-}
-
-impl Index {
-    fn new(files: &[GraphFile]) -> Self {
-        let sources = c::Sources::new(files);
-        let mut index = Self {
-            units: Vec::new(),
-            base_ids: Vec::new(),
-            by_name: HashMap::new(),
-            by_file: HashMap::new(),
-            by_file_name: HashMap::new(),
-        };
-        let mut taken: HashSet<String> = HashSet::new();
-        for f in files {
-            let id = match family(f.lang) {
-                Lang::Go => go::unit_id(f.rel),
-                Lang::C => sources.unit_id(f.rel),
-                _ => strip_ext(f.rel).to_string(),
-            };
-            index.add(f, id, &mut taken);
-        }
-        for names in index.by_file_name.values_mut() {
-            names.sort();
-        }
-        index
-    }
-
-    /// `src/foo.c` and `src/foo.h` are one unit; `src/foo.py` next to `src/foo.js` are two.
-    fn add(&mut self, f: &GraphFile, id: String, taken: &mut HashSet<String>) {
-        let next = self.units.len();
-        let unit = *self
-            .by_name
-            .entry((family(f.lang), id.clone()))
-            .or_insert(next);
-        if unit == next {
-            // Another language already has this name: keep the extension to tell them apart.
-            let shown = if taken.insert(id.clone()) {
-                id.clone()
-            } else {
-                f.rel.to_string()
-            };
-            taken.insert(shown.clone());
-            self.base_ids.push(id);
-            self.units.push(UnitNode {
-                id: shown,
-                lang: f.lang,
-                files: Vec::new(),
-                code: 0,
-                deps: Vec::new(),
-                used_by: 0,
-                wave: 0,
-                tangled: false,
-                types: Vec::new(),
-                unresolved: Vec::new(),
-                certain: true,
-            });
-        }
-        self.units[unit].files.push(f.rel.to_string());
-        self.units[unit].code += f.code;
-        self.by_file.insert(f.rel.to_string(), unit);
-        self.by_file_name
-            .entry(file_name(f.rel).to_string())
-            .or_default()
-            .push(f.rel.to_string());
-    }
-
-    fn unit(&self, lang: Lang, id: &str) -> Option<usize> {
-        self.by_name.get(&(family(lang), id.to_string())).copied()
-    }
-
-    fn file(&self, rel: &str) -> Option<usize> {
-        self.by_file.get(rel).copied()
-    }
-
-    fn files_named(&self, name: &str) -> &[String] {
-        self.by_file_name.get(name).map_or(&[], Vec::as_slice)
-    }
-
-    /// The candidate that shares the longest path with `from`.
-    fn closest(&self, candidates: &[usize], from: &str) -> Option<usize> {
-        candidates
-            .iter()
-            .copied()
-            .max_by_key(|&c| common_prefix_len(&self.units[c].id, from))
-    }
-}
-
-/// Units by any dotted ending of their path: `src/pkg/util.py` is `util`, `pkg.util`…
-struct SuffixIndex(HashMap<String, Vec<usize>>);
-
-impl SuffixIndex {
-    fn new(index: &Index, langs: &[Lang]) -> Self {
-        let mut suffixes: HashMap<String, Vec<usize>> = HashMap::new();
-        for (i, u) in index.units.iter().enumerate() {
-            if !langs.contains(&u.lang) {
-                continue;
-            }
-            let dotted = index.base_ids[i].replace('/', ".");
-            let dotted = dotted.strip_suffix(".__init__").unwrap_or(&dotted);
-            let parts: Vec<&str> = dotted.split('.').collect();
-            for start in 0..parts.len() {
-                suffixes
-                    .entry(parts[start..].join("."))
-                    .or_default()
-                    .push(i);
-            }
-        }
-        Self(suffixes)
-    }
-
-    fn contains(&self, dotted: &str) -> bool {
-        self.0.contains_key(dotted)
-    }
-
-    fn closest(&self, index: &Index, dotted: &str, from: &str) -> Option<usize> {
-        index.closest(self.0.get(dotted)?, from)
-    }
-}
-
 /// Finds the units an import refers to.
 struct Resolver<'a> {
     index: &'a Index,
     project: &'a Project,
     js: js::Resolver<'a>,
+    classic_scripts: usize,
     python: SuffixIndex,
     jvm: SuffixIndex,
     jvm_types: jvm::Types<'a>,
@@ -351,6 +226,10 @@ impl<'a> Resolver<'a> {
             index,
             project,
             js: js::Resolver::new(index, project, scripts),
+            classic_scripts: files
+                .iter()
+                .filter(|f| f.imports.contains(&RawImport::ClassicScript))
+                .count(),
             python: SuffixIndex::new(index, &[Lang::Python]),
             jvm: SuffixIndex::new(index, &[Lang::Java, Lang::Kotlin, Lang::Scala]),
             jvm_types: jvm::Types::new(files, index),
@@ -378,6 +257,9 @@ impl<'a> Resolver<'a> {
             )),
             RawImport::Js(spec) | RawImport::JsTypes(spec) => self.js.resolve(from, spec),
             RawImport::Computed(_) => Target::Unknown(COMPUTED),
+            // One script alone has nobody to share globals with.
+            RawImport::ClassicScript if self.classic_scripts > 1 => Target::Unknown(GLOBALS),
+            RawImport::ClassicScript => Target::External,
             RawImport::Go(path) => go::resolve(index, &self.project.go_modules, path).into(),
             RawImport::Jvm(path) => jvm::resolve_import(index, &self.jvm, from, path).into(),
             RawImport::JvmScope {
@@ -400,6 +282,7 @@ impl<'a> Resolver<'a> {
 struct Links {
     deps: BTreeSet<usize>,
     types: BTreeSet<usize>,
+    vendored: BTreeSet<String>,
     unresolved: BTreeSet<Unresolved>,
 }
 
@@ -410,14 +293,21 @@ impl Links {
             Target::Units(units) if only_types => self.types.extend(units),
             Target::Units(units) => self.deps.extend(units),
             Target::Unknown(reason) if !only_types => {
-                self.unresolved.insert(Unresolved {
-                    file: file.to_string(),
-                    import: import.written().to_string(),
-                    reason,
-                });
+                self.doubt(file, import.written(), reason);
             }
-            Target::Unknown(_) | Target::External => {}
+            Target::Vendored if !only_types => {
+                self.vendored.insert(import.written().to_string());
+            }
+            Target::Unknown(_) | Target::Vendored | Target::External => {}
         }
+    }
+
+    fn doubt(&mut self, file: &str, import: &str, reason: &'static str) {
+        self.unresolved.insert(Unresolved {
+            file: file.to_string(),
+            import: import.to_string(),
+            reason,
+        });
     }
 }
 
@@ -433,6 +323,11 @@ pub fn build(files: &[GraphFile], project: &Project) -> Graph {
         for import in f.imports {
             links[unit].add(f.rel, import, resolver.target(f.rel, import));
         }
+        if family(f.lang) == Lang::JavaScript
+            && let Some(tool) = resolver.js.implicit(f.rel)
+        {
+            links[unit].doubt(f.rel, tool, IMPLICIT);
+        }
     }
 
     let mut units = index.units;
@@ -442,6 +337,7 @@ pub fn build(files: &[GraphFile], project: &Project) -> Graph {
         links.types.remove(&i);
         unit.types = links.types.difference(&links.deps).copied().collect();
         unit.deps = links.deps.into_iter().collect();
+        unit.vendored = links.vendored.into_iter().collect();
         unit.unresolved = links.unresolved.into_iter().collect();
         for &d in &unit.deps {
             used_by[d] += 1;
@@ -449,6 +345,10 @@ pub fn build(files: &[GraphFile], project: &Project) -> Graph {
     }
     for (u, n) in units.iter_mut().zip(used_by) {
         u.used_by = n;
+        if n > 0 {
+            // Somebody imports it, so it is a module after all.
+            u.unresolved.retain(|i| i.reason != GLOBALS);
+        }
     }
     let cycles = waves::assign(&mut units);
     Graph { units, cycles }

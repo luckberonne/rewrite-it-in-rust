@@ -247,6 +247,8 @@ pub struct Unit {
     pub reasons: Vec<String>,
     /// Units it only takes types from. They do not count for the wave, but a port needs them.
     pub types_from: Vec<String>,
+    /// Imports of vendored code: a port needs a crate for them, or to port them too.
+    pub vendored: Vec<String>,
     /// Imports that may lead to internal units missing from `depends_on`.
     pub unresolved: Vec<Unresolved>,
     /// Nothing is unresolved here nor in the units below, so the wave is right.
@@ -809,6 +811,7 @@ pub fn scan(root: &Path, opts: &ScanOptions) -> Result<ScanReport> {
                 score,
                 reasons,
                 types_from: u.types.iter().map(|&t| g.units[t].id.clone()).collect(),
+                vendored: u.vendored.clone(),
                 unresolved: u.unresolved.clone(),
                 certain: u.certain,
             }
@@ -975,11 +978,15 @@ fn position(u: &graph::UnitNode, units: &[graph::UnitNode]) -> Option<String> {
     if u.wave > 0 {
         return None;
     }
-    Some(if u.types.is_empty() {
-        "leaf: depends on nothing internal".to_string()
-    } else {
-        let types = a_few(u.types.iter().map(|&t| units[t].id.as_str()));
-        format!("leaf at run time: only uses types of {types}")
+    let types = a_few(u.types.iter().map(|&t| units[t].id.as_str()));
+    let vendored = a_few(u.vendored.iter().map(String::as_str));
+    Some(match (u.types.is_empty(), u.vendored.is_empty()) {
+        (true, true) => "leaf: depends on nothing internal".to_string(),
+        (false, true) => format!("leaf at run time: only uses types of {types}"),
+        (true, false) => format!("leaf, but it uses vendored code: {vendored}"),
+        (false, false) => {
+            format!("leaf at run time: uses types of {types}, and vendored code: {vendored}")
+        }
     })
 }
 

@@ -61,6 +61,9 @@ pub(crate) fn strip_js_comments(src: &str) -> String {
 
 pub(super) fn extract(rel: &str, content: &str, out: &mut Vec<RawImport>) {
     if !(rel.ends_with(".vue") || rel.ends_with(".svelte")) {
+        if is_classic(content, &lex(content)) {
+            out.push(RawImport::ClassicScript);
+        }
         extract_module(content, out);
         return;
     }
@@ -72,6 +75,18 @@ pub(super) fn extract(rel: &str, content: &str, out: &mut Vec<RawImport>) {
         );
         extract_module(&block[2], out);
     }
+}
+
+/// A script that neither imports nor exports: it can only share globals, as `<script>` tags do.
+fn is_classic(code: &str, tokens: &[Token]) -> bool {
+    let module = |t: &Token| {
+        t.kind == Kind::Word
+            && matches!(
+                t.text,
+                "import" | "export" | "require" | "module" | "exports" | "define"
+            )
+    };
+    !tokens.is_empty() && !code.starts_with("#!") && !tokens.iter().any(module)
 }
 
 fn extract_module(code: &str, out: &mut Vec<RawImport>) {
@@ -262,6 +277,10 @@ fn call(code: &str, name: &str, rest: &[Token]) -> Option<RawImport> {
     if !is(rest, 0, "(") || is(rest, 1, ")") {
         return None;
     }
+    // `require(/** @type {string} */ ('x'))`
+    if is(rest, 1, "(") && is(rest, 3, ")") && string(rest, 2).is_some() {
+        return call(code, name, &rest[1..]);
+    }
     match string(rest, 1) {
         Some(spec) if is(rest, 2, ")") || is(rest, 2, ",") => Some(RawImport::Js(spec.to_string())),
         _ => computed(code, name, rest),
@@ -397,6 +416,7 @@ mod tests {
             [computed("require.context('./pages', true)")]
         );
         assert_eq!(imports("import(`./a.ts`)"), [js("./a.ts")]);
+        assert_eq!(imports("require(/* c */ ('./a'))"), [js("./a")]);
         assert_eq!(imports("require(`./img/${name}.png`)"), []);
     }
 
@@ -416,6 +436,20 @@ mod tests {
             [js("./w.ts")]
         );
         assert_eq!(imports("new URL('./logo.svg', import.meta.url)"), []);
+    }
+
+    #[test]
+    fn a_script_without_modules_shares_globals() {
+        assert_eq!(imports("var App = {};"), [RawImport::ClassicScript]);
+        for src in [
+            "",
+            "// nothing",
+            "#!/usr/bin/env node\nrun()",
+            "module.exports = 1",
+            "export {}",
+        ] {
+            assert_eq!(imports(src), [], "{src}");
+        }
     }
 
     #[test]

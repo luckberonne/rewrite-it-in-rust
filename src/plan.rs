@@ -226,7 +226,7 @@ self-contained modules that parse or transform data, finish with entry points an
     } else {
         let _ = writeln!(
             md,
-            "Wave 0 modules depend on nothing internal: port them first. Each later wave only depends \
+            "Wave 0 modules need no other module of this project to run: port them first. Each later wave only depends \
 on earlier waves. Within a wave, rows are sorted by how good a first target they are.\n"
         );
         if let Some(warning) = r.unresolved_warning() {
