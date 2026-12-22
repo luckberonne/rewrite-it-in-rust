@@ -1,22 +1,18 @@
 //! What reports say about a failing input: where it came from, and what was made of it.
 
-use super::{CaseResult, FirstDiff, FuzzSummary};
+use super::{CaseResult, DiffReport, FailureGroup, FirstDiff, FuzzSummary};
 use crate::ui::thousands;
 
-/// How many ways of failing the generated inputs showed, and what was kept of them.
+/// How many generated inputs fail, and where to look at them.
 pub fn findings_text(f: &FuzzSummary) -> Option<String> {
     let dir = f.findings.as_ref()?;
-    let ways = match f.kinds {
-        1 => "all in the same way".to_string(),
-        n => format!("in {n} different ways"),
-    };
     Some(format!(
-        "{} fail, {ways}; examples in {dir}/: fix them, then move them into the corpus",
+        "{} fail; examples in {dir}/: fix them, then move them into the corpus",
         f.failed
     ))
 }
 
-/// The failing generated input to look at: what was made of it, and how the programs differ on it.
+/// A failing case: where it came from, what fails like it, and how the programs differ on it.
 pub(super) struct Shown<'a> {
     pub(super) about: Vec<String>,
     pub(super) problems: &'a [String],
@@ -25,8 +21,8 @@ pub(super) struct Shown<'a> {
 
 /// A failing case as reports show it. A shrunk input takes the place of the generated one, since it
 /// is the one that was saved and the one that can be read.
-pub(super) fn shown(c: &CaseResult) -> Shown<'_> {
-    let mut about = Vec::new();
+pub(super) fn shown<'a>(r: &DiffReport, c: &'a CaseResult) -> Shown<'a> {
+    let mut about: Vec<String> = r.group_text(c).into_iter().collect();
     let shrunk = c.fuzz.as_ref().and_then(|z| z.shrunk.as_ref());
     if let Some(z) = &c.fuzz {
         about.push(format!("from {}: {}", z.from, z.mutations.join(", ")));
@@ -54,7 +50,6 @@ pub(super) fn shown(c: &CaseResult) -> Shown<'_> {
                 .map(|why| format!("not shrunk: {why}")),
         );
         about.extend(z.saved.as_ref().map(|path| format!("saved in {path}")));
-        about.extend(z.same_as.as_ref().map(|name| format!("fails like {name}")));
     }
     Shown {
         about,
@@ -63,12 +58,22 @@ pub(super) fn shown(c: &CaseResult) -> Shown<'_> {
     }
 }
 
-/// What to say about the failing cases that are not listed.
-pub(super) fn omitted(failing: &[&CaseResult], show: usize) -> Option<String> {
-    let rest = failing.get(show..).filter(|rest| !rest.is_empty())?;
-    Some(if rest.iter().all(|c| c.novelty() == 2) {
-        format!("{} more generated inputs that fail like others", rest.len())
-    } else {
-        format!("{} more failing inputs", rest.len())
+/// The ways of failing listed after the cases, or in the Markdown table, one line each. More than these, and they are no summary.
+pub(super) const MORE_WAYS: usize = 20;
+
+/// What to say about the failing cases that are not listed, when there are any.
+pub(super) fn omitted(r: &DiffReport, show: usize) -> Option<String> {
+    let rest = r.failed.checked_sub(show).filter(|n| *n > 0)?;
+    let ways = r.groups.len().saturating_sub(show);
+    Some(match ways {
+        0 => format!("{rest} more, each like one of these"),
+        1 => format!("{rest} more, with 1 more way to fail"),
+        n => format!("{rest} more, with {n} more ways to fail"),
     })
+}
+
+/// The ways of failing that no listed case shows.
+pub(super) fn other_ways(r: &DiffReport, show: usize) -> &[FailureGroup] {
+    let rest = r.groups.get(show..).unwrap_or_default();
+    &rest[..rest.len().min(MORE_WAYS)]
 }

@@ -82,6 +82,10 @@
 - The GitHub action fails when the binary it installed does not start.
 - Release files have build provenance attestations: `gh attestation verify <file> --repo
   luckberonne/rewrite-it-in-rust` checks which commit and workflow they come from.
+- `cargo riir diff` groups the failing cases by how they fail, with the shortest example first and an
+  id that lasts: "35 differ, in 4 ways". In every report; `groups` in the JSON.
+- Without a `riir.toml`, `cargo riir diff` names the cases from the current directory again, not by
+  their absolute path.
 - `float_tolerance` applies to decimals only: two integers must be equal, so ids, counts and years
   no longer pass for being close.
 - `diff` on Windows: programs got the `{}` path with literal quotes in it, and `riir.toml` commands
