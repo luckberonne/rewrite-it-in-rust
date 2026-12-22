@@ -9,7 +9,9 @@ use serde::Serialize;
 use std::path::Path;
 use std::sync::LazyLock;
 
+mod pieces;
 mod processes;
+mod regions;
 mod source;
 mod test_code;
 
