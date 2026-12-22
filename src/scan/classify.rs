@@ -1,0 +1,198 @@
+//! What a file is for, going by its path and its first lines: product, tooling, docs, build
+//! configuration or something a generator wrote.
+
+use crate::lang;
+use regex::Regex;
+use std::path::Path;
+use std::sync::LazyLock;
+
+/// Directories that are almost always vendored or generated.
+const SKIP_DIRS: &[&str] = &[
+    "node_modules",
+    "target",
+    "vendor",
+    "third_party",
+    "third-party",
+    "thirdparty",
+    "external",
+    "venv",
+    "__pycache__",
+    "dist",
+    "build",
+    "out",
+    "obj",
+    "Pods",
+    "site-packages",
+    "bower_components",
+    "coverage",
+    "_build",
+    "cmake-build-debug",
+    "cmake-build-release",
+];
+
+/// Names in `SKIP_DIRS` that real source packages also use.
+const AMBIGUOUS_SKIP_DIRS: &[&str] = &["build", "out", "obj", "dist", "coverage", "external"];
+
+/// Is this directory build output or vendored code, going by its name and contents?
+pub(super) fn is_skipped_dir(path: &Path, name: &str, root: &Path) -> bool {
+    if !SKIP_DIRS.contains(&name) {
+        return false;
+    }
+    // A Java or Kotlin package called `target` or `vendor` is not build output.
+    let in_package = path.strip_prefix(root).is_ok_and(|rel| {
+        let file = format!("{}/_", rel.to_string_lossy().replace('\\', "/"));
+        lang::layout_depth(&file) + 1 < file.split('/').count()
+    });
+    if in_package {
+        return false;
+    }
+    // A Python package, or anything below `src/`, is source code whatever it is called,
+    // unless it is the output folder of the JavaScript package next to it.
+    let beside_package_json = path
+        .parent()
+        .is_some_and(|p| p.join("package.json").exists());
+    let is_source = AMBIGUOUS_SKIP_DIRS.contains(&name)
+        && (path.join("__init__.py").exists()
+            || !beside_package_json
+                && path
+                    .strip_prefix(root)
+                    .is_ok_and(|rel| rel.components().any(|c| c.as_os_str() == "src")));
+    !is_source
+}
+
+/// Manifests here describe docs, examples, tests or internal tooling, not the product.
+pub(super) fn is_tooling_manifest(rel: &str) -> bool {
+    let tooling_dir = rel.rsplit_once('/').is_some_and(|(dir, _)| {
+        dir.split('/')
+            .any(|s| matches!(s, "hack" | "tools" | "scripts"))
+    });
+    // `utils/` is often product code, but a requirements file in it is for a helper.
+    let helper_requirements = rel.ends_with(".txt")
+        && rel
+            .rsplit_once('/')
+            .is_some_and(|(dir, _)| dir.split('/').any(|s| s == "utils"));
+    tooling_dir || helper_requirements || is_aux_path(rel) || lang::is_test_path(rel)
+}
+
+pub(super) const MAX_FILE_BYTES: u64 = 1_500_000;
+
+/// Docs, examples and demos are not part of the product: keep them out of the port order.
+const AUX_DIRS: &[&str] = &[
+    "docs",
+    "doc",
+    "examples",
+    "example",
+    "samples",
+    "sample",
+    "demo",
+    "demos",
+    "benchmarks",
+    "benchmark",
+    "bench",
+    "fixtures",
+    "fuzz",
+    "fuzzing",
+];
+
+/// Build scripts and tool configuration: part of the project, but nothing to port.
+pub(super) fn is_build_config(root: &Path, rel: &str) -> bool {
+    let (dir, file) = rel.rsplit_once('/').unwrap_or(("", rel));
+    if matches!(
+        file,
+        "build.gradle.kts" | "settings.gradle.kts" | "setup.py" | "gulpfile.js" | "Gruntfile.js"
+    ) || file.ends_with(".gradle")
+        || file.ends_with(".gradle.kts")
+    {
+        return true;
+    }
+    // `vite.config.ts` next to package.json, not `src/app/app.config.ts`.
+    let tool_config = [
+        ".config.js",
+        ".config.ts",
+        ".config.mjs",
+        ".config.cjs",
+        ".config.mts",
+    ]
+    .iter()
+    .any(|e| file.ends_with(e));
+    tool_config
+        && (!dir.split('/').any(|s| s == "src") || root.join(dir).join("package.json").exists())
+}
+
+/// Code written by a generator: rewrite the generator's input, not its output.
+pub(super) fn is_generated(rel: &str, content: &str) -> bool {
+    let file = rel.rsplit('/').next().unwrap_or(rel);
+    if [
+        ".Designer.cs",
+        ".g.cs",
+        ".g.i.cs",
+        "ModelSnapshot.cs",
+        ".pb.go",
+        ".pb.cc",
+        ".pb.h",
+        "_pb2.py",
+        "_pb2_grpc.py",
+        ".g.dart",
+        ".min.js",
+    ]
+    .iter()
+    .any(|suffix| file.ends_with(suffix))
+    {
+        return true;
+    }
+    // The usual markers, only when they sit in a comment at the top of the file.
+    let header: Vec<String> = content
+        .lines()
+        .take(10)
+        .map(str::trim_start)
+        .filter(|line| {
+            ["//", "#", "/*", "*", "<!--", "--"]
+                .iter()
+                .any(|c| line.starts_with(c))
+        })
+        .map(str::to_ascii_lowercase)
+        .collect();
+    let says = |marker: &str| header.iter().any(|line| line.contains(marker));
+    says("<auto-generated")
+        || says("@generated")
+        // "Code generated by protoc… DO NOT EDIT", "Generated by orval. Do not edit".
+        || (says("generated by") || says("code generated")) && says("do not edit")
+}
+
+/// Syntax a C compiler would reject, at the start of a line.
+pub(super) static CPP_ONLY: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"(?m)^\s*(?:namespace\s+[\w:]*\s*\{|template\s*<|class\s+\w+[^;\n]*$|(?:public|private|protected):)",
+    )
+    .unwrap()
+});
+
+pub(super) fn is_shader(content: &str) -> bool {
+    [
+        "#version",
+        "gl_FragColor",
+        "gl_Position",
+        "precision mediump",
+        "precision highp",
+    ]
+    .iter()
+    .any(|marker| content.contains(marker))
+}
+
+/// Qt Linguist translations share the `.ts` extension with TypeScript; they are XML.
+pub(super) fn is_qt_translation(content: &str) -> bool {
+    let t = content.trim_start();
+    t.starts_with("<?xml")
+        || t.starts_with("<!DOCTYPE TS")
+        || t.starts_with("<TS ")
+        || t.starts_with("<TS>")
+}
+
+pub(super) fn is_aux_path(rel: &str) -> bool {
+    let mut segments: Vec<&str> = rel.split('/').collect();
+    segments.pop();
+    segments
+        .iter()
+        .take(lang::layout_depth(rel))
+        .any(|s| AUX_DIRS.contains(&s.to_ascii_lowercase().as_str()))
+}
