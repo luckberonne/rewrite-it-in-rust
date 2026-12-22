@@ -256,6 +256,8 @@ pub struct Overrides {
     /// Generated cases to add (`--fuzz`), and their seed.
     pub fuzz: usize,
     pub seed: Option<u64>,
+    /// Save every failing generated input as it was made.
+    pub no_shrink: bool,
     /// The part of the contract to run (`--case`, `--failed`, `--fail-fast`).
     pub select: Selection,
 }
@@ -307,6 +309,7 @@ pub fn resolve(o: Overrides) -> Result<DiffOptions> {
     }
     opts.fuzz = o.fuzz;
     opts.seed = o.seed;
+    opts.shrink = !o.no_shrink;
     if o.select.failed && o.fuzz > 0 {
         bail!("--failed runs cases that failed before, and --fuzz makes new ones: use one of them");
     }

@@ -32,6 +32,7 @@ pub mod mcp;
 pub mod plan;
 pub mod scan;
 mod sha256;
+pub mod shrink;
 pub mod status;
 pub mod ui;
 pub mod verdict;

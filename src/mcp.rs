@@ -339,9 +339,11 @@ impl Server {
                     "show": { "type": "integer", "minimum": 0, "default": 20,
                               "description": "How many differing cases to include." },
                     "fuzz": { "type": "integer", "minimum": 0, "default": 0,
-                              "description": "Also run this many inputs made by mutating the corpus; failing ones are saved in .riir/findings. The report gives the seed." },
+                              "description": "Also run this many inputs made by mutating the corpus. For each kind of failure an example is shrunk (up to a minute in all) and saved in .riir/findings. The report gives the seed." },
                     "seed": { "type": "integer", "minimum": 0,
                               "description": "Seed for fuzz, to replay the same inputs." },
+                    "no_shrink": { "type": "boolean", "default": false,
+                                   "description": "Save every failing input of fuzz as it was generated." },
                 }),
                 &[],
             );
@@ -739,6 +741,8 @@ struct DiffArgs {
     #[serde(default)]
     fuzz: usize,
     seed: Option<u64>,
+    #[serde(default)]
+    no_shrink: bool,
 }
 
 impl DiffArgs {
@@ -764,6 +768,7 @@ fn diff_tool(a: DiffArgs) -> Result<Output> {
         runs: a.runs,
         fuzz: a.fuzz,
         seed: a.seed,
+        no_shrink: a.no_shrink,
         select: diff::Selection {
             cases: a.cases,
             failed: a.failed,
@@ -776,7 +781,9 @@ fn diff_tool(a: DiffArgs) -> Result<Output> {
     }
     let report = diff::run(&opts)?;
     let remembered = diff::remember(&opts, &report);
-    let differing: Vec<&diff::CaseResult> = report.cases.iter().filter(|c| !c.ok).collect();
+    let mut differing: Vec<&diff::CaseResult> = report.cases.iter().filter(|c| !c.ok).collect();
+    // The ones that say something new first.
+    differing.sort_by_key(|c| c.novelty());
     let shown = &differing[..differing.len().min(a.show)];
     let mut v = serde_json::to_value(&report)?;
     v["passed"] = json!(report.passed());

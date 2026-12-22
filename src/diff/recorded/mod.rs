@@ -43,6 +43,11 @@ impl OldRecorded {
     pub fn text(&self) -> String {
         format!("recorded on {}, {}", self.date, self.platform)
     }
+
+    /// The same, for the reports that have a line for it.
+    pub(super) fn line(&self) -> String {
+        format!("{} ({}); it did not run now", self.text(), self.file)
+    }
 }
 
 /// `linux x86_64`

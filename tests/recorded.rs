@@ -158,7 +158,7 @@ stdin = "words.txt"
         let junit = dir.join("junit.xml");
         let out = riir(&dir, &["--markdown", "--junit", junit.to_str().unwrap()]);
         assert!(
-            text(&out).contains("- old: `sh legacy.sh {}` (recorded on 20"),
+            text(&out).contains("- old: `sh legacy.sh {}`, recorded on 20"),
             "{}",
             text(&out)
         );

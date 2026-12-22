@@ -3,6 +3,9 @@ mod inputs;
 
 use super::compare::{normalize, same_line};
 use super::*;
+
+#[cfg(unix)]
+mod findings;
 #[cfg(unix)]
 use std::time::Instant;
 
@@ -658,6 +661,7 @@ fn junit_counts_escapes_and_splits_fuzz() {
         from: "corpus/a.txt".into(),
         mutations: vec!["insert unicode".into()],
         saved: Some(".riir/findings/fuzz-9-0.txt".into()),
+        ..FuzzCase::default()
     });
     let r = DiffReport {
         old: "python3 old.py {}".into(),
@@ -702,6 +706,7 @@ fn junit_counts_escapes_and_splits_fuzz() {
             only_exit_code: 0,
             both_reject: 0,
             failed: 1,
+            kinds: 1,
             not_run: 0,
             replay: "--fuzz 1 --seed 9".into(),
             findings: Some(FINDINGS.into()),
