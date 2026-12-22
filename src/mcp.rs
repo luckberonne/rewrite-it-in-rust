@@ -314,7 +314,7 @@ impl Server {
                 "diff",
                 "Run the parity contract",
                 "Run the old and the new program on every case of the ./riir.toml parity \
-                 contract and compare exit codes and outputs. This runs the contract's commands \
+                 contract and compare exit codes, outputs and the files the contract names. This runs the contract's commands \
                  with the user's permissions; it takes no commands, inputs or contract path from \
                  the agent. Matching cases are left out of `cases`. `passed` is true only when \
                  every case ran and none differs; `partial` says what a run left out.",

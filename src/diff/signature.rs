@@ -5,9 +5,9 @@
 //! same bug, but that is a guess. Shrinking uses it so as not to slide from one failure into
 //! another: the empty file fails too, in most programs, only not for the reason being looked at.
 
-use super::DiffOptions;
 use super::compare::{compared, first_difference, prepare};
 use super::exec::{CaseRun, RunOutput};
+use super::{DiffOptions, FileProblem, Written};
 use std::fmt;
 
 /// Error text beyond this is not read: what matters is at the start, or on the last line.
@@ -16,20 +16,24 @@ const MAX_ERROR_TEXT: usize = 64 * 1024;
 /// Words of an error message that are kept. Later ones tend to be about the input.
 const MESSAGE_WORDS: usize = 5;
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Signature {
     old: Ending,
     new: Ending,
     /// The outputs that differ. Empty if a program did not finish, since then they mean nothing.
     outputs: Vec<(&'static str, Change)>,
+    /// How the first file that differs does, and its text.
+    file: Option<(FileProblem, Option<Change>)>,
 }
 
 /// How a program ended.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum Ending {
     /// The command is not there or can't run: nothing to do with the input.
     NotStarted,
     TimedOut,
+    /// It ended, and left a process behind that did not.
+    Lingers,
     TooMuchOutput,
     Exit {
         code: Option<i32>,
@@ -40,7 +44,7 @@ pub(super) enum Ending {
 }
 
 /// How two outputs start to differ.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Change {
     /// The new output ends where the old one goes on.
     NewStops,
@@ -56,7 +60,7 @@ pub(super) enum Change {
 }
 
 /// What is there where two lines part.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Text {
     LineEnd,
     Word,
@@ -68,9 +72,10 @@ pub(super) enum Text {
 
 impl Signature {
     /// `None` when the case matches.
-    pub(super) fn of(run: &CaseRun, opts: &DiffOptions) -> Option<Self> {
+    pub(super) fn of(run: &CaseRun, files: &Written<'_>, opts: &DiffOptions) -> Option<Self> {
         let (old, new) = (Ending::of(&run.old), Ending::of(&run.new));
         let mut outputs = Vec::new();
+        let mut file = None;
         if old.finished() && new.finished() {
             for (name, a, b) in compared(run, opts) {
                 let (a, b) = (prepare(a, opts), prepare(b, opts));
@@ -78,14 +83,25 @@ impl Signature {
                     outputs.push((name, Change::at(&a, &b, at)));
                 }
             }
+            file = files.diffs.first().map(|d| {
+                let text = d.first_diff.as_ref();
+                let change = text.map(|t| Change::in_line(t.old.as_bytes(), t.new.as_bytes()));
+                (d.problem, change)
+            });
         }
         let crashed = [&old, &new].iter().all(|e| e.crashed());
         let fails = !old.finished()
             || !new.finished()
             || crashed
             || (run.old.code, run.old.signal) != (run.new.code, run.new.signal)
-            || !outputs.is_empty();
-        fails.then_some(Signature { old, new, outputs })
+            || !outputs.is_empty()
+            || file.is_some();
+        fails.then_some(Signature {
+            old,
+            new,
+            outputs,
+            file,
+        })
     }
 
     pub(super) fn new_ending(&self) -> &Ending {
@@ -97,7 +113,7 @@ impl Signature {
     }
 
     pub(super) fn has_timeout(&self) -> bool {
-        [&self.old, &self.new].contains(&&Ending::TimedOut)
+        self.old.takes_forever() || self.new.takes_forever()
     }
 
     /// Something other than the input is wrong, so no other input would tell more.
@@ -112,6 +128,8 @@ impl Ending {
             Ending::NotStarted
         } else if run.timed_out.is_some() {
             Ending::TimedOut
+        } else if run.lingers.is_some() {
+            Ending::Lingers
         } else if run.truncated {
             Ending::TooMuchOutput
         } else {
@@ -123,6 +141,11 @@ impl Ending {
                     .flatten(),
             }
         }
+    }
+
+    /// It showed nothing until the timeout, whatever that was.
+    pub(super) fn takes_forever(&self) -> bool {
+        matches!(self, Ending::TimedOut | Ending::Lingers)
     }
 
     fn finished(&self) -> bool {
@@ -287,12 +310,27 @@ impl Text {
 impl fmt::Display for Signature {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         if self.old == self.new {
-            write!(f, "both {}", self.old)?;
+            write!(f, "both: {}", self.old)?;
         } else {
-            write!(f, "old {}, new {}", self.old, self.new)?;
+            write!(f, "old: {}, new: {}", self.old, self.new)?;
         }
         for (name, change) in &self.outputs {
             write!(f, "; {name}: {change}")?;
+        }
+        if let Some((problem, change)) = &self.file {
+            let text = match problem {
+                FileProblem::Missing => "one is missing",
+                FileProblem::Extra => "one more",
+                FileProblem::Kind => "another kind of file",
+                FileProblem::Content => "contents",
+                FileProblem::Target => "a link to another place",
+                FileProblem::Permissions => "permissions",
+                FileProblem::Unreadable => "one can't be read",
+            };
+            write!(f, "; files: {text}")?;
+            if let Some(change) = change {
+                write!(f, ", {change}")?;
+            }
         }
         Ok(())
     }
@@ -302,17 +340,18 @@ impl fmt::Display for Ending {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Ending::NotStarted => f.write_str("can't run"),
-            Ending::TimedOut => f.write_str("times out"),
-            Ending::TooMuchOutput => f.write_str("prints too much"),
+            Ending::TimedOut => f.write_str("timeout"),
+            Ending::Lingers => f.write_str("a process left running"),
+            Ending::TooMuchOutput => f.write_str("too much output"),
             Ending::Exit {
                 code,
                 signal,
                 error,
             } => {
                 match (code, signal) {
-                    (Some(code), _) => write!(f, "exits {code}")?,
-                    (None, Some(signal)) => write!(f, "is killed by signal {signal}")?,
-                    (None, None) => f.write_str("ends")?,
+                    (Some(code), _) => write!(f, "exit {code}")?,
+                    (None, Some(signal)) => write!(f, "signal {signal}")?,
+                    (None, None) => f.write_str("no exit code")?,
                 }
                 match error {
                     Some(error) => write!(f, " ({error})"),

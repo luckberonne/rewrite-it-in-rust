@@ -231,6 +231,28 @@ fn piped_inputs_and_missing_programs() {
 }
 
 #[test]
+fn shrinks_by_the_files_that_the_programs_write() {
+    let dir = project("shrink-files", "a naïve line\n");
+    let new = "LC_ALL=C sed s/ï/i/ {} > {out}/copy; echo done";
+    let r = run(&options(&dir, "cp {} {out}/copy; echo done", new, 8)).unwrap();
+    let z = fuzzed(&r)[0].fuzz.as_ref().unwrap();
+    assert_eq!(
+        z.signature.as_deref(),
+        Some("both: exit 0; files: contents, non-ASCII text became text")
+    );
+    let s = z.shrunk.as_ref().expect("shrunk");
+    assert_eq!(s.input.as_deref(), Some("\"ï\""), "{s:?}");
+    assert!(s.problems[0].contains("{out}/copy"), "{s:?}");
+    // Nothing of the hundreds of runs stays behind.
+    let left: Vec<_> = std::fs::read_dir(dir.join(".riir"))
+        .unwrap()
+        .flatten()
+        .collect();
+    assert_eq!(left.len(), 1, "{left:?}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn a_signature_exists_exactly_when_a_case_fails() {
     let dir = scratch("shrink-signature");
     std::fs::create_dir_all(dir.join("corpus")).unwrap();
@@ -245,9 +267,15 @@ fn a_signature_exists_exactly_when_a_case_fails() {
         "printf 'a 1\\nb 2'",
         "cat {}; echo oops >&2",
         "cat {}; exit 4",
+        "cat {} > {out}/a",
+        "tac {} > {out}/a",
+        "cp {} {out}/b",
     ];
     for old in programs {
         for new in programs {
+            if old.contains("{out}") != new.contains("{out}") {
+                continue;
+            }
             for compare_stderr in [false, true] {
                 let mut opts = options(&dir, old, new, 0);
                 opts.compare_stderr = compare_stderr;
@@ -256,9 +284,11 @@ fn a_signature_exists_exactly_when_a_case_fails() {
                     input: Some("corpus/a.txt".into()),
                     ..CaseSpec::default()
                 };
-                let ran = run_case(&case, 0, 1, &opts);
-                let (problems, _) = compare::problems(&ran, &opts);
-                let signature = Signature::of(&ran, &opts);
+                let files = Files::new(&opts, std::slice::from_ref(&case)).unwrap();
+                let ran = run_case(&case, 0, 1, &opts, &files);
+                let written = files.judge(&ran);
+                let (problems, _) = compare::problems(&ran, &written, &opts);
+                let signature = Signature::of(&ran, &written, &opts);
                 assert_eq!(
                     problems.is_empty(),
                     signature.is_none(),

@@ -242,9 +242,10 @@ revisa tu repo en personaje… y después te dice la verdad).
   stdout y (si lo pedís) stderr en las entradas que corre: el corpus, los casos del contrato y las
   generadas. Eso es evidencia, no una demostración. La equivalencia formal y la reproducción de
   tráfico de producción quedan afuera.
-- **Lo que importa no sale por la salida.** Archivos escritos, llamadas HTTP, escrituras a la base de
-  datos e interfaces gráficas no se comparan. Hacé que el efecto aparezca en la salida (volcá el
-  archivo, logueá el request) o probalo de otra forma.
+- **Lo que importa no sale por la salida.** Las llamadas HTTP, las escrituras a la base de datos
+  y las interfaces gráficas no se comparan, ni los archivos escritos fuera de los lugares que nombra tu
+  contrato. Hacé que el efecto aparezca en la salida (volcá la tabla, logueá el request) o probalo de
+  otra forma.
 - **Es lento por el algoritmo o por la E/S.** Perfilá primero. Un port a Rust de un loop cuadrático es
   un loop cuadrático rápido, y un servicio que espera a su base de datos espera lo mismo en Rust.
 - **Nadie va a mantener el Rust.** Un port que nadie del equipo puede tocar es un pasivo. La skill

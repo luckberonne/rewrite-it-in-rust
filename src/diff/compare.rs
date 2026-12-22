@@ -3,6 +3,7 @@
 use super::exec::{CaseRun, RunOutput, broken, exit_name};
 use super::quiet::last_error;
 use super::show::{clip, describe, visible};
+use super::written::{self, Written, is_blank};
 use super::{DiffOptions, FirstDiff};
 use regex::bytes::{Match, Regex};
 use serde::Serialize;
@@ -35,9 +36,11 @@ pub(super) fn show_line(line: Option<&Vec<u8>>) -> String {
     }
 }
 
-/// Nothing in the streams that get compared.
-pub(super) fn prints_nothing(r: &RunOutput, opts: &DiffOptions) -> bool {
-    r.stdout.trim_ascii().is_empty() && !(opts.compare_stderr && !r.stderr.trim_ascii().is_empty())
+/// Nothing in the streams and files that get compared.
+pub(super) fn leaves_nothing(r: &RunOutput, opts: &DiffOptions) -> bool {
+    r.stdout.trim_ascii().is_empty()
+        && !(opts.compare_stderr && !r.stderr.trim_ascii().is_empty())
+        && is_blank(&r.files, &opts.files)
 }
 
 /// Both programs failed and left nothing to compare. Returns what to report if no other case
@@ -47,7 +50,7 @@ pub(super) fn silent_failure(
     new: &RunOutput,
     opts: &DiffOptions,
 ) -> Option<Vec<String>> {
-    let quiet = |r: &RunOutput| r.code.is_some_and(|c| c != 0) && prints_nothing(r, opts);
+    let quiet = |r: &RunOutput| r.code.is_some_and(|c| c != 0) && leaves_nothing(r, opts);
     if !quiet(old) || !quiet(new) {
         return None;
     }
@@ -86,7 +89,7 @@ pub(super) fn changed_between_runs(
     if opts.compare_stderr {
         streams.push(("stderr", &first.stderr, &again.stderr));
     }
-    streams.into_iter().find_map(|(stream, a, b)| {
+    let on_streams = streams.into_iter().find_map(|(stream, a, b)| {
         if a == b {
             return None;
         }
@@ -102,6 +105,21 @@ pub(super) fn changed_between_runs(
             d.old,
             d.new
         ))
+    });
+    on_streams.or_else(|| {
+        let now = format!("run {run}");
+        let files = written::compare(&first.files, &again.files, ["run 1", &now], opts);
+        let d = files.diffs.first()?;
+        Some(match &d.first_diff {
+            Some(line) => format!(
+                "{who} changes between runs: `{}` {} is `{}` on run 1, `{}` on run {run}",
+                d.path,
+                line.at(),
+                line.old,
+                line.new
+            ),
+            None => format!("{who} changes between runs: `{}` {}", d.path, d.text),
+        })
     })
 }
 
@@ -294,8 +312,15 @@ pub(crate) fn first_diff(
     first_difference(old, new, tolerance).map(|i| describe(stream, i, old, new))
 }
 
+/// Files named in the problems of a case: a wrong path makes them all differ.
+const FILES_SHOWN: usize = 10;
+
 /// Why a case fails, and the first line that differs. No problems: the case matches.
-pub(super) fn problems(run: &CaseRun, opts: &DiffOptions) -> (Vec<String>, Option<FirstDiff>) {
+pub(super) fn problems(
+    run: &CaseRun,
+    files: &Written<'_>,
+    opts: &DiffOptions,
+) -> (Vec<String>, Option<FirstDiff>) {
     let (old, new) = (&run.old, &run.new);
     let mut problems = Vec::new();
     let mut diff = None;
@@ -320,6 +345,14 @@ pub(super) fn problems(run: &CaseRun, opts: &DiffOptions) -> (Vec<String>, Optio
                 diff.get_or_insert(d);
             }
         }
+        for d in files.diffs.iter().take(FILES_SHOWN) {
+            problems.push(format!("`{}` {}", d.path, d.text));
+        }
+        if files.diffs.len() > FILES_SHOWN {
+            let more = files.diffs.len() - FILES_SHOWN;
+            problems.push(format!("{more} more files differ (--json lists them)"));
+        }
+        diff = diff.or_else(|| files.diffs.iter().find_map(|d| d.first_diff.clone()));
     }
     problems.extend(run.changes.iter().cloned());
     (problems, diff)

@@ -7,7 +7,9 @@
 
 use super::cases::{Fuzzed, save_finding};
 use super::compare;
-use super::exec::{CaseRun, run_case, run_one};
+use super::exec::{CaseRun, at, run_case};
+use super::files::Files;
+use super::input::Original;
 use super::signature::{Ending, Signature};
 use super::time::{self, Limit};
 use super::{CaseResult, CaseSpec, DiffOptions, FirstDiff, FuzzCase};
@@ -262,8 +264,8 @@ impl Lab<'_> {
             hasty_case.timeout = None;
         }
         put(self.opts, case, generated);
-        let again = run_case(&hasty_case, 0, 2, &hasty);
-        if !again.changes.is_empty() || Signature::of(&again, &hasty).as_ref() != Some(wanted) {
+        let (again, how, _) = run_alone(&hasty_case, 2, &hasty)?;
+        if !again.changes.is_empty() || how.as_ref() != Some(wanted) {
             let slow = wanted.has_timeout()
                 || again.old.timed_out.is_some()
                 || again.new.timed_out.is_some();
@@ -287,11 +289,10 @@ impl Lab<'_> {
         });
 
         put(self.opts, case, &result.data);
-        let last = run_case(case, 0, 1, self.opts);
-        if Signature::of(&last, self.opts).as_ref() != Some(wanted) {
+        let (_, how, (problems, first_diff)) = run_alone(case, 1, self.opts)?;
+        if how.as_ref() != Some(wanted) {
             return Err(Unshrunk::Unstable(Vec::new(), wanted.has_timeout()));
         }
-        let (problems, first_diff) = compare::problems(&last, self.opts);
         let shrunk = Shrunk {
             from_bytes: generated.len(),
             to_bytes: result.data.len(),
@@ -318,7 +319,7 @@ fn full_timeout(case: &CaseSpec, opts: &DiffOptions) -> Duration {
 fn first_timeout(failure: &Failure) -> Duration {
     let (old, new) = failure.took;
     let usual = |took: Duration, ending: &Ending| match ending {
-        Ending::TimedOut => Duration::ZERO,
+        forever if forever.takes_forever() => Duration::ZERO,
         _ => took,
     };
     let longest =
@@ -330,26 +331,50 @@ fn first_timeout(failure: &Failure) -> Duration {
 /// the output.
 fn put(opts: &DiffOptions, case: &CaseSpec, data: &[u8]) -> bool {
     let path = case.input.as_ref().or(case.stdin.as_ref());
-    path.is_some_and(|p| std::fs::write(super::exec::at(opts.dir.as_deref(), p), data).is_ok())
+    path.is_some_and(|p| std::fs::write(at(opts.dir.as_deref(), p), data).is_ok())
+}
+
+type Differences = (Vec<String>, Option<FirstDiff>);
+
+/// Run a case with its own places for the files it writes, which go away at once: a search runs
+/// hundreds of candidates.
+fn run_alone(
+    case: &CaseSpec,
+    runs: usize,
+    opts: &DiffOptions,
+) -> Result<(CaseRun, Option<Signature>, Differences), Unshrunk> {
+    let files = Files::new(opts, std::slice::from_ref(case)).map_err(|_| Unshrunk::Setup)?;
+    let ran = run_case(case, 0, runs, opts, &files);
+    let written = files.judge(&ran);
+    let how = Signature::of(&ran, &written, opts);
+    let differences = compare::problems(&ran, &written, opts);
+    drop(written);
+    Ok((ran, how, differences))
 }
 
 /// Both programs do what `wanted` says. The one more likely to give a quick no goes first: the port,
 /// unless it is the one that hangs, or its limit depends on the time of the original.
 fn fails_like(wanted: &Signature, case: &CaseSpec, opts: &DiffOptions) -> bool {
-    let run = |command: &str, limit: Limit, ending: &Ending| {
-        let run = run_one(command, case, limit, opts);
+    let Ok(files) = Files::new(opts, std::slice::from_ref(case)) else {
+        return false;
+    };
+    let input = case.input.as_ref();
+    let original = input.and_then(|i| Original::read(i, at(opts.dir.as_deref(), i)).ok());
+    let run = |who: &str, limit: Limit, ending: &Ending| {
+        let command = if who == "old" { &opts.old } else { &opts.new };
+        let run = files.run(who, command, case, 0, limit, original.as_ref());
         (Ending::of(&run) == *ending).then_some(run)
     };
     let mut limits = time::Limits::new(case, opts);
-    let old_first = *wanted.new_ending() == Ending::TimedOut || limits.factor.is_some();
+    let old_first = wanted.new_ending().takes_forever() || limits.factor.is_some();
     let both = if old_first {
-        run(&opts.old, limits.original(), wanted.old_ending()).and_then(|old| {
+        run("old", limits.original(), wanted.old_ending()).and_then(|old| {
             limits.original_took(old.elapsed);
-            Some((old, run(&opts.new, limits.port(), wanted.new_ending())?))
+            Some((old, run("new", limits.port(), wanted.new_ending())?))
         })
     } else {
-        run(&opts.new, limits.port(), wanted.new_ending()).and_then(|new| {
-            let old = run(&opts.old, limits.original(), wanted.old_ending())?;
+        run("new", limits.port(), wanted.new_ending()).and_then(|new| {
+            let old = run("old", limits.original(), wanted.old_ending())?;
             Some((old, new))
         })
     };
@@ -362,7 +387,7 @@ fn fails_like(wanted: &Signature, case: &CaseSpec, opts: &DiffOptions) -> bool {
             changes: Vec::new(),
             masks: Vec::new(),
         };
-        Signature::of(&run, opts).as_ref() == Some(wanted)
+        Signature::of(&run, &files.judge(&run), opts).as_ref() == Some(wanted)
     })
 }
 
