@@ -96,7 +96,7 @@ pub enum Command {
         /// Parity contract to read. Default: ./riir.toml, when --old or --new is missing.
         #[arg(long, value_name = "FILE")]
         config: Option<PathBuf>,
-        /// Also require identical stderr.
+        /// Also require identical stderr. Without this, a difference in stderr is only reported.
         #[arg(long)]
         compare_stderr: bool,
         /// Ignore trailing whitespace, CRLF and trailing blank lines.

@@ -5,7 +5,7 @@
 //! which matches needed each rule, and small changes are planted in the outputs, in memory, to see
 //! whether the comparison would notice a wrong port at all.
 
-use crate::diff::{DiffOptions, first_diff, prepare};
+use crate::diff::{Deviation, DiffOptions, first_diff, largest_deviation, prepare};
 use serde::Serialize;
 
 /// Changes planted per case, spread over the output.
@@ -44,6 +44,8 @@ pub struct Comparison {
     pub overlapping: usize,
     /// `None` when no rule could hide a change.
     pub planted: Option<Planted>,
+    /// The two numbers furthest apart that `float_tolerance` accepted.
+    pub largest_deviation: Option<Deviation>,
 }
 
 impl Comparison {
@@ -93,6 +95,15 @@ impl Comparison {
             ));
         }
         Some(text)
+    }
+
+    /// How much of the tolerance is in use, when something needed it.
+    pub fn deviation_text(&self) -> Option<String> {
+        let d = self.largest_deviation.as_ref()?;
+        Some(format!(
+            "largest difference accepted by float_tolerance: {:.1e}, `{}` and `{}` ({}, {} line {})",
+            d.deviation, d.old, d.new, d.case, d.stream, d.line
+        ))
     }
 
     /// The rules hide every output there was to compare.
@@ -157,6 +168,7 @@ impl<'a> Collector<'a> {
                 inexact: 0,
                 overlapping: 0,
                 planted: can_hide.then(Planted::default),
+                largest_deviation: None,
             },
         }
     }
@@ -165,6 +177,7 @@ impl<'a> Collector<'a> {
     pub(crate) fn matched(&mut self, name: &str, streams: &[(&[u8], &[u8])], generated: bool) {
         if streams.iter().any(|(old, new)| old != new) {
             self.report.inexact += 1;
+            self.measure(name, streams);
             let mut overlap = true;
             for (rule, opts) in self.report.rules.iter_mut().zip(&self.without) {
                 if streams.iter().any(|(old, new)| !same(old, new, opts)) {
@@ -199,6 +212,21 @@ impl<'a> Collector<'a> {
         planted.noticed += noticed;
         if noticed == 0 {
             planted.blind.push(name.to_string());
+        }
+    }
+
+    /// Keep the largest difference between numbers that the tolerance accepted.
+    fn measure(&mut self, name: &str, streams: &[(&[u8], &[u8])]) {
+        if self.opts.float_tolerance.is_none() {
+            return;
+        }
+        for (stream, (old, new)) in self.report.streams.iter().zip(streams) {
+            let (old, new) = (prepare(old, self.opts), prepare(new, self.opts));
+            let found = largest_deviation(name, stream, &old, &new);
+            let so_far = self.report.largest_deviation.as_ref();
+            if found.as_ref().map_or(0.0, |d| d.deviation) > so_far.map_or(0.0, |d| d.deviation) {
+                self.report.largest_deviation = found;
+            }
         }
     }
 
@@ -314,6 +342,36 @@ mod tests {
             "{}",
             c.text()
         );
+    }
+
+    #[test]
+    fn reports_the_largest_difference_a_tolerance_accepted() {
+        let opts = options(&[r"\d+ ms"], Some(1e-3));
+        let c = compare(
+            &opts,
+            &[
+                ("0.5", "0.5"),
+                // Masked, an integer against its decimal, and equal numbers are no deviation.
+                ("5 ms 3 0.5", "900 ms 3.0 0.50"),
+                ("a\n1000.0 2.0", "a\n1000.1 2.001"),
+                ("3.14159", "3.14160"),
+            ],
+        );
+        let d = c.largest_deviation.as_ref().unwrap();
+        assert_eq!((&d.old[..], &d.new[..], d.line), ("2.0", "2.001", 2));
+        assert_eq!(
+            c.deviation_text().unwrap(),
+            "largest difference accepted by float_tolerance: 5.0e-4, `2.0` and `2.001` \
+             (case 2, stdout line 2)"
+        );
+        // Nothing to say when the outputs are equal, or when no tolerance is involved.
+        assert!(
+            compare(&opts, &[("3 0.5", "3 0.5")])
+                .deviation_text()
+                .is_none()
+        );
+        let masked = compare(&options(&["[0-9.]+"], None), &[("0.5", "0.6")]);
+        assert!(masked.largest_deviation.is_none());
     }
 
     #[test]

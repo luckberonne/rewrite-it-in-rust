@@ -1,6 +1,7 @@
 //! Running the two programs: shell, input, timeout, captured output.
 
 use super::compare::changed_between_runs;
+use super::suggest::{self, Mask};
 use super::{CaseSpec, DiffOptions};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -275,6 +276,8 @@ pub(super) struct CaseRun {
     pub(super) complete: bool,
     /// How each program changed its answer in a later run, at most one entry per program.
     pub(super) changes: Vec<String>,
+    /// What would hide those changes, when they are of a known kind.
+    pub(super) masks: Vec<Mask>,
 }
 
 /// Run both programs on a case, `runs` times when the first one completes. `index` decides who
@@ -296,6 +299,7 @@ pub(super) fn run_case(case: &CaseSpec, index: usize, runs: usize, opts: &DiffOp
     let mut times = vec![(old.elapsed, new.elapsed)];
     // The first run that disagrees with run 1.
     let mut changes: [Option<String>; 2] = [None, None];
+    let mut masks = Vec::new();
     if complete {
         for round in 1..runs {
             let (o, n) = pair((index + round) % 2 == 1);
@@ -305,6 +309,9 @@ pub(super) fn run_case(case: &CaseSpec, index: usize, runs: usize, opts: &DiffOp
             {
                 if change.is_none() {
                     *change = changed_between_runs(who, first, again, round + 1, opts);
+                    if change.is_some() {
+                        masks.extend(suggest::masks(&case.name, first, again, opts));
+                    }
                 }
             }
             if o.timed_out || n.timed_out {
@@ -319,5 +326,6 @@ pub(super) fn run_case(case: &CaseSpec, index: usize, runs: usize, opts: &DiffOp
         times,
         complete,
         changes: changes.into_iter().flatten().collect(),
+        masks,
     }
 }
