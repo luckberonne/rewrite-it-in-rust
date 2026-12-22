@@ -899,6 +899,14 @@ fn print_scan(r: &ScanReport, top: usize) {
             short_cycle(&r.cycles[0])
         );
     }
+    if let Some(warning) = r.unresolved_warning() {
+        println!();
+        println!("  {} {warning}", yellow("!"));
+        println!(
+            "    {}",
+            dim("`cargo riir plan` lists them, and `--json` has them for every module.")
+        );
+    }
     println!();
     let uncovered: Vec<_> = r
         .not_analyzed

@@ -249,7 +249,8 @@ impl Server {
                 "scan",
                 "Scan a codebase",
                 "Inventory a codebase: languages, dependencies with their Rust equivalents, \
-                 leaf-first units and a go/no-go verdict with a crab score. Start here.",
+                 leaf-first units and a go/no-go verdict with a crab score. A unit with certain=false has \
+                 imports nobody could follow (listed in unresolved): check it before you port it. Start here.",
                 json!({
                     "path": path("Project root."),
                     "all_dirs": all_dirs,
