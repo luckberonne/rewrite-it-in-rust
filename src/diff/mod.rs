@@ -334,8 +334,10 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
         summary.compared += written.compared;
         summary.cases += usize::from(written.compared > 0);
         summary.ignored += written.ignored;
-        let edited = old.files.edits_input() || new.files.edits_input();
-        summary.edited_inputs += usize::from(edited);
+        if old.files.edits_input() || new.files.edits_input() {
+            summary.edited_inputs += 1;
+            evidence.compares_files();
+        }
         unwritten.retain(|output| !files.wrote(&ran, output));
         let (problems, first_diff) = compare::problems(&ran, &written, opts);
         let ok = problems.is_empty();

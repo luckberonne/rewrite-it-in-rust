@@ -61,6 +61,7 @@ fn an_edited_input_is_an_output() {
         let before = metadata(&p);
         let r = p.report();
         assert_eq!(r.failed, 1, "{new}: {r:?}");
+        assert_eq!(r.comparison.streams, ["stdout", "files"]);
         let text = &r.cases[0].problems[0];
         assert!(
             text.starts_with("`{}` (the input, edited in place)"),
