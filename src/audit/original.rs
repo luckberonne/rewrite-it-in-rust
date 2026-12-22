@@ -1,6 +1,6 @@
 //! `audit --original <dir>`: does the port carry the code it was meant to replace?
 
-use super::carried::{Port, read_text, relative};
+use super::carried::{Port, Skipped, read_text, relative};
 use super::pieces::{Index, Match, is_dense, longest_first};
 use super::regions::{code_bytes, language};
 use crate::lang::is_test_path;
@@ -40,6 +40,12 @@ pub struct OriginalReport {
     pub path: String,
     /// Files of the original that were compared.
     pub files: usize,
+    /// Of those, the programs long enough to have a piece worth reporting. Without one, no copy
+    /// of the code could be found.
+    pub programs: usize,
+    /// Files and directories that nobody could read.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub unreadable: Vec<String>,
     /// Binary and very large files, which were not.
     pub files_left_out: usize,
     /// How many pieces of each kind there are.
@@ -57,8 +63,9 @@ const LISTED: usize = 200;
 /// Code that a piece needs to count as such: a usage text may end with the line after it.
 const MIN_CODE: usize = 40;
 
-/// The files to compare with: everything under `dir` that is not the port.
-fn files(dir: &Path, port_root: &Path) -> Vec<PathBuf> {
+/// The files to compare with: everything under `dir` that is not the port. What can't be listed
+/// goes to `unreadable`.
+fn files(dir: &Path, port_root: &Path, unreadable: &mut Vec<String>) -> Vec<PathBuf> {
     let port_root = port_root.to_path_buf();
     let port_inside = port_root != dir && port_root.starts_with(dir);
     let port = port_root.clone();
@@ -72,7 +79,7 @@ fn files(dir: &Path, port_root: &Path) -> Vec<PathBuf> {
         });
     let mut files: Vec<PathBuf> = walk
         .build()
-        .flatten()
+        .filter_map(|e| e.map_err(|e| unreadable.push(e.to_string())).ok())
         .filter(|e| e.file_type().is_some_and(|t| t.is_file()))
         .map(ignore::DirEntry::into_path)
         // The original may live inside the port's directory, but not in Rust.
@@ -98,13 +105,23 @@ pub(super) fn compare(dir: &Path, port_root: &Path, port: &Port) -> Result<Origi
         ..OriginalReport::default()
     };
     let mut found: Vec<(Match, Piece)> = Vec::new();
-    for file in files(&dir, port_root) {
-        let Ok(text) = read_text(&file) else {
-            report.files_left_out += 1;
-            continue;
+    for file in files(&dir, port_root, &mut report.unreadable) {
+        let text = match read_text(&file) {
+            Ok(text) => text,
+            Err(Skipped::NotText(_)) => {
+                report.files_left_out += 1;
+                continue;
+            }
+            Err(Skipped::Unreadable) => {
+                report.unreadable.push(relative(&dir, &file));
+                continue;
+            }
         };
         report.files += 1;
         let dense: Vec<u8> = text.iter().copied().filter(|b| is_dense(*b)).collect();
+        if dense.len() >= MIN && language(&file, &text).is_some() {
+            report.programs += 1;
+        }
         let matches = index.matches(&dense);
         if matches.is_empty() {
             continue;
@@ -214,7 +231,8 @@ pub(super) fn said_in(
         .iter()
         .filter_map(|c| c.canonicalize().ok())
         .collect();
-    for file in files(&dir, port_root) {
+    // What is missing here only makes an answer unexplained.
+    for file in files(&dir, port_root, &mut Vec::new()) {
         if corpus.contains(&file) || is_test_path(&relative(&dir, &file)) {
             continue;
         }

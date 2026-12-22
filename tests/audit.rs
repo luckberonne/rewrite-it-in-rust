@@ -229,3 +229,128 @@ fn what_could_not_be_compared_is_said() {
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// A gate that had nothing to look at has not checked anything, so it fails and says why.
+#[test]
+fn a_gate_never_passes_because_it_compared_nothing() {
+    let code = "def count(words):\n    return {w: words.count(w) for w in sorted(set(words)) if len(w) > 3 and w.isalpha()}\n";
+    let port = |name: &str, more: &[(&str, &str)]| {
+        let mut files = vec![
+            ("port/Cargo.toml", "[package]\nname = \"port\"\n"),
+            ("port/src/main.rs", "fn main() {}\n"),
+            ("legacy/tool.py", code),
+            (
+                "corpus/long.txt",
+                "a line of the corpus that is long enough to be looked for\n",
+            ),
+        ];
+        files.extend(more);
+        project(name, &files)
+    };
+    let table: [(&str, &[(&str, &str)], &[&str], &str); 9] = [
+        (
+            "unknown",
+            &[("odd/tool.zzz", code)],
+            &["--original", "../odd", "--max-original", "0"],
+            "has no code to look for",
+        ),
+        (
+            "tiny",
+            &[("odd/tool.py", "print(1)\n")],
+            &["--original", "../odd", "--max-original", "0"],
+            "has no code to look for",
+        ),
+        (
+            "binary",
+            &[("odd/tool", "\0\0"), ("odd/README.md", code)],
+            &["--original", "../odd", "--max-original", "0"],
+            "has no code to look for",
+        ),
+        (
+            "short",
+            &[("odd/1", "1+1\n"), ("odd/2", "")],
+            &["--corpus", "../odd", "--max-answers", "0"],
+            "has no text to look for",
+        ),
+        (
+            "binary-corpus",
+            &[("odd/1", "\0\0")],
+            &["--corpus", "../odd", "--max-answers", "0"],
+            "has no text to look for",
+        ),
+        (
+            "contract",
+            &[("port/riir.toml", "[diff]\ninputs = ['gone']\n")],
+            &["--corpus", "../corpus", "--max-answers", "0"],
+            "could not be read",
+        ),
+        (
+            "no-corpus",
+            &[],
+            &["--max-answers", "0"],
+            "no corpus to look for",
+        ),
+        (
+            "bad-manifest",
+            &[("port/sub/Cargo.toml", "[package\n")],
+            &["--max-runtimes", "0"],
+            "port/sub/Cargo.toml",
+        ),
+        (
+            "no-manifest",
+            &[],
+            &["src", "--max-runtimes", "0"],
+            "no Cargo.toml",
+        ),
+    ];
+    for (name, more, args, why) in table {
+        let dir = port(name, more);
+        let out = audit(&dir.join("port"), args);
+        let said = String::from_utf8_lossy(&out.stderr).into_owned();
+        assert_eq!(out.status.code(), Some(1), "{name}: {said}");
+        assert!(
+            said.contains(why.trim_start_matches("port/")),
+            "{name}: {said}"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // With something to look at, and nothing found, they pass.
+    let dir = port("fine", &[]);
+    let all = [
+        "--original",
+        "../legacy",
+        "--max-original",
+        "0",
+        "--corpus",
+        "../corpus",
+        "--max-answers",
+        "0",
+        "--max-runtimes",
+        "0",
+    ];
+    let out = audit(&dir.join("port"), &all);
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    // A part of the original that nobody can read is not a part without copies. Root can read it.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let locked = dir.join("legacy/locked");
+        std::fs::create_dir(&locked).unwrap();
+        std::fs::write(locked.join("more.py"), code).unwrap();
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).unwrap();
+        if std::fs::read_dir(&locked).is_err() {
+            let out = audit(&dir.join("port"), &all);
+            let said = String::from_utf8_lossy(&out.stderr).into_owned();
+            assert_eq!(out.status.code(), Some(1), "{said}");
+            assert!(said.contains("could not be read"), "{said}");
+        }
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o700)).unwrap();
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}

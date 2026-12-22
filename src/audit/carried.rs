@@ -42,17 +42,33 @@ pub(super) struct Port {
     pub not_read: Vec<String>,
 }
 
-/// Read a file for a comparison: its bytes, or why not.
-pub(super) fn read_text(path: &Path) -> Result<Vec<u8>, String> {
-    let size = std::fs::metadata(path).map(|m| m.len());
-    match size {
-        Ok(size) if size > MAX_BYTES => return Err(format!("larger than {} MiB", MAX_BYTES >> 20)),
-        Ok(_) => {}
-        Err(_) => return Err("cannot be read".to_string()),
+/// Why a file is not compared.
+pub(super) enum Skipped {
+    /// Binary or very large: there is no text in it to look for.
+    NotText(String),
+    /// Nobody knows what is in it.
+    Unreadable,
+}
+
+impl std::fmt::Display for Skipped {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Skipped::NotText(why) => f.write_str(why),
+            Skipped::Unreadable => f.write_str("cannot be read"),
+        }
     }
-    let bytes = std::fs::read(path).map_err(|_| "cannot be read".to_string())?;
+}
+
+/// Read a file for a comparison: its bytes, or why not.
+pub(super) fn read_text(path: &Path) -> Result<Vec<u8>, Skipped> {
+    let size = std::fs::metadata(path).map_err(|_| Skipped::Unreadable)?;
+    if size.len() > MAX_BYTES {
+        let why = format!("larger than {} MiB", MAX_BYTES >> 20);
+        return Err(Skipped::NotText(why));
+    }
+    let bytes = std::fs::read(path).map_err(|_| Skipped::Unreadable)?;
     if bytes.iter().take(8000).any(|b| *b == 0) {
-        return Err(format!("binary, {} bytes", bytes.len()));
+        return Err(Skipped::NotText(format!("binary, {} bytes", bytes.len())));
     }
     Ok(bytes)
 }

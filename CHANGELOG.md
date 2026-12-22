@@ -53,6 +53,10 @@
   `examples` or `tests`.
 - `audit` lists the processes started through a renamed `Command` or a renamed `process` module, and no
   longer lists `clap::Command`.
+- `audit --original <path>` looks for the original's code inside the port, with file, line and length,
+  and tells it from usage texts, licences and data. `--max-original` gates it.
+- `audit` lists the dependencies that can run code that is not Rust (`--max-runtimes`) and the pieces of
+  the parity corpus found in the port (`--corpus`, `--max-answers`). A gate with nothing to look at fails.
 - `float_tolerance` applies to decimals only: two integers must be equal, so ids, counts and years
   no longer pass for being close.
 - `diff` on Windows: programs got the `{}` path with literal quotes in it, and `riir.toml` commands

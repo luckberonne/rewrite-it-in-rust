@@ -34,39 +34,85 @@ impl RealPort {
         }
     }
 
-    /// Why the gates fail, one line each.
+    /// Why the gates fail, one line each. A gate that had nothing to look at checked nothing, so
+    /// it fails too.
     pub fn failures(&self, r: &AuditReport) -> Vec<String> {
-        let mut failures = Vec::new();
-        let over = |max: Option<usize>, n: usize| max.filter(|max| n > *max);
-        let original = r.original.as_ref().map_or(0, |o| o.code);
-        if let Some(max) = over(self.max_original, original) {
-            failures.push(format!(
-                "{original} piece(s) of the original's code in the port (max {max})"
-            ));
-        }
-        match &r.corpus {
-            Some(corpus) => {
-                let answers = corpus.unexplained();
-                if let Some(max) = over(self.max_answers, answers) {
-                    failures.push(format!(
-                        "{answers} piece(s) of the corpus in the port (max {max})"
-                    ));
-                }
-            }
-            None if self.max_answers.is_some() => failures.push(
-                "--max-answers has no corpus to look for: give --corpus, or inputs in riir.toml"
-                    .to_string(),
-            ),
-            None => {}
-        }
-        if let Some(max) = over(self.max_runtimes, r.runtimes.len()) {
-            failures.push(format!(
-                "{} dependencies can run code that is not Rust (max {max})",
-                r.runtimes.len()
-            ));
-        }
-        failures
+        [
+            self.max_original.and_then(|max| original_gate(r, max)),
+            self.max_answers.and_then(|max| answers_gate(r, max)),
+            self.max_runtimes.and_then(|max| runtimes_gate(r, max)),
+        ]
+        .into_iter()
+        .flatten()
+        .collect()
     }
+}
+
+/// The first of these that nobody could read. Whatever was found, there may be more in it.
+fn blind_spot(gate: &str, missing: &[&[String]]) -> Option<String> {
+    let all: Vec<&String> = missing.iter().copied().flatten().collect();
+    let first = all.first()?;
+    let more = match all.len() {
+        1 => String::new(),
+        n => format!(" and {} more", n - 1),
+    };
+    Some(format!("{gate}: could not be read: {first}{more}"))
+}
+
+fn original_gate(r: &AuditReport, max: usize) -> Option<String> {
+    let o = r.original.as_ref()?;
+    if o.code > max {
+        return Some(format!(
+            "{} piece(s) of the original's code in the port (max {max})",
+            o.code
+        ));
+    }
+    if o.programs == 0 {
+        return Some(format!(
+            "--max-original has no code to look for: none of the {} file(s) read in {} is a \
+             program of some length in a language riir knows",
+            o.files, o.path
+        ));
+    }
+    blind_spot("--max-original", &[&o.unreadable, &r.unreadable])
+}
+
+fn answers_gate(r: &AuditReport, max: usize) -> Option<String> {
+    let Some(corpus) = &r.corpus else {
+        return Some(
+            "--max-answers has no corpus to look for: give --corpus, or inputs in riir.toml"
+                .to_string(),
+        );
+    };
+    let answers = corpus.unexplained();
+    if answers > max {
+        return Some(format!(
+            "{answers} piece(s) of the corpus in the port (max {max})"
+        ));
+    }
+    if corpus.long_enough == 0 {
+        return Some(format!(
+            "--max-answers has no text to look for: none of the {} file(s) of the corpus is long \
+             enough to recognise",
+            corpus.files + corpus.files_left_out
+        ));
+    }
+    blind_spot("--max-answers", &[&corpus.unreadable, &r.unreadable])
+}
+
+fn runtimes_gate(r: &AuditReport, max: usize) -> Option<String> {
+    if r.runtimes.len() > max {
+        return Some(format!(
+            "{} dependencies can run code that is not Rust (max {max})",
+            r.runtimes.len()
+        ));
+    }
+    if r.manifests == 0 {
+        return Some(
+            "--max-runtimes found no Cargo.toml: audit the directory that has it".to_string(),
+        );
+    }
+    blind_spot("--max-runtimes", &[&r.unreadable])
 }
 
 /// Print what the port shares with the original and with the corpus, `top` pieces of each.
@@ -134,13 +180,22 @@ pub fn print(r: &AuditReport, top: usize) {
             println!("   {said} more that the original has in its sources too, like a usage text");
         }
     }
-    if !r.not_compared.is_empty() {
+    let original = r.original.iter().flat_map(|o| &o.unreadable);
+    let corpus = r.corpus.iter().flat_map(|c| &c.unreadable);
+    let lost: Vec<String> = original
+        .chain(corpus)
+        .chain(&r.unreadable)
+        .filter(|path| !r.not_compared.contains(path))
+        .map(|path| format!("{path}: could not be read"))
+        .chain(r.not_compared.iter().cloned())
+        .collect();
+    if !lost.is_empty() {
         println!();
         println!("  {}", bold("Not compared:"));
-        for n in r.not_compared.iter().take(top) {
+        for n in lost.iter().take(top) {
             println!("   {n}");
         }
-        more(r.not_compared.len(), top);
+        more(lost.len(), top);
     }
 }
 

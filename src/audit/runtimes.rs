@@ -102,12 +102,18 @@ fn runs(name: &str) -> Option<&'static str> {
         .find_map(|(what, crates)| crates.iter().any(same).then_some(*what))
 }
 
-/// The runtimes a `Cargo.toml` asks for. Those of tests (`dev-dependencies`) do not ship.
-pub(super) fn in_manifest(path: &str, text: &str) -> Vec<Runtime> {
-    let Ok(doc) = text.parse::<Table>() else {
-        return Vec::new();
-    };
+/// The runtimes a `Cargo.toml` asks for, or `None` if it can't be read. Those of tests
+/// (`dev-dependencies`) do not ship.
+pub(super) fn in_manifest(path: &str, text: &str) -> Option<Vec<Runtime>> {
+    let doc = text.parse::<Table>().ok()?;
     let per_target = doc.get("target").and_then(Value::as_table);
+    // A member that says `py = { workspace = true }` doesn't show which crate that is.
+    let shared = doc.get("workspace").and_then(|w| w.get("dependencies"));
+    let renamed = shared
+        .and_then(Value::as_table)
+        .into_iter()
+        .flatten()
+        .filter(|(_, spec)| spec.get("package").is_some());
     let mut found: Vec<Runtime> = per_target
         .into_iter()
         .flat_map(Table::values)
@@ -117,6 +123,7 @@ pub(super) fn in_manifest(path: &str, text: &str) -> Vec<Runtime> {
         .flatten()
         .filter_map(Value::as_table)
         .flatten()
+        .chain(renamed)
         .filter_map(|(key, spec)| {
             // `py = { package = "pyo3" }`
             let name = spec.get("package").and_then(Value::as_str).unwrap_or(key);
@@ -130,7 +137,7 @@ pub(super) fn in_manifest(path: &str, text: &str) -> Vec<Runtime> {
         .collect();
     found.sort();
     found.dedup();
-    found
+    Some(found)
 }
 
 #[cfg(test)]
@@ -153,12 +160,15 @@ cc = "1"
 rustpython-vm = "0.4"
 [workspace.dependencies]
 wasmtime = "1"
+js = { version = "0.9", package = "boa_engine" }
 "#;
         let found: Vec<(String, &str, bool)> = in_manifest("Cargo.toml", manifest)
             .into_iter()
+            .flatten()
             .map(|r| (r.name, r.runs, r.optional))
             .collect();
         let expected = [
+            ("boa_engine", "JavaScript", false),
             ("cc", "C or C++, compiled by the build", false),
             ("libloading", "native libraries, loaded at run time", false),
             ("mlua", "Lua", false),
@@ -166,6 +176,6 @@ wasmtime = "1"
             ("v8", "JavaScript", true),
         ];
         assert_eq!(found, expected.map(|(n, r, o)| (n.to_string(), r, o)));
-        assert!(in_manifest("Cargo.toml", "not toml").is_empty());
+        assert!(in_manifest("Cargo.toml", "not toml").is_none());
     }
 }

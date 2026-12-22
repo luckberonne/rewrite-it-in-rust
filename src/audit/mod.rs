@@ -102,6 +102,11 @@ pub struct AuditReport {
     pub worst: Vec<FileAudit>,
     /// Dependencies that can run code that is not Rust. Like `spawns`, they do not lower the score.
     pub runtimes: Vec<Runtime>,
+    /// The `Cargo.toml` files read to find them.
+    pub manifests: usize,
+    /// Files and directories of the port that nobody could read.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub unreadable: Vec<String>,
     /// What the port shares with the corpus of `riir.toml` or of `--corpus`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub corpus: Option<CorpusReport>,
@@ -243,8 +248,11 @@ struct Compared {
 fn compare(root: &Path, options: &Options, sources: &[Source]) -> Result<Compared> {
     let mut compared = Compared::default();
     // A contract that cannot be read does not stop an audit that never needed one.
+    let mut no_contract = None;
     let mut corpus = corpus::of_contract(root).unwrap_or_else(|e| {
-        compared.not_compared.push(format!("{e:#}"));
+        let why = format!("{e:#}");
+        compared.not_compared.push(why.clone());
+        no_contract = Some(why);
         Vec::new()
     });
     if !options.corpus.is_empty() {
@@ -259,7 +267,9 @@ fn compare(root: &Path, options: &Options, sources: &[Source]) -> Result<Compare
         compared.original = Some(original::compare(dir, root, &port)?);
     }
     if !corpus.is_empty() {
-        compared.corpus = Some(corpus::compare(root, &corpus, &port, original));
+        let mut report = corpus::compare(root, &corpus, &port, original);
+        report.unreadable.extend(no_contract);
+        compared.corpus = Some(report);
     }
     compared.not_compared.extend(port.not_read);
     Ok(compared)
@@ -281,7 +291,16 @@ pub fn audit_with(root: &Path, options: &Options) -> Result<AuditReport> {
 
     let mut sources = Vec::new();
     let mut runtimes = Vec::new();
-    for entry in builder.build().flatten() {
+    let mut manifests = 0;
+    let mut unreadable = Vec::new();
+    for entry in builder.build() {
+        let entry = match entry {
+            Ok(entry) => entry,
+            Err(e) => {
+                unreadable.push(e.to_string());
+                continue;
+            }
+        };
         let path = entry.path();
         let is_manifest = entry.file_name() == "Cargo.toml";
         let is_rust = path.extension().and_then(|e| e.to_str()) == Some("rs");
@@ -294,12 +313,19 @@ pub fn audit_with(root: &Path, options: &Options) -> Result<AuditReport> {
             .to_string_lossy()
             .replace('\\', "/");
         let Ok(src) = std::fs::read_to_string(path) else {
+            unreadable.push(rel);
             continue;
         };
         if is_rust {
             sources.push(Source::new(rel, &src));
         } else if !named_as_test(&rel) {
-            runtimes.extend(runtimes::in_manifest(&rel, &src));
+            match runtimes::in_manifest(&rel, &src) {
+                Some(found) => {
+                    manifests += 1;
+                    runtimes.extend(found);
+                }
+                None => unreadable.push(rel),
+            }
         }
     }
     let read = sources.len();
@@ -417,6 +443,8 @@ pub fn audit_with(root: &Path, options: &Options) -> Result<AuditReport> {
         advice,
         worst,
         runtimes,
+        manifests,
+        unreadable,
         corpus: compared.corpus,
         original: compared.original,
         not_compared: compared.not_compared,

@@ -314,6 +314,9 @@ cargo riir audit . --original ../legacy --max-original 0 --max-spawns 0
 - **Answers**: pieces of the corpus of `riir.toml` in the port. Add expected outputs with `--corpus <dir>`
   (`--max-answers`).
 
+These gates also fail when they had nothing to look at: an original in a language riir does not know, a corpus
+of very short files, no `Cargo.toml` under the path, or something that could not be read.
+
 It is a text search over the code that ships (tests are left out), and it says what it could not read, such as binary
 files. It does **not** see an original that was compressed, encoded or had its names changed, one read from disk or
 called over the network, or answers looked up by a hash of the input. Fuzzing (`diff --fuzz`) catches the last one.

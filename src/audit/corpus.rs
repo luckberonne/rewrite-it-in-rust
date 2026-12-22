@@ -1,7 +1,7 @@
 //! Answers copied from the parity corpus: a port that knows the inputs of its contract, or the
 //! outputs that are expected of it, passes without doing the work.
 
-use super::carried::{Port, read_text, relative};
+use super::carried::{Port, Skipped, read_text, relative};
 use super::original::{Piece, Shared, said_in};
 use super::pieces::{Index, Match, is_dense, longest_first};
 use crate::diff::collect_inputs;
@@ -32,6 +32,12 @@ pub struct Answer {
 pub struct CorpusReport {
     /// Files of the corpus that were compared.
     pub files: usize,
+    /// Of those, the ones long enough to have a piece worth reporting. Without one, no copy could
+    /// be found.
+    pub long_enough: usize,
+    /// Files that nobody could read, and why the corpus of the contract is missing.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub unreadable: Vec<String>,
     /// Binary and very large files, which were not.
     pub files_left_out: usize,
     /// The longest first.
@@ -79,12 +85,20 @@ pub(super) fn compare(
     let mut report = CorpusReport::default();
     let mut found: Vec<(Match, Piece, String)> = Vec::new();
     for file in files {
-        let Ok(text) = read_text(file) else {
-            report.files_left_out += 1;
-            continue;
+        let text = match read_text(file) {
+            Ok(text) => text,
+            Err(Skipped::NotText(_)) => {
+                report.files_left_out += 1;
+                continue;
+            }
+            Err(Skipped::Unreadable) => {
+                report.unreadable.push(relative(root, file));
+                continue;
+            }
         };
         report.files += 1;
         let dense: Vec<u8> = text.iter().copied().filter(|b| is_dense(*b)).collect();
+        report.long_enough += usize::from(dense.len() >= MIN);
         let matches = index.matches(&dense);
         if matches.is_empty() {
             continue;
