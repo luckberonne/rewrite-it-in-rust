@@ -1,10 +1,11 @@
 //! The report of `cargo riir diff` on the terminal.
 
+use super::notes::SUGGESTED;
 use super::report::{
     ALL_BLIND, MOSTLY_EXIT_CODES, NOTHING_COMPARED, ONLY_EXIT_CODES, UNSTABLE, fuzz_tally,
     partial_match, quiet_fuzz, quiet_lines, skipped_seeds,
 };
-use super::{DiffReport, Speed};
+use super::{DiffReport, Speed, slower_text, unused_text};
 use crate::ui::{bold, dim, green, orange, red, yellow};
 
 /// The report on the terminal, with the first `show` failing cases.
@@ -61,12 +62,25 @@ pub fn print(r: &DiffReport, show: usize) {
     for s in &r.stale_accepts {
         println!("  {} accept {s}", yellow("!"));
     }
+    if let Some(unused) = unused_text(&r.unused_replace) {
+        println!("  {} {unused}", yellow("!"));
+    }
     if r.comparison.rules.is_empty() {
         println!("  {}", dim(&format!("compared: {}", r.comparison.text())));
     } else {
         println!("  {} compared: {}", yellow("≈"), r.comparison.text());
         if let Some(planted) = r.comparison.planted_text() {
             println!("  {} {planted}", yellow("≈"));
+        }
+    }
+    if let Some(deviation) = r.comparison.deviation_text() {
+        println!("  {} {deviation}", yellow("≈"));
+    }
+    if let Some(stderr) = r.stderr_text() {
+        if r.stderr_ignored {
+            println!("  {}", dim(&stderr));
+        } else {
+            println!("  {} {stderr}", yellow("!"));
         }
     }
     for c in r
@@ -109,6 +123,12 @@ pub fn print(r: &DiffReport, show: usize) {
             ))
         );
     }
+    if let Some(entries) = r.suggested_toml() {
+        println!("\n  {} {SUGGESTED}\n", yellow("?"));
+        for line in entries.lines() {
+            println!("     {line}");
+        }
+    }
     println!();
     if let (Some(s), Some(speed)) = (r.speedup, r.speed) {
         let verdict = match speed {
@@ -135,6 +155,9 @@ pub fn print(r: &DiffReport, show: usize) {
                 r.runs
             ))
         );
+        if let Some(slower) = slower_text(&r.slower_cases) {
+            println!("  {} {slower}", yellow("!"));
+        }
     }
     if let Some(f) = &r.fuzz {
         println!();
@@ -204,14 +227,18 @@ pub fn print(r: &DiffReport, show: usize) {
         println!(
             "  {}",
             green(&format!(
-                "Parity holds, with {} accepted difference(s) on record. Ship the PR, keep the contract. 🦀",
+                "Parity holds{}, with {} accepted difference(s) on record. Ship the PR, keep the contract. 🦀",
+                r.aside(),
                 r.accepted
             ))
         );
     } else if r.failed == 0 {
         println!(
             "  {}",
-            green("Parity holds on every input. Ship the PR, keep the corpus. 🦀")
+            green(&format!(
+                "Parity holds on every input{}. Ship the PR, keep the corpus. 🦀",
+                r.aside()
+            ))
         );
     } else if r.nothing_compared {
         println!("  {}", red(NOTHING_COMPARED));
