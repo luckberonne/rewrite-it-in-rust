@@ -1,6 +1,8 @@
 //! Reports for people and CI: Markdown and JUnit. The terminal one is in `console`.
 
-use super::{CaseResult, DiffReport, FuzzSummary, Speed};
+use super::{CaseResult, DiffReport, FirstDiff, FuzzSummary, Speed};
+use crate::plan::code;
+use crate::ui::thousands;
 use std::fmt::Write as _;
 
 /// How the speed claim reads in reports.
@@ -39,6 +41,72 @@ pub fn skipped_seeds(f: &FuzzSummary) -> Option<String> {
     })
 }
 
+/// How many ways of failing the generated inputs showed, and what was kept of them.
+pub fn findings_text(f: &FuzzSummary) -> Option<String> {
+    let dir = f.findings.as_ref()?;
+    let ways = match f.kinds {
+        1 => "all in the same way".to_string(),
+        n => format!("in {n} different ways"),
+    };
+    Some(format!(
+        "{} fail, {ways}; examples in {dir}/: fix them, then move them into the corpus",
+        f.failed
+    ))
+}
+
+/// The failing generated input to look at: what was made of it, and how the programs differ on it.
+pub(super) struct Shown<'a> {
+    pub(super) about: Vec<String>,
+    pub(super) problems: &'a [String],
+    pub(super) first_diff: Option<&'a FirstDiff>,
+}
+
+/// A failing case as reports show it. A shrunk input takes the place of the generated one, since it
+/// is the one that was saved and the one that can be read.
+pub(super) fn shown(c: &CaseResult) -> Shown<'_> {
+    let mut about = Vec::new();
+    let shrunk = c.fuzz.as_ref().and_then(|z| z.shrunk.as_ref());
+    if let Some(z) = &c.fuzz {
+        about.push(format!("from {}: {}", z.from, z.mutations.join(", ")));
+        if let Some(s) = shrunk {
+            let more = match s.stopped {
+                Some("time") => ", stopped by the clock",
+                Some(_) => ", stopped by the limit of runs",
+                None => "",
+            };
+            about.push(format!(
+                "shrunk from {} to {} bytes ({} runs{more})",
+                thousands(s.from_bytes),
+                thousands(s.to_bytes),
+                s.runs
+            ));
+            about.extend(s.input.as_ref().map(|i| format!("input: {i}")));
+        }
+        about.extend(
+            z.not_shrunk
+                .as_ref()
+                .map(|why| format!("not shrunk: {why}")),
+        );
+        about.extend(z.saved.as_ref().map(|path| format!("saved in {path}")));
+        about.extend(z.same_as.as_ref().map(|name| format!("fails like {name}")));
+    }
+    Shown {
+        about,
+        problems: shrunk.map_or(&c.problems, |s| &s.problems),
+        first_diff: shrunk.map_or(c.first_diff.as_ref(), |s| s.first_diff.as_ref()),
+    }
+}
+
+/// What to say about the failing cases that are not listed.
+pub(super) fn omitted(failing: &[&CaseResult], show: usize) -> Option<String> {
+    let rest = failing.get(show..).filter(|rest| !rest.is_empty())?;
+    Some(if rest.iter().all(|c| c.repeats()) {
+        format!("{} more generated inputs that fail like others", rest.len())
+    } else {
+        format!("{} more failing inputs", rest.len())
+    })
+}
+
 /// A summary to paste into a pull request.
 pub fn markdown(r: &DiffReport, show: usize) -> String {
     let mut md = String::new();
@@ -72,6 +140,9 @@ pub fn markdown(r: &DiffReport, show: usize) -> String {
             "- fuzz: {} generated from {} corpus case(s), {} match, {} differ (replay: `--fuzz {} --seed {}`)",
             f.generated, f.seeds, f.matched, f.failed, f.requested, f.seed
         );
+        if let Some(text) = findings_text(f) {
+            let _ = writeln!(md, "- fuzz: {text}");
+        }
         if let Some(skipped) = skipped_seeds(f) {
             let _ = writeln!(md, "- fuzz: {skipped}");
         }
@@ -106,33 +177,21 @@ pub fn markdown(r: &DiffReport, show: usize) -> String {
             let _ = writeln!(md, "- {s}");
         }
     }
-    let failing: Vec<_> = r
-        .cases
-        .iter()
-        .filter(|c| !c.ok && c.accepted.is_none())
-        .collect();
+    let failing = r.failing();
     if !failing.is_empty() {
         let _ = writeln!(md, "\n**Differences**\n");
         for c in failing.iter().take(show) {
-            let _ = writeln!(md, "- `{}`: {}", c.input, c.problems.join("; "));
-            if let Some(z) = &c.fuzz {
-                let _ = writeln!(
-                    md,
-                    "  from `{}`: {}{}",
-                    z.from,
-                    z.mutations.join(", "),
-                    z.saved
-                        .as_deref()
-                        .map(|p| format!(" → `{p}`"))
-                        .unwrap_or_default()
-                );
+            let shown = shown(c);
+            let _ = writeln!(md, "- `{}`: {}", c.input, shown.problems.join("; "));
+            for line in &shown.about {
+                let _ = writeln!(md, "  - {}", code(line));
             }
-            if let Some(d) = &c.first_diff {
+            if let Some(d) = shown.first_diff {
                 let _ = writeln!(md, "  ```\n  old: {}\n  new: {}\n  ```", d.old, d.new);
             }
         }
-        if failing.len() > show {
-            let _ = writeln!(md, "- …and {} more", failing.len() - show);
+        if let Some(rest) = omitted(&failing, show) {
+            let _ = writeln!(md, "- …and {rest}");
         }
     }
     let _ = writeln!(md, "\n<sub>cargo riir diff</sub>");
@@ -179,14 +238,12 @@ pub(super) fn junit_case(md: &mut String, class: &str, c: &CaseResult) {
             xml(reason)
         );
     } else {
-        let mut body = c.problems.join("\n");
-        if let Some(z) = &c.fuzz {
-            let _ = write!(body, "\nfrom {}: {}", z.from, z.mutations.join(", "));
-            if let Some(saved) = &z.saved {
-                let _ = write!(body, "\nsaved in {saved}");
-            }
+        let shown = shown(c);
+        let mut body = shown.problems.join("\n");
+        for line in &shown.about {
+            let _ = write!(body, "\n{line}");
         }
-        if let Some(d) = &c.first_diff {
+        if let Some(d) = shown.first_diff {
             let _ = write!(
                 body,
                 "\n{} line {}\nold: {}\nnew: {}",
@@ -196,7 +253,7 @@ pub(super) fn junit_case(md: &mut String, class: &str, c: &CaseResult) {
         let _ = writeln!(
             md,
             "      <failure type=\"parity\" message=\"{}\">{}</failure>",
-            xml(&c.problems.join("; ")),
+            xml(&shown.problems.join("; ")),
             xml(&body)
         );
     }

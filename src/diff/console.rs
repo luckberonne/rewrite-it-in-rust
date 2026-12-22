@@ -1,6 +1,9 @@
 //! The report of `cargo riir diff` on the terminal.
 
-use super::report::{ALL_BLIND, NOTHING_COMPARED, ONLY_EXIT_CODES, UNSTABLE, skipped_seeds};
+use super::report::{
+    ALL_BLIND, NOTHING_COMPARED, ONLY_EXIT_CODES, UNSTABLE, findings_text, omitted, shown,
+    skipped_seeds,
+};
 use super::{DiffReport, Speed};
 use crate::ui::{bold, dim, green, orange, red, yellow};
 
@@ -52,45 +55,24 @@ pub fn print(r: &DiffReport, show: usize) {
             println!("  {} {planted}", yellow("≈"));
         }
     }
-    for c in r
-        .cases
-        .iter()
-        .filter(|c| !c.ok && c.accepted.is_none())
-        .take(show)
-    {
+    let failing = r.failing();
+    for c in failing.iter().take(show) {
+        let shown = shown(c);
         println!();
         println!("  {} {}", red("✗"), bold(&c.input));
-        if let Some(z) = &c.fuzz {
-            let saved = z
-                .saved
-                .as_deref()
-                .map(|p| format!(" → {p}"))
-                .unwrap_or_default();
-            println!(
-                "     {}",
-                dim(&format!(
-                    "from {}: {}{saved}",
-                    z.from,
-                    z.mutations.join(", ")
-                ))
-            );
+        for line in &shown.about {
+            println!("     {}", dim(line));
         }
-        for p in &c.problems {
+        for p in shown.problems {
             println!("     {p}");
         }
-        if let Some(d) = &c.first_diff {
+        if let Some(d) = shown.first_diff {
             println!("       {} {}", dim("old:"), d.old);
             println!("       {} {}", dim("new:"), d.new);
         }
     }
-    if r.failed > show {
-        println!(
-            "\n  {}",
-            dim(&format!(
-                "…{} more failing inputs (use --show or --json)",
-                r.failed - show
-            ))
-        );
+    if let Some(rest) = omitted(&failing, show) {
+        println!("\n  {}", dim(&format!("…{rest} (use --show or --json)")));
     }
     println!();
     if let (Some(s), Some(speed)) = (r.speedup, r.speed) {
@@ -136,13 +118,8 @@ pub fn print(r: &DiffReport, show: usize) {
         if let Some(skipped) = skipped_seeds(f) {
             println!("  {}", dim(&skipped));
         }
-        if let Some(dir) = &f.findings {
-            println!(
-                "  {}",
-                dim(&format!(
-                    "failing inputs saved in {dir}/: fix them, then move them into the corpus"
-                ))
-            );
+        if let Some(text) = findings_text(f) {
+            println!("  {}", dim(&text));
         }
         println!(
             "  {}",
