@@ -99,7 +99,7 @@ Integration patterns:
 | `None` | `Option<T>` |
 | generators / itertools | `Iterator` adapters, `itertools` |
 
-`cargo riir crates <package>` covers 100+ PyPI packages.
+`cargo riir crates <package>` covers 300+ PyPI names.
 
 ## Behaviour traps (mark kept quirks with `// PARITY:`)
 
