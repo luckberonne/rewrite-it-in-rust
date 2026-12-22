@@ -639,6 +639,10 @@ pub fn scan(root: &Path, opts: &ScanOptions) -> Result<ScanReport> {
         if let Some(lang) = lang {
             if !opts.all_dirs && is_generated(&rel, content) {
                 generated_files += 1;
+                if lang == Lang::Go && !lang::is_test_path(&rel) {
+                    // Nothing to port, but the package it belongs to needs what it imports.
+                    modules.add_generated(&rel, graph::extract_imports(lang, &rel, content));
+                }
                 continue;
             }
             // `.fs` is also what people call fragment shaders.

@@ -372,6 +372,15 @@ pub fn build(files: &[GraphFile], project: &Project) -> Graph {
         }
     }
 
+    // The rest of a Go package may be left out, and it is still part of the package.
+    for (rel, imports) in &project.generated {
+        if let Some(unit) = index.unit(Lang::Go, &go::unit_id(rel)) {
+            for import in imports {
+                links[unit].add(rel, import, resolver.target(rel, import));
+            }
+        }
+    }
+
     let mut units = index.units;
     let mut used_by = vec![0usize; units.len()];
     for (i, (unit, mut links)) in units.iter_mut().zip(links).enumerate() {

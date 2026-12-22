@@ -1,5 +1,6 @@
 //! What the project says about its own modules, collected while the scan walks it.
 
+use super::RawImport;
 use super::js::Package;
 use super::paths::dir_of;
 use crate::cratemap;
@@ -18,6 +19,8 @@ pub struct Project {
     pub(super) packages: Vec<Package>,
     /// Python packages that a manifest declares.
     pub(super) libraries: HashSet<String>,
+    /// Imports of the Go files that are left out because a tool writes them.
+    pub(super) generated: Vec<(String, Vec<RawImport>)>,
 }
 
 impl Project {
@@ -46,6 +49,10 @@ impl Project {
         if ecosystem == "python" {
             self.libraries.insert(cratemap::normalize(name));
         }
+    }
+
+    pub fn add_generated(&mut self, rel: &str, imports: Vec<RawImport>) {
+        self.generated.push((rel.to_string(), imports));
     }
 
     /// Paths of the Go modules of this repository.
