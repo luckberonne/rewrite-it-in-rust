@@ -21,8 +21,23 @@ pub struct Record {
     pub matched: usize,
     pub accepted: usize,
     pub failed: usize,
+    /// They differ too, as the list of known failures says.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub known: usize,
     pub speedup: Option<f64>,
     pub speed: Option<Speed>,
+}
+
+fn is_zero(n: &usize) -> bool {
+    *n == 0
+}
+
+impl Record {
+    /// Every case that differs and is not accepted. A known failure doesn't fail a run, and it is no
+    /// parity either.
+    pub fn differing(&self) -> usize {
+        self.failed + self.known
+    }
 }
 
 fn git(dir: &Path, args: &[&str]) -> Option<String> {
@@ -66,6 +81,7 @@ pub fn record(dir: &Path, r: &DiffReport) -> Result<PathBuf> {
         matched: r.matched,
         accepted: r.accepted,
         failed: r.failed,
+        known: r.known,
         speedup: r.speedup,
         speed: r.speed,
     };
@@ -153,7 +169,7 @@ pub fn sparkline(records: &[Record]) -> String {
 
 /// The first failing run after the last passing one, when the latest run fails.
 pub fn broken_since(records: &[Record]) -> Option<&Record> {
-    let last_pass = records.iter().rposition(|r| r.failed == 0);
+    let last_pass = records.iter().rposition(|r| r.differing() == 0);
     match last_pass {
         Some(i) if i + 1 == records.len() => None,
         Some(i) => records.get(i + 1),
@@ -177,6 +193,7 @@ mod tests {
             matched,
             accepted: 0,
             failed,
+            known: 0,
             speedup: None,
             speed: None,
         }

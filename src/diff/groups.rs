@@ -24,6 +24,10 @@ pub struct Failure {
     pub id: String,
     /// `stdout: a number`, or `old: exit 0, new: exit 101 (panic in src/main.rs: not implemented)`.
     pub how: String,
+    /// The port did it. Not when a command can't run or nothing is compared: then the run is wrong,
+    /// and no list of known failures can have it.
+    #[serde(skip)]
+    pub(super) of_the_port: bool,
 }
 
 /// The cases that fail in the same way: most likely, one problem.
@@ -43,16 +47,42 @@ impl Failure {
         Failure {
             id,
             how: how.to_string(),
+            of_the_port: true,
+        }
+    }
+
+    /// It says that the run is wrong, not the port.
+    pub(super) fn of_the_run(how: &str) -> Self {
+        Failure {
+            of_the_port: false,
+            ..Failure::new(how)
+        }
+    }
+
+    /// As a list of known failures has it.
+    pub(super) fn listed(id: &str, how: &str) -> Self {
+        Failure {
+            id: id.to_string(),
+            how: how.to_string(),
+            of_the_port: true,
         }
     }
 
     /// `None` when the case matches.
     pub(super) fn of(run: &CaseRun, files: &Written<'_>, opts: &DiffOptions) -> Option<Self> {
-        let how = Signature::of(run, files, opts)?.lasting(run);
+        if !run.changes.is_empty() {
+            return Some(Failure::unstable(&run.changes));
+        }
+        let signature = Signature::of(run, files, opts)?;
+        // A file that can't be read was not compared.
+        let of_the_port = !signature.is_setup_problem() && !files.unreadable();
+        let how = signature.lasting(run);
         // Two programs that both succeed are the usual thing: only the outputs are news.
-        Some(Failure::new(
-            how.strip_prefix("both: exit 0; ").unwrap_or(&how),
-        ))
+        let how = how.strip_prefix("both: exit 0; ").unwrap_or(&how);
+        Some(Failure {
+            of_the_port,
+            ..Failure::new(how)
+        })
     }
 
     /// The answers change from one run to the next, so the first ones say little.
@@ -96,22 +126,34 @@ impl Sizes {
     }
 }
 
-/// Put the failing cases together, the most common failure first.
-pub(super) fn collect(cases: &mut [CaseResult], sizes: &Sizes) -> Vec<FailureGroup> {
-    let mut groups: Vec<(FailureGroup, (u8, u64))> = Vec::new();
+/// Say how each failing case does, once everything is known about it: shrinking runs an input
+/// again, and can find that the answer changes.
+pub(super) fn name_failures(cases: &mut [CaseResult]) {
     for case in cases {
         if case.ok || case.accepted.is_some() {
             case.failure = None;
-            continue;
-        }
-        if case.unstable {
+        } else if case.unstable {
             case.failure = Some(Failure::unstable(&case.problems));
+        } else {
+            case.failure
+                .get_or_insert_with(|| Failure::new("another difference"));
         }
+    }
+}
+
+/// Put the cases that `pick` chooses together by how they fail, the most common failure first.
+pub(super) fn collect(
+    cases: &[CaseResult],
+    sizes: &Sizes,
+    pick: impl Fn(&CaseResult) -> bool,
+) -> Vec<FailureGroup> {
+    let mut groups: Vec<(FailureGroup, (u8, u64))> = Vec::new();
+    for case in cases.iter().filter(|c| pick(c)) {
+        let Some(failure) = &case.failure else {
+            continue;
+        };
         // An input that was not saved can't be looked at.
         let size = (case.novelty(), sizes.get(case));
-        let failure = case
-            .failure
-            .get_or_insert_with(|| Failure::new("another difference"));
         match groups.iter_mut().find(|(g, _)| g.failure == *failure) {
             Some((group, shortest)) => {
                 group.cases += 1;
@@ -147,18 +189,14 @@ impl FailureGroup {
 }
 
 impl DiffReport {
-    /// The cases that differ and are not accepted: first the shortest example of each group, then
+    /// The cases that fail the run: first the shortest example of each group, then
     /// the rest, the ones that say something new before the others.
     pub fn failing(&self) -> Vec<&CaseResult> {
         let ranks: HashMap<&str, usize> = (self.groups.iter().map(|g| g.example.as_str()))
             .zip(0..)
             .collect();
         let rank = |c: &CaseResult| ranks.get(c.input.as_str()).copied();
-        let mut failing: Vec<&CaseResult> = self
-            .cases
-            .iter()
-            .filter(|c| !c.ok && c.accepted.is_none())
-            .collect();
+        let mut failing: Vec<&CaseResult> = self.cases.iter().filter(|c| c.fails()).collect();
         failing.sort_by_key(|c| (rank(c).unwrap_or(usize::MAX), c.novelty()));
         failing
     }
@@ -224,7 +262,7 @@ pub(super) fn lines(r: &DiffReport) -> Vec<String> {
     }
     std::iter::once(format!("{} cases differ{}", r.failed, r.ways()))
         .chain(r.groups.iter().map(|g| {
-            let Failure { id, how } = &g.failure;
+            let Failure { id, how, .. } = &g.failure;
             format!("{}, like {}: {id} · {how}", g.count(), g.example)
         }))
         .collect()

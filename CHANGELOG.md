@@ -91,6 +91,10 @@
   recording that no longer fits the contract is an error. `--run-old` runs the original anyway.
 - `old_sources` in `riir.toml` makes a recording out of date when the original changes, and `cargo riir
   status --check-old` runs the original to tell whether it still answers what its recording says.
+- `cargo riir diff --update-known --allow-new` lists the cases that fail for now, and how, in
+  `riir-known.toml`. After that only new failures fail the run, a fixed case has to come off the list
+  (exit status 4), and `--update-known` only shrinks it. Also `--known FILE` and `known` in
+  `riir.toml`.
 - `float_tolerance` applies to decimals only: two integers must be equal, so ids, counts and years
   no longer pass for being close.
 - `diff` on Windows: programs got the `{}` path with literal quotes in it, and `riir.toml` commands
