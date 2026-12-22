@@ -312,13 +312,13 @@ fn certain_leaves_go_first() {
 fn scan_and_plan_show_what_was_not_followed() {
     let p = doubts("doubts-text");
     let warning =
-        "5 imports in 5 modules could not be followed: 5 modules of wave 0 may not be leaves.";
+        "5 imports in 5 modules are missing from the graph: 5 modules of wave 0 may not be leaves.";
     let text = p.run("scan");
     assert!(text.contains(warning), "{text}");
     let plan = p.run("plan");
     assert!(plan.contains(warning), "{plan}");
     assert!(
-        plan.contains("### Imports that could not be followed"),
+        plan.contains("### Imports missing from the graph"),
         "{plan}"
     );
     assert!(
@@ -330,8 +330,8 @@ fn scan_and_plan_show_what_was_not_followed() {
         "clean",
         &[("a.ts", X), ("b.ts", "import { x } from './a'\n")],
     );
-    assert!(!clean.run("scan").contains("could not be followed"));
-    assert!(!clean.run("plan").contains("could not be followed"));
+    assert!(!clean.run("scan").contains("missing from the graph"));
+    assert!(!clean.run("plan").contains("missing from the graph"));
 }
 
 #[test]
@@ -381,4 +381,84 @@ fn survives_broken_configuration() {
     let r = p.scan();
     assert!(!unit(&r, "a/b").certain);
     assert!(Path::new(&r.root).is_absolute());
+}
+
+#[test]
+fn python_imports_count_by_when_they_run() {
+    let p = Project::new(
+        "python-when",
+        &[
+            ("pkg/__init__.py", ""),
+            (
+                "pkg/a.py",
+                "\"\"\"Docs:\n\nfrom pkg import f\n\"\"\"\ntry:\n    from . import b\nexcept ImportError:\n    b = None\nif TYPE_CHECKING:\n    from .c import C\n",
+            ),
+            ("pkg/b.py", "X = 1\n"),
+            ("pkg/c.py", "class C: pass\n"),
+            (
+                "pkg/lazy.py",
+                "import os\ndef f():\n    import json\n    from .b import X\n",
+            ),
+            // The module also needs `b` to load: nothing to add.
+            (
+                "pkg/both.py",
+                "from .b import X\ndef f():\n    from .b import X\n",
+            ),
+            (
+                "pkg/plugins.py",
+                "import importlib\ndef f(n):\n    return importlib.import_module(n)\n",
+            ),
+            ("pkg/f.py", "X = 2\n"),
+        ],
+    );
+    let r = p.scan();
+    assert_eq!(deps(&r, "pkg/a"), ["pkg/b"]);
+    assert_eq!(unit(&r, "pkg/a").types_from, ["pkg/c"]);
+    assert_eq!(unresolved(&r, "pkg/lazy"), ["b"]);
+    assert_eq!(
+        unit(&r, "pkg/lazy").reasons[0],
+        "loads alone, but its functions import `b`"
+    );
+    assert_eq!(deps(&r, "pkg/both"), ["pkg/b"]);
+    assert_eq!(unresolved(&r, "pkg/plugins"), ["import_module(n)"]);
+    assert!(unit(&r, "pkg/f").certain);
+}
+
+#[test]
+fn python_looks_for_modules_where_python_does() {
+    let p = Project::new(
+        "python-roots",
+        &[
+            (
+                "core/pyproject.toml",
+                "[project]\nname = \"core\"\ndependencies = [\"installer\"]\n",
+            ),
+            ("core/src/app/__init__.py", "def main(): pass\n"),
+            (
+                "core/src/app/run.py",
+                "import json\nimport installer\nimport requests\nfrom app import main, json as j\nfrom acme.cloud import store\nfrom acme.cloud.gone import x\n",
+            ),
+            // Same names as a library, a declared dependency and the standard library.
+            ("core/src/app/installer.py", "X = 1\n"),
+            ("core/src/app/requests.py", "X = 1\n"),
+            ("core/src/app/json.py", "X = 1\n"),
+            // A namespace package: no __init__.py in `acme` nor in `acme/cloud`.
+            ("store/src/acme/cloud/store/__init__.py", "X = 1\n"),
+            ("scripts/tool.py", "import helper\nimport requests\n"),
+            ("scripts/helper.py", "X = 1\n"),
+            ("scripts/requests.py", "X = 1\n"),
+            ("up.py", "from ... import x\n"),
+        ],
+    );
+    let r = p.scan();
+    assert_eq!(
+        unit(&r, "core/src/app/run").depends_on,
+        [
+            "core/src/app/__init__",
+            "core/src/app/json",
+            "store/src/acme/cloud/store/__init__"
+        ]
+    );
+    assert_eq!(deps(&r, "scripts/tool"), ["scripts/helper"]);
+    assert_eq!(unresolved(&r, "up"), ["x"]);
 }

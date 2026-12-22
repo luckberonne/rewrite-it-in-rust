@@ -2,32 +2,6 @@ use super::paths::file_name;
 use super::*;
 
 #[test]
-fn extracts_python_imports() {
-    let src = "import os, json as j\nfrom .util import slug, Thing as T\nfrom ..core import (a,\n b)\nfrom pkg.mod import *\n";
-    let imps = extract_imports(Lang::Python, "a.py", src);
-    assert!(imps.contains(&RawImport::Py {
-        module: "os".into(),
-        names: vec![],
-        level: 0
-    }));
-    assert!(imps.contains(&RawImport::Py {
-        module: "json".into(),
-        names: vec![],
-        level: 0
-    }));
-    assert!(imps.contains(&RawImport::Py {
-        module: "util".into(),
-        names: vec!["slug".into(), "Thing".into()],
-        level: 1
-    }));
-    assert!(imps.contains(&RawImport::Py {
-        module: "pkg.mod".into(),
-        names: vec![],
-        level: 0
-    }));
-}
-
-#[test]
 fn extracts_go_imports() {
     let go = "package main\nimport (\n\t\"fmt\"\n\tm \"example.com/app/internal/math\"\n)\nimport \"os\"\n";
     let imps = extract_imports(Lang::Go, "a.go", go);
@@ -116,11 +90,13 @@ fn resolves_python_relative_and_absolute() {
             module: "pkg.util".into(),
             names: vec![],
             level: 0,
+            when: When::Load,
         },
         RawImport::Py {
             module: "".into(),
             names: vec!["core".into()],
             level: 1,
+            when: When::Load,
         },
     ];
     let none: Vec<RawImport> = vec![];

@@ -74,7 +74,7 @@ fn unresolved_section(md: &mut String, r: &ScanReport, opts: &PlanOptions) {
     } else {
         SHOWN
     };
-    let _ = writeln!(md, "### Imports that could not be followed\n");
+    let _ = writeln!(md, "### Imports missing from the graph\n");
     let _ = writeln!(md, "| File | Import | Why |\n|---|---|---|");
     for i in r.units.iter().flat_map(|u| &u.unresolved).take(limit) {
         let _ = writeln!(
@@ -233,7 +233,7 @@ on earlier waves. Within a wave, rows are sorted by how good a first target they
             let _ = writeln!(
                 md,
                 "⚠️ {warning} They are marked and go last in their wave: check them by hand, because \
-they and the modules above them may belong to a later one. [The list](#imports-that-could-not-be-followed) \
+they and the modules above them may belong to a later one. [The list](#imports-missing-from-the-graph) \
 is below.\n"
             );
         }

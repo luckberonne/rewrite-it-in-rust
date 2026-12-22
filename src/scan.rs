@@ -338,9 +338,10 @@ impl ScanReport {
         };
         (imports > 0).then(|| {
             format!(
-                "{imports} import{} in {units} module{} could not be followed: {doubt}.",
+                "{imports} import{} in {units} module{} {verb} missing from the graph: {doubt}.",
                 plural(imports),
-                plural(units)
+                plural(units),
+                verb = if imports == 1 { "is" } else { "are" },
             )
         })
     }
@@ -777,6 +778,10 @@ pub fn scan(root: &Path, opts: &ScanOptions) -> Result<ScanReport> {
         .collect();
     gui_dependencies.dedup();
 
+    for d in dependencies.iter().filter(|d| d.declared) {
+        modules.add_library(&d.ecosystem, &d.name);
+    }
+
     // Import graph over non-test sources of supported languages.
     let graph_files: Vec<GraphFile> = files
         .iter()
@@ -962,6 +967,13 @@ fn position(u: &graph::UnitNode, units: &[graph::UnitNode]) -> Option<String> {
     }
     if let Some(first) = u.unresolved.first() {
         let imports = a_few(u.unresolved.iter().map(|i| i.import.as_str()));
+        if u.unresolved.iter().all(|i| i.reason == graph::INSIDE) {
+            return Some(if u.wave == 0 {
+                format!("loads alone, but its functions import {imports}")
+            } else {
+                format!("its functions also import {imports}")
+            });
+        }
         let doubt = if u.wave == 0 {
             "not certain to be a leaf"
         } else {

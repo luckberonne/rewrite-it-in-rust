@@ -94,6 +94,11 @@ impl Index {
         self.by_name.get(&(family(lang), id.to_string())).copied()
     }
 
+    /// The name of a unit by its path, even when another language shares it.
+    pub fn base_id(&self, unit: usize) -> &str {
+        &self.base_ids[unit]
+    }
+
     pub fn file(&self, rel: &str) -> Option<usize> {
         self.by_file.get(rel).copied()
     }
@@ -132,6 +137,10 @@ impl SuffixIndex {
             }
         }
         Self(suffixes)
+    }
+
+    pub fn all(&self, dotted: &str) -> &[usize] {
+        self.0.get(dotted).map_or(&[], Vec::as_slice)
     }
 
     pub fn contains(&self, dotted: &str) -> bool {

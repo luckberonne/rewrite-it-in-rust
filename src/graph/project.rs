@@ -2,6 +2,8 @@
 
 use super::js::Package;
 use super::paths::dir_of;
+use crate::cratemap;
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 /// Configuration files larger than this are not written by a person.
@@ -14,6 +16,8 @@ pub struct Project {
     /// (module path, directory) from the go.mod files.
     pub(super) go_modules: Vec<(String, String)>,
     pub(super) packages: Vec<Package>,
+    /// Python packages that a manifest declares.
+    pub(super) libraries: HashSet<String>,
 }
 
 impl Project {
@@ -38,6 +42,13 @@ impl Project {
             }
             "package.json" => self.packages.extend(Package::parse(dir, content)),
             _ => {}
+        }
+    }
+
+    /// A dependency that a manifest declares: a file with its name is not it.
+    pub fn add_library(&mut self, ecosystem: &str, name: &str) {
+        if ecosystem == "python" {
+            self.libraries.insert(cratemap::normalize(name));
         }
     }
 

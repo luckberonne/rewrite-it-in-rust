@@ -20,6 +20,7 @@ mod waves;
 pub(crate) use js::strip_js_comments;
 pub use paths::{dir_of, normalize_path, strip_ext};
 pub use project::Project;
+pub use python::When;
 
 use crate::lang::Lang;
 use index::{Index, SuffixIndex, family};
@@ -37,6 +38,7 @@ pub enum RawImport {
         module: String,
         names: Vec<String>,
         level: usize,
+        when: When,
     },
     /// JS/TS module specifier
     Js(String),
@@ -79,6 +81,9 @@ impl RawImport {
             | Self::Jvm(s)
             | Self::RubyRel(s)
             | Self::RubyLib(s) => s,
+            Self::Py { module, names, .. } if module.is_empty() => {
+                names.first().map_or(".", String::as_str)
+            }
             Self::Py { module, .. } => module,
             Self::JvmScope { package, .. } => package,
             Self::ClassicScript => "(globals)",
@@ -153,9 +158,20 @@ pub struct Unresolved {
     pub reason: &'static str,
 }
 
+impl Unresolved {
+    fn new(file: &str, import: &str, reason: &'static str) -> Self {
+        Self {
+            file: file.to_string(),
+            import: import.to_string(),
+            reason,
+        }
+    }
+}
+
 const NO_FILE: &str = "no file matches it";
 const LEFT_OUT: &str = "left out of the plan: a test, an example, generated or ignored by git";
 const OUTSIDE: &str = "outside the scanned folder";
+pub(crate) const INSIDE: &str = "imported inside a function: needed to work, not to load";
 const COMPUTED: &str = "known only at run time";
 const GLOBALS: &str = "no import and no export: it may use what other scripts define";
 const IMPLICIT: &str = "this tool brings names into scope without an import";
@@ -211,7 +227,7 @@ struct Resolver<'a> {
     project: &'a Project,
     js: js::Resolver<'a>,
     classic_scripts: usize,
-    python: SuffixIndex,
+    python: python::Resolver<'a>,
     jvm: SuffixIndex,
     jvm_types: jvm::Types<'a>,
 }
@@ -230,7 +246,7 @@ impl<'a> Resolver<'a> {
                 .iter()
                 .filter(|f| f.imports.contains(&RawImport::ClassicScript))
                 .count(),
-            python: SuffixIndex::new(index, &[Lang::Python]),
+            python: python::Resolver::new(index, project),
             jvm: SuffixIndex::new(index, &[Lang::Java, Lang::Kotlin, Lang::Scala]),
             jvm_types: jvm::Types::new(files, index),
         }
@@ -249,12 +265,8 @@ impl<'a> Resolver<'a> {
                 module,
                 names,
                 level,
-            } => Target::Units(python::resolve(
-                index,
-                &self.python,
-                from,
-                (module, names, *level),
-            )),
+                ..
+            } => self.python.resolve(from, module, names, *level),
             RawImport::Js(spec) | RawImport::JsTypes(spec) => self.js.resolve(from, spec),
             RawImport::Computed(_) => Target::Unknown(COMPUTED),
             // One script alone has nobody to share globals with.
@@ -284,12 +296,32 @@ struct Links {
     types: BTreeSet<usize>,
     vendored: BTreeSet<String>,
     unresolved: BTreeSet<Unresolved>,
+    /// Imports inside functions, and the units they lead to.
+    later: Vec<(Unresolved, Vec<usize>)>,
 }
 
 impl Links {
     fn add(&mut self, file: &str, import: &RawImport, target: Target) {
-        let only_types = matches!(import, RawImport::JsTypes(_));
+        let only_types = matches!(
+            import,
+            RawImport::JsTypes(_)
+                | RawImport::Py {
+                    when: When::Never,
+                    ..
+                }
+        );
+        let later = matches!(
+            import,
+            RawImport::Py {
+                when: When::Later,
+                ..
+            }
+        );
         match target {
+            Target::Units(units) if later => {
+                self.later
+                    .push((Unresolved::new(file, import.written(), INSIDE), units));
+            }
             Target::Units(units) if only_types => self.types.extend(units),
             Target::Units(units) => self.deps.extend(units),
             Target::Unknown(reason) if !only_types => {
@@ -303,11 +335,21 @@ impl Links {
     }
 
     fn doubt(&mut self, file: &str, import: &str, reason: &'static str) {
-        self.unresolved.insert(Unresolved {
-            file: file.to_string(),
-            import: import.to_string(),
-            reason,
-        });
+        self.unresolved
+            .insert(Unresolved::new(file, import, reason));
+    }
+
+    /// What is left to tell once every import of the unit is known.
+    fn settle(&mut self, unit: usize) {
+        self.deps.remove(&unit);
+        self.types.remove(&unit);
+        self.types.retain(|t| !self.deps.contains(t));
+        for (import, units) in std::mem::take(&mut self.later) {
+            // The module also needs it to load: no news.
+            if !units.iter().all(|u| *u == unit || self.deps.contains(u)) {
+                self.unresolved.insert(import);
+            }
+        }
     }
 }
 
@@ -333,9 +375,8 @@ pub fn build(files: &[GraphFile], project: &Project) -> Graph {
     let mut units = index.units;
     let mut used_by = vec![0usize; units.len()];
     for (i, (unit, mut links)) in units.iter_mut().zip(links).enumerate() {
-        links.deps.remove(&i);
-        links.types.remove(&i);
-        unit.types = links.types.difference(&links.deps).copied().collect();
+        links.settle(i);
+        unit.types = links.types.into_iter().collect();
         unit.deps = links.deps.into_iter().collect();
         unit.vendored = links.vendored.into_iter().collect();
         unit.unresolved = links.unresolved.into_iter().collect();
