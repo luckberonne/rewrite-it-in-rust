@@ -110,44 +110,104 @@ fn is_configured(project: &Project, dir: &str, spec: &str) -> bool {
         })
 }
 
-/// Some people quote every header.
-const STANDARD: [&str; 24] = [
+/// Headers of the system. A project that has a `regex.h` for one platform does not replace it.
+const SYSTEM: [&str; 76] = [
+    "aio.h",
+    "alloca.h",
     "assert.h",
+    "complex.h",
+    "cpio.h",
     "ctype.h",
+    "direct.h",
+    "dirent.h",
+    "dlfcn.h",
+    "elf.h",
+    "endian.h",
+    "err.h",
     "errno.h",
     "fcntl.h",
+    "features.h",
+    "fenv.h",
     "float.h",
+    "fnmatch.h",
+    "ftw.h",
+    "getopt.h",
+    "glob.h",
+    "grp.h",
+    "iconv.h",
+    "ifaddrs.h",
     "inttypes.h",
+    "io.h",
+    "iso646.h",
+    "langinfo.h",
+    "libgen.h",
     "limits.h",
+    "link.h",
     "locale.h",
+    "malloc.h",
     "math.h",
+    "mqueue.h",
+    "netdb.h",
+    "nl_types.h",
+    "poll.h",
+    "process.h",
     "pthread.h",
+    "pwd.h",
+    "regex.h",
+    "sched.h",
+    "search.h",
+    "semaphore.h",
     "setjmp.h",
     "signal.h",
+    "spawn.h",
+    "stdalign.h",
     "stdarg.h",
+    "stdatomic.h",
     "stdbool.h",
     "stddef.h",
     "stdint.h",
     "stdio.h",
     "stdlib.h",
+    "stdnoreturn.h",
     "string.h",
     "strings.h",
+    "syslog.h",
+    "tar.h",
+    "termios.h",
+    "tgmath.h",
+    "threads.h",
     "time.h",
+    "uchar.h",
+    "ucontext.h",
     "unistd.h",
+    "utime.h",
+    "utmpx.h",
+    "wait.h",
     "wchar.h",
+    "wctype.h",
     "windows.h",
+    "winsock2.h",
+    "wordexp.h",
 ];
 
 /// Libraries are also included with quotes: `"zlib.h"`.
 fn is_library(spec: &str) -> bool {
-    STANDARD.contains(&spec)
+    SYSTEM.contains(&spec)
         || deps::include_keys(spec)
             .iter()
             .any(|key| cratemap::map().lookup("c", key).is_some())
 }
 
+/// `#include <spec>`: how most C++ libraries, and builds with `-I`, include their own headers.
+pub(super) fn resolve_angle(index: &Index, from: &str, spec: &str) -> Target {
+    if SYSTEM.contains(&spec) {
+        return Target::External;
+    }
+    resolve_by_suffix(index, from, spec).into()
+}
+
 /// The file whose path ends with `spec`, and the closest one to `from` when there are several.
-pub(super) fn resolve_by_suffix(index: &Index, from: &str, spec: &str) -> Option<usize> {
+fn resolve_by_suffix(index: &Index, from: &str, spec: &str) -> Option<usize> {
     // `../util/x.h` that is not next to the file is `util/x.h` for some `-I` folder.
     let spec = spec.trim_start_matches("./").trim_start_matches("../");
     let suffix = format!("/{spec}");

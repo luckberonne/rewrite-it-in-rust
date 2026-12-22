@@ -536,6 +536,7 @@ fn ruby_follows_requires_across_gems_and_constants() {
         ["record/lib/record/base"]
     );
     assert_eq!(deps(&r, "lib/plain"), [""; 0]);
+    assert!(unit(&r, "lib/plain").reasons[0].starts_with("leaf: names nothing internal"));
 }
 
 #[test]
@@ -672,7 +673,11 @@ fn c_headers_that_are_missing_leave_a_doubt() {
             ),
             ("src/table.inc", "1, 2,\n"),
             ("inc/b.h", "int b(void);\n"),
-            ("src/c.c", "#include \"release.h\"\n"),
+            (
+                "src/c.c",
+                "#include \"release.h\"\n#include <b.h>\n#include <regex.h>\n",
+            ),
+            ("compat/regex.h", "int r;\n"),
             ("src/d.c", "#include \"settings.h\"\n"),
             ("src/settings.h.in", "#define X @X@\n"),
             ("src/e.c", "#include \"../../../outside.h\"\n"),
@@ -681,6 +686,7 @@ fn c_headers_that_are_missing_leave_a_doubt() {
     let r = p.scan();
     assert_eq!(deps(&r, "src/a"), ["inc/b"]);
     assert_eq!(unresolved(&r, "src/c"), ["release.h"]);
+    assert_eq!(unit(&r, "src/c").depends_on, ["inc/b"]);
     assert_eq!(deps(&r, "src/d"), [""; 0]);
     assert_eq!(unresolved(&r, "src/e"), ["../../../outside.h"]);
 }

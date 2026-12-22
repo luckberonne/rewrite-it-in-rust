@@ -267,11 +267,7 @@ impl<'a> Resolver<'a> {
         let index = self.index;
         match import {
             RawImport::Include(spec) => c::resolve(index, self.project, from, spec),
-            // `#include <project/header.h>` is how most C++ libraries include themselves.
-            RawImport::SysInclude(spec) if spec.contains('/') => {
-                c::resolve_by_suffix(index, from, spec).into()
-            }
-            RawImport::SysInclude(_) => Target::External,
+            RawImport::SysInclude(spec) => c::resolve_angle(index, from, spec),
             RawImport::Py {
                 module,
                 names,

@@ -993,6 +993,10 @@ fn position(u: &graph::UnitNode, units: &[graph::UnitNode]) -> Option<String> {
     let types = a_few(u.types.iter().map(|&t| units[t].id.as_str()));
     let vendored = a_few(u.vendored.iter().map(String::as_str));
     Some(match (u.types.is_empty(), u.vendored.is_empty()) {
+        // A Ruby mixin calls methods that nothing in its file says where to find.
+        (true, true) if u.lang == Lang::Ruby => {
+            "leaf: names nothing internal (methods from other files are not checked)".to_string()
+        }
         (true, true) => "leaf: depends on nothing internal".to_string(),
         (false, true) => format!("leaf at run time: only uses types of {types}"),
         (true, false) => format!("leaf, but it uses vendored code: {vendored}"),
