@@ -166,6 +166,9 @@ $ cargo riir crates requests express github.com/spf13/cobra libcurl
   curl crate if you must keep libcurl behaviour
 ```
 
+Tick the boxes and write in the plan as you go: running `plan -o` over it again updates the numbers and
+keeps your ticks, notes and edits, and names the modules the scan no longer finds. `--force` starts over.
+
 Then prove the port. From [`examples/wordfreq`](examples/wordfreq) — a Python script and two Rust ports:
 
 ```console
