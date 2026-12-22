@@ -1,0 +1,205 @@
+//! Read the files of a project, each on its own, so that it can be done in parallel.
+
+use super::count::count_code;
+use super::{ScanOptions, classify, rust_side};
+use crate::deps::{self, DepHit, OwnPackage};
+use crate::graph::{self, RawImport, dir_of};
+use crate::lang::{self, Lang};
+use crate::shebang;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+const UI_EXTS: &[&str] = &[
+    "ui",
+    "qml",
+    "xaml",
+    "axaml",
+    "storyboard",
+    "xib",
+    "vue",
+    "svelte",
+    "tsx",
+    "jsx",
+];
+
+/// A source file.
+pub(super) struct FileRec {
+    /// A `.h` file that only a C++ compiler would accept.
+    pub cpp_header: bool,
+    pub rel: String,
+    pub lang: Lang,
+    pub code: usize,
+    pub is_test: bool,
+    pub imports: Vec<RawImport>,
+}
+
+/// What one manifest says.
+pub(super) struct Manifest {
+    pub rel: String,
+    pub hits: Vec<DepHit>,
+    pub own: Option<OwnPackage>,
+    /// Requirements files it reads its dependencies from.
+    pub requirement_files: Vec<(String, bool)>,
+    /// The text of a requirements file, which only makes sense next to the others.
+    pub requirements: Option<String>,
+}
+
+/// What one file adds to the report.
+#[derive(Default)]
+pub(super) struct Seen {
+    pub build_system: Option<&'static str>,
+    pub cargo_toml: bool,
+    pub ui: bool,
+    pub generated: bool,
+    pub source: Option<FileRec>,
+    pub manifest: Option<Manifest>,
+}
+
+/// Everything the files of a project say, in the order they were listed.
+#[derive(Default)]
+pub(super) struct Project {
+    pub seen: Vec<Seen>,
+    pub areas: rust_side::Areas,
+}
+
+/// Below this, starting threads costs more than it saves.
+const PARALLEL_FROM: usize = 64;
+/// How many files a thread takes at a time.
+const BATCH: usize = 32;
+
+pub(super) fn read_all(root: &Path, paths: &[PathBuf], opts: &ScanOptions) -> Project {
+    let read = |path: &PathBuf| {
+        let rel = path.strip_prefix(root).ok()?;
+        let rel = rel.to_string_lossy().replace('\\', "/");
+        Some(read_one(path, rel, opts))
+    };
+    let threads = std::thread::available_parallelism().map_or(1, |n| n.get().min(8));
+    let seen = if paths.len() < PARALLEL_FROM || threads == 1 {
+        paths.iter().filter_map(read).collect()
+    } else {
+        in_parallel(paths, threads, read)
+    };
+    let mut areas = rust_side::Areas::default();
+    for path in paths {
+        let (Some(name), Ok(rel)) = (path.file_name(), path.strip_prefix(root)) else {
+            continue;
+        };
+        let name = name.to_string_lossy();
+        let is_crate = name == "Cargo.toml";
+        if is_crate || deps::is_package_manifest(&name) {
+            let rel = rel.to_string_lossy().replace('\\', "/");
+            if is_crate {
+                areas.add_crate(dir_of(&rel));
+            } else {
+                areas.add_package(dir_of(&rel));
+            }
+        }
+    }
+    Project { seen, areas }
+}
+
+/// `read` over every path, with the results in the same order.
+fn in_parallel<F>(paths: &[PathBuf], threads: usize, read: F) -> Vec<Seen>
+where
+    F: Fn(&PathBuf) -> Option<Seen> + Sync,
+{
+    let next = AtomicUsize::new(0);
+    let mut batches: Vec<(usize, Vec<Seen>)> = std::thread::scope(|scope| {
+        let work = || {
+            let mut done = Vec::new();
+            loop {
+                let start = next.fetch_add(BATCH, Ordering::Relaxed);
+                let Some(rest) = paths.get(start..).filter(|rest| !rest.is_empty()) else {
+                    return done;
+                };
+                let batch = rest.iter().take(BATCH).filter_map(&read).collect();
+                done.push((start, batch));
+            }
+        };
+        let workers: Vec<_> = (0..threads).map(|_| scope.spawn(work)).collect();
+        workers
+            .into_iter()
+            .flat_map(|worker| match worker.join() {
+                Ok(done) => done,
+                Err(panic) => std::panic::resume_unwind(panic),
+            })
+            .collect()
+    });
+    batches.sort_unstable_by_key(|(start, _)| *start);
+    batches.into_iter().flat_map(|(_, seen)| seen).collect()
+}
+
+fn read_one(path: &Path, rel: String, opts: &ScanOptions) -> Seen {
+    let name = rel.rsplit('/').next().unwrap_or(&rel);
+    let mut seen = Seen {
+        // Before the size limit: a build file counts however big it is.
+        build_system: deps::build_system(name),
+        ..Seen::default()
+    };
+    if path.metadata().map_or(0, |m| m.len()) > classify::MAX_FILE_BYTES {
+        return seen;
+    }
+    seen.cargo_toml = name == "Cargo.toml";
+    let extension = path.extension().and_then(|e| e.to_str());
+    seen.ui = extension.is_some_and(|e| UI_EXTS.contains(&e));
+
+    let is_manifest = deps::is_manifest(&rel);
+    let lang = Lang::from_path(path).or_else(|| {
+        // A script often has no extension, but nothing here needs one to be a manifest.
+        (extension.is_none() && !is_manifest).then(|| shebang::sniff(path))?
+    });
+    if lang.is_none() && !is_manifest {
+        return seen;
+    }
+    let Ok(bytes) = std::fs::read(path) else {
+        return seen;
+    };
+    if bytes.iter().take(8000).any(|&b| b == 0) {
+        return seen;
+    }
+    let content = String::from_utf8_lossy(&bytes);
+    let content = content.strip_prefix('\u{feff}').unwrap_or(&content);
+
+    if is_manifest {
+        seen.manifest = Some(read_manifest(&rel, name, content));
+    }
+    if let Some(lang) = lang {
+        if !opts.all_dirs && classify::is_generated(&rel, content) {
+            seen.generated = true;
+        } else if !classify::is_other_format(lang, content) {
+            seen.source = Some(FileRec {
+                cpp_header: lang == Lang::C
+                    && rel.ends_with(".h")
+                    && classify::CPP_ONLY.is_match(content),
+                code: count_code(lang, content),
+                is_test: lang::is_test_path(&rel),
+                imports: graph::extract_imports(lang, content),
+                rel,
+                lang,
+            });
+        }
+    }
+    seen
+}
+
+fn read_manifest(rel: &str, name: &str, content: &str) -> Manifest {
+    let tooling = classify::is_tooling_manifest(rel);
+    let requirements = deps::is_requirements(rel);
+    let mut hits = Vec::new();
+    if !requirements {
+        hits = deps::parse_manifest(rel, name, content);
+        for hit in &mut hits {
+            hit.dev |= tooling;
+        }
+    }
+    Manifest {
+        hits,
+        own: deps::own_package(name, content),
+        requirement_files: deps::requirement_files(rel, name, content)
+            .into_iter()
+            .map(|(file, dev)| (file, dev || tooling))
+            .collect(),
+        requirements: requirements.then(|| content.to_string()),
+        rel: rel.to_string(),
+    }
+}

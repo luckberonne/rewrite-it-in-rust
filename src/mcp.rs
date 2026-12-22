@@ -241,7 +241,7 @@ impl Server {
         let all_dirs = json!({
             "type": "boolean",
             "default": false,
-            "description": "Also walk vendored/generated directories (node_modules, vendor, build, dist…).",
+            "description": "Also count vendored and generated code (node_modules, vendor, build, dist…) and the scripts and tests that only serve the crates of a port in progress.",
         });
         let ecosystems: Vec<&str> = ECOSYSTEMS.iter().map(|(e, _)| *e).collect();
         let mut tools = vec![

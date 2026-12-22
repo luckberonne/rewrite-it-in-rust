@@ -52,7 +52,8 @@ pub enum Command {
         /// Write a small SVG badge and print the Markdown to embed it.
         #[arg(long, value_name = "FILE.svg")]
         badge: Option<PathBuf>,
-        /// Also walk vendored/generated dirs (node_modules, vendor, build, dist…).
+        /// Also count vendored and generated code (node_modules, vendor, build, dist…) and the
+        /// scripts and tests that only serve the crates of a port in progress.
         #[arg(long)]
         all_dirs: bool,
     },
@@ -849,6 +850,22 @@ fn print_scan(r: &ScanReport, top: usize) {
             dim(&format!(
                 "{} generated files left out (--all-dirs counts them).",
                 r.generated_files
+            ))
+        );
+    }
+    if r.rust_side.files > 0 {
+        let dirs = &r.rust_side.dirs;
+        let shown: Vec<String> = dirs.iter().take(3).map(|d| format!("{d}/")).collect();
+        let more = match dirs.len() - shown.len() {
+            0 => String::new(),
+            n => format!(" and {n} more"),
+        };
+        println!(
+            "  {}",
+            dim(&format!(
+                "{} file(s) in {}{more} only serve the Rust code there: left out (--all-dirs counts them).",
+                r.rust_side.files,
+                shown.join(", "),
             ))
         );
     }
