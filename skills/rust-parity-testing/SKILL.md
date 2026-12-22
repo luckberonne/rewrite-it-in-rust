@@ -62,6 +62,7 @@ paths start, in the file's directory. Unknown keys are an error, so a typo can't
 old = "python3 legacy/tool.py {}"
 new = "./target/release/tool {}"
 inputs = ["tests/parity"]
+# old_recorded = "tests/original.jsonl"  compare with a recording instead of running `old`, see below
 stderr = "strict"                      # compare it too. "warn" (default) reports a difference, "ignore" allows it
 clean_env = true                       # the same environment on every machine, see below
 # ignore_trailing_whitespace = true    timeout = 10    runs = 3    timeout_factor = 10
@@ -169,6 +170,37 @@ are compared byte for byte. Links are never followed, and a file that can't be r
   and changing one fails the case. Don't interrupt such a run without checking `git status` afterwards.
 - Two programs that share a path (`tool {} out.json && cat out.json`) prove nothing: if one of them writes
   nothing, it shows what the other left. Use `{out}`.
+
+### When the original can't run where you compare
+
+It needs a licence, a database or an old runtime that CI doesn't have, or it is about to be switched off. Record it
+once, where it runs, and commit the file:
+
+```bash
+cargo riir diff --save-old tests/original.jsonl      # runs only the original; the port may not exist yet
+cargo riir diff --old-recorded tests/original.jsonl  # compares the port with it; the original doesn't run
+```
+
+With `old_recorded = "tests/original.jsonl"` under `[diff]`, plain `cargo riir diff` does the same on every machine, and
+`--run-old` runs the original anyway. Record before you retire it: add the inputs first, because nobody can ask it later.
+
+- Each case runs at least twice, in another second and with another `{out}`. If the original changes its answer, crashes,
+  times out or is not found in one case, nothing is recorded, and the report says which. A crash is recorded only when the contract
+  accepts that difference with its `difference`.
+- The file has the exact bytes the original printed and wrote, one JSON line per line of output, so a git diff shows what
+  changed. Masks and tolerances apply when comparing: you can change them without the original. That also means that the file holds what
+  the masks hide, so **check it for secrets and personal data before you commit it**.
+- It stands only for the contract it was made with. Another `old`, input, argument or variable, a case that is missing
+  or gone, a file cut short or edited by hand: the comparison stops with exit status 2, says what changed, and compares
+  nothing. Nothing is ever recorded again on its own. Mark the corpus `-text` in `.gitattributes`, or git on Windows
+  changes the inputs.
+- It can't see what else the original depends on: its own source, a configuration file, a database, the version of its
+  runtime. If one of those changes, record again and read the git diff.
+- Set `clean_env = true`, or the port runs with another time zone and language than the original did. Two systems still
+  differ in line endings, path separators and permissions: the report names both when they are not the same.
+- There is no speed, since times from another machine prove nothing, and `--fuzz` is refused: a recording has no answer
+  for new inputs. Run `cargo riir diff --run-old --fuzz 200` where the original runs, move what it finds into the corpus, and
+  record again.
 
 While you fix the port, run less: `--case 'tests/parity/gen-*'` (repeatable; `*` is any text, `?` one character),
 `--failed` (what failed last time, from `.riir/failed.json`) and `--fail-fast` (stop at the first difference).
@@ -305,7 +337,8 @@ Decide explicitly, write it down, normalise in the comparison — never "eyeball
 A Rust program that starts `python3 legacy.py` matches on every input, fuzzed ones included. `cargo riir audit`
 lists the places that start a process, and `--max-spawns 0` fails on them. Read the ones a port legitimately
 needs. It is a text search over the code that ships (tests are left out). It follows a renamed `Command`, but it
-does not see an original loaded as a library or called over the network.
+does not see an original loaded as a library or called over the network. A recording does: compare with it on a
+machine that doesn't have the original.
 
 ## When a diff shows up
 

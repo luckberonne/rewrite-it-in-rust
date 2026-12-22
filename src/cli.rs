@@ -22,7 +22,7 @@ use std::process::ExitCode;
     bin_name = "cargo riir",
     version,
     about = "🦀 Have you considered rewriting it in Rust? Scan, plan, map crates, diff and audit a migration to Rust.",
-    after_help = "Examples:\n  cargo riir scan ./legacy-app\n  cargo riir plan ./legacy-app -o RIIR_PLAN.md\n  cargo riir crates requests numpy express\n  cargo riir diff --old 'python3 old.py {}' --new './target/release/new {}' --inputs tests/parity\n  cargo riir diff --record   (reads ./riir.toml)\n  cargo riir diff --fuzz 200 (plus 200 mutated inputs)\n  cargo riir status\n  cargo riir audit --fail-under 75"
+    after_help = "Examples:\n  cargo riir scan ./legacy-app\n  cargo riir plan ./legacy-app -o RIIR_PLAN.md\n  cargo riir crates requests numpy express\n  cargo riir diff --old 'python3 old.py {}' --new './target/release/new {}' --inputs tests/parity\n  cargo riir diff --record   (reads ./riir.toml)\n  cargo riir diff --fuzz 200 (plus 200 mutated inputs)\n  cargo riir diff --save-old tests/original.jsonl\n  cargo riir status\n  cargo riir audit --fail-under 75"
 )]
 pub struct Cli {
     /// Disable colored output (also honours NO_COLOR).
