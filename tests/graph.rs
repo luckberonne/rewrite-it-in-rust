@@ -462,3 +462,78 @@ fn python_looks_for_modules_where_python_does() {
     assert_eq!(deps(&r, "scripts/tool"), ["scripts/helper"]);
     assert_eq!(unresolved(&r, "up"), ["x"]);
 }
+
+#[test]
+fn ruby_follows_requires_across_gems_and_constants() {
+    let p = Project::new(
+        "ruby",
+        &[
+            ("support/support.gemspec", ""),
+            (
+                "support/lib/support.rb",
+                "module Support\n  autoload :Text, 'support/text'\nend\n",
+            ),
+            (
+                "support/lib/support/text.rb",
+                "module Support\n  module Text\n    def self.x; end\n  end\nend\n",
+            ),
+            (
+                "record/lib/record/base.rb",
+                "require 'support/text'\nrequire 'json'\nmodule Record\n  class Base\n    TYPES = {}\n    def save = Errors.new(\"Cache\") # Cache\n  end\nend\n",
+            ),
+            (
+                "record/lib/record/errors.rb",
+                "module Record\n  class Errors < StandardError; end\nend\n",
+            ),
+            (
+                "record/lib/record/cache.rb",
+                "module Record\n  class Cache\n    x = 1\n  end\nend\n",
+            ),
+            (
+                "record/lib/record/native.rb",
+                "require 'record/record_ext'\n",
+            ),
+            // Rails: no `require` at all, and associations by name.
+            (
+                "app/models/user.rb",
+                "class User < ApplicationRecord\n  has_many :blog_posts\nend\n",
+            ),
+            (
+                "app/models/blog_post.rb",
+                "class BlogPost < ApplicationRecord\n  scope :x, -> { 1 }\nend\n",
+            ),
+            (
+                "app/models/application_record.rb",
+                "class ApplicationRecord < Record::Base\nend\n",
+            ),
+            ("config/initializers/user.rb", "class User\n  y\nend\n"),
+            (
+                "lib/core_ext/string.rb",
+                "class String\n  def z; end\nend\n",
+            ),
+            ("lib/plain.rb", "class Plain\n  def t = String.new\nend\n"),
+        ],
+    );
+    let r = p.scan();
+    assert_eq!(
+        deps(&r, "support/lib/support"),
+        ["support/lib/support/text"]
+    );
+    assert_eq!(
+        deps(&r, "record/lib/record/base"),
+        ["record/lib/record/errors", "support/lib/support/text"]
+    );
+    assert_eq!(
+        unresolved(&r, "record/lib/record/native"),
+        ["record/record_ext"]
+    );
+    assert_eq!(
+        deps(&r, "app/models/user"),
+        ["app/models/application_record", "app/models/blog_post"]
+    );
+    assert_eq!(
+        deps(&r, "app/models/application_record"),
+        ["record/lib/record/base"]
+    );
+    assert_eq!(deps(&r, "lib/plain"), [""; 0]);
+}

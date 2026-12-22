@@ -21,6 +21,7 @@ pub(crate) use js::strip_js_comments;
 pub use paths::{dir_of, normalize_path, strip_ext};
 pub use project::Project;
 pub use python::When;
+pub use ruby::RubyConstant;
 
 use crate::lang::Lang;
 use index::{Index, SuffixIndex, family};
@@ -66,6 +67,13 @@ pub enum RawImport {
     RubyRel(String),
     /// Ruby require, internal when it matches a file under `lib/`.
     RubyLib(String),
+    /// The constants that a Ruby file defines and uses: most files need no `require`.
+    RubyScope {
+        declares: Vec<RubyConstant>,
+        /// (full names of the modules and classes around it, outermost first and separated by
+        /// spaces; name as it is written)
+        refs: Vec<(String, String)>,
+    },
 }
 
 impl RawImport {
@@ -87,6 +95,7 @@ impl RawImport {
             Self::Py { module, .. } => module,
             Self::JvmScope { package, .. } => package,
             Self::ClassicScript => "(globals)",
+            Self::RubyScope { .. } => "(constants)",
         }
     }
 }
@@ -230,6 +239,7 @@ struct Resolver<'a> {
     python: python::Resolver<'a>,
     jvm: SuffixIndex,
     jvm_types: jvm::Types<'a>,
+    ruby: ruby::Resolver<'a>,
 }
 
 impl<'a> Resolver<'a> {
@@ -249,6 +259,7 @@ impl<'a> Resolver<'a> {
             python: python::Resolver::new(index, project),
             jvm: SuffixIndex::new(index, &[Lang::Java, Lang::Kotlin, Lang::Scala]),
             jvm_types: jvm::Types::new(files, index),
+            ruby: ruby::Resolver::new(index, project, files),
         }
     }
 
@@ -283,8 +294,9 @@ impl<'a> Resolver<'a> {
                 self.jvm_types
                     .resolve(index, from, (package, wildcards), refs),
             ),
-            RawImport::RubyRel(spec) => ruby::resolve_relative(index, from, spec).into(),
-            RawImport::RubyLib(spec) => ruby::resolve_lib(index, spec).into(),
+            RawImport::RubyRel(spec) => self.ruby.relative(from, spec),
+            RawImport::RubyLib(spec) => self.ruby.required(from, spec),
+            RawImport::RubyScope { refs, .. } => Target::Units(self.ruby.constants(from, refs)),
         }
     }
 }
