@@ -62,7 +62,9 @@ fn identify(text: &str) -> Option<String> {
         .collect::<Vec<_>>()
         .join(" ")
         .to_lowercase();
-    // The GPL texts mention each other: the one named first is the licence.
+    // The GPL texts mention each other: the one named first is the licence. Others, such as the MPL,
+    // name them far from the start.
+    const START: usize = 400;
     let gnu = [
         ("gnu affero general public license", "AGPL"),
         ("gnu lesser general public license", "LGPL"),
@@ -71,7 +73,8 @@ fn identify(text: &str) -> Option<String> {
     ]
     .iter()
     .filter_map(|&(title, id)| Some((text.find(title)?, id)))
-    .min();
+    .min()
+    .filter(|(at, _)| *at < START);
     if let Some((at, id)) = gnu {
         let version = text[at..]
             .split_once("version ")?
@@ -87,7 +90,14 @@ fn identify(text: &str) -> Option<String> {
         };
     }
     let has = |phrase: &str| text.contains(phrase);
-    let id = if has("mozilla public license") && has("2.0") {
+    let id = if has("python software foundation license version 2") {
+        // It quotes others: the one of Python has the terms of BeOpen, CWI and the ISC too.
+        if has("beopen.com license") {
+            "Python-2.0"
+        } else {
+            "PSF-2.0"
+        }
+    } else if has("mozilla public license") && has("2.0") {
         "MPL-2.0"
     } else if has("apache license") && has("version 2.0") {
         "Apache-2.0"
@@ -197,12 +207,13 @@ fn in_folder(dir: &Path, prefix: &str) -> Option<License> {
             };
             text_ids.extend(identify(&text));
             files.push(format!("{prefix}{name}"));
-        } else if let Some(content) = read(&dir.join(name)).filter(|_| {
-            matches!(
-                name.as_str(),
-                "package.json" | "composer.json" | "Cargo.toml" | "pyproject.toml"
-            )
-        }) {
+        } else if matches!(
+            name.as_str(),
+            "package.json" | "composer.json" | "Cargo.toml" | "pyproject.toml"
+        ) {
+            let Some(content) = read(&dir.join(name)) else {
+                continue;
+            };
             let ids = declared(name, &content);
             if !ids.is_empty() {
                 declared_ids.extend(ids);
@@ -287,12 +298,23 @@ mod tests {
             ),
             ("Mozilla Public License Version 2.0", "MPL-2.0"),
             (
+                "PYTHON SOFTWARE FOUNDATION LICENSE VERSION 2 … BEOPEN.COM LICENSE AGREEMENT … Permission to \
+                 use, copy, modify, and/or distribute this software for any purpose",
+                "Python-2.0",
+            ),
+            (
                 "// SPDX-License-Identifier: MIT OR Apache-2.0",
                 "MIT OR Apache-2.0",
             ),
         ] {
             assert_eq!(identify(text).as_deref(), Some(id), "{text}");
         }
+        let mpl = format!(
+            "Mozilla Public License Version 2.0 {} \"Secondary License\" means either the GNU General \
+             Public License, Version 2.0, or",
+            "1.1. means each individual or legal entity ".repeat(20)
+        );
+        assert_eq!(identify(&mpl).as_deref(), Some("MPL-2.0"));
         assert_eq!(identify("All rights reserved."), None);
         assert_eq!(identify("GNU General Public License"), None);
     }
