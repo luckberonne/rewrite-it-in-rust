@@ -281,6 +281,7 @@ Finally, grade the result:
 ```console
 $ cargo riir audit --fail-under 75      # crab purity score, unsafe/unwrap/clone hotspots; exit 1 below 75
 $ cargo riir audit --max-spawns 0       # a port that runs the original passes every diff: list what it starts
+$ cargo riir audit --original ../legacy  # …and look for the original's code, or your test answers, inside the port
 ```
 
 From `🦀 CERTIFIED CRAB` to `☢️ C WITH EXTRA STEPS`. Yes, we ran it on ourselves: 95/100, zero `unsafe`.

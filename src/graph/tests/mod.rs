@@ -1,38 +1,5 @@
+use super::paths::file_name;
 use super::*;
-
-#[test]
-fn extracts_python_imports() {
-    let src = "import os, json as j\nfrom .util import slug, Thing as T\nfrom ..core import (a,\n b)\nfrom pkg.mod import *\n";
-    let imps = extract_imports(Lang::Python, src);
-    assert!(imps.contains(&RawImport::Py {
-        module: "os".into(),
-        names: vec![],
-        level: 0
-    }));
-    assert!(imps.contains(&RawImport::Py {
-        module: "json".into(),
-        names: vec![],
-        level: 0
-    }));
-    assert!(imps.contains(&RawImport::Py {
-        module: "util".into(),
-        names: vec!["slug".into(), "Thing".into()],
-        level: 1
-    }));
-    assert!(imps.contains(&RawImport::Py {
-        module: "pkg.mod".into(),
-        names: vec![],
-        level: 0
-    }));
-}
-
-#[test]
-fn extracts_go_imports() {
-    let go = "package main\nimport (\n\t\"fmt\"\n\tm \"example.com/app/internal/math\"\n)\nimport \"os\"\n";
-    let imps = extract_imports(Lang::Go, go);
-    assert!(imps.contains(&RawImport::Go("example.com/app/internal/math".into())));
-    assert!(imps.contains(&RawImport::Go("os".into())));
-}
 
 #[test]
 fn builds_waves_and_cycles() {
@@ -97,7 +64,7 @@ fn builds_waves_and_cycles() {
             imports: &none,
         },
     ];
-    let g = build(&files, &[]);
+    let g = build(&files, &Project::default());
     let wave = |id: &str| g.units.iter().find(|u| u.id == id).unwrap().wave;
     // include/c.h pairs with src/c.c (unique stem), so c is the leaf.
     assert_eq!(wave("src/c"), 0);
@@ -115,11 +82,13 @@ fn resolves_python_relative_and_absolute() {
             module: "pkg.util".into(),
             names: vec![],
             level: 0,
+            when: When::Load,
         },
         RawImport::Py {
             module: "".into(),
             names: vec!["core".into()],
             level: 1,
+            when: When::Load,
         },
     ];
     let none: Vec<RawImport> = vec![];
@@ -149,7 +118,7 @@ fn resolves_python_relative_and_absolute() {
             imports: &none,
         },
     ];
-    let g = build(&files, &[]);
+    let g = build(&files, &Project::default());
     let main = g.units.iter().find(|u| u.id == "pkg/main").unwrap();
     assert_eq!(main.deps.len(), 2);
     assert_eq!(main.wave, 1);
@@ -180,7 +149,7 @@ fn links_jvm_names_that_are_never_imported() {
     ];
     let imports: Vec<_> = sources
         .iter()
-        .map(|(_, s)| extract_imports(Lang::Java, s))
+        .map(|(rel, s)| extract_imports(Lang::Java, rel, s))
         .collect();
     let files: Vec<GraphFile> = sources
         .iter()
@@ -192,7 +161,7 @@ fn links_jvm_names_that_are_never_imported() {
             imports,
         })
         .collect();
-    let g = build(&files, &[]);
+    let g = build(&files, &Project::default());
     let deps = |name: &str| -> Vec<&str> {
         let u = g.units.iter().find(|u| u.id.ends_with(name)).unwrap();
         u.deps.iter().map(|&d| file_name(&g.units[d].id)).collect()

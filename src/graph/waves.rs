@@ -2,7 +2,7 @@
 
 use super::UnitNode;
 
-/// Fill in `wave` and `tangled` of every unit, and return the cycles, longest first.
+/// Fill in `wave`, `tangled` and `certain` of every unit, and return the cycles, longest first.
 pub(super) fn assign(units: &mut [UnitNode]) -> Vec<Vec<usize>> {
     let adj: Vec<Vec<usize>> = units.iter().map(|u| u.deps.clone()).collect();
     let sccs = tarjan(&adj);
@@ -14,17 +14,22 @@ pub(super) fn assign(units: &mut [UnitNode]) -> Vec<Vec<usize>> {
     }
     // Tarjan emits SCCs after everything they depend on, so dependencies already have waves.
     let mut scc_wave = vec![0usize; sccs.len()];
+    let mut scc_certain = vec![true; sccs.len()];
     for (s, comp) in sccs.iter().enumerate() {
         let mut wave = 0;
+        let mut certain = true;
         for &n in comp {
+            certain &= units[n].unresolved.is_empty();
             for &d in &adj[n] {
                 let ds = scc_of[d];
                 if ds != s {
                     wave = wave.max(scc_wave[ds] + 1);
+                    certain &= scc_certain[ds];
                 }
             }
         }
         scc_wave[s] = wave;
+        scc_certain[s] = certain;
     }
     let mut cycles = Vec::new();
     for (s, comp) in sccs.iter().enumerate() {
@@ -36,6 +41,7 @@ pub(super) fn assign(units: &mut [UnitNode]) -> Vec<Vec<usize>> {
         for &n in comp {
             units[n].wave = scc_wave[s];
             units[n].tangled = comp.len() > 1;
+            units[n].certain = scc_certain[s];
         }
     }
     cycles.sort_by_key(|c| std::cmp::Reverse(c.len()));
