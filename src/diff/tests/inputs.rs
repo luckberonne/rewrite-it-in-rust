@@ -113,6 +113,18 @@ fn inputs_behind_a_link_or_read_only_are_put_back() {
     assert_intact(&p, &before);
 }
 
+/// One program edits the file behind the link and the other leaves it alone: the contents differ,
+/// not the kind of file.
+#[test]
+fn an_input_behind_a_link_is_the_file() {
+    let p = Project::new("behind", "echo x >> {}", "true {}");
+    let link = p.dir.join("corpus/a.txt");
+    std::fs::rename(&link, p.dir.join("real.txt")).unwrap();
+    symlink("../real.txt", &link).unwrap();
+    let text = &p.report().cases[0].problems[0];
+    assert!(text.ends_with("differs at line 4"), "{text}");
+}
+
 #[test]
 fn an_input_that_cannot_be_put_back_fails() {
     let p = Project::new("large", "echo x >> {}", "echo x >> {}");

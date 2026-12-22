@@ -68,7 +68,7 @@ impl Original {
         let found = if edited {
             self.keep_edited(tree)
         } else {
-            entry(&self.path)
+            self.now()
         };
         let entry = found.unwrap_or_else(|e| {
             tree.errors.push((name.clone(), e.to_string()));
@@ -112,18 +112,22 @@ impl Original {
         }
     }
 
+    /// What is there now. An input that was a link and still is one stands for the file behind it.
+    fn now(&self) -> io::Result<Option<Entry>> {
+        match entry(&self.path)? {
+            Some(Entry {
+                kind: Kind::Link(to),
+                ..
+            }) if Some(&to) == self.link.as_ref() => entry(&std::fs::canonicalize(&self.path)?),
+            found => Ok(found),
+        }
+    }
+
     /// Copy what the program made of the input to a place of its own.
     fn keep_edited(&self, tree: &mut Tree) -> io::Result<Option<Entry>> {
-        let Some(mut found) = entry(&self.path)? else {
+        let Some(mut found) = self.now()? else {
             return Ok(None);
         };
-        // The link is still there: what changed is the file behind it.
-        if matches!(found.kind, Kind::Link(_)) && std::fs::read_link(&self.path).ok() == self.link {
-            let Some(behind) = entry(&std::fs::canonicalize(&self.path)?)? else {
-                return Ok(None);
-            };
-            found = behind;
-        }
         if found.kind == Kind::File && self.data.is_some() {
             let home = fresh_temp_dir().map_err(|e| io::Error::other(format!("{e:#}")))?;
             let copy = home.0.join("input");
