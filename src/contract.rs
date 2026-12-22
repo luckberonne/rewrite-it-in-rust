@@ -5,8 +5,12 @@
 //! old = "python3 legacy/tool.py {}"
 //! new = "./target/release/tool {}"
 //! inputs = ["tests/parity"]          # one case per file
+//! clean_env = true                   # optional: the same environment on every machine
 //! float_tolerance = 1e-9             # optional
 //! replace = [{ pattern = '\d+ ms', with = "<time>" }]
+//!
+//! [diff.env]                         # variables for every case
+//! TZ = "America/Argentina/Buenos_Aires"
 //!
 //! [[diff.case]]                      # cases with their own arguments, stdin or environment
 //! name = "usage"
@@ -40,6 +44,10 @@ struct Section {
     new: Option<String>,
     #[serde(default)]
     inputs: Vec<PathBuf>,
+    #[serde(default)]
+    env: BTreeMap<String, String>,
+    #[serde(default)]
+    clean_env: bool,
     #[serde(default)]
     compare_stderr: bool,
     #[serde(default)]
@@ -103,6 +111,8 @@ pub fn parse(text: &str, dir: PathBuf) -> Result<DiffOptions> {
         old: d.old.unwrap_or_default(),
         new: d.new.unwrap_or_default(),
         inputs: d.inputs,
+        env: d.env.into_iter().collect(),
+        clean_env: d.clean_env,
         compare_stderr: d.compare_stderr,
         ignore_trailing_whitespace: d.ignore_trailing_whitespace,
         dir: Some(dir),
@@ -232,6 +242,10 @@ timeout = 2.5
 runs = 1
 float_tolerance = 1e-6
 replace = [{ pattern = '\d+ms', with = "<ms>" }]
+clean_env = true
+
+[diff.env]
+TZ = "UTC"
 
 [[diff.case]]
 name = "usage"
@@ -247,6 +261,8 @@ reason = "new help text"
         .unwrap();
         assert_eq!(opts.timeout, Duration::from_millis(2500));
         assert_eq!((opts.runs, opts.float_tolerance), (1, Some(1e-6)));
+        assert_eq!(opts.env, [("TZ".to_string(), "UTC".to_string())]);
+        assert!(opts.clean_env);
         assert_eq!(opts.cases[0].env, [("LANG".to_string(), "C".to_string())]);
         assert_eq!(opts.accept[0].reason, "new help text");
         assert_eq!(opts.dir, Some(PathBuf::from("/p")));
