@@ -99,9 +99,10 @@ static RE_CAST: LazyLock<Regex> = LazyLock::new(|| {
 });
 static RE_PANIC: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\b(?:panic|todo|unimplemented)!").unwrap());
-/// `Command` from `std::process`, `tokio::process`… `clap::Command` starts nothing.
+/// `Command` from `std::process`, `tokio::process`, `async_process`… or all of `process::*`.
+/// `clap::Command` starts nothing.
 static RE_PROCESS_COMMAND: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"\bprocess::(?:\{[^}]*\b)?Command\b").unwrap());
+    LazyLock::new(|| Regex::new(r"(?:\b|_)process::(?:(?:\{[^}]*\b)?Command\b|\*)").unwrap());
 static RE_COMMAND_NEW: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\bCommand::new\s*\(").unwrap());
 static RE_SPAWN: LazyLock<Regex> = LazyLock::new(|| {
@@ -321,6 +322,13 @@ fn ffi_lines(code: &str) -> HashSet<usize> {
     lines
 }
 
+/// A build script runs git or a compiler as a matter of course, and does not ship. It sits next to
+/// `Cargo.toml`: a `build.rs` under `src/` is a module like any other.
+fn is_build_script(path: &str) -> bool {
+    let mut parts = path.rsplit('/');
+    parts.next() == Some("build.rs") && parts.all(|dir| dir != "src")
+}
+
 /// Audit one Rust source file. `#[cfg(test)]` items are skipped.
 pub fn audit_source(path: &str, src: &str) -> FileAudit {
     let code = blank_test_items(&strip_comments_and_strings(src));
@@ -328,8 +336,7 @@ pub fn audit_source(path: &str, src: &str) -> FileAudit {
     let (mut counts, mut at_boundary) = (Counts::default(), Counts::default());
     let mut code_lines = 0;
     let mut spawns = Vec::new();
-    // A build script runs git or a compiler as a matter of course, and does not ship.
-    let ships = path.rsplit('/').next() != Some("build.rs");
+    let ships = !is_build_script(path);
     let has_command = RE_PROCESS_COMMAND.is_match(&code);
     for (number, line) in code.lines().enumerate() {
         if line.trim().is_empty() {
@@ -655,6 +662,8 @@ fn g() -> &'static str { "unsafe { transmute(x) } extern \"C\"" }
         let port = "use std::process::{self, Command};\nfn main() {\n    Command::new(\"python3\").arg(\"legacy.py\");\n}\n#[cfg(test)]\nmod t { fn a() { Command::new(\"x\"); } }\n";
         assert_eq!(lines("src/main.rs", port), [3]);
         assert_eq!(lines("build.rs", port), [0usize; 0]);
+        assert_eq!(lines("crates/a/build.rs", port), [0usize; 0]);
+        assert_eq!(lines("src/build.rs", port), [3]);
         assert_eq!(
             lines(
                 "src/a.rs",
@@ -662,6 +671,10 @@ fn g() -> &'static str { "unsafe { transmute(x) } extern \"C\"" }
             ),
             [1, 2, 3]
         );
+        for import in ["use std::process::*;", "use async_process::Command;"] {
+            let src = format!("{import}\nfn f() {{ Command::new(p); }}\n");
+            assert_eq!(lines("src/a.rs", &src), [2], "{import}");
+        }
         // clap's builder, a comment and a string.
         let clap = "use clap::Command;\nfn f() { Command::new(\"app\"); } // process::Command\nconst S: &str = \"process::Command\";\n";
         assert_eq!(lines("src/cli.rs", clap), [0usize; 0]);

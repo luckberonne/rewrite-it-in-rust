@@ -164,6 +164,8 @@ pub struct Overrides {
     /// Generated cases to add (`--fuzz`), and their seed.
     pub fuzz: usize,
     pub seed: Option<u64>,
+    /// Save every failing generated input as it was made.
+    pub no_shrink: bool,
 }
 
 /// The options a diff runs with: the contract, if any, with the overrides on top.
@@ -200,6 +202,7 @@ pub fn resolve(o: Overrides) -> Result<DiffOptions> {
     }
     opts.fuzz = o.fuzz;
     opts.seed = o.seed;
+    opts.shrink = !o.no_shrink;
     Ok(opts)
 }
 

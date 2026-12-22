@@ -20,7 +20,7 @@ pub const NOTHING_COMPARED: &str = "Nothing was compared: both programs fail wit
 Check the commands and paths, add an input that succeeds, or use --compare-stderr if the error text is the contract.";
 
 /// What a match without any output means.
-pub const ONLY_EXIT_CODES: &str = "Only exit codes were compared: neither program printed anything. \
+pub const ONLY_EXIT_CODES: &str = "Only exit codes were compared: no matching case printed anything. \
 If they write files, make the commands print them (`tool {} out.json && cat out.json`).";
 
 /// What a pass means when the rules hide every output.

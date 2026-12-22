@@ -40,6 +40,8 @@ pub struct Comparison {
     pub rules: Vec<Rule>,
     /// Matches whose outputs are not byte for byte the same.
     pub inexact: usize,
+    /// Of those, the ones that need a rule but no rule in particular: two of them cover each other.
+    pub overlapping: usize,
     /// `None` when no rule could hide a change.
     pub planted: Option<Planted>,
 }
@@ -47,15 +49,21 @@ pub struct Comparison {
 impl Comparison {
     /// One line on what a match means here.
     pub fn text(&self) -> String {
-        let what = format!("exit code and {}", self.streams.join(", "));
+        let what = match self.streams[..] {
+            [first, second] => format!("exit code, {first} and {second}"),
+            _ => format!("exit code and {}", self.streams.join(", ")),
+        };
         if self.rules.is_empty() {
             return format!("{what}, byte for byte");
         }
-        let rules: Vec<String> = self
+        let mut rules: Vec<String> = self
             .rules
             .iter()
             .map(|r| format!("{} ({})", r.rule, r.needed_by))
             .collect();
+        if self.overlapping > 0 {
+            rules.push(format!("any one of several ({})", self.overlapping));
+        }
         format!(
             "{what}, loosened: {} match(es) are not byte for byte. Needed by: {}",
             self.inexact,
@@ -147,6 +155,7 @@ impl<'a> Collector<'a> {
                 streams,
                 rules,
                 inexact: 0,
+                overlapping: 0,
                 planted: can_hide.then(Planted::default),
             },
         }
@@ -156,11 +165,14 @@ impl<'a> Collector<'a> {
     pub(crate) fn matched(&mut self, name: &str, streams: &[(&[u8], &[u8])], generated: bool) {
         if streams.iter().any(|(old, new)| old != new) {
             self.report.inexact += 1;
+            let mut overlap = true;
             for (rule, opts) in self.report.rules.iter_mut().zip(&self.without) {
                 if streams.iter().any(|(old, new)| !same(old, new, opts)) {
                     rule.needed_by += 1;
+                    overlap = false;
                 }
             }
+            self.report.overlapping += usize::from(overlap);
         }
         let (Some(planted), Some((old, new)), false) =
             (&mut self.report.planted, streams.first(), generated)
@@ -260,6 +272,14 @@ mod tests {
     fn exact_comparisons_say_so() {
         let c = compare(&options(&[], None), &[("a", "a")]);
         assert_eq!(c.text(), "exit code and stdout, byte for byte");
+        let stderr = DiffOptions {
+            compare_stderr: true,
+            ..options(&[], None)
+        };
+        assert_eq!(
+            compare(&stderr, &[]).text(),
+            "exit code, stdout and stderr, byte for byte"
+        );
         assert!(c.planted.is_none() && c.planted_text().is_none() && !c.all_blind());
     }
 
@@ -280,6 +300,17 @@ mod tests {
         assert!(c.text().contains(r"replace `\d+ ms` (2)"), "{}", c.text());
         assert!(
             c.text().contains("float_tolerance 1e-3 (2)"),
+            "{}",
+            c.text()
+        );
+    }
+
+    #[test]
+    fn rules_that_cover_each_other_are_not_called_unneeded() {
+        let c = compare(&options(&[r"\d", "t=."], None), &[("t=1 a", "t=2 a")]);
+        assert_eq!((c.inexact, c.overlapping), (1, 1));
+        assert!(
+            c.text().ends_with("(0), any one of several (1)"),
             "{}",
             c.text()
         );

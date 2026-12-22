@@ -8,7 +8,8 @@
 - `diff` compares each program with itself across `--runs`: one that changes its answer on the same
   input fails. Only the first run used to be looked at. Mask timestamps with `[[diff.replace]]`, or
   use `--runs 1` for commands that keep state.
-- `diff` says so when every case matches but no program printed anything, instead of "Parity holds".
+- `diff` says so when no matching case printed anything, so that only exit codes were compared,
+  instead of "Parity holds".
 - `diff` says what a match means: `byte for byte`, or how many matches needed each `replace` pattern,
   the `float_tolerance` or `ignore_trailing_whitespace`. With such rules it also plants one-character
   changes in the outputs, in memory, and names the cases where none was noticed.

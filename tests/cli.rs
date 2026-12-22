@@ -179,11 +179,15 @@ runs = 1
         .iter()
         .filter(|c| c["ok"] == false)
         .collect();
-    let saved = failing[0]["fuzz"]["saved"].as_str().unwrap();
+    let example = failing
+        .iter()
+        .find(|c| c["fuzz"]["saved"].is_string())
+        .expect("a saved example");
+    let saved = example["fuzz"]["saved"].as_str().unwrap();
     assert!(saved.starts_with(".riir/findings/fuzz-7-"), "{saved}");
     assert!(dir.join(saved).is_file());
     assert!(
-        failing[0]["fuzz"]["from"]
+        example["fuzz"]["from"]
             .as_str()
             .unwrap()
             .starts_with("corpus/")

@@ -49,7 +49,9 @@ pub fn print(r: &DiffReport, show: usize) {
     for s in &r.stale_accepts {
         println!("  {} accept {s}", yellow("!"));
     }
-    if !r.comparison.rules.is_empty() {
+    if r.comparison.rules.is_empty() {
+        println!("  {}", dim(&format!("compared: {}", r.comparison.text())));
+    } else {
         println!("  {} compared: {}", yellow("≈"), r.comparison.text());
         if let Some(planted) = r.comparison.planted_text() {
             println!("  {} {planted}", yellow("≈"));
@@ -145,6 +147,8 @@ pub fn print(r: &DiffReport, show: usize) {
     println!();
     if r.failed == 0 && r.comparison.all_blind() {
         println!("  {}", yellow(ALL_BLIND));
+    } else if r.only_exit_codes {
+        println!("  {}", yellow(ONLY_EXIT_CODES));
     } else if r.failed == 0 && r.accepted > 0 {
         println!(
             "  {}",
@@ -153,8 +157,6 @@ pub fn print(r: &DiffReport, show: usize) {
                 r.accepted
             ))
         );
-    } else if r.only_exit_codes {
-        println!("  {}", yellow(ONLY_EXIT_CODES));
     } else if r.failed == 0 {
         println!(
             "  {}",

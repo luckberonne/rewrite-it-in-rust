@@ -224,6 +224,27 @@ fn says_when_only_exit_codes_were_compared() {
     assert!(!r.only_exit_codes);
     let r = one_case("quiet-diff", "a.txt", "true", "false", 10).unwrap();
     assert!(!r.only_exit_codes && r.failed == 1);
+
+    // The output of an accepted difference is no evidence for the rest.
+    let case = |name: &str, args: &str| CaseSpec {
+        name: name.into(),
+        args: args.into(),
+        ..CaseSpec::default()
+    };
+    let r = run(&DiffOptions {
+        old: "true".into(),
+        new: "printf".into(),
+        cases: vec![case("quiet", "''"), case("kept", "x")],
+        accept: vec![Accept {
+            case: "kept".into(),
+            reason: "known".into(),
+        }],
+        runs: 1,
+        ..DiffOptions::default()
+    })
+    .unwrap();
+    assert_eq!((r.matched, r.accepted, r.failed), (1, 1, 0), "{r:?}");
+    assert!(r.only_exit_codes && markdown(&r, 5).contains(ONLY_EXIT_CODES));
 }
 
 #[cfg(unix)]
@@ -542,6 +563,7 @@ fn junit_counts_escapes_and_splits_fuzz() {
         from: "corpus/a.txt".into(),
         mutations: vec!["insert unicode".into()],
         saved: Some(".riir/findings/fuzz-9-0.txt".into()),
+        ..FuzzCase::default()
     });
     let r = DiffReport {
         old: "python3 old.py {}".into(),
@@ -573,6 +595,7 @@ fn junit_counts_escapes_and_splits_fuzz() {
             accepted_skipped: 0,
             matched: 0,
             failed: 1,
+            kinds: 1,
             findings: Some(FINDINGS.into()),
         }),
     };
