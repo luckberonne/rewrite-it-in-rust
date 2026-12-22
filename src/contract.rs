@@ -4,6 +4,8 @@
 //! [diff]
 //! old = "python3 legacy/tool.py {}"
 //! new = "./target/release/tool {}"
+//! old_recorded = "tests/original.jsonl"  # optional: compare with what `old` answered when
+//!                                    # `cargo riir diff --save-old` recorded it, and don't run it
 //! inputs = ["tests/parity"]          # one case per file
 //! clean_env = true                   # optional: the same environment on every machine
 //! timeout_factor = 10                # optional: the port gets 10 times the original's time
@@ -50,6 +52,7 @@ struct File {
 struct Section {
     old: Option<String>,
     new: Option<String>,
+    old_recorded: Option<PathBuf>,
     #[serde(default)]
     inputs: Vec<PathBuf>,
     #[serde(default)]
@@ -152,6 +155,7 @@ pub fn parse(text: &str, dir: PathBuf) -> Result<DiffOptions> {
     let mut opts = DiffOptions {
         old: d.old.unwrap_or_default(),
         new: d.new.unwrap_or_default(),
+        old_recorded: d.old_recorded,
         inputs: d.inputs,
         env: d.env.into_iter().collect(),
         clean_env: d.clean_env,
@@ -234,6 +238,12 @@ pub fn parse(text: &str, dir: PathBuf) -> Result<DiffOptions> {
 pub struct Overrides {
     pub old: Option<String>,
     pub new: Option<String>,
+    /// Compare with this recording (`--old-recorded`). A relative path starts at the current directory.
+    pub old_recorded: Option<PathBuf>,
+    /// Run the original even if the contract has a recording of it (`--run-old`).
+    pub run_old: bool,
+    /// Only the original will run (`--save-old`): the port may not exist yet.
+    pub save_old: bool,
     /// Replace the contract's inputs. Relative paths start at the current directory.
     pub inputs: Vec<PathBuf>,
     /// The contract to read. Default: ./riir.toml, when `old` or `new` is missing.
@@ -261,18 +271,30 @@ pub fn resolve(o: Overrides) -> Result<DiffOptions> {
         Some(path) => load(path)?,
         None => DiffOptions::default(),
     };
+    // The contract's paths start at its directory; the command line's at ours.
+    let absolute = |p: &PathBuf| std::path::absolute(p).unwrap_or_else(|_| p.clone());
+    if let Some(path) = &o.old_recorded {
+        opts.old_recorded = Some(absolute(path));
+    } else if o.run_old || o.save_old || o.old.is_some() {
+        // Whoever gives a command wants it to run.
+        opts.old_recorded = None;
+    }
     opts.old = o.old.unwrap_or(opts.old);
     opts.new = o.new.unwrap_or(opts.new);
-    if opts.old.is_empty() || opts.new.is_empty() {
+    if opts.old.is_empty() && opts.old_recorded.is_none() && (o.save_old || o.run_old) {
+        bail!("there is no original to run: give --old, or put it in a {FILE}");
+    }
+    let has_old = !opts.old.is_empty() || opts.old_recorded.is_some();
+    if !has_old || (opts.new.is_empty() && !o.save_old) {
         bail!("give --old and --new (and --inputs), or put them in a {FILE}");
     }
     if !o.inputs.is_empty() {
-        // The contract's paths start at its directory; the command line's at ours.
-        opts.inputs = o
-            .inputs
-            .iter()
-            .map(|p| std::path::absolute(p).unwrap_or_else(|_| p.clone()))
-            .collect();
+        opts.inputs = o.inputs.iter().map(absolute).collect();
+    }
+    if opts.dir.is_none() && (o.save_old || opts.old_recorded.is_some()) {
+        // So that cases are called `tests/a.txt` in a recording, and not after a directory that
+        // only this machine has.
+        opts.dir = Some(std::env::current_dir().context("cannot tell the current directory")?);
     }
     opts.compare_stderr |= o.compare_stderr;
     opts.ignore_trailing_whitespace |= o.ignore_trailing_whitespace;

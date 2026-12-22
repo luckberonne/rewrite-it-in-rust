@@ -3,7 +3,7 @@
 use super::notes::SUGGESTED;
 use super::report::{
     NOTHING_COMPARED, UNSTABLE, file_notes, files_text, fuzz_tally, partial_match, quiet_fuzz,
-    quiet_lines, skipped_seeds, warning,
+    quiet_lines, recorded_notes, skipped_seeds, warning,
 };
 use super::{DiffReport, Speed, current_difference, pin_hint, slower_text, unused_text};
 use crate::ui::{bold, dim, green, orange, red, yellow};
@@ -47,6 +47,10 @@ pub fn print(r: &DiffReport, show: usize) {
             p.not_run,
             p.by.join(", ")
         );
+    }
+    if let Some(old) = &r.old_recorded {
+        let text = format!("old: {} ({}); it did not run now", old.text(), old.file);
+        println!("  {} {text}", yellow("≈"));
     }
     for line in quiet_lines(r) {
         println!("  {} {line}", yellow("≈"));
@@ -137,6 +141,14 @@ pub fn print(r: &DiffReport, show: usize) {
         }
     }
     println!();
+    if r.old_recorded.is_some() {
+        println!(
+            "  {}",
+            dim(
+                "⏱  no speed: nobody timed the original here, and times from another machine prove nothing"
+            )
+        );
+    }
     if let (Some(s), Some(speed)) = (r.speedup, r.speed) {
         let verdict = match speed {
             Speed::Faster => green(&format!("🚀 {s:.1}x faster")),
@@ -208,6 +220,8 @@ pub fn print(r: &DiffReport, show: usize) {
         println!();
         let hint = if r.fuzz.is_some() {
             "add edge cases and real-world samples."
+        } else if r.old_recorded.is_some() {
+            "add edge cases, real-world samples and, where the original runs, generated inputs (--run-old --fuzz 200)."
         } else {
             "add edge cases, real-world samples, and generated inputs (--fuzz 200)."
         };
@@ -218,7 +232,10 @@ pub fn print(r: &DiffReport, show: usize) {
     }
     println!();
     let warning = warning(r);
-    for note in file_notes(r, warning.as_ref()) {
+    for note in file_notes(r, warning.as_ref())
+        .iter()
+        .chain(recorded_notes(r))
+    {
         println!("  {} {note}\n", yellow("!"));
     }
     if let (0, Some(p)) = (r.failed, &r.partial) {

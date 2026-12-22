@@ -3,6 +3,7 @@
 use super::compare::changed_between_runs;
 use super::files::{Files, OUT, Place};
 use super::input::Original;
+use super::recorded::Recording;
 use super::suggest::{self, Mask};
 use super::time::{Limit, Limits};
 use super::tree::Tree;
@@ -407,13 +408,15 @@ pub(super) struct CaseRun {
 
 /// Run both programs on a case, `runs` times when the first one completes. `index` decides who
 /// goes first: whoever goes second finds warmer caches, so they take turns. With a `timeout_factor`
-/// the original starts, because its time sets the limit of the port.
+/// the original starts, because its time sets the limit of the port. With a `recording`, only the
+/// port runs.
 pub(super) fn run_case(
     case: &CaseSpec,
     index: usize,
     runs: usize,
     opts: &DiffOptions,
     files: &Files<'_>,
+    recording: Option<&Recording>,
 ) -> CaseRun {
     // An input that can't be read is reported by the program, or by `run_one`.
     let original = case
@@ -423,15 +426,16 @@ pub(super) fn run_case(
     let original = original.as_ref();
     let mut limits = Limits::new(case, opts);
     let mut pair = |round: usize| {
-        let old = |limit| {
-            files.run(
+        let old = |limit| match recording {
+            Some(recording) => recording.play(case, original),
+            None => files.run(
                 &format!("old-{round}"),
                 &opts.old,
                 case,
                 index,
                 limit,
                 original,
-            )
+            ),
         };
         let new = |limit| {
             files.run(

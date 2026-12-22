@@ -94,6 +94,18 @@ pub enum Command {
         /// Rust port, same convention.
         #[arg(long)]
         new: Option<String>,
+        /// Run only the original, and write what it answers to every case in FILE. Commit it to
+        /// compare the port where the original can't run (see --old-recorded).
+        #[arg(long, value_name = "FILE",
+              conflicts_with_all = ["old_recorded", "cases", "failed", "fail_fast", "json", "markdown", "record", "fuzz", "junit"])]
+        save_old: Option<PathBuf>,
+        /// Compare with the answers in FILE, made by --save-old, instead of running the original.
+        /// Also `old_recorded` in the contract.
+        #[arg(long, value_name = "FILE")]
+        old_recorded: Option<PathBuf>,
+        /// Run the original even if the contract says `old_recorded`.
+        #[arg(long, conflicts_with_all = ["old_recorded", "save_old"])]
+        run_old: bool,
         /// Input files or directories (walked recursively). Replaces the contract's inputs.
         #[arg(long, num_args = 1..)]
         inputs: Vec<PathBuf>,
@@ -331,6 +343,9 @@ pub fn run(cmd: Command) -> Result<ExitCode> {
         Command::Diff {
             old,
             new,
+            save_old,
+            old_recorded,
+            run_old,
             inputs,
             config,
             compare_stderr,
@@ -352,6 +367,9 @@ pub fn run(cmd: Command) -> Result<ExitCode> {
             let opts = contract::resolve(contract::Overrides {
                 old,
                 new,
+                old_recorded,
+                run_old,
+                save_old: save_old.is_some(),
                 inputs,
                 config,
                 compare_stderr,
@@ -367,6 +385,10 @@ pub fn run(cmd: Command) -> Result<ExitCode> {
                     fail_fast,
                 },
             })?;
+            if let Some(to) = save_old {
+                print_saved(&diff::save_old(&opts, &to)?);
+                return Ok(ExitCode::SUCCESS);
+            }
             if record {
                 status::check_recordable(&opts)?;
             }
@@ -910,6 +932,30 @@ fn short_cycle(modules: &[String]) -> String {
         0 => head,
         more => format!("{head} ↔ …{more} more"),
     }
+}
+
+fn print_saved(saved: &diff::Saved) {
+    println!(
+        "{} {}",
+        orange("🦀 cargo riir diff"),
+        dim("— only the original ran")
+    );
+    println!(
+        "\n  {} recorded in {}: {} cases, {} KiB. Each one ran {} times and gave the same answer.\n",
+        green("✓"),
+        bold(&saved.file),
+        saved.cases,
+        saved.bytes.div_ceil(1024),
+        saved.runs
+    );
+    for note in &saved.notes {
+        println!("  {} {note}.", yellow("!"));
+    }
+    println!(
+        "\n  Commit it, and compare the port with it: `old_recorded = \"{0}\"` under [diff] in riir.toml, \
+         or --old-recorded {0}\n",
+        saved.file.replace('\\', "/")
+    );
 }
 
 fn print_status(records: &[Record], last: usize) {
