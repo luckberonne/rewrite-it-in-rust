@@ -6,8 +6,8 @@
 //! whether the comparison would notice a wrong port at all.
 
 use crate::diff::{
-    CompareAs, Deviation, DiffOptions, Forgiven, Format, NO_TOLERANCE, Written, difference,
-    file_output, forgiven, fully_masked, hides_all, largest_deviation, spots as spots_in,
+    Deviation, DiffOptions, Forgiven, Format, Written, compare_rules, difference, file_output,
+    forgiven, fully_masked, hides_all, json_rules, largest_deviation, spots as spots_in,
 };
 use serde::Serialize;
 
@@ -241,49 +241,6 @@ pub(crate) struct Collector<'a> {
     /// Matches that needed what comes with reading an output as JSON, in the order of [`json_rules`].
     json_needed: [usize; 4],
     report: Comparison,
-}
-
-/// What reading an output as JSON forgives, whatever the paths of the contract.
-fn json_rules(f: Forgiven) -> [(&'static str, bool); 4] {
-    [
-        ("json key order", f.key_order),
-        ("json spacing", f.spacing),
-        ("json string escapes", f.escapes),
-        ("json number spelling", f.numbers),
-    ]
-}
-
-/// The rules of the `[[diff.compare]]` entries that can be taken away, and the options without each.
-fn compare_rules(opts: &DiffOptions) -> Vec<(String, DiffOptions)> {
-    let mut rules = Vec::new();
-    for (i, entry) in opts.compare.iter().enumerate() {
-        let name = entry.format.name();
-        let scope = entry.scope();
-        let mut add = |rule: String, change: &dyn Fn(&mut CompareAs)| {
-            let mut fewer = opts.clone();
-            change(&mut fewer.compare[i]);
-            rules.push((format!("{rule}{scope}"), fewer));
-        };
-        if entry.format == Format::SortedLines {
-            add(name.to_string(), &|e| e.format = Format::Text);
-        }
-        for (n, path) in entry.ignore.iter().enumerate() {
-            add(format!("{name} ignore `{}`", path.as_str()), &|e| {
-                e.ignore.remove(n);
-            });
-        }
-        for (n, path) in entry.unordered.iter().enumerate() {
-            add(format!("{name} unordered `{}`", path.as_str()), &|e| {
-                e.unordered.remove(n);
-            });
-        }
-        if let Some(tolerance) = entry.float_tolerance {
-            add(format!("{name} float_tolerance {tolerance:e}"), &|e| {
-                e.float_tolerance = Some(NO_TOLERANCE);
-            });
-        }
-    }
-    rules
 }
 
 impl<'a> Collector<'a> {

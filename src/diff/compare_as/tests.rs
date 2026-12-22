@@ -252,6 +252,20 @@ fn lists_without_order_are_multisets() {
         r#"{"items":[{"n":3,"s":"z"},{"n":7,"s":"w"},{"n":2,"s":"Y"}]}"#,
         r#"differs at $.items[0].n (line 1): 1 / 7"#,
     );
+    // Also in a long list, where the one with the same id comes last.
+    let table = |shift: usize, ids: &mut dyn Iterator<Item = usize>| -> String {
+        let rows: Vec<String> = ids
+            .map(|i| format!(r#"{{"id":{i},"n":{}}}"#, 5000 + i + shift))
+            .collect();
+        format!(r#"{{"items":[{}]}}"#, rows.join(","))
+    };
+    let (old, new) = (table(0, &mut (0..999)), table(1000, &mut (0..999).rev()));
+    differs(
+        &json(&[], &["$.items"]),
+        &old,
+        &new,
+        "differs at $.items[0].n (line 1): 5000 / 6000",
+    );
     let opts = json(&[], &["$"]);
     same(&opts, r#"[1,"a",null,1]"#, r#"[1,1,"a",null]"#);
     differs(

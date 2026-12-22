@@ -3,16 +3,18 @@
 
 mod evidence;
 mod json;
+mod keys;
 mod lines;
 mod matching;
 mod notes;
 mod number;
+mod parse;
 mod path;
 #[cfg(test)]
 mod tests;
 mod walk;
 
-pub(crate) use evidence::{hides_all, spots};
+pub(crate) use evidence::{compare_rules, hides_all, json_rules, spots};
 pub use notes::CompareNotes;
 pub(super) use notes::Notes;
 pub use path::JsonPath;
@@ -42,7 +44,7 @@ pub enum Format {
 }
 
 /// A tolerance that accepts nothing, not even the one for all outputs.
-pub(crate) const NO_TOLERANCE: f64 = -1.0;
+const NO_TOLERANCE: f64 = -1.0;
 
 impl Format {
     /// As the contract writes it.

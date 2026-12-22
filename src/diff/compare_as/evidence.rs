@@ -1,9 +1,53 @@
-//! What the changes planted by [`crate::evidence`] need to know about JSON.
+//! What [`crate::evidence`] needs to know about `[[diff.compare]]`: its rules, one by one, and where to
+//! plant changes in JSON.
 
 use super::json::{Kind, Reading};
-use super::{CompareAs, Format};
+use super::{CompareAs, Forgiven, Format, NO_TOLERANCE};
 use crate::diff::DiffOptions;
 use crate::evidence::{Change, other_character};
+
+/// What reading an output as JSON forgives, whatever the paths of the contract.
+pub(crate) fn json_rules(f: Forgiven) -> [(&'static str, bool); 4] {
+    [
+        ("json key order", f.key_order),
+        ("json spacing", f.spacing),
+        ("json string escapes", f.escapes),
+        ("json number spelling", f.numbers),
+    ]
+}
+
+/// The rules of the `[[diff.compare]]` entries that can be taken away, and the options without each.
+pub(crate) fn compare_rules(opts: &DiffOptions) -> Vec<(String, DiffOptions)> {
+    let mut rules = Vec::new();
+    for (i, entry) in opts.compare.iter().enumerate() {
+        let name = entry.format.name();
+        let scope = entry.scope();
+        let mut add = |rule: String, change: &dyn Fn(&mut CompareAs)| {
+            let mut fewer = opts.clone();
+            change(&mut fewer.compare[i]);
+            rules.push((format!("{rule}{scope}"), fewer));
+        };
+        if entry.format == Format::SortedLines {
+            add(name.to_string(), &|e| e.format = Format::Text);
+        }
+        for (n, path) in entry.ignore.iter().enumerate() {
+            add(format!("{name} ignore `{}`", path.as_str()), &|e| {
+                e.ignore.remove(n);
+            });
+        }
+        for (n, path) in entry.unordered.iter().enumerate() {
+            add(format!("{name} unordered `{}`", path.as_str()), &|e| {
+                e.unordered.remove(n);
+            });
+        }
+        if let Some(tolerance) = entry.float_tolerance {
+            add(format!("{name} float_tolerance {tolerance:e}"), &|e| {
+                e.float_tolerance = Some(NO_TOLERANCE);
+            });
+        }
+    }
+    rules
+}
 
 /// Where to change an output that is JSON, all of it, so that it still is: broken syntax would be
 /// noticed anywhere, also inside a value that nobody compares. `None`: like any other text.

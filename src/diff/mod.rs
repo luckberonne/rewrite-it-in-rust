@@ -35,7 +35,9 @@ pub use cases::{FINDINGS, collect_inputs};
 pub use compare::Deviation;
 pub(crate) use compare::{difference, largest_deviation};
 pub use compare_as::{CompareAs, CompareNotes, Format, JsonPath};
-pub(crate) use compare_as::{Forgiven, NO_TOLERANCE, file_output, forgiven, hides_all, spots};
+pub(crate) use compare_as::{
+    Forgiven, compare_rules, file_output, forgiven, hides_all, json_rules, spots,
+};
 pub use console::print;
 pub use files::{FileRules, Ignore};
 pub(crate) use masked::fully_masked;
