@@ -58,4 +58,5 @@ runs:
         tar xzf "$asset"
         bin="$dir/${asset%.tar.gz}"
         echo "$bin" >> "$GITHUB_PATH"
-        echo "version=$("$bin/cargo-riir" --version)" >> "$GITHUB_OUTPUT"
+        version=$("$bin/cargo-riir" --version)
+        echo "version=$version" >> "$GITHUB_OUTPUT"

@@ -97,9 +97,9 @@ cargo riir --help                   # or cargo-riir --help
 
 Or grab a prebuilt binary for Linux (x86_64, ARM64), macOS (Apple Silicon) or Windows from
 [Releases](https://github.com/luckberonne/rewrite-it-in-rust/releases/latest) and put `cargo-riir` on your `PATH`.
-On Linux, npm, cargo-binstall and the GitHub action install the static build (`-musl`), which runs on any
-distribution, Alpine included. The `-gnu` archives scan a little faster and need glibc 2.34 or newer (Ubuntu
-22.04+, Debian 12+). Releases up to v0.5.3 only have those.
+On Linux, npm and the GitHub action install the static build (`-musl`), which runs on any distribution, Alpine
+included; cargo-binstall takes it where the `-gnu` one does not run. The `-gnu` archives scan a little faster
+and need glibc 2.34 or newer (Ubuntu 22.04+, Debian 12+). Releases up to v0.5.3 only have those.
 
 **As an MCP server** (for agents that prefer tools to shell commands)
 
