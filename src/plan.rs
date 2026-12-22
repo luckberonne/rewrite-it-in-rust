@@ -1,6 +1,6 @@
 //! `cargo riir plan`: turn a scan into a leaf-first migration plan (Markdown).
 
-use crate::scan::{ScanReport, Unit, describe_uncounted};
+use crate::scan::{License, ScanReport, Unit, describe_uncounted};
 use crate::ui::{pct, thousands};
 use crate::verdict::Tier;
 use std::collections::BTreeMap;
@@ -160,6 +160,10 @@ Keep this file in the repo and tick the boxes as you go.\n",
         let _ = writeln!(md, "- ⚠️ {c}");
     }
     md.push('\n');
+
+    if !matches!(v.tier, Tier::AlreadyRust) {
+        let _ = writeln!(md, "{}\n", License::sentence(r.license.as_ref()));
+    }
 
     // ── Inventory ──
     let _ = writeln!(md, "## Inventory\n");
