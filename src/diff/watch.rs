@@ -28,6 +28,8 @@ struct Dir {
     name: PathBuf,
     at: PathBuf,
     before: BTreeMap<OsString, Stamp>,
+    /// Holds inputs: what appears here may be one of them the next time.
+    holds_inputs: bool,
 }
 
 impl<'a> Watch<'a> {
@@ -44,9 +46,18 @@ impl<'a> Watch<'a> {
                 dirs.push(Dir {
                     name: name.to_path_buf(),
                     before: list(&at),
+                    holds_inputs: false,
                     at,
                 });
             }
+        }
+        let parents: BTreeSet<PathBuf> = cases
+            .iter()
+            .flat_map(|c| c.input.iter().chain(&c.stdin))
+            .filter_map(|p| p.parent().and_then(real))
+            .collect();
+        for dir in &mut dirs {
+            dir.holds_inputs = parents.contains(&dir.at);
         }
         Watch {
             rules: &opts.files,
@@ -67,6 +78,9 @@ impl<'a> Watch<'a> {
                 if self.inputs.contains(&dir.at.join(&name)) {
                     changes.inputs.push(show_path(&path));
                 } else if !self.ignored(&path, stamp.is_none()) {
+                    if dir.holds_inputs && !dir.before.contains_key(&name) {
+                        changes.new_beside_inputs.push(show_path(&path));
+                    }
                     changes.files.push(show_path(&path));
                 }
             }
@@ -87,6 +101,8 @@ pub(super) struct Changes {
     pub(super) inputs: Vec<String>,
     /// Anything else.
     pub(super) files: Vec<String>,
+    /// Those of `files` that are new where inputs are.
+    pub(super) new_beside_inputs: Vec<String>,
 }
 
 /// Left by interpreters and build tools, not by the programs.

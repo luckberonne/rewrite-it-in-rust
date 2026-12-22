@@ -11,7 +11,9 @@ use std::fmt::Write as _;
 use std::path::Path;
 
 const HEADER: &str = "\
-# Cases that fail for now. `cargo riir diff` lets each one fail like this, and in no other way.
+# Cases that fail for now. `cargo riir diff` lets each one go on failing in the same way: the programs
+# end the same way, with the same kind of error, and outputs start to differ in the same manner.
+# The outputs themselves are not kept, so a new bug that looks like the old one passes too.
 # `cargo riir diff --update-known` takes out the ones that no longer do.
 # A difference to keep goes in riir.toml instead, under [[diff.accept]], with its reason.
 ";

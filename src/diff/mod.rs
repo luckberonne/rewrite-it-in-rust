@@ -14,6 +14,7 @@ mod env;
 mod exec;
 mod files;
 mod findings;
+mod gaps;
 mod groups;
 mod input;
 mod known;
@@ -48,6 +49,7 @@ pub(crate) use compare_as::{
 pub use console::print;
 pub use files::{FileRules, Ignore};
 pub use findings::Shrunk;
+pub use gaps::unverified;
 pub use groups::{Failure, FailureGroup};
 pub use known::{
     Known, KnownAs, KnownFailures, KnownList, Update, save_known, verdict as known_verdict,
@@ -410,6 +412,8 @@ pub struct DiffReport {
     pub files: Option<FilesSummary>,
     /// New or changed files where the commands ran, or next to their inputs, that nobody compared.
     pub uncompared_files: Vec<String>,
+    /// Those of them that are new in a folder of inputs: a run over that folder takes them in.
+    pub new_beside_inputs: Vec<String>,
     /// Inputs of other cases, or files for stdin, that a program changed: they are not put back.
     pub changed_inputs: Vec<String>,
     /// Cases whose stderr differs, when it is not compared.
@@ -849,6 +853,7 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
         comparison: evidence.finish(),
         files: (files.compares() || summary.edited_inputs > 0).then_some(summary),
         uncompared_files: changes.files,
+        new_beside_inputs: changes.new_beside_inputs,
         changed_inputs: changes.inputs,
         stderr_differs: cases.iter().filter(|c| c.stderr_diff.is_some()).count(),
         stderr_ignored: opts.ignore_stderr && !opts.compare_stderr,

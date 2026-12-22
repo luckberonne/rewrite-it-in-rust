@@ -1212,39 +1212,21 @@ fn print_status(records: &[Record], last: usize) {
             r.commit.as_deref().unwrap_or("—"),
             matched,
             r.accepted,
-            if r.differing() == 0 {
+            if r.differing() > 0 {
+                red(&failed)
+            } else if r.unverified.is_empty() {
                 green(&failed)
             } else {
-                red(&failed)
+                yellow(&failed)
             },
             status::speed(r)
         );
     }
-    let known = |r: &Record| match r.known {
-        0 => String::new(),
-        n => format!(", {n} of them on the list of known failures"),
-    };
     println!();
-    match status::broken_since(records) {
-        None => println!("  {}", green("Parity holds in the latest run. 🦀")),
-        Some(_) if records.iter().all(|r| r.differing() > 0) => println!(
-            "  {}",
-            red(&format!(
-                "Never fully matched yet: {} input(s) still differ{}.",
-                latest.differing(),
-                known(latest)
-            ))
-        ),
-        Some(b) => println!(
-            "  {}",
-            red(&format!(
-                "Parity broke at {} ({}), and {} input(s) still differ{}.",
-                b.commit.as_deref().unwrap_or("an unknown commit"),
-                status::utc(b.time),
-                latest.differing(),
-                known(latest)
-            ))
-        ),
+    match status::standing(records) {
+        status::Standing::Holds => println!("  {}", green("Parity holds in the latest run. 🦀")),
+        status::Standing::Unverified(why) => println!("  {}", yellow(&why)),
+        status::Standing::Differs(how) => println!("  {}", red(&how)),
     }
 }
 

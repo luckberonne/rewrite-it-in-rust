@@ -279,3 +279,74 @@ fn the_star_hint_goes_to_stderr_only_when_a_file_is_written() {
             .contains("⭐")
     );
 }
+
+#[test]
+fn a_run_that_left_something_uncompared_is_not_parity_in_the_history() {
+    let dir = project(
+        "uncompared",
+        r#"
+[diff]
+old = "cat {}; echo RIGHT > corpus/out.txt"
+new = "cat {}; echo WRONG > corpus/out.txt"
+inputs = ["corpus/a.txt"]
+runs = 1
+"#,
+    );
+    // A line from before runs said what they left out.
+    std::fs::create_dir_all(dir.join(".riir")).unwrap();
+    std::fs::write(
+        dir.join(".riir/history.jsonl"),
+        r#"{"time":0,"commit":null,"total":1,"matched":1,"accepted":0,"failed":0,"speedup":null,"speed":null}
+"#,
+    )
+    .unwrap();
+    let out = riir(&dir, &["status"]);
+    assert!(text(&out).contains("Parity holds"), "{}", text(&out));
+
+    let out = riir(&dir, &["diff", "--record"]);
+    assert!(out.status.success(), "{}", text(&out));
+    assert!(
+        text(&out).contains("It is new in a folder of inputs"),
+        "{}",
+        text(&out)
+    );
+
+    let out = riir(&dir, &["status"]);
+    let shown = text(&out);
+    assert!(out.status.success(), "{shown}");
+    assert!(!shown.contains("Parity holds"), "{shown}");
+    assert!(
+        shown.contains("files were written and not compared: `corpus/out.txt`"),
+        "{shown}"
+    );
+
+    let out = riir(&dir, &["status", "--json", "--last", "1"]);
+    let records: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert!(records[0]["unverified"][0].is_string(), "{records}");
+}
+
+#[test]
+fn only_exit_codes_and_hidden_outputs_are_not_parity_in_the_history() {
+    for (name, contract, why) in [
+        (
+            "quiet",
+            "old = \"true {}\"\nnew = \"true {}\"",
+            "only exit codes were compared",
+        ),
+        (
+            "blind",
+            "old = \"cat {}\"\nnew = \"echo x; cat {}\"\n[[diff.replace]]\npattern = \"(?s).*\"\nwith = \"\"",
+            "the contract hides a whole output",
+        ),
+    ] {
+        let dir = project(
+            name,
+            &format!("[diff]\ninputs = [\"corpus\"]\nruns = 1\n{contract}\n"),
+        );
+        let out = riir(&dir, &["diff", "--record"]);
+        assert!(out.status.success(), "{}", text(&out));
+        let shown = text(&riir(&dir, &["status"]));
+        assert!(!shown.contains("Parity holds"), "{shown}");
+        assert!(shown.contains(why), "{shown}");
+    }
+}
