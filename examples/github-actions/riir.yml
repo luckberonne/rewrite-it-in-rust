@@ -33,6 +33,16 @@ jobs:
       - name: Scan
         run: cargo riir scan --json > riir-scan.json
 
+      # A runner starts empty: bring back the runs recorded so far on this branch, or on main.
+      - name: Restore the parity history
+        uses: actions/cache/restore@v6
+        with:
+          path: .riir/history.jsonl
+          key: riir-history-${{ github.ref_name }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            riir-history-${{ github.ref_name }}-
+            riir-history-main-
+
       # The contract's cases plus 200 inputs mutated from the corpus. A fixed seed keeps the gate
       # stable; a scheduled job without --seed explores new inputs each run.
       - name: Parity
@@ -43,6 +53,14 @@ jobs:
       - name: Parity over time
         if: always()
         run: cargo riir status
+
+      # `always()`: the run that breaks parity is the one worth remembering.
+      - name: Save the parity history
+        if: always()
+        uses: actions/cache/save@v6
+        with:
+          path: .riir/history.jsonl
+          key: riir-history-${{ github.ref_name }}-${{ github.run_id }}-${{ github.run_attempt }}
 
       - name: Audit the port
         if: always()

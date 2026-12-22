@@ -96,9 +96,10 @@ static RE_PANIC: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\b(?:panic|todo|unimplemented)!").unwrap());
 static RE_RC_REFCELL: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\b(?:Rc|Arc)<\s*(?:RefCell|Mutex|RwLock)<").unwrap());
-/// Runs on stripped code, where the ABI string `"C"` has been blanked to `" "`.
+/// Runs on stripped code, where the ABI string `"C"` has been blanked to `" "`. With the group, it
+/// is a function pointer type (`extern "C" fn(i32)`), not an item: those have a name after `fn`.
 static RE_FFI: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r#"\bextern\s+"[^"]*"|\bno_mangle\b"#).unwrap());
+    LazyLock::new(|| Regex::new(r#"\bextern\s+"[^"]*"(\s*fn\s*\()?|\bno_mangle\b"#).unwrap());
 
 fn is_ident(c: char) -> bool {
     c.is_alphanumeric() || c == '_'
@@ -267,7 +268,24 @@ fn blank_test_items(stripped: &str) -> String {
     String::from_utf8_lossy(&code).into_owned()
 }
 
-/// Line numbers covered by `extern` items and `no_mangle` functions.
+/// End (exclusive) of the parameter list whose `(` is just before `from`.
+fn params_end(code: &[u8], from: usize) -> usize {
+    let mut open = 1usize;
+    for (i, b) in code.iter().enumerate().skip(from) {
+        match b {
+            b'(' => open += 1,
+            b')' => open -= 1,
+            _ => {}
+        }
+        if open == 0 {
+            return i + 1;
+        }
+    }
+    code.len()
+}
+
+/// Line numbers covered by `extern` items, `no_mangle` functions and `extern` function pointer
+/// types. A type covers only itself: a function that takes a C callback is not an FFI function.
 fn ffi_lines(code: &str) -> HashSet<usize> {
     // Newline offsets once, then a binary search per match: counting newlines from the start
     // for every match is quadratic on files with thousands of `no_mangle` functions.
@@ -278,8 +296,13 @@ fn ffi_lines(code: &str) -> HashSet<usize> {
         .collect();
     let line_of = |at: usize| newlines.partition_point(|&n| n < at);
     let mut lines = HashSet::new();
-    for m in RE_FFI.find_iter(code) {
-        let end = item_end(code.as_bytes(), m.start());
+    for c in RE_FFI.captures_iter(code) {
+        let Some(m) = c.get(0) else { continue };
+        let end = if c.get(1).is_some() {
+            params_end(code.as_bytes(), m.end())
+        } else {
+            item_end(code.as_bytes(), m.start())
+        };
         lines.extend(line_of(m.start())..=line_of(end.saturating_sub(1)));
     }
     lines
@@ -579,6 +602,15 @@ fn g() -> &'static str { "unsafe { transmute(x) } extern \"C\"" }
         let src = "#[unsafe(no_mangle)]\npub extern \"C\" fn dummy() {}\nfn f(p: *const u8) -> u8 {\n    unsafe { *p }\n}\n";
         let f = audit_source("src/a.rs", src);
         assert!(f.ffi_boundary);
+        assert_eq!(f.counts.unsafe_kw - f.unsafe_at_boundary, 1);
+    }
+
+    #[test]
+    fn taking_a_c_callback_does_not_make_a_function_ffi() {
+        let src = "pub fn register(cb: extern \"C\" fn(i32, fn(u8) -> u8), p: *mut u8) {\n    unsafe { *p = 1 };\n    cb(1);\n}\npub type Hook = unsafe extern \"C\" fn(*mut u8);\npub struct Api {\n    pub free: Option<unsafe extern \"C\" fn(*mut u8)>,\n}\npub unsafe extern \"C\" fn real(p: *mut u8) {\n    unsafe { *p = 1 }\n}\n";
+        let f = audit_source("src/a.rs", src);
+        assert_eq!(f.counts.unsafe_kw, 5);
+        // Only the block in `register`: the types and the exported function are the boundary.
         assert_eq!(f.counts.unsafe_kw - f.unsafe_at_boundary, 1);
     }
 

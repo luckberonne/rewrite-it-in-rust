@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+- `diff` fails when both programs end in an error with nothing on stdout on every case. It used to
+  report parity, so a wrong path or flag in the contract passed CI. The report shows both error
+  messages; `--compare-stderr` makes the error text the thing compared.
+- `diff` on Windows: programs got the `{}` path with literal quotes in it, and `riir.toml` commands
+  ran in `C:\Windows`. CI now runs the tests on Windows.
+- `float_tolerance` no longer ignores whitespace: indentation and spacing count again, except the
+  padding of a fixed-width column next to a number that changed.
+- `diff --fuzz` does not mutate cases with an `[[diff.accept]]` entry, whose mutants failed for the
+  reason already accepted. With such entries, a `--seed` gives different inputs than before.
+- `audit`: a function that takes an `extern "C" fn(…)` callback is no longer counted as FFI from
+  top to bottom, which hid its `unsafe` from `--max-unsafe`.
+- `scan` ignores commented-out dependencies in CMake, Gradle, Meson, Conan, Makefiles and .NET
+  projects, and reads `PackageReference` with its attributes in any order.
+- The example workflow keeps the parity history between runs, so `cargo riir status` has one.
 - The crate map warns that npm `semver` does not map 1:1 to the `semver` crate (no `||`, hyphen ranges or `v` prefix; comparators need commas) and lists `nodejs-semver`.
 - `examples/js-to-rust-semver`: npm `semver` ported to Rust two ways, checked against node-semver's fixtures and 40,000 generated cases. The crate the map recommended disagrees on 10% of the yes/no questions; the hand port on none.
 - `examples/c-to-rust-jsmn`: a real C library (jsmn) ported to Rust behind its own header, with the upstream tests and a differential fuzz run in CI.

@@ -201,6 +201,7 @@ The naive port assumed ASCII. It passed the author's quick manual test in Englis
 first accented word. That's the whole point of this repo.
 
 A C example is in [`examples/c-to-rust-jsmn`](examples/c-to-rust-jsmn): the jsmn JSON tokenizer ported behind its own header, checked with the upstream test-suite and `diff --fuzz`.
+A JavaScript one is in [`examples/js-to-rust-semver`](examples/js-to-rust-semver): npm's `semver` against the crate of the same name, which gets one yes/no question in ten wrong, and a hand port that gets none wrong.
 
 Write the check down once, next to the code, so CI, the PR and every laptop run the same thing.
 `cargo riir diff` with no `--old`/`--new` reads `riir.toml`:
@@ -221,6 +222,7 @@ reason = "the original counts hyphens twice (#12); the port fixes it"
 ```
 
 It also takes `[[diff.replace]]` regexes for timestamps and temp paths, and `float_tolerance`.
+If both programs fail without output on every input, the run fails too: agreeing on nothing is not parity.
 `--fuzz 200` adds 200 inputs mutated from the corpus (unicode, invalid UTF-8, CRLF, edge numbers,
 shuffled lines…): a port that only memorized the corpus outputs passes the corpus and fails these.
 Failing inputs land in `.riir/findings/`, and the printed seed replays them.
