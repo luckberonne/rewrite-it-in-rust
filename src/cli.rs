@@ -167,6 +167,9 @@ pub enum Command {
         /// Exit with an error when the code starts processes in more places than this (CI gate).
         #[arg(long)]
         max_spawns: Option<usize>,
+        /// Look for the code of the original program, in this directory, inside the port.
+        #[arg(long, value_name = "DIR")]
+        original: Option<PathBuf>,
         #[arg(long, default_value_t = 8)]
         top: usize,
         /// Write a shareable SVG card of the score.
@@ -418,11 +421,12 @@ pub fn run(cmd: Command) -> Result<ExitCode> {
             fail_under,
             max_unsafe,
             max_spawns,
+            original,
             top,
             card,
             badge,
         } => {
-            let report = audit::audit(&path)?;
+            let report = audit::audit_with(&path, &audit::Options { original })?;
             if json {
                 println!("{}", serde_json::to_string_pretty(&report)?);
             } else {

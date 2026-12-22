@@ -6,15 +6,18 @@
 use anyhow::{Context, Result, bail};
 use regex::Regex;
 use serde::Serialize;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
+mod carried;
+mod original;
 mod pieces;
 mod processes;
 mod regions;
 mod source;
 mod test_code;
 
+pub use original::{Kind, OriginalReport, Piece};
 use processes::Names;
 use source::ffi_lines;
 pub use source::strip_comments_and_strings;
@@ -90,6 +93,19 @@ pub struct AuditReport {
     pub grade: String,
     pub advice: Vec<String>,
     pub worst: Vec<FileAudit>,
+    /// What the port shares with the original, when it was given.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub original: Option<OriginalReport>,
+    /// What the port brings in and could not be compared.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub not_compared: Vec<String>,
+}
+
+/// What to compare the port with.
+#[derive(Debug, Clone, Default)]
+pub struct Options {
+    /// The program it replaces.
+    pub original: Option<PathBuf>,
 }
 
 static RE_UNSAFE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\bunsafe\b").unwrap());
@@ -199,6 +215,10 @@ pub fn grade(score: u8) -> &'static str {
 }
 
 pub fn audit(root: &Path) -> Result<AuditReport> {
+    audit_with(root, &Options::default())
+}
+
+pub fn audit_with(root: &Path, options: &Options) -> Result<AuditReport> {
     let root = root
         .canonicalize()
         .with_context(|| format!("cannot open {}", root.display()))?;
@@ -240,6 +260,12 @@ pub fn audit(root: &Path) -> Result<AuditReport> {
     if files.is_empty() {
         bail!("no Rust files to audit under {}", root.display());
     }
+    let port = carried::collect(&root, &sources);
+    let original = options
+        .original
+        .as_deref()
+        .map(|dir| original::compare(dir, &root, &port))
+        .transpose()?;
     let audited = files.len();
     let mut counts = Counts::default();
     let mut points = 0.0;
@@ -327,6 +353,12 @@ pub fn audit(root: &Path) -> Result<AuditReport> {
         grade: grade(score).to_string(),
         advice,
         worst,
+        not_compared: if original.is_some() {
+            port.not_read
+        } else {
+            Vec::new()
+        },
+        original,
     })
 }
 

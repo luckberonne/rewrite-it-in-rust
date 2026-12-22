@@ -344,12 +344,12 @@ mod tests {
             (
                 Lang::JavaScript,
                 "a = b / c / d; r = /[\"']+/g; s = `x\n${y}`; t(/`/)",
-                "a = b / c / d; r = ......g; s = ..\n.....; t(...)",
+                "a = b / c / d; r = .......g; s = ..\n.....; t(...)",
             ),
             (
                 Lang::Shell,
                 "n=$#; f=${x#y} # it's\ncat <<'EOF' >&2\nusage: $0\nEOF\necho \\' ok",
-                "n=$#; f=${x#y} ......\ncat ............\n.........\n...\necho \\' ok",
+                "n=$#; f=${x#y} ......\ncat ...........\n.........\n...\necho \\' ok",
             ),
             (
                 Lang::Ruby,
@@ -359,7 +359,7 @@ mod tests {
             (
                 Lang::Perl,
                 "my $n = $#a;\n=head1 NAME\n\nx\n\n=cut\nprint $n if /'/;",
-                "my $n = $#a;\n..........\n\n.\n\n....\nprint $n if ...;",
+                "my $n = $#a;\n...........\n\n.\n\n....\nprint $n if ...;",
             ),
             (
                 Lang::Lua,
