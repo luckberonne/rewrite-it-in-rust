@@ -58,6 +58,11 @@
 - `scan` and `plan` find what Python, Ruby, Kotlin, Scala, Java, Go, C and C++ modules really depend on:
   Python imports by when they run and where Python looks, Ruby constants and requires across gems, Kotlin
   top-level functions, Scala import groups, nested Go modules and headers included with `<…>`.
+- `scan` follows `-r` in requirements files and reads setuptools dynamic files, `setup.cfg` and
+  `build.sbt`. Version pins (Gradle constraints and BOMs, NuGet central versions) and modules of the same
+  repository are no longer dependencies.
+- `scan` sees scripts without extension, and leaves out what only serves the crates of a started port. It
+  reads files in parallel: about twice as fast on a large project.
 - `float_tolerance` applies to decimals only: two integers must be equal, so ids, counts and years
   no longer pass for being close.
 - `diff` on Windows: programs got the `{}` path with literal quotes in it, and `riir.toml` commands
