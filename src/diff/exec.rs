@@ -1,7 +1,9 @@
 //! Running the two programs: shell, input, timeout, captured output.
 
 use super::compare::changed_between_runs;
-use super::{CaseSpec, DiffOptions};
+use super::suggest::{self, Mask};
+use super::time::{Limit, Limits};
+use super::{CaseSpec, DiffOptions, env};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
@@ -18,7 +20,8 @@ pub(super) struct RunOutput {
     pub(super) code: Option<i32>,
     pub(super) signal: Option<i32>,
     pub(super) truncated: bool,
-    pub(super) timed_out: bool,
+    /// The limit it went over.
+    pub(super) timed_out: Option<Limit>,
     pub(super) elapsed: Duration,
     pub(super) spawn_error: Option<String>,
 }
@@ -78,14 +81,10 @@ pub(super) fn shell(line: &str) -> Command {
     command
 }
 
-/// The path travels in an environment variable, so a hostile file name is never parsed by the shell.
-pub(super) fn shell_command(line: &str, case: &CaseSpec, dir: Option<&Path>) -> Command {
+pub(super) fn shell_command(line: &str, case: &CaseSpec, opts: &DiffOptions) -> Command {
     let mut command = shell(line);
-    if let Some(input) = &case.input {
-        command.env("RIIR_INPUT", input);
-    }
-    command.envs(case.env.iter().map(|(k, v)| (k, v)));
-    if let Some(dir) = dir {
+    env::apply(&mut command, case, opts);
+    if let Some(dir) = &opts.dir {
         command.current_dir(dir);
     }
     // A group of its own, so a timeout can kill grandchildren too.
@@ -135,17 +134,36 @@ pub(super) fn capture(pipe: Option<impl Read + Send + 'static>) -> Receiver<(Vec
     rx
 }
 
-pub(super) fn exit_signal(status: &ExitStatus) -> Option<i32> {
-    #[cfg(unix)]
-    return std::os::unix::process::ExitStatusExt::signal(status);
-    #[cfg(not(unix))]
-    {
-        let _ = status;
-        None
+/// The exit code, or the signal that ended the program. A shell that waits for a program that
+/// crashes (`cd x && ./tool`, on some shells) exits with 128 plus the signal; that is a crash too,
+/// or the same contract would mean something else with another `sh`.
+#[cfg(unix)]
+pub(super) fn exit(status: ExitStatus) -> (Option<i32>, Option<i32>) {
+    // SIGILL, SIGABRT, SIGBUS on Linux and on macOS, SIGFPE and SIGSEGV: what a program does to
+    // itself. Not SIGKILL or SIGTERM, which others send.
+    const CRASHES: [i32; 6] = [4, 6, 7, 10, 8, 11];
+    match status.code() {
+        Some(code) if CRASHES.contains(&(code - 128)) => (None, Some(code - 128)),
+        code => (code, std::os::unix::process::ExitStatusExt::signal(&status)),
     }
 }
 
-pub(super) fn run_one(template: &str, case: &CaseSpec, opts: &DiffOptions) -> RunOutput {
+/// Windows has no signals: a crash is an exit code from `0xC0000000` (an access violation is
+/// `0xC0000005`), which is what we call the signal.
+#[cfg(not(unix))]
+pub(super) fn exit(status: ExitStatus) -> (Option<i32>, Option<i32>) {
+    match status.code() {
+        Some(code) if (-0x4000_0000..-0x3000_0000).contains(&code) => (None, Some(code)),
+        code => (code, None),
+    }
+}
+
+pub(super) fn run_one(
+    template: &str,
+    case: &CaseSpec,
+    limit: Limit,
+    opts: &DiffOptions,
+) -> RunOutput {
     let dir = opts.dir.as_deref();
     let line = command_line(template, case);
     let stdin_from = case.stdin.clone().or_else(|| {
@@ -162,7 +180,7 @@ pub(super) fn run_one(template: &str, case: &CaseSpec, opts: &DiffOptions) -> Ru
         code: None,
         signal: None,
         truncated: false,
-        timed_out: false,
+        timed_out: None,
         elapsed: start.elapsed(),
         spawn_error: Some(e),
     };
@@ -174,7 +192,7 @@ pub(super) fn run_one(template: &str, case: &CaseSpec, opts: &DiffOptions) -> Ru
         },
         None => None,
     };
-    let mut command = shell_command(&line, case, dir);
+    let mut command = shell_command(&line, case, opts);
     command
         .stdin(if stdin_data.is_some() {
             Stdio::piped()
@@ -184,7 +202,7 @@ pub(super) fn run_one(template: &str, case: &CaseSpec, opts: &DiffOptions) -> Ru
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
 
-    let timeout = opts.timeout;
+    let timeout = limit.time;
     let mut child = match command.spawn() {
         Ok(c) => c,
         Err(e) => return failed(e.to_string()),
@@ -197,13 +215,13 @@ pub(super) fn run_one(template: &str, case: &CaseSpec, opts: &DiffOptions) -> Ru
     let out_rx = capture(child.stdout.take());
     let err_rx = capture(child.stderr.take());
 
-    let mut timed_out = false;
+    let mut timed_out = None;
     let status = loop {
         match child.try_wait() {
             Ok(Some(status)) => break Some(status),
             Ok(None) if start.elapsed() > timeout => {
                 kill_tree(&mut child);
-                timed_out = true;
+                timed_out = Some(limit);
                 break child.wait().ok();
             }
             Ok(None) => thread::sleep(Duration::from_millis(2)),
@@ -215,7 +233,7 @@ pub(super) fn run_one(template: &str, case: &CaseSpec, opts: &DiffOptions) -> Ru
     let mut collect = |rx: Receiver<(Vec<u8>, bool)>| {
         rx.recv_timeout(timeout.saturating_sub(start.elapsed()))
             .or_else(|_| {
-                timed_out = true;
+                timed_out = Some(limit);
                 kill_tree(&mut child);
                 rx.recv_timeout(Duration::from_secs(1))
             })
@@ -223,11 +241,12 @@ pub(super) fn run_one(template: &str, case: &CaseSpec, opts: &DiffOptions) -> Ru
     };
     let (stdout, out_cut) = collect(out_rx);
     let (stderr, err_cut) = collect(err_rx);
+    let (code, signal) = status.map_or((None, None), exit);
     RunOutput {
         stdout,
         stderr,
-        code: status.and_then(|s| s.code()),
-        signal: status.as_ref().and_then(exit_signal),
+        code,
+        signal,
         truncated: out_cut || err_cut,
         timed_out,
         elapsed,
@@ -238,20 +257,18 @@ pub(super) fn run_one(template: &str, case: &CaseSpec, opts: &DiffOptions) -> Ru
 pub(super) fn exit_name(r: &RunOutput) -> String {
     match (r.code, r.signal) {
         (Some(c), _) => c.to_string(),
+        (None, Some(s)) if s < 0 => format!("{s:#010X}"),
         (None, Some(s)) => format!("signal {s}"),
         _ => "unknown".to_string(),
     }
 }
 
 /// Reasons a case fails no matter what the other side printed.
-pub(super) fn broken(who: &str, r: &RunOutput, timeout: Duration) -> Option<String> {
+pub(super) fn broken(who: &str, r: &RunOutput) -> Option<String> {
     if let Some(e) = &r.spawn_error {
         Some(format!("{who} failed to start: {e}"))
-    } else if r.timed_out {
-        Some(format!(
-            "{who} timed out after {:.1}s",
-            timeout.as_secs_f64()
-        ))
+    } else if let Some(limit) = r.timed_out {
+        Some(format!("{who} timed out after {limit}"))
     } else if matches!(r.code, Some(126 | 127 | 9009)) {
         Some(format!(
             "{who} command not found or not executable (exit {})",
@@ -275,27 +292,31 @@ pub(super) struct CaseRun {
     pub(super) complete: bool,
     /// How each program changed its answer in a later run, at most one entry per program.
     pub(super) changes: Vec<String>,
+    /// What would hide those changes, when they are of a known kind.
+    pub(super) masks: Vec<Mask>,
 }
 
 /// Run both programs on a case, `runs` times when the first one completes. `index` decides who
-/// goes first: whoever goes second finds warmer caches, so they take turns.
+/// goes first: whoever goes second finds warmer caches, so they take turns. With a `timeout_factor`
+/// the original starts, because its time sets the limit of the port.
 pub(super) fn run_case(case: &CaseSpec, index: usize, runs: usize, opts: &DiffOptions) -> CaseRun {
-    let pair = |new_first: bool| {
-        if new_first {
-            let new = run_one(&opts.new, case, opts);
-            (run_one(&opts.old, case, opts), new)
-        } else {
-            let old = run_one(&opts.old, case, opts);
-            (old, run_one(&opts.new, case, opts))
-        }
+    let mut limits = Limits::new(case, opts);
+    let new_starts = index % 2 == 1 && limits.factor.is_none();
+    let mut pair = |new_first: bool| {
+        let early = new_first.then(|| run_one(&opts.new, case, limits.port(), opts));
+        let old = run_one(&opts.old, case, limits.original(), opts);
+        limits.original_took(old.elapsed);
+        let new = early.unwrap_or_else(|| run_one(&opts.new, case, limits.port(), opts));
+        (old, new)
     };
-    let (old, new) = pair(index % 2 == 1);
+    let (old, new) = pair(new_starts);
     let complete = [("old", &old), ("new", &new)]
         .iter()
-        .all(|(who, r)| broken(who, r, opts.timeout).is_none() && r.signal.is_none());
+        .all(|(who, r)| broken(who, r).is_none() && r.signal.is_none());
     let mut times = vec![(old.elapsed, new.elapsed)];
     // The first run that disagrees with run 1.
     let mut changes: [Option<String>; 2] = [None, None];
+    let mut masks = Vec::new();
     if complete {
         for round in 1..runs {
             let (o, n) = pair((index + round) % 2 == 1);
@@ -305,9 +326,16 @@ pub(super) fn run_case(case: &CaseSpec, index: usize, runs: usize, opts: &DiffOp
             {
                 if change.is_none() {
                     *change = changed_between_runs(who, first, again, round + 1, opts);
+                    if change.is_some() {
+                        let mut found = suggest::masks(&case.name, first, again, opts);
+                        // The original sets the format. A mask that only covers what the port
+                        // prints would hide that it prints something else.
+                        found.retain(|m| who == "old" || m.covers(&old, opts));
+                        masks.extend(found);
+                    }
                 }
             }
-            if o.timed_out || n.timed_out {
+            if o.timed_out.is_some() || n.timed_out.is_some() {
                 break;
             }
             times.push((o.elapsed, n.elapsed));
@@ -319,5 +347,6 @@ pub(super) fn run_case(case: &CaseSpec, index: usize, runs: usize, opts: &DiffOp
         times,
         complete,
         changes: changes.into_iter().flatten().collect(),
+        masks,
     }
 }

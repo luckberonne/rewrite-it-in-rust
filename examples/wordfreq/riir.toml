@@ -3,6 +3,8 @@
 old = "python3 legacy/wordfreq.py {}"
 new = "./target/release/wordfreq {}"
 inputs = ["tests/parity"]
+clean_env = true               # same time zone, language and width on every machine
+stderr = "ignore"              # the original prints a traceback on errors, the port a message
 
 # Cases that are not a corpus file. Without an input, `{}` is dropped and `args` follow the command.
 [[diff.case]]
