@@ -64,7 +64,7 @@ new = "./target/release/tool {}"
 inputs = ["tests/parity"]
 compare_stderr = true
 clean_env = true                       # the same environment on every machine, see below
-# ignore_trailing_whitespace = true    timeout = 10    runs = 3
+# ignore_trailing_whitespace = true    timeout = 10    runs = 3    timeout_factor = 10
 float_tolerance = 1e-9                 # relative; absolute below 1. Only if the algorithm changed
 
 [diff.env]                             # for every case; a case's own env wins
@@ -79,6 +79,7 @@ name = "reads stdin, honours LANG"
 args = "--verbose -"                   # appended to the command; no input, so no {}
 stdin = "tests/parity/big.csv"
 env = { LANG = "C" }
+timeout = 60                           # seconds, for this case only
 
 [[diff.accept]]                        # a difference kept on purpose
 case = "tests/parity/legacy-bug.txt"
@@ -91,6 +92,10 @@ and `TERM=dumb`, plus the machine's `PATH`, `LD_LIBRARY_PATH`, `HOME` and `TMPDI
 programs need to start), and nothing else. `[diff.env]` adds or changes variables. Text tools count bytes in the
 `C` locale: if production runs in UTF-8, set `LANG` to a UTF-8 locale that every machine has. Without
 `clean_env`, set `LC_ALL` instead: a machine's own `LC_ALL` wins over `LANG`.
+
+`timeout_factor = 10` gives the port 10 times what the original took on the same case, within `timeout` and never
+less than 2 seconds: a port that hangs or goes quadratic fails soon, and says why. The report also names the cases
+where the port took at least twice as long in every run. A faster total hides them, so profile those first.
 
 An accepted difference needs a reason, no longer fails the run, and is reported (with the reason)
 on every run; once it stops differing, `cargo riir diff` asks you to remove the entry. Accept
