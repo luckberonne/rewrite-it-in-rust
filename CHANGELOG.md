@@ -2,6 +2,32 @@
 
 ## Unreleased
 
+- `diff` fails when both programs end in an error with nothing on stdout on every case. It used to
+  report parity, so a wrong path or flag in the contract passed CI. The report shows both error
+  messages; `--compare-stderr` makes the error text the thing compared.
+- `diff` compares each program with itself across `--runs`: one that changes its answer on the same
+  input fails. Only the first run used to be looked at. Mask timestamps with `[[diff.replace]]`, or
+  use `--runs 1` for commands that keep state.
+- `diff` says so when no matching case printed anything, so that only exit codes were compared,
+  instead of "Parity holds".
+- `diff` says what a match means: `byte for byte`, or how many matches needed each `replace` pattern,
+  the `float_tolerance` or `ignore_trailing_whitespace`. With such rules it also plants one-character
+  changes in the outputs, in memory, and names the cases where none was noticed.
+- `audit` lists the code that starts other processes, and `--max-spawns N` gates it: a port that runs
+  the original matches on every input. The score does not change.
+- `float_tolerance` applies to decimals only: two integers must be equal, so ids, counts and years
+  no longer pass for being close.
+- `diff` on Windows: programs got the `{}` path with literal quotes in it, and `riir.toml` commands
+  ran in `C:\Windows`. CI now runs the tests on Windows.
+- `float_tolerance` no longer ignores whitespace: indentation and spacing count again, except the
+  padding of a fixed-width column next to a number that changed.
+- `diff --fuzz` does not mutate cases with an `[[diff.accept]]` entry, whose mutants failed for the
+  reason already accepted. With such entries, a `--seed` gives different inputs than before.
+- `audit`: a function that takes an `extern "C" fn(…)` callback is no longer counted as FFI from
+  top to bottom, which hid its `unsafe` from `--max-unsafe`.
+- `scan` ignores commented-out dependencies in CMake, Gradle, Meson, Conan, Makefiles and .NET
+  projects, and reads `PackageReference` with its attributes in any order.
+- The example workflow keeps the parity history between runs, so `cargo riir status` has one.
 - The crate map and the skills no longer recommend crates that RustSec lists as unmaintained: `chrono`
   and `chrono-tz` (now `jiff` or `time`), `humantime` (`jiff`), `im` (`imbl`) and `rustybuzz`
   (`harfrust`). A weekly CI job checks them against the advisory database.

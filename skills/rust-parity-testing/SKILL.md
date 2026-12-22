@@ -44,7 +44,9 @@ cargo riir diff \
 
 It compares exit codes, stdout (and stderr with `--compare-stderr`), shows the first differing
 line per input, reports old vs new wall time (median of `--runs`, "inconclusive" when within the
-noise; use `--runs 1` if the commands have side effects), and exits 1 on any mismatch, so it can gate CI.
+noise), and exits 1 on any mismatch, so it can gate CI. A program that answers differently from one run
+to the next fails too: races, `HashMap` order, unmasked timestamps. Use `--runs 1` only if the commands
+keep state between runs, since it turns this check off. Generated inputs (`--fuzz`) run once.
 Without the CLI, a shell loop over inputs can approximate it, but it must compare exit codes (and
 stderr) as well as stdout.
 
@@ -83,18 +85,31 @@ An accepted difference needs a reason, no longer fails the run, and is reported 
 on every run; once it stops differing, `cargo riir diff` asks you to remove the entry. Accept
 sparingly: each entry is a behaviour change that someone downstream may notice.
 
+When the contract has `replace` or `float_tolerance`, the report counts the matches that needed each rule,
+and plants one-character changes in the old outputs, in memory, to see whether the comparison notices them.
+"None in N case(s)" means the rules hide those outputs completely: narrow the patterns. A rule that no match
+needs, run after run, can go; "any one of several" means that two rules cover each other.
+
+If both programs fail with nothing on stdout on *every* case, the run fails with "nothing compared":
+that is what a wrong path or flag looks like. Fix the command, add an input that succeeds, or set
+`compare_stderr` when the error text is the contract. If no matching case prints anything, it
+passes with a warning: only exit codes were compared. When the programs write files, print them from the
+command (`tool {} out.json && cat out.json`).
+
 - `cargo riir diff --markdown` prints a summary to paste into the PR; `--junit FILE.xml` writes a
   JUnit report for CI (accepted differences are skipped tests, generated inputs a suite of their
   own). `examples/github-actions/riir.yml` in this repository is a complete workflow, and
   `uses: luckberonne/rewrite-it-in-rust@<tag>` installs the CLI in a job.
 - `cargo riir diff --record` appends the result, with the git commit, to `.riir/history.jsonl`;
   `cargo riir status` shows parity over time and the commit where it broke (`--json` for scripts).
-  Commit the history to share it, or add `.riir/` to `.gitignore`.
+  Commit the history to share it, or add `.riir/` to `.gitignore`. A CI runner starts without it:
+  the example workflow keeps it in the Actions cache.
 - `cargo riir diff --fuzz 200` also runs 200 inputs made by mutating the corpus (bit flips, unicode
   and invalid UTF-8, dropped/duplicated/swapped lines, CRLF, edge numbers, splices, repeats, the empty
   input). They run once each and don't count toward the speed. A port fitted to the corpus, down to
   one that replays memorized outputs, fails here. Failing inputs are saved in `.riir/findings/`:
-  fix the port, then move each one into the corpus. The report prints the seed; `--seed N` replays
+  fix the port, then move each one into the corpus. Accepted cases are not mutated, since most of
+  their mutants would repeat the accepted difference. The report prints the seed; `--seed N` replays
   the same inputs. A pass covers the inputs that ran, not every input, so keep the corpus and the
   mutants check too.
 
@@ -187,8 +202,17 @@ Decide explicitly, write it down, normalise in the comparison — never "eyeball
 - Error messages → decide whether text is part of the contract (it often is for CLIs and logs that
   someone parses).
 - Trailing whitespace / CRLF → `cargo riir diff --ignore-trailing-whitespace` if not part of the contract.
-- In `riir.toml`: `[[diff.replace]]` masks, `float_tolerance` compares numbers, and `[[diff.accept]]`
+- In `riir.toml`: `[[diff.replace]]` masks, `float_tolerance` compares decimals
+  (integers must be equal, and whitespace still counts, except the padding of a fixed-width column
+  whose number changed), and `[[diff.accept]]`
   records each difference you keep, with its reason. Never mask what the contract covers.
+
+## A port that runs the original
+
+A Rust program that starts `python3 legacy.py` matches on every input, fuzzed ones included. `cargo riir audit`
+lists the places that start a process, and `--max-spawns 0` fails on them. Read the ones a port legitimately
+needs. It is a text search: it does not see a `Command` imported under another name, nor an original loaded as a
+library or called over the network.
 
 ## When a diff shows up
 

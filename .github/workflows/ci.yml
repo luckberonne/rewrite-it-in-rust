@@ -27,6 +27,15 @@ jobs:
       - name: cargo riir audits itself
         run: cargo run --quiet --locked -- audit . --fail-under 90
 
+  windows:
+    name: test (Windows)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test --workspace --locked
+
   example:
     name: wordfreq parity
     runs-on: ubuntu-latest

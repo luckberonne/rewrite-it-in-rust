@@ -173,6 +173,7 @@ $ cargo riir diff --old 'python3 legacy/wordfreq.py {}' --new './target/release/
 🦀 cargo riir diff — 42 inputs
 
   ✓ 42 match   ✗ 0 differ
+  compared: exit code and stdout, byte for byte
 
   ⏱  old 0.67s · new 0.12s → 🚀 5.5x faster
   (median of 3 run(s), wall time incl. process start-up; use hyperfine/criterion for real benchmarks)
@@ -185,6 +186,7 @@ $ cargo riir diff --old 'python3 legacy/wordfreq.py {}' --new './target/release/
 🦀 cargo riir diff — 42 inputs
 
   ✓ 9 match   ✗ 33 differ
+  compared: exit code and stdout, byte for byte
 
   ✗ tests/parity/gen-01-es.txt
      stdout differs at line 1
@@ -201,6 +203,7 @@ The naive port assumed ASCII. It passed the author's quick manual test in Englis
 first accented word. That's the whole point of this repo.
 
 A C example is in [`examples/c-to-rust-jsmn`](examples/c-to-rust-jsmn): the jsmn JSON tokenizer ported behind its own header, checked with the upstream test-suite and `diff --fuzz`.
+A JavaScript one is in [`examples/js-to-rust-semver`](examples/js-to-rust-semver): npm's `semver` against the crate of the same name, which gets one yes/no question in ten wrong, and a hand port that gets none wrong.
 
 Write the check down once, next to the code, so CI, the PR and every laptop run the same thing.
 `cargo riir diff` with no `--old`/`--new` reads `riir.toml`:
@@ -221,6 +224,10 @@ reason = "the original counts hyphens twice (#12); the port fixes it"
 ```
 
 It also takes `[[diff.replace]]` regexes for timestamps and temp paths, and `float_tolerance`.
+If both programs fail without output on every input, the run fails too: agreeing on nothing is not parity.
+The report says what a match means: `byte for byte`, or which rules the matches needed. It also plants
+one-character changes in the outputs, in memory, to check that your masks still let `diff` notice a wrong port.
+Each input runs three times and the answers must agree, which catches many ports that are right only sometimes (a race, `HashMap` order).
 `--fuzz 200` adds 200 inputs mutated from the corpus (unicode, invalid UTF-8, CRLF, edge numbers,
 shuffled lines…): a port that only memorized the corpus outputs passes the corpus and fails these.
 Failing inputs land in `.riir/findings/`, and the printed seed replays them.
@@ -246,6 +253,7 @@ Finally, grade the result:
 
 ```console
 $ cargo riir audit --fail-under 75      # crab purity score, unsafe/unwrap/clone hotspots; exit 1 below 75
+$ cargo riir audit --max-spawns 0       # a port that runs the original passes every diff: list what it starts
 ```
 
 From `🦀 CERTIFIED CRAB` to `☢️ C WITH EXTRA STEPS`. Yes, we ran it on ourselves: 95/100, zero `unsafe`.

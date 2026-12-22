@@ -104,6 +104,10 @@ $ cargo riir audit --fail-under 75    # "螃蟹纯度"评分
 42 个输入上全部一致；草率的版本假设输入只有 ASCII，用英文手动测试时一切正常，遇到第一个带重音的
 单词就错了：`cargo riir diff` 报告 33 处差异，并提示 *"Blazingly fast and blazingly wrong"*。
 
+另有两个示例：[`examples/c-to-rust-jsmn`](examples/c-to-rust-jsmn) 把 C 语言的 JSON 分词器 jsmn 移植到它自己的
+头文件之后；[`examples/js-to-rust-semver`](examples/js-to-rust-semver) 把 npm 的 `semver` 与同名 crate 对比：
+后者每十个是非题就答错一个，而手写的移植版本一个也没错。
+
 把检查写进代码旁边的 `riir.toml`：命令、语料、带参数 / stdin / 环境变量的用例、用来屏蔽时间戳和临时路径的
 正则、浮点容差，以及有意保留的差异（每条都要写明原因）。这样 CI、PR 和每台机器运行的都是同一个
 `cargo riir diff`。`--markdown` 生成 PR 摘要，`--record` 记录每次运行，`cargo riir status` 显示一致性随时间

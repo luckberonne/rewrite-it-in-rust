@@ -187,8 +187,6 @@ fn crate_map_reference_is_up_to_date() {
     );
 }
 
-/// The site generator is part of the all-Rust pitch, so its tree keeps no
-/// separate CSS or JavaScript source files.
 /// Crates RustSec calls unmaintained in every version that is not explicitly unaffected.
 fn unmaintained(db: &Path) -> HashMap<String, String> {
     let mut found = HashMap::new();
@@ -266,6 +264,8 @@ fn recommended_crates_are_maintained() {
     );
 }
 
+/// The site generator is part of the all-Rust pitch, so its tree keeps no
+/// separate CSS or JavaScript source files.
 #[test]
 fn site_generator_sources_are_rust_only() {
     fn visit(dir: &Path, files: &mut Vec<PathBuf>) {
