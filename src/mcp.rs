@@ -305,8 +305,17 @@ impl Server {
                 "audit",
                 "Audit a Rust port",
                 "Grade Rust code for unsafe, unwrap, clone, casts and transliterated-C smells: a \
-                 0–100 score, counts and the worst files.",
-                json!({ "path": path("Rust project or directory.") }),
+                 0–100 score, counts and the worst files. It also lists what could run the original \
+                 instead of replacing it: processes, interpreters and, with `original`, pieces of \
+                 the original's code inside the port (kind `code`; `text` and `data` are usually \
+                 the same on purpose).",
+                json!({
+                    "path": path("Rust project or directory."),
+                    "original": { "type": "string",
+                                  "description": "The program the port replaces: a file or directory." },
+                    "corpus": { "type": "array", "items": { "type": "string" },
+                                "description": "Expected outputs to look for in the port, on top of the inputs of its riir.toml." },
+                }),
                 &[],
             ),
         ];
@@ -712,10 +721,18 @@ fn status_tool(a: StatusArgs) -> Result<Output> {
 struct AuditArgs {
     #[serde(default = "dot")]
     path: PathBuf,
+    original: Option<PathBuf>,
+    #[serde(default)]
+    corpus: Vec<PathBuf>,
 }
 
 fn audit_tool(a: AuditArgs) -> Result<Output> {
-    Ok(Output::Json(serde_json::to_value(audit::audit(&a.path)?)?))
+    let options = audit::Options {
+        original: a.original,
+        corpus: a.corpus,
+    };
+    let report = audit::audit_with(&a.path, &options)?;
+    Ok(Output::Json(serde_json::to_value(report)?))
 }
 
 #[derive(Deserialize)]
