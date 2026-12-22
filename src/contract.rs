@@ -332,6 +332,7 @@ mod tests {
 [diff]
 old = "old {}"
 new = "new {}"
+old_recorded = "tests/original.jsonl"
 inputs = ["tests/parity"]
 timeout = 2.5
 runs = 1
@@ -360,6 +361,8 @@ reason = "new help text"
         )
         .unwrap();
         assert_eq!(opts.timeout, Duration::from_millis(2500));
+        let recorded = Some(PathBuf::from("tests/original.jsonl"));
+        assert_eq!(opts.old_recorded, recorded);
         assert_eq!((opts.runs, opts.float_tolerance), (1, Some(1e-6)));
         assert_eq!(opts.env, [("TZ".to_string(), "UTC".to_string())]);
         assert!(opts.clean_env);

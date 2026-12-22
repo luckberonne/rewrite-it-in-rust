@@ -221,12 +221,17 @@ fn changed(
     let (Some(a), Some(b)) = (then, now) else {
         let path =
             |s: Option<&Source>| s.map_or_else(|| "none".to_string(), |s| format!("`{}`", s.path));
-        return Ok((then != now)
-            .then(|| format!("the {what} was {} and is now {}", path(then), path(now))));
+        return Ok((then != now).then(|| {
+            format!(
+                "the {what} file was {} and is now {}",
+                path(then),
+                path(now)
+            )
+        }));
     };
     if a.path != b.path {
         return Ok(Some(format!(
-            "the {what} was `{}` and is now `{}`",
+            "the {what} file was `{}` and is now `{}`",
             a.path, b.path
         )));
     }
@@ -237,11 +242,11 @@ fn changed(
     let (lf, crlf) = line_endings(&data);
     Ok(Some(if [lf, crlf].iter().any(|d| sha256(d) == a.sha256) {
         format!(
-            "only the line endings of the {what} changed. git does that on Windows: mark those files \
+            "only the line endings of the {what} file changed. git does that on Windows: mark those files \
              `-text` in .gitattributes and check them out again"
         )
     } else {
-        format!("the contents of the {what} changed (restore them if nobody meant to)")
+        format!("the contents of the {what} file changed (restore it if nobody meant to)")
     }))
 }
 

@@ -941,7 +941,7 @@ fn print_saved(saved: &diff::Saved) {
         dim("— only the original ran")
     );
     println!(
-        "\n  {} recorded in {}: {} cases, {} KiB. Each one ran {} times and gave the same answer.\n",
+        "\n  {} recorded in {}: {} cases, {} KiB. Each one ran {} times, with the same result under the contract.\n",
         green("✓"),
         bold(&saved.file),
         saved.cases,
@@ -949,7 +949,7 @@ fn print_saved(saved: &diff::Saved) {
         saved.runs
     );
     for note in &saved.notes {
-        println!("  {} {note}.", yellow("!"));
+        println!("  {} {note}", yellow("!"));
     }
     println!(
         "\n  Commit it, and compare the port with it: `old_recorded = \"{0}\"` under [diff] in riir.toml, \

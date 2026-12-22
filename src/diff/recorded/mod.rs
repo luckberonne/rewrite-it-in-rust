@@ -23,6 +23,7 @@ use files::Modes;
 use format::{Contents, Recorded};
 use serde::Serialize;
 use std::borrow::Cow;
+use std::collections::HashMap;
 use std::path::Path;
 
 /// The recording that stands for the original, as reports show it.
@@ -54,6 +55,8 @@ pub(super) struct Recording {
     /// As the contract names it.
     shown: String,
     contents: Contents,
+    /// Where each case is in `contents`.
+    by_name: HashMap<String, usize>,
     modes: Modes,
 }
 
@@ -81,8 +84,10 @@ pub(super) fn open(opts: &DiffOptions) -> Result<Option<Recording>> {
     };
     let contents = Contents::read(&String::from_utf8_lossy(&bytes))
         .map_err(|why| anyhow::anyhow!("the recording {shown} {why}"))?;
+    let names = contents.cases.iter().map(|c| c.case.name.clone());
     Ok(Some(Recording {
         shown,
+        by_name: names.enumerate().map(|(i, name)| (name, i)).collect(),
         contents,
         modes: Modes::of_this_machine()?,
     }))
@@ -111,8 +116,8 @@ impl Recording {
 
     /// What the original answered to a case, as if it had just run.
     pub(super) fn play(&self, case: &CaseSpec, original: Option<&Original>) -> RunOutput {
-        let name = clean(&case.name);
-        let Some(recorded) = self.contents.cases.iter().find(|c| c.case.name == name) else {
+        let at = self.by_name.get(&clean(&case.name));
+        let Some(recorded) = at.and_then(|i| self.contents.cases.get(*i)) else {
             return RunOutput::failed(format!("{} has no such case", self.shown));
         };
         self.answer(recorded, case, original)
@@ -151,7 +156,7 @@ impl Recording {
             notes.push(format!(
                 "The original ran on {}, and this is {here}. Line endings, path separators, \
                  permissions, exit codes of crashes and the last digits of decimals can differ because \
-                 of that. Before you blame the port, record on this platform too",
+                 of that. Before you blame the port, record on this platform too.",
                 header.platform
             ));
         }
@@ -159,14 +164,14 @@ impl Recording {
             notes.push(
                 "The original ran with the time zone, the language and the width of the machine that \
                  recorded it, and the port runs with the ones of this one. `clean_env = true` in \
-                 riir.toml gives both the same, once you record again"
+                 riir.toml gives both the same, once you record again."
                     .to_string(),
             );
         }
         if opts.timeout_factor.is_some() {
             notes.push(
                 "`timeout_factor` was not applied, because the original did not run here: the port \
-                 gets the whole `timeout`"
+                 gets the whole `timeout`."
                     .to_string(),
             );
         }

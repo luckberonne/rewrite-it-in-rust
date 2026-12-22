@@ -4,7 +4,7 @@ use super::format::FileEntry;
 use crate::diff::exec::{MAX_OUTPUT, RunOutput};
 use crate::diff::files::{FileRules, OUT, fresh_temp_dir};
 use crate::diff::spelling::Spelling;
-use crate::diff::tree::{Entry, Kind, Name, OUT_DIR, Tree, entry};
+use crate::diff::tree::{Entry, Kind, Name, OUT_DIR, Tree, entry as entry_at};
 use crate::diff::written::is_text;
 use anyhow::{Context, Result, bail};
 use std::collections::BTreeSet;
@@ -31,7 +31,8 @@ impl Modes {
             std::fs::write(&file, "")?;
             std::fs::create_dir(&dir)?;
             let mode = |path: &Path| -> Result<u32> {
-                let found = entry(path)?.with_context(|| format!("{} is gone", path.display()))?;
+                let found =
+                    entry_at(path)?.with_context(|| format!("{} is gone", path.display()))?;
                 Ok(found.mode)
             };
             Ok(Modes {
@@ -65,11 +66,13 @@ impl Modes {
 
 const DELETED: &str = "deleted";
 
-/// Everything a run left, ready to write. The error is a problem of that case.
+/// Everything a run left, ready to write. `input` is the one of the case, which is back as it was.
+/// The error is a problem of that case.
 pub(super) fn record(
     ran: &RunOutput,
     modes: Modes,
     rules: &FileRules,
+    input: Option<&Path>,
 ) -> Result<Vec<(FileEntry, Vec<u8>)>> {
     let tree = &ran.files;
     let mut files = Vec::new();
@@ -80,14 +83,19 @@ pub(super) fn record(
             Err(_) if rules.ignored(name, false).is_some() => continue,
             Err(e) => bail!("`{}` {e:#}", name.show()),
         };
-        files.push((describe(path(name)?, entry, modes)?, content));
+        let mode = modes.write(&entry.kind, entry.mode);
+        files.push((describe(path(name)?, entry, mode)?, content));
     }
     if let Some(after) = tree.input.as_ref().filter(|after| after.edited) {
         let path = path(&after.name)?;
         files.push(match &after.entry {
             Some(entry) => {
                 let content = content(tree, entry).context("the edited input")?;
-                (describe(path, entry, modes)?, content)
+                // The input had the ones of a file that git or a person made: only a change counts.
+                let before = input.map(entry_at).transpose()?.flatten();
+                let same = before.is_some_and(|before| before.mode == entry.mode);
+                let mode = (!same).then(|| format!("{:o}", entry.mode));
+                (describe(path, entry, mode)?, content)
             }
             None => (
                 FileEntry {
@@ -103,7 +111,7 @@ pub(super) fn record(
     Ok(files)
 }
 
-fn describe(path: String, entry: &Entry, modes: Modes) -> Result<FileEntry> {
+fn describe(path: String, entry: &Entry, mode: Option<String>) -> Result<FileEntry> {
     let (kind, target) = match &entry.kind {
         Kind::File => ("file", None),
         Kind::Dir => ("dir", None),
@@ -113,7 +121,7 @@ fn describe(path: String, entry: &Entry, modes: Modes) -> Result<FileEntry> {
     Ok(FileEntry {
         path,
         kind: kind.to_string(),
-        mode: modes.write(&entry.kind, entry.mode),
+        mode,
         target,
     })
 }
@@ -221,7 +229,11 @@ pub(super) fn play(
                 std::fs::write(&at, content)
                     .with_context(|| format!("cannot write {}", at.display()))?;
             }
-            let mode = modes.read(&kind, file.mode.as_deref());
+            let before = tree.input.as_ref().and_then(|after| after.entry.as_ref());
+            let mode = match (&name, &file.mode, before) {
+                (Name::Input(_), None, Some(before)) => Some(before.mode),
+                _ => modes.read(&kind, file.mode.as_deref()),
+            };
             Some(Entry {
                 mode: mode.with_context(damaged)?,
                 kind,

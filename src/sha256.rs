@@ -108,7 +108,7 @@ impl Sha256 {
         self.block.resize(end - 8, 0);
         self.block.extend(bits.to_be_bytes());
         let last = std::mem::take(&mut self.block);
-        for block in last.chunks_exact(64) {
+        for block in last.as_chunks().0 {
             self.compress(block);
         }
         self.state
@@ -117,10 +117,10 @@ impl Sha256 {
             .collect()
     }
 
-    fn compress(&mut self, block: &[u8]) {
+    fn compress(&mut self, block: &[u8; 64]) {
         let mut w = [0u32; 64];
-        for (word, b) in w.iter_mut().zip(block.chunks_exact(4)) {
-            *word = u32::from_be_bytes([b[0], b[1], b[2], b[3]]);
+        for (word, b) in w.iter_mut().zip(block.as_chunks().0) {
+            *word = u32::from_be_bytes(*b);
         }
         for i in 16..64 {
             let (x, y) = (w[i - 15], w[i - 2]);
@@ -153,11 +153,11 @@ impl Write for Sha256 {
         let mut rest = bytes;
         while self.block.len() + rest.len() >= 64 {
             let (now, later) = rest.split_at(64 - self.block.len());
-            let mut block = std::mem::take(&mut self.block);
-            block.extend_from_slice(now);
-            self.compress(&block);
-            block.clear();
-            self.block = block;
+            self.block.extend_from_slice(now);
+            let block = std::mem::take(&mut self.block);
+            for block in block.as_chunks().0 {
+                self.compress(block);
+            }
             rest = later;
         }
         self.block.extend_from_slice(rest);

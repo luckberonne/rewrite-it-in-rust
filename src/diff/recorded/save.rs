@@ -11,7 +11,7 @@ use super::{platform, shown};
 use crate::diff::cases::{accept_for, build_cases};
 use crate::diff::compare::{changed_between_runs, leaves_nothing, prepare};
 use crate::diff::exec::{RunOutput, at, broken, exit_name, quoted_placeholder};
-use crate::diff::files::Files;
+use crate::diff::files::{Files, OUT};
 use crate::diff::input::Original;
 use crate::diff::notes::{SUGGESTED, suggested_toml};
 use crate::diff::quiet::last_error;
@@ -21,7 +21,6 @@ use crate::diff::watch::Watch;
 use crate::diff::{CaseSpec, DiffOptions, suggest};
 use crate::status::{now, utc};
 use anyhow::{Context, Result, anyhow, bail};
-use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -50,7 +49,11 @@ pub fn save_old(opts: &DiffOptions, to: &Path) -> Result<Saved> {
              --failed, --fail-fast and --fuzz"
         );
     }
-    let opts = &*with_some_port(opts);
+    // The port may not exist yet, and it is no reason to record or not.
+    let opts = &DiffOptions {
+        new: opts.old.clone(),
+        ..opts.clone()
+    };
     if let Some(it) = quoted_placeholder(&opts.old) {
         bail!("don't put quotes around {it}: the path is already passed safely quoted");
     }
@@ -89,47 +92,18 @@ pub fn save_old(opts: &DiffOptions, to: &Path) -> Result<Saved> {
         );
     }
 
-    let modes = Modes::of_this_machine()?;
-    let mut cases = Vec::with_capacity(specs.len());
-    let mut problems = Vec::new();
-    for ((case, about), ran) in specs.iter().zip(about).zip(&first) {
-        match record(ran, modes, &opts.files) {
-            Ok(files) => cases.push(Recorded {
-                case: Case {
-                    exit: ran.code,
-                    signal: ran.signal,
-                    ..about
-                },
-                stdout: ran.stdout.clone(),
-                stderr: ran.stderr.clone(),
-                files,
-            }),
-            Err(e) => problems.push((case.name.clone(), format!("{e:#}"))),
-        }
-    }
-    refuse(&problems)?;
-
+    let mut notes = notes(opts, &specs, &first);
+    notes.extend(uncompared(&changes.files));
     let contents = Contents {
-        header: Header {
-            version: VERSION,
-            date: format!("{} UTC", utc(now())),
-            platform: platform(),
-            made_by: env!("CARGO_PKG_VERSION").to_string(),
-            old: opts.old.clone(),
-            clean_env: opts.clean_env,
-            env: opts.env.iter().cloned().collect(),
-            files: compared_files(opts),
-        },
-        cases,
+        header: header(opts),
+        cases: answers(opts, &specs, about, first)?,
     };
-    let text = contents.clone().write()?;
+    let text = contents.write()?;
     // The original may be gone when somebody finds out that the file can't be read.
     if Contents::read(&text).ok().as_ref() != Some(&contents) {
         bail!("not recorded: the recording does not read back as it was written. This is a bug");
     }
     replace(to, &text)?;
-    let mut notes = notes(opts, &specs, &first);
-    notes.extend(uncompared(&changes.files));
     Ok(Saved {
         file: name,
         cases: specs.len(),
@@ -139,22 +113,55 @@ pub fn save_old(opts: &DiffOptions, to: &Path) -> Result<Saved> {
     })
 }
 
-/// The port may not exist yet. The checks that want both commands get the original twice.
-fn with_some_port(opts: &DiffOptions) -> Cow<'_, DiffOptions> {
-    if !opts.new.is_empty() {
-        return Cow::Borrowed(opts);
+fn header(opts: &DiffOptions) -> Header {
+    Header {
+        version: VERSION,
+        date: format!("{} UTC", utc(now())),
+        platform: platform(),
+        made_by: env!("CARGO_PKG_VERSION").to_string(),
+        old: opts.old.clone(),
+        clean_env: opts.clean_env,
+        env: opts.env.iter().cloned().collect(),
+        files: compared_files(opts),
     }
-    Cow::Owned(DiffOptions {
-        new: opts.old.clone(),
-        ..opts.clone()
-    })
+}
+
+/// What goes in the file for each case.
+fn answers(
+    opts: &DiffOptions,
+    specs: &[CaseSpec],
+    about: Vec<Case>,
+    first: Vec<RunOutput>,
+) -> Result<Vec<Recorded>> {
+    let modes = Modes::of_this_machine()?;
+    let mut cases = Vec::with_capacity(specs.len());
+    let mut problems = Vec::new();
+    for ((spec, about), ran) in specs.iter().zip(about).zip(first) {
+        let input = spec.input.as_deref();
+        let input = input.map(|input| at(opts.dir.as_deref(), input));
+        match record(&ran, modes, &opts.files, input.as_deref()) {
+            Ok(files) => cases.push(Recorded {
+                case: Case {
+                    exit: ran.code,
+                    signal: ran.signal,
+                    ..about
+                },
+                stdout: ran.stdout,
+                stderr: ran.stderr,
+                files,
+            }),
+            Err(e) => problems.push((spec.name.as_str(), format!("{e:#}"))),
+        }
+    }
+    refuse(&problems)?;
+    Ok(cases)
 }
 
 fn absolute(path: &Path) -> PathBuf {
     std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf())
 }
 
-/// Refuse to write over something else, or where the recording would become one more input.
+/// Before anything runs. Refuse to write over something else, or where the recording would become one more input.
 fn check_target(opts: &DiffOptions, to: &Path, name: &str) -> Result<()> {
     if to.is_dir() {
         bail!("{name} is a directory: name a file, such as {name}/original.jsonl");
@@ -168,9 +175,14 @@ fn check_target(opts: &DiffOptions, to: &Path, name: &str) -> Result<()> {
         if inside.is_ok_and(|rest| !hidden(rest)) {
             bail!(
                 "{name} is in `{}`, so it would be one more input: write it somewhere else",
-                root.display()
+                shown(opts, root)
             );
         }
+    }
+    // Now, and not once the original has run on everything.
+    if let Some(parent) = to.parent() {
+        std::fs::create_dir_all(parent)
+            .with_context(|| format!("cannot create {}", parent.display()))?;
     }
     match std::fs::read(to) {
         Ok(there) if there.is_empty() => Ok(()),
@@ -215,10 +227,10 @@ fn check_answers(
             .iter()
             .find(|(name, _)| opts.files.ignored(name, false).is_none());
         if let Some(problem) = broken("the original", ran) {
-            problems.push((case.name.clone(), problem));
+            problems.push((case.name.as_str(), problem));
         } else if ran.signal.is_some() && !crash_is_accepted(opts, case) {
             problems.push((
-                case.name.clone(),
+                case.name.as_str(),
                 format!(
                     "the original crashes ({}). Leave the case out or, if the port is right not to \
                      crash, compare both programs first and accept that difference with its \
@@ -228,7 +240,7 @@ fn check_answers(
             ));
         } else if let Some((name, error)) = unreadable {
             let problem = format!("`{}` can't be read: {error}", name.show());
-            problems.push((case.name.clone(), problem));
+            problems.push((case.name.as_str(), problem));
         }
     }
     refuse(&problems)?;
@@ -270,17 +282,22 @@ fn check_again(
         let change = changed_between_runs("the original", before, &again, round + 1, opts);
         if let Some(change) = change {
             masks.extend(suggest::masks(&case.name, before, &again, opts));
-            problems.push((case.name.clone(), change));
+            problems.push((case.name.as_str(), change));
         }
     }
+    let own_out = if opts.old.contains(OUT) {
+        "\nEach run gets its own {out}: what depends on that path can't be recorded"
+    } else {
+        ""
+    };
     refuse(&problems).map_err(|e| match suggested_toml(&suggest::collect(masks)) {
-        Some(entries) => anyhow!("{e}\n\n{SUGGESTED}\n\n{entries}"),
-        None => e,
+        Some(entries) => anyhow!("{e}{own_out}\n\n{SUGGESTED}\n\n{entries}"),
+        None => anyhow!("{e}{own_out}"),
     })
 }
 
 /// Nothing is written when one case has a problem.
-fn refuse(problems: &[(String, String)]) -> Result<()> {
+fn refuse(problems: &[(&str, String)]) -> Result<()> {
     const SHOWN: usize = 5;
     if problems.is_empty() {
         return Ok(());
@@ -305,9 +322,6 @@ fn replace(to: &Path, text: &str) -> Result<()> {
     let cannot = || format!("cannot write {}", to.display());
     let name = to.file_name().with_context(cannot)?.to_string_lossy();
     let part = to.with_file_name(format!(".{name}.part"));
-    if let Some(parent) = to.parent().filter(|p| !p.as_os_str().is_empty()) {
-        std::fs::create_dir_all(parent).with_context(cannot)?;
-    }
     std::fs::write(&part, text)
         .and_then(|()| std::fs::rename(&part, to))
         .with_context(cannot)
@@ -317,14 +331,14 @@ fn replace(to: &Path, text: &str) -> Result<()> {
 fn notes(opts: &DiffOptions, specs: &[CaseSpec], first: &[RunOutput]) -> Vec<String> {
     let mut notes = vec![
         "It has everything the original printed, also what the contract masks: check it for secrets \
-         and personal data before you commit it"
+         and personal data before you commit it."
             .to_string(),
     ];
     if !opts.clean_env {
         notes.push(
             "The answers may depend on the time zone, the language and the width of this machine. Set \
              `clean_env = true` in riir.toml and record again, or another machine may differ because \
-             of that"
+             of that."
                 .to_string(),
         );
     }
@@ -352,7 +366,7 @@ fn notes(opts: &DiffOptions, specs: &[CaseSpec], first: &[RunOutput]) -> Vec<Str
             notes.push(format!(
                 "The original prints {what} in {} case(s), such as `{}`. A comparison somewhere else, \
                  or on another day, will differ there: mask it with [[diff.replace]], and there is no \
-                 need to record again",
+                 need to record again.",
                 found.len(),
                 case.name
             ));

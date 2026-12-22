@@ -80,7 +80,7 @@ pub(super) struct FileEntry {
     pub(super) path: String,
     pub(super) kind: String,
     /// Left out for the permissions that a new file gets, which depend on the machine (see
-    /// [`super::files::Modes`]).
+    /// [`super::files::Modes`]), and for the ones that the edited input already had.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) mode: Option<String>,
     /// Where a symbolic link points.
@@ -127,7 +127,7 @@ pub(super) struct Contents {
 }
 
 impl Contents {
-    pub(super) fn write(self) -> Result<String> {
+    pub(super) fn write(&self) -> Result<String> {
         let mut out = String::new();
         let mut add = |line: Line| -> Result<()> {
             out.push_str(&serde_json::to_string(&line)?);
@@ -135,18 +135,18 @@ impl Contents {
             Ok(())
         };
         let cases = self.cases.len();
-        add(Line::Recording(self.header))?;
-        for case in self.cases {
-            add(Line::Case(case.case))?;
+        add(Line::Recording(self.header.clone()))?;
+        for case in &self.cases {
+            add(Line::Case(case.case.clone()))?;
             for line in lines(&case.stdout) {
                 add(line.map_or_else(Line::StdoutBytes, Line::Stdout))?;
             }
             for line in lines(&case.stderr) {
                 add(line.map_or_else(Line::StderrBytes, Line::Stderr))?;
             }
-            for (file, content) in case.files {
-                add(Line::File(file))?;
-                for line in lines(&content) {
+            for (file, content) in &case.files {
+                add(Line::File(file.clone()))?;
+                for line in lines(content) {
                     add(line.map_or_else(Line::ContentBytes, Line::Content))?;
                 }
             }
@@ -173,17 +173,22 @@ impl Contents {
         // As it was written, whatever git did to the line endings.
         let mut body = lines.join("\n");
         body.push('\n');
-        let mut found = Self::parse(&lines)?;
+        let found = Self::parse(&lines)?;
         let cases = found.cases.len();
-        if cases != end.cases || sha256(body.as_bytes()) != end.sha256 {
+        if cases != end.cases {
             bail!(
-                "was changed after it was made, by hand or by a merge, so it is not what the original \
-                 answered ({cases} cases, {} when it was made). Bring back the committed file, or \
-                 record again",
+                "was changed after it was made: it has {cases} case(s), and {} when it was made. Bring \
+                 back the committed file, or record again",
                 end.cases
             );
         }
-        for case in &mut found.cases {
+        if sha256(body.as_bytes()) != end.sha256 {
+            bail!(
+                "was changed after it was made, by hand or by a merge, so it is not what the original \
+                 answered. Bring back the committed file, or record again"
+            );
+        }
+        for case in &found.cases {
             case.check()?;
         }
         Ok(found)

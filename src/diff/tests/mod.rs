@@ -661,6 +661,7 @@ fn junit_counts_escapes_and_splits_fuzz() {
     });
     let r = DiffReport {
         old: "python3 old.py {}".into(),
+        old_recorded: None,
         new: "./new {}".into(),
         total: 4,
         matched: 1,
