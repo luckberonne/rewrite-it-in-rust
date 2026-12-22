@@ -27,6 +27,7 @@ pub enum Lang {
     R,
     Dart,
     Perl,
+    Tcl,
     Cobol,
     Zig,
     Pascal,
@@ -66,7 +67,7 @@ pub struct Interop {
 }
 
 impl Lang {
-    pub const ALL: [Lang; 35] = [
+    pub const ALL: [Lang; 36] = [
         Lang::C,
         Lang::Cpp,
         Lang::ObjectiveC,
@@ -89,6 +90,7 @@ impl Lang {
         Lang::R,
         Lang::Dart,
         Lang::Perl,
+        Lang::Tcl,
         Lang::Cobol,
         Lang::Zig,
         Lang::Pascal,
@@ -110,7 +112,20 @@ impl Lang {
         if name.ends_with(".d.ts") || name.ends_with(".min.js") {
             return None;
         }
+        // Perl keeps its tests in `t/*.t`.
         let ext = path.extension()?.to_str()?;
+        let in_t = || {
+            path.parent()
+                .is_some_and(|d| d.components().any(|c| c.as_os_str() == "t"))
+        };
+        if ext == "t" && in_t() {
+            return Some(Lang::Perl);
+        }
+        Lang::from_extension(ext)
+    }
+
+    /// The language that uses this extension, whatever file has it.
+    pub fn from_extension(ext: &str) -> Option<Lang> {
         Some(match ext {
             "c" | "h" => Lang::C,
             "cc" | "cpp" | "cxx" | "c++" | "hpp" | "hh" | "hxx" | "ipp" | "tpp" | "inl" => {
@@ -135,14 +150,8 @@ impl Lang {
             "f" | "for" | "f77" | "f90" | "f95" | "f03" | "f08" => Lang::Fortran,
             "r" | "R" => Lang::R,
             "dart" => Lang::Dart,
-            "pl" | "pm" => Lang::Perl,
-            // Perl keeps its tests in `t/*.t`.
-            "t" if path
-                .parent()
-                .is_some_and(|d| d.components().any(|c| c.as_os_str() == "t")) =>
-            {
-                Lang::Perl
-            }
+            "pl" | "pm" | "perl" => Lang::Perl,
+            "tcl" => Lang::Tcl,
             "cob" | "cbl" | "cpy" => Lang::Cobol,
             "zig" => Lang::Zig,
             "pas" | "dpr" => Lang::Pascal,
@@ -184,6 +193,7 @@ impl Lang {
             Lang::R => "R",
             Lang::Dart => "Dart",
             Lang::Perl => "Perl",
+            Lang::Tcl => "Tcl",
             Lang::Cobol => "COBOL",
             Lang::Zig => "Zig",
             Lang::Pascal => "Pascal",
@@ -254,7 +264,13 @@ impl Lang {
             | Lang::Dart
             | Lang::Rust
             | Lang::Php => &["//", "/*"],
-            Lang::Python | Lang::Ruby | Lang::Shell | Lang::Perl | Lang::R | Lang::Elixir => &["#"],
+            Lang::Python
+            | Lang::Ruby
+            | Lang::Shell
+            | Lang::Perl
+            | Lang::Tcl
+            | Lang::R
+            | Lang::Elixir => &["#"],
             Lang::Lua => &["--"],
             Lang::Erlang => &["%"],
             Lang::Fortran => &["!", "c ", "C "],
@@ -387,6 +403,11 @@ impl Lang {
             Lang::Perl => Interop {
                 strategy: "Process boundary, or FFI::Platypus calling a Rust cdylib.",
                 tools: &["cbindgen", "FFI::Platypus"],
+                skill: "other-languages-to-rust",
+            },
+            Lang::Tcl => Interop {
+                strategy: "Process boundary, or a Rust cdylib with a C ABI that Tcl loads as an extension (`load`).",
+                tools: &["cbindgen"],
                 skill: "other-languages-to-rust",
             },
             Lang::Cobol => Interop {
@@ -534,6 +555,9 @@ mod tests {
         assert_eq!(Lang::from_path(Path::new("a/b.c")), Some(Lang::C));
         assert_eq!(Lang::from_path(Path::new("x.hpp")), Some(Lang::Cpp));
         assert_eq!(Lang::from_path(Path::new("x.py")), Some(Lang::Python));
+        assert_eq!(Lang::from_path(Path::new("x.tcl")), Some(Lang::Tcl));
+        assert_eq!(Lang::from_path(Path::new("t/x.t")), Some(Lang::Perl));
+        assert_eq!(Lang::from_path(Path::new("x.t")), None);
         assert_eq!(Lang::from_path(Path::new("x.d.ts")), None);
         assert_eq!(Lang::from_path(Path::new("x.min.js")), None);
         assert_eq!(Lang::from_path(Path::new("README.md")), None);

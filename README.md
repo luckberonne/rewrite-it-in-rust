@@ -38,7 +38,7 @@ one module at a time, with proof that nothing broke. It ships as:
 It's a meme on the outside and a migration playbook on the inside.
 
 **What it's for: deciding *whether* to move a codebase to Rust, and *how*.** `cargo riir scan` reads
-35 languages and their manifests, maps more than 1,200 library names to crates, finds the leaf
+36 languages and their manifests, maps more than 1,200 library names to crates, finds the leaf
 modules to start with and gives a go/no-go verdict; `/riir:should-i` and `/riir:convince-my-boss` turn
 that into a decision and a business case. Then the parity tools (a `riir.toml` contract, generated
 inputs, mutation testing) check each step on the inputs you give them, and say exactly that much.
@@ -97,8 +97,16 @@ cargo riir --help                   # or cargo-riir --help
 
 Or grab a prebuilt binary for Linux (x86_64, ARM64), macOS (Apple Silicon) or Windows from
 [Releases](https://github.com/luckberonne/rewrite-it-in-rust/releases/latest) and put `cargo-riir` on your `PATH`.
-The Linux binaries need glibc 2.34 or newer (Ubuntu 22.04+, Debian 12+); on older distributions, use
-`cargo install`.
+On Linux, npm and the GitHub action install the static build (`-musl`), which runs on any distribution, Alpine
+included; cargo-binstall takes it where the `-gnu` one does not run. The `-gnu` archives scan a little faster
+and need glibc 2.34 or newer (Ubuntu 22.04+, Debian 12+). Releases up to v0.5.3 only have those.
+
+After v0.5.3, each file of a release comes with a signed record of the commit and the workflow that built it.
+To check a download with the [GitHub CLI](https://cli.github.com):
+
+```bash
+gh attestation verify cargo-riir-vX.Y.Z-x86_64-unknown-linux-musl.tar.gz --repo luckberonne/rewrite-it-in-rust
+```
 
 **As an MCP server** (for agents that prefer tools to shell commands)
 
@@ -185,13 +193,20 @@ $ cargo riir diff --old 'python3 legacy/wordfreq.py {}' --new './target/release/
 $ cargo riir diff --old 'python3 legacy/wordfreq.py {}' --new './target/release/wordfreq-naive {}' --inputs tests/parity/
 🦀 cargo riir diff — 42 inputs
 
-  ✓ 9 match   ✗ 33 differ
+  ✓ 9 match   ✗ 33 differ, in 2 ways
   compared: exit code and stdout, byte for byte
 
-  ✗ tests/parity/gen-01-es.txt
+  ✗ tests/parity/gen-29-fr.txt
+     22 cases like this · d79e2069 · stdout: a number
      stdout differs at line 1
-       old:     143 corazón
-       new:     529 n
+       old:      56 vu
+       new:      97 ve
+
+  ✗ tests/parity/gen-19-ja.txt
+     11 cases like this · 5fb9c59a · stdout: a symbol became text
+     stdout differs at line 1
+       old:      16 錆
+       new: total: 0 words, 0 unique
   …
   ⏱  old 0.67s · new 0.10s → 🚀 6.5x faster
   (median of 3 run(s), wall time incl. process start-up; use hyperfine/criterion for real benchmarks)
@@ -200,10 +215,14 @@ $ cargo riir diff --old 'python3 legacy/wordfreq.py {}' --new './target/release/
 ```
 
 The naive port assumed ASCII. It passed the author's quick manual test in English. It failed on the
-first accented word. That's the whole point of this repo.
+first accented word. That's the whole point of this repo. Failures are put together by how they fail, with the
+shortest example first: 33 cases to fix are two things to look at.
 
 A C example is in [`examples/c-to-rust-jsmn`](examples/c-to-rust-jsmn): the jsmn JSON tokenizer ported behind its own header, checked with the upstream test-suite and `diff --fuzz`.
 A JavaScript one is in [`examples/js-to-rust-semver`](examples/js-to-rust-semver): npm's `semver` against the crate of the same name, which gets one yes/no question in ten wrong, and a hand port that gets none wrong.
+
+Not finished yet? `cargo riir diff --update-known --allow-new` writes the cases that fail today, and how, to `riir-known.toml`.
+From then on only new failures fail the run, and the list only shrinks. It is not called parity until the list is empty.
 
 Write the check down once, next to the code, so CI, the PR and every laptop run the same thing.
 `cargo riir diff` with no `--old`/`--new` reads `riir.toml`:
@@ -226,7 +245,7 @@ difference = "f93e76970bf70eac"  # this difference and no other; the report prin
 ```
 
 It also takes `[diff.env]` variables for every case, `[[diff.replace]]` regexes for timestamps and temp
-paths, and `float_tolerance`.
+paths, `float_tolerance`, and `[[diff.compare]]` to compare JSON by its values or lines in any order.
 Programs that write files: `{out}` in the commands is a new, empty directory for each run
 (`tool {} {out}/report.json`), and `files = { compare = ["out.json"] }` covers the ones written where the
 commands run. Missing, extra and different files fail like any other output, with the file and the line.
@@ -248,6 +267,13 @@ Each kind of failure is shrunk to the few bytes that matter, still failing for t
      old:       1 aéa
      new:       2 a
 ```
+If the original can't run in CI, or is about to be retired, record it once: `cargo riir diff --save-old
+tests/original.jsonl` runs only the original, and `old_recorded = "tests/original.jsonl"` in `riir.toml`
+compares the port with that file. It is text, one line per line of output, so a git diff shows what changed. A
+recording made for another command, input, argument or variable is an error, never a match, and the report
+says when and where the original ran. With `old_sources = ["legacy"]`, so is one made before the original changed;
+`cargo riir status --check-old` runs the original again and shows what it answers now.
+
 While you fix the port, `--case 'tests/parity/gen-*'`, `--failed` and `--fail-fast` run less. A partial run never
 passes for a full one: the report says `12 of 340 inputs`, `--record` refuses it, and it exits with 3, not 0.
 

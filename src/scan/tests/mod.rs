@@ -7,6 +7,7 @@ fn declared_dependencies_count_once_per_name() {
     let hit = |name: &str, declared: bool| DepHit {
         ecosystem: "python",
         name: name.to_string(),
+        group: String::new(),
         source: "requirements.txt".to_string(),
         declared,
         dev: false,

@@ -51,7 +51,7 @@ pub(super) fn clip(text: &str) -> String {
 }
 
 /// The two sides of a line that differs. A long one starts near the difference.
-fn pair(old: Option<&Vec<u8>>, new: Option<&Vec<u8>>) -> (String, String) {
+pub(super) fn pair(old: Option<&Vec<u8>>, new: Option<&Vec<u8>>) -> (String, String) {
     let text = |line: Option<&Vec<u8>>| line.map(|l| visible(l));
     let (mut a, mut b) = (text(old), text(new));
     // A tab and the text `\t` read the same: escape the backslash too.
@@ -125,6 +125,8 @@ pub(super) fn describe(stream: &str, index: usize, old: &[Vec<u8>], new: &[Vec<u
         stream: stream.to_string(),
         line: index + 1,
         offset,
+        path: None,
+        why: None,
         old: shown_old,
         new: shown_new,
     }

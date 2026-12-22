@@ -290,10 +290,11 @@ impl Lab<'_> {
         deadline: Instant,
         keep_best: bool,
     ) -> Result<(Vec<u8>, Shrunk), Unshrunk> {
-        let (case, _, _, generated) = &self.fuzzed.cases[failure.i];
+        let (case, from, _, generated) = &self.fuzzed.cases[failure.i];
+        let own = self.opts.for_case(from);
         let wanted = &failure.signature;
         let trusted = timeout == full_timeout(case, self.opts);
-        let (mut hasty, mut hasty_case) = (self.opts.clone(), case.clone());
+        let (mut hasty, mut hasty_case) = (own.clone().into_owned(), case.clone());
         if !trusted {
             hasty.timeout = timeout;
             hasty.timeout_factor = None;
@@ -325,7 +326,7 @@ impl Lab<'_> {
         });
 
         put(self.opts, case, &result.data);
-        let (_, how, (problems, first_diff)) = run_alone(case, 1, self.opts)?;
+        let (_, how, (problems, first_diff)) = run_alone(case, 1, &own)?;
         if how.as_ref() != Some(wanted) {
             return Err(Unshrunk::Unstable(Vec::new(), wanted.has_timeout()));
         }
@@ -380,8 +381,9 @@ fn run_alone(
     opts: &DiffOptions,
 ) -> Result<(CaseRun, Option<Signature>, Differences), Unshrunk> {
     let files = Files::new(opts, std::slice::from_ref(case)).map_err(|_| Unshrunk::Setup)?;
-    let ran = run_case(case, 0, runs, opts, &files);
-    let written = files.judge(&ran);
+    // A recording has no generated inputs, so `--fuzz` never comes with one.
+    let ran = run_case(case, 0, runs, opts, &files, None);
+    let written = files.judge(&ran, opts);
     let how = Signature::of(&ran, &written, opts);
     let differences = compare::problems(&ran, &written, opts);
     drop(written);
@@ -423,7 +425,7 @@ fn fails_like(wanted: &Signature, case: &CaseSpec, opts: &DiffOptions) -> bool {
             changes: Vec::new(),
             masks: Vec::new(),
         };
-        Signature::of(&run, &files.judge(&run), opts).as_ref() == Some(wanted)
+        Signature::of(&run, &files.judge(&run, opts), opts).as_ref() == Some(wanted)
     })
 }
 

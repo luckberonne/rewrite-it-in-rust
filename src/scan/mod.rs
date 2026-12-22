@@ -2,25 +2,34 @@
 
 mod classify;
 mod count;
+mod left_out;
+mod read;
+mod rust_side;
 mod score;
 #[cfg(test)]
 mod tests;
 
 use crate::cratemap;
-use crate::deps::{self, DepHit};
+use crate::deps::{self, DepHit, OwnPackage, Requirements};
 use crate::graph::{self, GraphFile, RawImport, Unresolved};
-use crate::lang::{self, Lang};
+use crate::lang::Lang;
 use crate::verdict::{self, Verdict};
 use anyhow::{Context, Result};
+use ignore::DirEntry;
+use left_out::Unknown;
+use read::{FileRec, Manifest, Project};
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 pub use count::count_code;
+pub use left_out::{Skipped, Uncounted, describe as describe_uncounted};
+pub use rust_side::RustSide;
 
 #[derive(Debug, Clone, Default)]
 pub struct ScanOptions {
-    /// Also walk vendored/generated directories (node_modules, vendor, build…).
+    /// Also count vendored and generated code (node_modules, vendor, build…) and the helpers of
+    /// the crates of a port in progress.
     pub all_dirs: bool,
 }
 
@@ -87,6 +96,13 @@ pub struct NotAnalyzed {
     pub code: usize,
 }
 
+/// A source file so big that it can outweigh the rest of the project.
+#[derive(Debug, Clone, Serialize)]
+pub struct LargeFile {
+    pub file: String,
+    pub code: usize,
+}
+
 #[derive(Debug, Clone, Serialize, Default)]
 pub struct Signals {
     pub gui_dependencies: Vec<String>,
@@ -112,6 +128,18 @@ pub struct ScanReport {
     pub not_analyzed: Vec<NotAnalyzed>,
     /// Generated source files left out of every count.
     pub generated_files: usize,
+    /// The grammars next to them (`parser.y`): what there is to port instead.
+    pub generated_from: Vec<String>,
+    /// Text files in languages this tool does not know, by extension, when there are enough of
+    /// them to matter.
+    pub not_counted: Vec<Uncounted>,
+    /// Files that should be source code and could not be read as such.
+    pub skipped: Vec<Skipped>,
+    /// Counted like any other file, and worth a look: often a whole library in one file.
+    pub large_files: Vec<LargeFile>,
+    /// Scripts, build files and tests that only serve the crates of a port in progress, left
+    /// out of every count.
+    pub rust_side: RustSide,
     pub signals: Signals,
     pub verdict: Verdict,
 }
@@ -174,16 +202,6 @@ impl ScanReport {
     }
 }
 
-struct FileRec {
-    /// A `.h` file that only a C++ compiler would accept.
-    cpp_header: bool,
-    rel: String,
-    lang: Lang,
-    code: usize,
-    is_test: bool,
-    imports: Vec<RawImport>,
-}
-
 const GUI_NAMES: &[&str] = &[
     "tkinter",
     "pyqt5",
@@ -221,19 +239,6 @@ const GUI_NAMES: &[&str] = &[
     "imgui",
 ];
 
-const UI_EXTS: &[&str] = &[
-    "ui",
-    "qml",
-    "xaml",
-    "axaml",
-    "storyboard",
-    "xib",
-    "vue",
-    "svelte",
-    "tsx",
-    "jsx",
-];
-
 pub fn scan(root: &Path, opts: &ScanOptions) -> Result<ScanReport> {
     let root = root
         .canonicalize()
@@ -257,101 +262,71 @@ pub fn scan(root: &Path, opts: &ScanOptions) -> Result<ScanReport> {
         });
     }
 
+    let paths: Vec<PathBuf> = builder
+        .build()
+        .flatten()
+        .filter(|entry| entry.file_type().is_some_and(|t| t.is_file()))
+        .map(DirEntry::into_path)
+        .collect();
+    let Project { seen, areas } = read::read_all(&root, &paths, opts);
+
     let mut files: Vec<FileRec> = Vec::new();
-    let mut hits: Vec<DepHit> = Vec::new();
-    // Names this repository publishes: depending on them is not third-party.
-    let mut own_packages: Vec<(&'static str, String)> = Vec::new();
-    let mut generated_files = 0usize;
-    let mut build_systems: BTreeSet<String> = BTreeSet::new();
-    let mut modules = graph::Project::new(&root);
+    let mut manifests: Vec<Manifest> = Vec::new();
+    let mut build_systems: BTreeSet<&str> = BTreeSet::new();
+    let mut generated: Vec<String> = Vec::new();
+    let mut skipped: Vec<Skipped> = Vec::new();
+    let mut unknown = Unknown::default();
+    let mut generated_imports = Vec::new();
     let mut ui_files = 0usize;
     let mut has_cargo_toml = false;
-
-    for entry in builder.build().flatten() {
-        if !entry.file_type().is_some_and(|t| t.is_file()) {
-            continue;
+    for one in seen {
+        build_systems.extend(one.build_system);
+        generated.extend(one.generated);
+        generated_imports.extend(one.generated_imports);
+        skipped.extend(one.skipped);
+        if let Some((extension, path, bytes)) = one.unknown {
+            unknown.add(extension, path, bytes);
         }
-        let path = entry.path();
-        let Ok(rel_path) = path.strip_prefix(&root) else {
-            continue;
-        };
-        let rel = rel_path.to_string_lossy().replace('\\', "/");
-        let name = entry.file_name().to_string_lossy().to_string();
-        // Before the size limit: a build file counts however big it is.
-        if let Some(bs) = deps::build_system(&name) {
-            build_systems.insert(bs.to_string());
-        }
-        if entry.metadata().map(|m| m.len()).unwrap_or(0) > classify::MAX_FILE_BYTES {
-            continue;
-        }
-        if name == "Cargo.toml" {
-            has_cargo_toml = true;
-        }
-        if path
-            .extension()
-            .and_then(|e| e.to_str())
-            .is_some_and(|e| UI_EXTS.contains(&e))
-        {
-            ui_files += 1;
-        }
-
-        let lang = Lang::from_path(path);
-        let manifest = deps::is_manifest(&name);
-        if lang.is_none() && !manifest {
-            continue;
-        }
-        let Ok(bytes) = std::fs::read(path) else {
-            continue;
-        };
-        if bytes.iter().take(8000).any(|&b| b == 0) {
-            continue;
-        }
-        let content = String::from_utf8_lossy(&bytes);
-        let content = content.strip_prefix('\u{feff}').unwrap_or(&content);
-
-        if manifest {
-            if let Some(own) = deps::own_package(&name, content) {
-                own_packages.push(own);
-            }
-            hits.extend(
-                deps::parse_manifest(&rel, &name, content)
-                    .into_iter()
-                    .map(|mut d| {
-                        d.dev |= classify::is_tooling_manifest(&rel);
-                        d
-                    }),
-            );
-            modules.add_manifest(&rel, content);
-        }
-        if let Some(lang) = lang {
-            if !opts.all_dirs && classify::is_generated(&rel, content) {
-                generated_files += 1;
-                if lang == Lang::Go && !lang::is_test_path(&rel) {
-                    // Nothing to port, but the package it belongs to needs what it imports.
-                    modules.add_generated(&rel, graph::extract_imports(lang, &rel, content));
-                }
-                continue;
-            }
-            // `.fs` is also what people call fragment shaders.
-            if lang == Lang::FSharp && classify::is_shader(content) {
-                continue;
-            }
-            if lang == Lang::TypeScript && classify::is_qt_translation(content) {
-                continue;
-            }
-            files.push(FileRec {
-                cpp_header: lang == Lang::C
-                    && rel.ends_with(".h")
-                    && classify::CPP_ONLY.is_match(content),
-                code: count_code(lang, content),
-                is_test: lang::is_test_path(&rel),
-                imports: graph::extract_imports(lang, &rel, content),
-                rel,
-                lang,
-            });
-        }
+        ui_files += usize::from(one.ui);
+        has_cargo_toml |= one.cargo_toml;
+        files.extend(one.source);
+        manifests.extend(one.manifest);
     }
     files.sort_by(|a, b| a.rel.cmp(&b.rel));
+    let not_counted = unknown.report(files.iter().map(|f| f.bytes).sum());
+    let generated_from = grammars_of(&generated, &root, &paths);
+
+    // What only serves the crates of a port that has started. Seen on its own, nothing sets it
+    // apart, so `--all-dirs` counts it like everything else.
+    let port = areas.into_port(files.iter().map(|f| (f.rel.as_str(), f.lang)));
+    let on_rust_side = |rel: &str| !opts.all_dirs && port.owns(rel);
+    let (support, mut files): (Vec<FileRec>, Vec<FileRec>) = files
+        .into_iter()
+        .partition(|f| f.lang != Lang::Rust && on_rust_side(&f.rel));
+    let rust_side = port.summary(support.iter().map(|f| f.rel.as_str()));
+
+    // Names this repository publishes: depending on them is not third-party.
+    let mut own_packages: Vec<OwnPackage> = Vec::new();
+    let mut modules = graph::Project::new(&root);
+    let mut hits: Vec<DepHit> = Vec::new();
+    let mut requirements = Requirements::default();
+    for m in manifests {
+        hits.extend(m.hits);
+        if let Some(content) = m.requirements {
+            requirements.add(&m.rel, &content, classify::is_tooling_manifest(&m.rel));
+        }
+        for (rel, dev) in m.requirement_files {
+            requirements.declare(rel, dev);
+        }
+        if let Some(content) = m.modules {
+            modules.add_manifest(&m.rel, &content);
+        }
+        own_packages.extend(m.own);
+    }
+    hits.extend(requirements.resolve(&root));
+    for hit in &mut hits {
+        hit.dev |= on_rust_side(&hit.source);
+    }
 
     // A codebase with C++ and no .c files: its .h headers are C++.
     let has_c_sources = files
@@ -388,62 +363,21 @@ pub fn scan(root: &Path, opts: &ScanOptions) -> Result<ScanReport> {
     let total_code: usize = languages.iter().map(|l| l.code).sum();
     let test_code: usize = languages.iter().map(|l| l.test_code).sum();
 
-    // Dependencies guessed from imports/includes (only kept when we know a mapping).
-    let internal_py: HashSet<&str> = files
-        .iter()
-        .filter(|f| f.lang == Lang::Python)
-        .flat_map(|f| graph::strip_ext(&f.rel).split('/'))
-        .collect();
-    for f in &files {
-        for imp in &f.imports {
-            match imp {
-                RawImport::SysInclude(inc) => {
-                    if let Some(key) = deps::include_keys(inc)
-                        .into_iter()
-                        .find(|k| cratemap::map().lookup("c", k).is_some())
-                    {
-                        hits.push(DepHit {
-                            ecosystem: "c",
-                            name: key,
-                            source: format!("#include <{inc}>"),
-                            declared: false,
-                            dev: false,
-                        });
-                    }
-                }
-                RawImport::Py {
-                    module, level: 0, ..
-                } => {
-                    let top = module.split('.').next().unwrap_or(module);
-                    if !internal_py.contains(top) && cratemap::map().lookup("python", top).is_some()
-                    {
-                        hits.push(DepHit {
-                            ecosystem: "python",
-                            name: top.to_string(),
-                            source: "import".to_string(),
-                            declared: false,
-                            dev: false,
-                        });
-                    }
-                }
-                RawImport::Go(path) => {
-                    let internal = modules
-                        .go_modules()
-                        .any(|m| path == m || path.starts_with(&format!("{m}/")));
-                    if !internal && cratemap::map().lookup("go", path).is_some() {
-                        hits.push(DepHit {
-                            ecosystem: "go",
-                            name: path.clone(),
-                            source: "import".to_string(),
-                            declared: false,
-                            dev: false,
-                        });
-                    }
-                }
-                _ => {}
-            }
-        }
+    // A `tool` module that the code also imports is a dependency like any other.
+    for hit in hits.iter_mut().filter(|h| h.ecosystem == "go" && h.dev) {
+        hit.dev = classify::is_tooling_manifest(&hit.source)
+            || on_rust_side(&hit.source)
+            || !files.iter().filter(|f| !f.is_test).any(|f| {
+                f.imports
+                    .iter()
+                    .any(|i| matches!(i, RawImport::Go(path) if in_module(path, &hit.name)))
+            });
     }
+    for (rel, imports) in generated_imports {
+        // Nothing to port, but the package it belongs to needs what it imports.
+        modules.add_generated(&rel, imports);
+    }
+    hits.extend(imported(&files, &modules));
     // A Gemfile in a project that is not Ruby only holds its release tools.
     let ruby: usize = files
         .iter()
@@ -451,17 +385,13 @@ pub fn scan(root: &Path, opts: &ScanOptions) -> Result<ScanReport> {
         .map(|f| f.code)
         .sum();
     let all: usize = files.iter().filter(|f| !f.is_test).map(|f| f.code).sum();
-    if own_packages.iter().all(|(eco, _)| *eco != "ruby") && ruby * 10 < all {
+    if own_packages.iter().all(|own| own.ecosystem != "ruby") && ruby * 10 < all {
         for h in hits.iter_mut().filter(|h| h.source.ends_with("Gemfile")) {
             h.dev = true;
         }
     }
     // Packages of one repository depend on each other: those are not third-party.
-    hits.retain(|h| {
-        !own_packages
-            .iter()
-            .any(|(eco, own)| *eco == h.ecosystem && *own == h.name)
-    });
+    hits.retain(|h| !own_packages.iter().any(|own| own.is(h)));
     let dependencies = dedupe_deps(hits);
 
     let mut gui_dependencies: Vec<String> = dependencies
@@ -492,27 +422,31 @@ pub fn scan(root: &Path, opts: &ScanOptions) -> Result<ScanReport> {
         })
         .collect();
     let g = graph::build(&graph_files, &modules);
-    let mut units: Vec<Unit> = g
+    let ids: Vec<String> = g.units.iter().map(|u| u.id.clone()).collect();
+    let scores: Vec<_> = g
         .units
         .iter()
-        .map(|u| {
-            let (score, reasons) = score::score_unit(u, &g.units);
-            Unit {
-                id: u.id.clone(),
-                language: u.lang.name().to_string(),
-                files: u.files.clone(),
-                code: u.code,
-                depends_on: u.deps.iter().map(|&d| g.units[d].id.clone()).collect(),
-                used_by: u.used_by,
-                wave: u.wave,
-                tangled: u.tangled,
-                score,
-                reasons,
-                types_from: u.types.iter().map(|&t| g.units[t].id.clone()).collect(),
-                vendored: u.vendored.clone(),
-                unresolved: u.unresolved.clone(),
-                certain: u.certain,
-            }
+        .map(|u| score::score_unit(u, &g.units))
+        .collect();
+    let mut units: Vec<Unit> = g
+        .units
+        .into_iter()
+        .zip(scores)
+        .map(|(u, (score, reasons))| Unit {
+            id: u.id,
+            language: u.lang.name().to_string(),
+            files: u.files,
+            code: u.code,
+            depends_on: u.deps.iter().map(|&d| ids[d].clone()).collect(),
+            used_by: u.used_by,
+            wave: u.wave,
+            tangled: u.tangled,
+            score,
+            reasons,
+            types_from: u.types.iter().map(|&t| ids[t].clone()).collect(),
+            vendored: u.vendored,
+            unresolved: u.unresolved,
+            certain: u.certain,
         })
         .collect();
     let unresolved = UnresolvedCount {
@@ -531,7 +465,7 @@ pub fn scan(root: &Path, opts: &ScanOptions) -> Result<ScanReport> {
     let cycles: Vec<Vec<String>> = g
         .cycles
         .iter()
-        .map(|c| c.iter().map(|&i| g.units[i].id.clone()).collect())
+        .map(|c| c.iter().map(|&i| ids[i].clone()).collect())
         .collect();
 
     let mut not_analyzed_map: BTreeMap<Lang, (usize, usize)> = BTreeMap::new();
@@ -557,7 +491,15 @@ pub fn scan(root: &Path, opts: &ScanOptions) -> Result<ScanReport> {
         .filter(|d| d.declared && !d.dev)
         .collect();
     let lang_code: Vec<(Lang, usize)> = languages.iter().map(|l| (l.lang, l.code)).collect();
-    let verdict = verdict::evaluate(&verdict::Inputs {
+    let large_files = files
+        .iter()
+        .filter(|f| f.bytes >= classify::LARGE_FILE_BYTES)
+        .map(|f| LargeFile {
+            file: f.rel.to_string(),
+            code: f.code,
+        })
+        .collect();
+    let mut verdict = verdict::evaluate(&verdict::Inputs {
         languages: &lang_code,
         total_code,
         test_code,
@@ -569,6 +511,11 @@ pub fn scan(root: &Path, opts: &ScanOptions) -> Result<ScanReport> {
         tangled_units: units.iter().filter(|u| u.tangled).count(),
     });
 
+    let left_out = !(generated.is_empty() && skipped.is_empty() && not_counted.is_empty());
+    if files.is_empty() && left_out {
+        verdict.summary = "Nothing to count here: see what was left out.".to_string();
+    }
+
     Ok(ScanReport {
         tool: format!("cargo-riir {}", env!("CARGO_PKG_VERSION")),
         root: root.display().to_string(),
@@ -577,13 +524,18 @@ pub fn scan(root: &Path, opts: &ScanOptions) -> Result<ScanReport> {
         total_code,
         test_code,
         languages,
-        build_systems: build_systems.into_iter().collect(),
+        build_systems: build_systems.into_iter().map(String::from).collect(),
         dependencies,
         units,
         cycles,
         unresolved,
         not_analyzed,
-        generated_files,
+        generated_files: generated.len(),
+        generated_from,
+        not_counted,
+        skipped,
+        large_files,
+        rust_side,
         signals: Signals {
             gui_dependencies,
             ui_files,
@@ -592,6 +544,86 @@ pub fn scan(root: &Path, opts: &ScanOptions) -> Result<ScanReport> {
         },
         verdict,
     })
+}
+
+/// `src/parser.y` for a generated `src/parser.c` or `src/parser.tab.h`.
+fn grammars_of(generated: &[String], root: &Path, paths: &[PathBuf]) -> Vec<String> {
+    let base = |rel: &str| {
+        let file = rel.rsplit('/').next().unwrap_or(rel);
+        let stem = file.split('.').next().unwrap_or(file);
+        rel[..rel.len() - file.len() + stem.len()].to_string()
+    };
+    let written: HashSet<String> = generated.iter().map(|rel| base(rel)).collect();
+    let mut out: Vec<String> = paths
+        .iter()
+        .filter(|p| {
+            !written.is_empty()
+                && p.extension()
+                    .and_then(|e| e.to_str())
+                    .is_some_and(classify::is_grammar)
+        })
+        .filter_map(|p| p.strip_prefix(root).ok())
+        .map(|rel| rel.to_string_lossy().replace('\\', "/"))
+        .filter(|rel| written.contains(&base(rel)))
+        .collect();
+    out.sort();
+    out
+}
+
+/// Dependencies guessed from imports and includes, kept only when the crate map knows them.
+fn imported(files: &[FileRec], modules: &graph::Project) -> Vec<DepHit> {
+    let map = cratemap::map();
+    let mut hits = Vec::new();
+    // Every folder and module of the project shadows a third-party module of that name. A
+    // script without extension cannot be imported.
+    let internal_py: HashSet<&str> = files
+        .iter()
+        .filter(|f| f.lang == Lang::Python)
+        .flat_map(|f| {
+            let module = graph::strip_ext(&f.rel);
+            let importable = module.len() < f.rel.len();
+            let path = if importable {
+                module
+            } else {
+                graph::dir_of(&f.rel)
+            };
+            path.split('/')
+        })
+        .collect();
+    for imp in files.iter().flat_map(|f| &f.imports) {
+        match imp {
+            RawImport::SysInclude(inc) => {
+                let known = |key: &String| map.lookup("c", key).is_some();
+                if let Some(key) = deps::include_keys(inc).into_iter().find(known) {
+                    hits.push(DepHit::from_import("c", key, format!("#include <{inc}>")));
+                }
+            }
+            RawImport::Py {
+                module, level: 0, ..
+            } => {
+                let top = module.split('.').next().unwrap_or(module);
+                if !internal_py.contains(top) && map.lookup("python", top).is_some() {
+                    let source = "import".to_string();
+                    hits.push(DepHit::from_import("python", top.to_string(), source));
+                }
+            }
+            RawImport::Go(path) => {
+                let internal = modules.go_modules().any(|module| in_module(path, module));
+                if !internal && map.lookup("go", path).is_some() {
+                    let source = "import".to_string();
+                    hits.push(DepHit::from_import("go", path.clone(), source));
+                }
+            }
+            _ => {}
+        }
+    }
+    hits
+}
+
+/// Is this Go import path the module, or a package inside it?
+fn in_module(path: &str, module: &str) -> bool {
+    path.strip_prefix(module)
+        .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
 }
 
 fn dedupe_deps(mut hits: Vec<DepHit>) -> Vec<Dependency> {

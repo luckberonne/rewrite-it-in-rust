@@ -253,13 +253,20 @@ pub mod shared {
         "    --new './target/release/wordfreq-naive {}' --inputs tests/parity/",
         "🦀 cargo riir diff — 42 inputs",
         "",
-        "  ✓ 9 match   ✗ 33 differ",
+        "  ✓ 9 match   ✗ 33 differ, in 2 ways",
         "  compared: exit code and stdout, byte for byte",
         "",
-        "  ✗ tests/parity/gen-01-es.txt",
+        "  ✗ tests/parity/gen-29-fr.txt",
+        "     22 cases like this · d79e2069 · stdout: a number",
         "     stdout differs at line 1",
-        "       old:     143 corazón",
-        "       new:     529 n",
+        "       old:      56 vu",
+        "       new:      97 ve",
+        "",
+        "  ✗ tests/parity/gen-19-ja.txt",
+        "     11 cases like this · 5fb9c59a · stdout: a symbol became text",
+        "     stdout differs at line 1",
+        "       old:      16 錆",
+        "       new: total: 0 words, 0 unique",
         "  …",
         "  ⏱  old 0.67s · new 0.10s → 🚀 6.5x faster",
         "  (median of 3 run(s), wall time incl. process start-up; use hyperfine/criterion for real benchmarks)",
@@ -877,7 +884,7 @@ pub static EN: Page = Page {
             ),
             (
                 "What is it for, then?",
-                "Deciding <em>whether</em> to move a codebase to Rust, and <em>how</em>. <code>cargo riir scan</code> reads 35 languages and their manifests, maps more than 1,200 library names to crates, finds the leaf modules to start with and gives a go/no-go verdict; <code>/riir:should-i</code> and <code>/riir:convince-my-boss</code> turn it into a decision and a business case. The parity tools then check each step on the inputs you give them, and say exactly that much.",
+                "Deciding <em>whether</em> to move a codebase to Rust, and <em>how</em>. <code>cargo riir scan</code> reads 36 languages and their manifests, maps more than 1,200 library names to crates, finds the leaf modules to start with and gives a go/no-go verdict; <code>/riir:should-i</code> and <code>/riir:convince-my-boss</code> turn it into a decision and a business case. The parity tools then check each step on the inputs you give them, and say exactly that much.",
             ),
             (
                 "When should I not use it?",
@@ -1222,7 +1229,7 @@ pub static ES: Page = Page {
             ),
             (
                 "Entonces, ¿para qué sirve?",
-                "Para decidir <em>si</em> conviene llevar un código a Rust, y <em>cómo</em>. <code>cargo riir scan</code> lee 35 lenguajes y sus manifiestos, mapea más de 1.200 librerías a crates, encuentra los módulos hoja por donde empezar y da un veredicto de sí o no; <code>/riir:should-i</code> y <code>/riir:convince-my-boss</code> lo convierten en una decisión y un caso de negocio. Después, las herramientas de paridad verifican cada paso con las entradas que les des, y dicen exactamente eso.",
+                "Para decidir <em>si</em> conviene llevar un código a Rust, y <em>cómo</em>. <code>cargo riir scan</code> lee 36 lenguajes y sus manifiestos, mapea más de 1.200 librerías a crates, encuentra los módulos hoja por donde empezar y da un veredicto de sí o no; <code>/riir:should-i</code> y <code>/riir:convince-my-boss</code> lo convierten en una decisión y un caso de negocio. Después, las herramientas de paridad verifican cada paso con las entradas que les des, y dicen exactamente eso.",
             ),
             (
                 "¿Cuándo no conviene usarlo?",
@@ -1561,7 +1568,7 @@ pub static ZH: Page = Page {
             ),
             (
                 "那它到底是做什么用的？",
-                "判断一个代码库<em>是否</em>值得迁移到 Rust，以及<em>怎么</em>迁移。<code>cargo riir scan</code> 能识别 35 种语言及其依赖清单，把 1,200 多个库名映射到 crate，找出应该先迁移的叶子模块，并给出做或不做的结论；<code>/riir:should-i</code> 和 <code>/riir:convince-my-boss</code> 把它变成一个决定和一份商业论证。之后，一致性工具用你提供的输入验证每一步，并且只说它验证过的东西。",
+                "判断一个代码库<em>是否</em>值得迁移到 Rust，以及<em>怎么</em>迁移。<code>cargo riir scan</code> 能识别 36 种语言及其依赖清单，把 1,200 多个库名映射到 crate，找出应该先迁移的叶子模块，并给出做或不做的结论；<code>/riir:should-i</code> 和 <code>/riir:convince-my-boss</code> 把它变成一个决定和一份商业论证。之后，一致性工具用你提供的输入验证每一步，并且只说它验证过的东西。",
             ),
             (
                 "什么时候不该用它？",

@@ -241,7 +241,7 @@ impl Server {
         let all_dirs = json!({
             "type": "boolean",
             "default": false,
-            "description": "Also walk vendored/generated directories (node_modules, vendor, build, dist…).",
+            "description": "Also count vendored and generated code (node_modules, vendor, build, dist…) and the scripts and tests that only serve the crates of a port in progress.",
         });
         let ecosystems: Vec<&str> = ECOSYSTEMS.iter().map(|(e, _)| *e).collect();
         let mut tools = vec![
@@ -327,7 +327,9 @@ impl Server {
                  contract and compare exit codes, outputs and the files the contract names. This runs the contract's commands \
                  with the user's permissions; it takes no commands, inputs or contract path from \
                  the agent. Matching cases are left out of `cases`. `passed` is true only when \
-                 every case ran and none differs; `partial` says what a run left out.",
+                 every case ran and none differs; `partial` says what a run left out. `known` counts the \
+                 cases that riir-known.toml lists as failing for now: they are not in `failed`, and \
+                 with any of them it is not parity yet.",
                 json!({
                     "compare_stderr": { "type": "boolean", "default": false,
                                         "description": "Also require identical stderr." },
@@ -799,9 +801,10 @@ fn diff_tool(a: DiffArgs) -> Result<Output> {
     }
     let report = diff::run(&opts)?;
     let remembered = diff::remember(&opts, &report);
-    let mut differing: Vec<&diff::CaseResult> = report.cases.iter().filter(|c| !c.ok).collect();
-    // The ones that say something new first.
-    differing.sort_by_key(|c| c.novelty());
+    // The ones that say something new first, and what the contract accepts last.
+    let mut differing = report.failing();
+    differing.extend(report.cases.iter().filter(|c| c.known.is_some()));
+    differing.extend(report.cases.iter().filter(|c| c.accepted.is_some()));
     let shown = &differing[..differing.len().min(a.show)];
     let mut v = serde_json::to_value(&report)?;
     v["passed"] = json!(report.passed());
