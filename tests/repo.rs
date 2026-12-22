@@ -1,4 +1,5 @@
 //! Repository consistency checks: skills, commands, agents, plugin manifests and generated files.
+use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -188,6 +189,83 @@ fn crate_map_reference_is_up_to_date() {
 
 /// The site generator is part of the all-Rust pitch, so its tree keeps no
 /// separate CSS or JavaScript source files.
+/// Crates RustSec calls unmaintained in every version that is not explicitly unaffected.
+fn unmaintained(db: &Path) -> HashMap<String, String> {
+    let mut found = HashMap::new();
+    for dir in fs::read_dir(db.join("crates")).unwrap() {
+        for file in fs::read_dir(dir.unwrap().path()).unwrap() {
+            let text = fs::read_to_string(file.unwrap().path()).unwrap();
+            let Some(header) = text
+                .strip_prefix("```toml\n")
+                .and_then(|t| t.split("```").next())
+            else {
+                continue;
+            };
+            let doc: toml::Table = header.parse().unwrap();
+            let advisory = &doc["advisory"];
+            let some = |key: &str| {
+                doc["versions"]
+                    .get(key)
+                    .and_then(|v| v.as_array())
+                    .is_some_and(|v| !v.is_empty())
+            };
+            if advisory.get("informational").and_then(|i| i.as_str()) == Some("unmaintained")
+                && advisory.get("withdrawn").is_none()
+                && !some("patched")
+                && !some("unaffected")
+            {
+                let text = |key: &str| advisory[key].as_str().unwrap().to_string();
+                found.insert(text("package"), text("id"));
+            }
+        }
+    }
+    found
+}
+
+/// Needs a checkout of https://github.com/rustsec/advisory-db, so it runs in its own workflow:
+/// `RUSTSEC_DB=path cargo test --test repo recommended_crates_are_maintained -- --ignored`
+#[test]
+#[ignore = "needs RUSTSEC_DB, a checkout of rustsec/advisory-db"]
+fn recommended_crates_are_maintained() {
+    let db = std::env::var_os("RUSTSEC_DB").expect("RUSTSEC_DB is not set");
+    let advisories = unmaintained(Path::new(&db));
+    assert!(advisories.len() > 100, "is this advisory-db?");
+    let mut problems = Vec::new();
+    for entry in cargo_riir::cratemap::map().entries() {
+        for name in &entry.crates {
+            if let Some(id) = advisories.get(name) {
+                problems.push(format!(
+                    "data/crate-map.toml: {name} ({id}) for {} {}",
+                    entry.from, entry.names[0]
+                ));
+            }
+        }
+    }
+    // In the skills, the last column of a table is the Rust side.
+    for dir in fs::read_dir(root().join("skills")).unwrap() {
+        let path = dir.unwrap().path().join("SKILL.md");
+        for (n, line) in fs::read_to_string(&path).unwrap().lines().enumerate() {
+            let Some(cell) = line
+                .strip_prefix('|')
+                .and_then(|l| l.trim_end().trim_end_matches('|').rsplit('|').next())
+            else {
+                continue;
+            };
+            for name in cell.split('`').skip(1).step_by(2) {
+                if let Some(id) = advisories.get(name) {
+                    problems.push(format!("{}:{}: {name} ({id})", path.display(), n + 1));
+                }
+            }
+        }
+    }
+    problems.sort();
+    assert!(
+        problems.is_empty(),
+        "unmaintained crates recommended:\n{}",
+        problems.join("\n")
+    );
+}
+
 #[test]
 fn site_generator_sources_are_rust_only() {
     fn visit(dir: &Path, files: &mut Vec<PathBuf>) {

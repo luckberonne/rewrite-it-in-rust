@@ -91,7 +91,7 @@ panic unwind into the JVM. Cache class/method IDs; minimise crossings.
 | JUnit / Kotest / Mockito | `#[test]`, `rstest`, `mockall` |
 | SLF4J / Logback | `tracing` |
 | `BigDecimal` | `rust_decimal` / `bigdecimal` |
-| `java.time` | `jiff` or `chrono` |
+| `java.time` | `jiff` (or `time`) |
 
 `cargo riir crates com.fasterxml.jackson.core:jackson-databind org.springframework.boot:spring-boot-starter-web`.
 
