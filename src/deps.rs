@@ -120,13 +120,10 @@ static GRADLE_CONFIG: LazyLock<Regex> = LazyLock::new(|| {
     )
     .unwrap()
 });
-/// Attributes come in any order, and a value may hold a `>`:
+/// Attributes come in any order, and a value may hold a `>` but never a `<`:
 /// `<PackageReference Condition="$(V) > 6" Include="X" />`.
 static NUGET: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(
-        r#"Package(?:Reference|Version)\s(?:[^>"']|"[^"]*"|'[^']*')*?\bInclude\s*=\s*["']([^"']+)"#,
-    )
-    .unwrap()
+    Regex::new(r#"Package(?:Reference|Version)\s[^<]*?\bInclude\s*=\s*["']([^"']+)"#).unwrap()
 });
 static XML_COMMENT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?s)<!--.*?-->").unwrap());
 /// `#[[ … ]]`, or `#[=[ … ]=]` when the text holds a `]]`.
