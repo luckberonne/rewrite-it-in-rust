@@ -213,6 +213,7 @@ Write the check down once, next to the code, so CI, the PR and every laptop run 
 old = "python3 legacy/wordfreq.py {}"
 new = "./target/release/wordfreq {}"
 inputs = ["tests/parity"]
+clean_env = true               # same time zone, language and width on every machine
 
 [[diff.case]]                  # not a file: args, stdin and env vars
 name = "missing file"
@@ -223,7 +224,8 @@ case = "tests/parity/legacy-bug.txt"
 reason = "the original counts hyphens twice (#12); the port fixes it"
 ```
 
-It also takes `[[diff.replace]]` regexes for timestamps and temp paths, and `float_tolerance`.
+It also takes `[diff.env]` variables for every case, `[[diff.replace]]` regexes for timestamps and temp
+paths, and `float_tolerance`.
 If both programs fail without output on every input, the run fails too: agreeing on nothing is not parity.
 The report says what a match means: `byte for byte`, or which rules the matches needed. It also plants
 one-character changes in the outputs, in memory, to check that your masks still let `diff` notice a wrong port.
@@ -231,6 +233,8 @@ Each input runs three times and the answers must agree, which catches many ports
 `--fuzz 200` adds 200 inputs mutated from the corpus (unicode, invalid UTF-8, CRLF, edge numbers,
 shuffled lines…): a port that only memorized the corpus outputs passes the corpus and fails these.
 Failing inputs land in `.riir/findings/`, and the printed seed replays them.
+While you fix the port, `--case 'tests/parity/gen-*'`, `--failed` and `--fail-fast` run less. A partial run never
+passes for a full one: the report says `12 of 340 inputs`, `--record` refuses it, and it exits with 3, not 0.
 
 In CI, `--junit riir-junit.xml` writes a report any JUnit viewer shows, and the action installs
 the prebuilt binary (checksum verified). [`examples/github-actions/riir.yml`](examples/github-actions/riir.yml)

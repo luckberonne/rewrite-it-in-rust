@@ -1,7 +1,7 @@
 //! Reports for people and CI: Markdown and JUnit. The terminal one is in `console`.
 
 use super::quiet::reason;
-use super::{CaseResult, DiffReport, FuzzSummary, Speed};
+use super::{CaseResult, DiffReport, FuzzSummary, Partial, Speed};
 use std::fmt::Write as _;
 
 /// How the speed claim reads in reports.
@@ -33,6 +33,23 @@ in any case. Narrow the [[diff.replace]] patterns or the float_tolerance.";
 /// What to do about programs that change their answer.
 pub const UNSTABLE: &str = "A program gave different answers to the same input. Fix it, mask the part that \
 changes with [[diff.replace]], or use --runs 1 if the command keeps state between runs.";
+
+/// What a run without differences means when it left cases out.
+pub fn partial_match(p: &Partial) -> String {
+    format!(
+        "No difference in the cases that ran, but only {}. Run them all before you call it parity.",
+        p.text()
+    )
+}
+
+/// `198 match, 2 differ`, and how many did not run.
+pub fn fuzz_tally(f: &FuzzSummary) -> String {
+    let mut tally = format!("{} match, {} differ", f.matched, f.failed);
+    if f.not_run > 0 {
+        let _ = write!(tally, ", {} not run", f.not_run);
+    }
+    tally
+}
 
 /// Why a corpus case is not a seed, for the reports.
 pub fn skipped_seeds(f: &FuzzSummary) -> Option<String> {
@@ -69,16 +86,37 @@ pub fn quiet_fuzz(f: &FuzzSummary) -> Option<String> {
 pub fn markdown(r: &DiffReport, show: usize) -> String {
     let mut md = String::new();
     let icon = match r.failed {
-        0 if r.only_exit_codes || r.mostly_exit_codes() || r.comparison.all_blind() => "⚠️",
+        0 if r.partial.is_some()
+            || r.only_exit_codes
+            || r.mostly_exit_codes()
+            || r.comparison.all_blind() =>
+        {
+            "⚠️"
+        }
         0 => "✅",
         _ => "❌",
     };
     let _ = writeln!(
         md,
-        "### {icon} Parity: {}/{} match · {} accepted · {} differ\n",
-        r.matched, r.total, r.accepted, r.failed
+        "### {icon} {}: {}/{} match · {} accepted · {} differ{}\n",
+        if r.partial.is_some() {
+            "Partial run"
+        } else {
+            "Parity"
+        },
+        r.matched,
+        r.total,
+        r.accepted,
+        r.failed,
+        r.partial
+            .as_ref()
+            .map(|p| format!(" · {} not run", p.not_run))
+            .unwrap_or_default()
     );
     let _ = writeln!(md, "- old: `{}`\n- new: `{}`", r.old, r.new);
+    if let Some(p) = &r.partial {
+        let _ = writeln!(md, "- partial: {}", p.text());
+    }
     let _ = writeln!(md, "- compared: {}", r.comparison.text());
     if let Some(planted) = r.comparison.planted_text() {
         let _ = writeln!(md, "- check of the contract: {planted}");
@@ -98,20 +136,24 @@ pub fn markdown(r: &DiffReport, show: usize) -> String {
     if let Some(f) = &r.fuzz {
         let _ = writeln!(
             md,
-            "- fuzz: {} generated from {} corpus case(s), {} match, {} differ (replay: `--fuzz {} --seed {}`)",
-            f.generated, f.seeds, f.matched, f.failed, f.requested, f.seed
+            "- fuzz: {} generated from {} corpus case(s), {} (replay: `{}`)",
+            f.generated,
+            f.seeds,
+            fuzz_tally(f),
+            f.replay
         );
         for line in quiet_fuzz(f).into_iter().chain(skipped_seeds(f)) {
             let _ = writeln!(md, "- fuzz: {line}");
         }
     }
-    if r.nothing_compared && r.failed > 0 {
+    if r.nothing_compared && !r.passed() {
         let _ = writeln!(md, "\n**{NOTHING_COMPARED}**");
     }
     if r.only_exit_codes {
         let _ = writeln!(md, "\n**{ONLY_EXIT_CODES}**");
     }
-    if r.failed == 0 && r.mostly_exit_codes() && !r.only_exit_codes {
+    let said = r.only_exit_codes || r.nothing_compared;
+    if r.failed == 0 && r.mostly_exit_codes() && !said {
         let _ = writeln!(md, "\n**{MOSTLY_EXIT_CODES}**");
     }
     if r.failed == 0 && r.comparison.all_blind() {
@@ -240,11 +282,13 @@ pub(super) fn junit_case(md: &mut String, class: &str, c: &CaseResult) {
 }
 
 /// A JUnit XML report, for CI systems that show test results (GitHub, GitLab, Jenkins…).
-/// Corpus and contract cases are one suite, generated cases another. Accepted differences are
-/// skipped tests, with their reason; out-of-date accept entries are listed in `system-out`.
+/// Corpus and contract cases are one suite, generated cases another. Accepted differences and cases
+/// left out of the run are skipped tests, with the reason; out-of-date accept entries are listed in
+/// `system-out`.
 pub fn junit(r: &DiffReport) -> String {
-    let generated = r.fuzz.as_ref().map_or(0, |f| f.generated);
-    let (corpus, fuzzed) = r.cases.split_at(r.cases.len() - generated);
+    let first_generated = r.cases.iter().position(|c| c.fuzz.is_some());
+    let (corpus, fuzzed) = r.cases.split_at(first_generated.unwrap_or(r.cases.len()));
+    let not_run = r.partial.as_ref().map_or(&[][..], |p| &p.names);
     let mut suites: Vec<(String, &str, &[CaseResult])> =
         vec![("parity".to_string(), "riir.parity", corpus)];
     if let Some(f) = &r.fuzz {
@@ -255,25 +299,27 @@ pub fn junit(r: &DiffReport) -> String {
     };
     let failed = |c: &CaseResult| !c.ok && c.accepted.is_none();
     let skipped = |c: &CaseResult| c.accepted.is_some();
-    let seconds = |cases: &[CaseResult]| cases.iter().map(|c| c.new_ms).sum::<f64>() / 1000.0;
+    // Not `sum`: the sum of nothing is -0.0, and a suite can be empty.
+    let seconds = |cases: &[CaseResult]| cases.iter().fold(0.0, |t, c| t + c.new_ms) / 1000.0;
 
     let mut md = String::from("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n");
     let _ = writeln!(
         md,
         "<testsuites name=\"cargo riir diff\" tests=\"{}\" failures=\"{}\" errors=\"0\" skipped=\"{}\" time=\"{:.3}\">",
-        r.cases.len(),
+        r.cases.len() + not_run.len(),
         count(&r.cases, failed),
-        count(&r.cases, skipped),
+        count(&r.cases, skipped) + not_run.len(),
         seconds(&r.cases)
     );
     for (name, class, cases) in suites {
+        let not_run = if class == "riir.parity" { not_run } else { &[] };
         let _ = writeln!(
             md,
             "  <testsuite name=\"{}\" tests=\"{}\" failures=\"{}\" errors=\"0\" skipped=\"{}\" time=\"{:.3}\">",
             xml(&name),
-            cases.len(),
+            cases.len() + not_run.len(),
             count(cases, failed),
-            count(cases, skipped),
+            count(cases, skipped) + not_run.len(),
             seconds(cases)
         );
         if class == "riir.parity" {
@@ -287,10 +333,22 @@ pub fn junit(r: &DiffReport) -> String {
         for c in cases {
             junit_case(&mut md, class, c);
         }
+        for name in not_run {
+            let _ = writeln!(
+                md,
+                "    <testcase classname=\"{class}\" name=\"{}\" time=\"0.000\">\n      <skipped message=\"not run\"/>\n    </testcase>",
+                xml(name)
+            );
+        }
         let lines: Vec<String> = r
-            .stale_accepts
+            .partial
             .iter()
-            .map(|s| format!("out-of-date accept entry {s}"))
+            .map(|p| format!("partial run: {}", p.text()))
+            .chain(
+                r.stale_accepts
+                    .iter()
+                    .map(|s| format!("out-of-date accept entry {s}")),
+            )
             .chain(r.only_exit_codes.then(|| ONLY_EXIT_CODES.to_string()))
             .chain(quiet_lines(r))
             .chain(r.fuzz.as_ref().and_then(quiet_fuzz))
