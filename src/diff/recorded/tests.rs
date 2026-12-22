@@ -6,6 +6,7 @@ fn recording(header: Header) -> Recording {
         shown: "original.jsonl".to_string(),
         contents: Contents {
             header,
+            sources: Vec::new(),
             cases: Vec::new(),
         },
         by_name: HashMap::new(),

@@ -315,6 +315,8 @@ pub(crate) fn first_diff(
 /// Files named in the problems of a case: a wrong path makes them all differ.
 const FILES_SHOWN: usize = 10;
 
+pub(super) const BOTH_CRASHED: &str = "both programs crashed";
+
 /// Why a case fails, and the first line that differs. No problems: the case matches.
 pub(super) fn problems(
     run: &CaseRun,
@@ -329,7 +331,7 @@ pub(super) fn problems(
     }
     if problems.is_empty() {
         if old.signal.is_some() && new.signal.is_some() {
-            problems.push("both programs crashed".to_string());
+            problems.push(BOTH_CRASHED.to_string());
         }
         if (old.code, old.signal) != (new.code, new.signal) {
             problems.push(format!(

@@ -63,6 +63,7 @@ old = "python3 legacy/tool.py {}"
 new = "./target/release/tool {}"
 inputs = ["tests/parity"]
 # old_recorded = "tests/original.jsonl"  compare with a recording instead of running `old`, see below
+# old_sources = ["legacy"]             # a recording made before these files changed is an error
 stderr = "strict"                      # compare it too. "warn" (default) reports a difference, "ignore" allows it
 clean_env = true                       # the same environment on every machine, see below
 # ignore_trailing_whitespace = true    timeout = 10    runs = 3    timeout_factor = 10
@@ -194,8 +195,11 @@ With `old_recorded = "tests/original.jsonl"` under `[diff]`, plain `cargo riir d
   or gone, a file cut short or edited by hand: the comparison stops with exit status 2, says what changed, and compares
   nothing. Nothing is ever recorded again on its own. Mark the corpus `-text` in `.gitattributes`, or git on Windows
   changes the inputs.
-- It can't see what else the original depends on: its own source, a configuration file, a database, the version of its
-  runtime. If one of those changes, record again and read the git diff.
+- The original may still get fixes while you port it. List its files, `old_sources = ["legacy"]`, and a recording made
+  before they changed is an error too. Where the original runs, `cargo riir status --check-old` runs it again and shows
+  the cases where it answers something else than its recording (exit status 1). Then record again and read the git diff.
+- Nothing sees what else the original depends on, such as a database or the version of its runtime. Run
+  `--check-old` now and then.
 - Set `clean_env = true`, or the port runs with another time zone and language than the original did. Two systems still
   differ in line endings, path separators and permissions: the report names both when they are not the same.
 - There is no speed, since times from another machine prove nothing, and `--fuzz` is refused: a recording has no answer

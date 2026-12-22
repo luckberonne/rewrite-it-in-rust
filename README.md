@@ -252,7 +252,8 @@ If the original can't run in CI, or is about to be retired, record it once: `car
 tests/original.jsonl` runs only the original, and `old_recorded = "tests/original.jsonl"` in `riir.toml`
 compares the port with that file. It is text, one line per line of output, so a git diff shows what changed. A
 recording made for another command, input, argument or variable is an error, never a match, and the report
-says when and where the original ran.
+says when and where the original ran. With `old_sources = ["legacy"]`, so is one made before the original changed;
+`cargo riir status --check-old` runs the original again and shows what it answers now.
 
 While you fix the port, `--case 'tests/parity/gen-*'`, `--failed` and `--fail-fast` run less. A partial run never
 passes for a full one: the report says `12 of 340 inputs`, `--record` refuses it, and it exits with 3, not 0.

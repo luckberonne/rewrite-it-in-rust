@@ -162,6 +162,9 @@ pub enum Command {
         junit: Option<PathBuf>,
     },
     /// Parity over time, from the runs saved by `cargo riir diff --record`.
+    #[command(
+        after_help = "Exit status of --check-old:\n  0  the recording says what the original does\n  1  the original changed\n  2  the check could not run"
+    )]
     Status {
         /// Project directory (with .riir/history.jsonl) or a history file.
         #[arg(default_value = ".")]
@@ -169,6 +172,10 @@ pub enum Command {
         /// How many recent runs to list.
         #[arg(long, default_value_t = 10)]
         last: usize,
+        /// Run the original, and tell whether it still answers what its recording says
+        /// (`old_recorded` in PATH/riir.toml).
+        #[arg(long, conflicts_with = "last")]
+        check_old: bool,
         #[arg(long)]
         json: bool,
     },
@@ -436,7 +443,34 @@ pub fn run(cmd: Command) -> Result<ExitCode> {
                 ExitCode::from(1)
             })
         }
-        Command::Status { path, last, json } => {
+        Command::Status {
+            path,
+            check_old: true,
+            json,
+            ..
+        } => {
+            let contract = if path.is_dir() {
+                path.join(contract::FILE)
+            } else {
+                path
+            };
+            let drift = diff::drift(&contract::load(&contract)?)?;
+            if json {
+                let mut v = serde_json::to_value(&drift)?;
+                v["holds"] = drift.holds().into();
+                println!("{}", serde_json::to_string_pretty(&v)?);
+            } else {
+                print_drift(&drift);
+            }
+            Ok(if drift.holds() {
+                ExitCode::SUCCESS
+            } else {
+                ExitCode::from(1)
+            })
+        }
+        Command::Status {
+            path, last, json, ..
+        } => {
             let records = status::load(&status::history_path(&path))?;
             if json {
                 let recent = &records[records.len().saturating_sub(last)..];
@@ -970,6 +1004,68 @@ fn print_saved(saved: &diff::Saved) {
          or --old-recorded {0}\n",
         saved.file.replace('\\', "/")
     );
+}
+
+fn print_drift(drift: &diff::Drift) {
+    const SHOWN: usize = 5;
+    let old = &drift.old_recorded;
+    println!(
+        "{} {}",
+        orange("🦀 cargo riir status"),
+        dim(&format!("— the original, {}", old.text()))
+    );
+    println!();
+    let drifted = drift.drifted.len();
+    if drifted == 0 {
+        println!(
+            "  {} it answers what {} says in all {} cases",
+            green("✓"),
+            old.file,
+            drift.total
+        );
+    } else {
+        println!(
+            "  {} it answers something else now in {drifted} of {} cases {}",
+            red("✗"),
+            drift.total,
+            dim("(old: the recording, new: the original now)")
+        );
+    }
+    for source in &drift.sources {
+        println!("  {} {source}", yellow("!"));
+    }
+    for case in drift.drifted.iter().take(SHOWN) {
+        println!("\n  {} {}", red("✗"), bold(&case.input));
+        for problem in &case.problems {
+            println!("     {problem}");
+        }
+        if let Some(d) = &case.first_diff {
+            println!("       {} {}", dim("old:"), d.old);
+            println!("       {} {}", dim("new:"), d.new);
+        }
+    }
+    if drifted > SHOWN {
+        println!(
+            "\n  {}",
+            dim(&format!("…{} more (--json lists them)", drifted - SHOWN))
+        );
+    }
+    println!();
+    for note in &old.notes {
+        println!("  {} {note}\n", yellow("!"));
+    }
+    if drift.holds() {
+        println!("  {}", green("The recording is up to date."));
+    } else {
+        println!(
+            "  {}",
+            yellow(&format!(
+                "The recording is out of date. If the original is right, record it again and read the git diff: \
+                 cargo riir diff --save-old {}",
+                old.file
+            ))
+        );
+    }
 }
 
 fn print_status(records: &[Record], last: usize) {

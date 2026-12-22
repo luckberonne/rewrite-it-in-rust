@@ -6,6 +6,7 @@
 //! new = "./target/release/tool {}"
 //! old_recorded = "tests/original.jsonl"  # optional: compare with what `old` answered when
 //!                                    # `cargo riir diff --save-old` recorded it, and don't run it
+//! old_sources = ["legacy"]           # optional: a recording made before these changed is an error
 //! inputs = ["tests/parity"]          # one case per file
 //! clean_env = true                   # optional: the same environment on every machine
 //! timeout_factor = 10                # optional: the port gets 10 times the original's time
@@ -53,6 +54,8 @@ struct Section {
     old: Option<String>,
     new: Option<String>,
     old_recorded: Option<PathBuf>,
+    #[serde(default)]
+    old_sources: Vec<PathBuf>,
     #[serde(default)]
     inputs: Vec<PathBuf>,
     #[serde(default)]
@@ -156,6 +159,7 @@ pub fn parse(text: &str, dir: PathBuf) -> Result<DiffOptions> {
         old: d.old.unwrap_or_default(),
         new: d.new.unwrap_or_default(),
         old_recorded: d.old_recorded,
+        old_sources: d.old_sources,
         inputs: d.inputs,
         env: d.env.into_iter().collect(),
         clean_env: d.clean_env,
@@ -336,6 +340,7 @@ mod tests {
 old = "old {}"
 new = "new {}"
 old_recorded = "tests/original.jsonl"
+old_sources = ["legacy"]
 inputs = ["tests/parity"]
 timeout = 2.5
 runs = 1
@@ -366,6 +371,7 @@ reason = "new help text"
         assert_eq!(opts.timeout, Duration::from_millis(2500));
         let recorded = Some(PathBuf::from("tests/original.jsonl"));
         assert_eq!(opts.old_recorded, recorded);
+        assert_eq!(opts.old_sources, [PathBuf::from("legacy")]);
         assert_eq!((opts.runs, opts.float_tolerance), (1, Some(1e-6)));
         assert_eq!(opts.env, [("TZ".to_string(), "UTC".to_string())]);
         assert!(opts.clean_env);

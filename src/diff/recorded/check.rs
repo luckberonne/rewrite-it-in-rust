@@ -7,8 +7,9 @@
 
 use super::Recording;
 use super::format::{Case, Source};
-use crate::diff::cases::clean;
+use crate::diff::cases::{clean, collect_inputs};
 use crate::diff::exec::at;
+use crate::diff::watch::CACHES;
 use crate::diff::{CaseSpec, DiffOptions};
 use crate::sha256::sha256;
 use anyhow::{Context, Result, bail};
@@ -16,14 +17,16 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt::Write as _;
 use std::path::Path;
 
+fn source(dir: Option<&Path>, path: &Path) -> Result<Source> {
+    Ok(Source {
+        path: clean(&path.display().to_string()),
+        sha256: sha256(&read(dir, path)?),
+    })
+}
+
 /// A case as a recording describes it, before it runs.
 pub(super) fn describe(case: &CaseSpec, dir: Option<&Path>) -> Result<Case> {
-    let source = |path: &Path| -> Result<Source> {
-        Ok(Source {
-            path: clean(&path.display().to_string()),
-            sha256: sha256(&read(dir, path)?),
-        })
-    };
+    let source = |path| source(dir, path);
     Ok(Case {
         name: clean(&case.name),
         args: case.args.clone(),
@@ -51,6 +54,68 @@ pub(super) fn compared_files(opts: &DiffOptions) -> Vec<String> {
     files
 }
 
+/// The files of `old_sources`, as a recording writes them.
+pub(super) fn sources(opts: &DiffOptions) -> Result<Vec<Source>> {
+    let dir = opts.dir.as_deref();
+    if let Some(gone) = opts.old_sources.iter().find(|p| !at(dir, p).exists()) {
+        bail!(
+            "old_sources: `{}` is not there. If the original is gone for good, take `old_sources` out of \
+             riir.toml: its recording is still good",
+            gone.display()
+        );
+    }
+    if opts.old_sources.is_empty() {
+        return Ok(Vec::new());
+    }
+    let roots: Vec<_> = opts.old_sources.iter().map(|p| at(dir, p)).collect();
+    collect_inputs(&roots)
+        .context("old_sources")?
+        .iter()
+        .map(|file| dir.and_then(|d| file.strip_prefix(d).ok()).unwrap_or(file))
+        .filter(|file| {
+            // Running the original writes there.
+            let mut parts = file.iter();
+            !parts.any(|part| CACHES.iter().any(|cache| part == *cache))
+        })
+        .map(|file| source(dir, file))
+        .collect()
+}
+
+/// What changed in the original since `then`, one line for each kind of change.
+pub(super) fn source_changes(then: &[Source], opts: &DiffOptions) -> Result<Vec<String>> {
+    let mut changes = Changes::default();
+    let now = sources(opts)?;
+    if then.is_empty() && !now.is_empty() {
+        changes.everywhere(
+            "it was made without `old_sources`, so nobody knows if the original is the same"
+                .to_string(),
+        );
+    } else if !now.is_empty() {
+        let old: HashMap<&str, &Source> = then.iter().map(|s| (s.path.as_str(), s)).collect();
+        let new: HashSet<&str> = now.iter().map(|s| s.path.as_str()).collect();
+        for file in &now {
+            let Some(before) = old.get(file.path.as_str()) else {
+                changes.add("the original has a new file".to_string(), &file.path);
+                continue;
+            };
+            if file.sha256 == before.sha256 {
+                continue;
+            }
+            let data = read(opts.dir.as_deref(), Path::new(&file.path))?;
+            let what = if only_line_endings(&data, before) {
+                line_endings_changed("original")
+            } else {
+                "the original changed after it was recorded".to_string()
+            };
+            changes.add(what, &file.path);
+        }
+        for gone in then.iter().filter(|s| !new.contains(s.path.as_str())) {
+            changes.add("the original no longer has a file".to_string(), &gone.path);
+        }
+    }
+    Ok(changes.lines())
+}
+
 /// What no longer fits, and the cases where that happens. The same change is told once.
 #[derive(Default)]
 struct Changes(Vec<(String, Vec<String>)>);
@@ -67,11 +132,10 @@ impl Changes {
         self.0.push((what, Vec::new()));
     }
 
-    fn text(&self) -> String {
+    fn lines(&self) -> Vec<String> {
         const SHOWN: usize = 5;
-        let mut text = String::new();
-        for (what, cases) in &self.0 {
-            let _ = write!(text, "\n  - {what}");
+        let line = |(what, cases): &(String, Vec<String>)| {
+            let mut text = what.clone();
             let names: Vec<String> = cases.iter().take(SHOWN).map(|c| format!("`{c}`")).collect();
             if !names.is_empty() {
                 let _ = write!(text, ": {}", names.join(", "));
@@ -79,15 +143,46 @@ impl Changes {
             if cases.len() > SHOWN {
                 let _ = write!(text, " and {} more", cases.len() - SHOWN);
             }
-        }
-        text
+            text
+        };
+        self.0.iter().map(line).collect()
     }
 }
 
 impl Recording {
-    /// Fails if the recording was made for other cases, other inputs or another command. `cases` are
-    /// all the ones of the contract, also when only some of them will run.
+    /// Fails if the recording was made for other cases, other inputs, another command or another
+    /// version of the original. `cases` are all the ones of the contract, also when only some of them
+    /// will run.
     pub(in crate::diff) fn check(&self, opts: &DiffOptions, cases: &[CaseSpec]) -> Result<()> {
+        let mut changes = self.changes(opts, cases)?;
+        let sources = source_changes(&self.contents.sources, opts)?;
+        let same_answers = if sources.is_empty() {
+            ""
+        } else {
+            ". Where it runs, `cargo riir status --check-old` says whether its answers changed too"
+        };
+        changes.extend(sources);
+        self.refuse(&changes, same_answers)
+    }
+
+    /// The same, for any version of the original.
+    pub(super) fn check_cases(&self, opts: &DiffOptions, cases: &[CaseSpec]) -> Result<()> {
+        self.refuse(&self.changes(opts, cases)?, "")
+    }
+
+    fn refuse(&self, changes: &[String], hint: &str) -> Result<()> {
+        if changes.is_empty() {
+            return Ok(());
+        }
+        bail!(
+            "the recording {0} was made for something else, so nothing was compared:\n  - {1}\nIf the \
+             contract is right, record again where the original runs: `cargo riir diff --save-old {0}`{hint}",
+            self.shown,
+            changes.join("\n  - ")
+        )
+    }
+
+    fn changes(&self, opts: &DiffOptions, cases: &[CaseSpec]) -> Result<Vec<String>> {
         let mut changes = Changes::default();
         self.check_header(opts, &mut changes);
 
@@ -122,15 +217,7 @@ impl Recording {
             }
         }
 
-        if changes.0.is_empty() {
-            return Ok(());
-        }
-        bail!(
-            "the recording {0} was made for something else, so nothing was compared:{1}\nIf the \
-             contract is right, record again where the original runs: `cargo riir diff --save-old {0}`",
-            self.shown,
-            changes.text()
-        )
+        Ok(changes.lines())
     }
 
     fn check_header(&self, opts: &DiffOptions, changes: &mut Changes) {
@@ -239,15 +326,24 @@ fn changed(
         return Ok(None);
     }
     let data = data()?.unwrap_or_default();
-    let (lf, crlf) = line_endings(&data);
-    Ok(Some(if [lf, crlf].iter().any(|d| sha256(d) == a.sha256) {
-        format!(
-            "only the line endings of the {what} file changed. git does that on Windows: mark those files \
-             `-text` in .gitattributes and check them out again"
-        )
+    Ok(Some(if only_line_endings(&data, a) {
+        line_endings_changed(what)
     } else {
         format!("the contents of the {what} file changed (restore it if nobody meant to)")
     }))
+}
+
+fn line_endings_changed(what: &str) -> String {
+    format!(
+        "only the line endings of the {what} file changed. git does that on Windows: mark those files \
+         `-text` in .gitattributes and check them out again"
+    )
+}
+
+/// `data` is what was recorded, but for CRLF where there was LF, or the other way around.
+fn only_line_endings(data: &[u8], then: &Source) -> bool {
+    let (lf, crlf) = line_endings(data);
+    [lf, crlf].iter().any(|text| sha256(text) == then.sha256)
 }
 
 /// The same text with LF and with CRLF.
