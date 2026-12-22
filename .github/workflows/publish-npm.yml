@@ -18,6 +18,8 @@ on:
         description: "Release tag to publish (vX.Y.Z)"
         required: true
 
+permissions: {}
+
 concurrency:
   group: publish-npm
   cancel-in-progress: false
@@ -26,7 +28,8 @@ jobs:
   npm:
     if: >
       vars.NPM_PUBLISH == 'true' &&
-      (github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success')
+      (github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'))
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -43,8 +46,8 @@ jobs:
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
       # The packaging scripts come from the branch running this workflow, the binaries from the
       # tag's release: a packaging fix doesn't need a new release.
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           registry-url: https://registry.npmjs.org
@@ -81,7 +84,7 @@ jobs:
       MCP_PUBLISHER_VERSION: v1.8.1
       TAG: ${{ needs.npm.outputs.tag }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           ref: ${{ needs.npm.outputs.tag }}
       - name: server.json matches the release
