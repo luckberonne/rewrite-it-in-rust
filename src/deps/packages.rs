@@ -21,7 +21,8 @@ static NUGET_PRIVATE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r#"(?i)\bPrivateAssets\s*(?:=\s*["']|>)\s*all\b"#).unwrap());
 static NUGET_CONFIG: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r#"<package\s[^>]*?\bid\s*=\s*["']([^"']+)[^>]*>"#).unwrap());
-static XML_COMMENT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?s)<!--.*?-->").unwrap());
+pub(super) static XML_COMMENT: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?s)<!--.*?-->").unwrap());
 static GEM: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r#"(?:^|[\s{;])gem[\s(]+['"]([^'"]+)['"]"#).unwrap());
 static GEMSPEC_DEP: LazyLock<Regex> = LazyLock::new(|| {
@@ -30,12 +31,8 @@ static GEMSPEC_DEP: LazyLock<Regex> = LazyLock::new(|| {
 });
 static RUBY_BLOCK: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?:\bdo\s*(?:\|[^|]*\|)?|\{)\s*$").unwrap());
-static RUBY_GROUP: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(
-        r"\bgroups?\b.*(?::|%[iw]\[[^\]]*\b)(?:development|tests?|ci|lint|linters?|docs?|rubocop)\b",
-    )
-    .unwrap()
-});
+static RUBY_DEV: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"[:\[ ](development|tests?|ci|lint|docs?|rubocop)\b").unwrap());
 
 fn json(content: &str) -> Option<Value> {
     serde_json::from_str(content).ok()
@@ -196,6 +193,12 @@ pub(super) fn gemspec(rel: &str, content: &str) -> Vec<DepHit> {
         .collect()
 }
 
+/// `group :test do`, `group: :development`, `groups: %i[development test]`.
+fn is_dev_group(line: &str) -> bool {
+    line.split_once("group")
+        .is_some_and(|(_, names)| RUBY_DEV.is_match(names))
+}
+
 pub(super) fn gemfile(rel: &str, content: &str) -> Vec<DepHit> {
     let mut out = Vec::new();
     // One entry per open block: is what it holds for development only?
@@ -209,7 +212,7 @@ pub(super) fn gemfile(rel: &str, content: &str) -> Vec<DepHit> {
             blocks.pop();
             continue;
         }
-        let dev = blocks.last() == Some(&true) || RUBY_GROUP.is_match(line);
+        let dev = blocks.last() == Some(&true) || is_dev_group(line);
         let opens = RUBY_BLOCK.is_match(line)
             || ["if ", "unless ", "case ", "begin", "def "]
                 .iter()

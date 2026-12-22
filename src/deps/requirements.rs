@@ -17,13 +17,9 @@ static REQ_DIRECT: LazyLock<Regex> = LazyLock::new(|| {
 });
 static REQ_EGG: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"[#&]egg=([A-Za-z0-9][A-Za-z0-9._-]*)").unwrap());
-/// A whole line of a requirements file, as opposed to a line of prose.
-static REQ_SHAPE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(
-        r"^(?:-[A-Za-z-]|\S+://|\.{0,2}/|[A-Za-z0-9][\w.-]*\s*(?:\[[^\]]*\])?\s*(?:$|[;#@=<>!~\\(]))",
-    )
-    .unwrap()
-});
+/// A package and its version, as opposed to a line of prose.
+static REQ_SHAPE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^\w[\w.-]*\s*(\[[^\]]*\])?\s*($|[;#@=<>!~\\(])").unwrap());
 
 /// Bigger than any list written by hand; also what keeps a stray `-r data.bin` harmless.
 const MAX_BYTES: u64 = 1_500_000;
@@ -139,6 +135,21 @@ fn direct_requirements(content: &str) -> String {
     out
 }
 
+/// Blank, a comment, an option, a location or a package: anything but prose.
+fn is_requirement_line(line: &str) -> bool {
+    let option = line
+        .strip_prefix('-')
+        .is_some_and(|rest| rest.starts_with(|c: char| c == '-' || c.is_ascii_alphabetic()));
+    line.is_empty()
+        || line.starts_with(['#', '.', '/'])
+        || option
+        || line
+            .split_whitespace()
+            .next()
+            .is_some_and(|w| w.contains("://"))
+        || REQ_SHAPE.is_match(line)
+}
+
 /// The value of an option pip accepts as `-r x`, `-rx`, `--requirement x` or `--requirement=x`.
 fn option<'a>(line: &'a str, short: &str, long: &str) -> Option<&'a str> {
     let line = line.split(" #").next().unwrap_or(line);
@@ -252,13 +263,7 @@ impl Requirements {
             .rsplit('/')
             .next()
             .is_some_and(|f| f.starts_with("requirements"));
-        let is_list = || {
-            content
-                .lines()
-                .map(str::trim)
-                .filter(|l| !l.is_empty() && !l.starts_with('#'))
-                .all(|l| REQ_SHAPE.is_match(l))
-        };
+        let is_list = || content.lines().map(str::trim).all(is_requirement_line);
         if named || is_list() {
             self.found
                 .insert(rel.to_string(), (Parsed::new(rel, content), tooling));

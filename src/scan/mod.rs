@@ -342,17 +342,18 @@ pub fn scan(root: &Path, opts: &ScanOptions) -> Result<ScanReport> {
         })
         .collect();
     let g = graph::build(&graph_files, &go_modules);
+    let ids: Vec<String> = g.units.iter().map(|u| u.id.clone()).collect();
     let mut units: Vec<Unit> = g
         .units
-        .iter()
+        .into_iter()
         .map(|u| {
-            let (score, reasons) = score::score_unit(u);
+            let (score, reasons) = score::score_unit(&u);
             Unit {
-                id: u.id.clone(),
+                id: u.id,
                 language: u.lang.name().to_string(),
-                files: u.files.clone(),
+                files: u.files,
                 code: u.code,
-                depends_on: u.deps.iter().map(|&d| g.units[d].id.clone()).collect(),
+                depends_on: u.deps.iter().map(|&d| ids[d].clone()).collect(),
                 used_by: u.used_by,
                 wave: u.wave,
                 tangled: u.tangled,
@@ -371,7 +372,7 @@ pub fn scan(root: &Path, opts: &ScanOptions) -> Result<ScanReport> {
     let cycles: Vec<Vec<String>> = g
         .cycles
         .iter()
-        .map(|c| c.iter().map(|&i| g.units[i].id.clone()).collect())
+        .map(|c| c.iter().map(|&i| ids[i].clone()).collect())
         .collect();
 
     let mut not_analyzed_map: BTreeMap<Lang, (usize, usize)> = BTreeMap::new();

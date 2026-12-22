@@ -1,5 +1,6 @@
 //! Maven, Gradle (scripts and version catalogs) and sbt.
 
+use super::packages::XML_COMMENT;
 use super::{DepHit, OwnPackage, hit, is_test_tool};
 use crate::graph::strip_js_comments;
 use regex::Regex;
@@ -7,12 +8,9 @@ use std::sync::LazyLock;
 
 /// Blocks of a POM whose `<dependency>` entries are not the project's own dependencies:
 /// version pins for children, and what build plugins need to run.
-static POM_NOT_DEPS: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(
-        r"(?s)<dependencyManagement>.*?</dependencyManagement>|<plugin>.*?</plugin>|<exclusions>.*?</exclusions>|<!--.*?-->",
-    )
-    .unwrap()
-});
+const POM_NOT_DEPS: &[&str] = &["dependencyManagement", "plugin", "exclusions"];
+/// Everything below `<project>` that names artifacts other than the project.
+const POM_OTHERS: &[&str] = &["parent", "dependencies", "build", "profiles", "reporting"];
 static POM_DEP: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?s)<dependency>(.*?)</dependency>").unwrap());
 static POM_ARTIFACT: LazyLock<Regex> =
@@ -21,13 +19,6 @@ static POM_GROUP: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"<groupId>\s*([^<\s]+)\s*</groupId>").unwrap());
 static POM_PARENT: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?s)<parent>(.*?)</parent>").unwrap());
-/// Everything below `<project>` that names artifacts other than the project.
-static POM_OTHERS: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(
-        r"(?s)<parent>.*?</parent>|<dependencies>.*?</dependencies>|<build>.*?</build>|<profiles>.*?</profiles>|<reporting>.*?</reporting>",
-    )
-    .unwrap()
-});
 /// `"group:name:version"`, and what calls it: `platform(…)` imports versions, not code.
 static GRADLE_COORD: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
@@ -70,6 +61,26 @@ fn is_bom(name: &str) -> bool {
     name == "bom" || name.ends_with("-bom") || name.ends_with("-dependencies")
 }
 
+/// The XML without these elements and what they contain.
+fn without(xml: &str, elements: &[&str]) -> String {
+    let mut out = xml.to_string();
+    for name in elements {
+        let (open, close) = (format!("<{name}>"), format!("</{name}>"));
+        let mut kept = String::with_capacity(out.len());
+        let mut rest = out.as_str();
+        while let Some((before, inside)) = rest.split_once(&open) {
+            let Some((_, after)) = inside.split_once(&close) else {
+                break;
+            };
+            kept.push_str(before);
+            rest = after;
+        }
+        kept.push_str(rest);
+        out = kept;
+    }
+    out
+}
+
 /// The groupId of a POM, its own or the one it takes from its parent.
 fn pom_group(content: &str) -> Option<String> {
     let parent = || {
@@ -78,14 +89,14 @@ fn pom_group(content: &str) -> Option<String> {
             .map(|c| c[1].to_string())
     };
     POM_GROUP
-        .captures(&POM_OTHERS.replace_all(content, ""))
+        .captures(&without(content, POM_OTHERS))
         .map(|c| c[1].to_string())
         .or_else(parent)
 }
 
 pub(super) fn pom_package(content: &str) -> Option<OwnPackage> {
-    let content = POM_NOT_DEPS.replace_all(content, "");
-    let own = POM_OTHERS.replace_all(&content, "");
+    let content = without(&XML_COMMENT.replace_all(content, ""), POM_NOT_DEPS);
+    let own = without(&content, POM_OTHERS);
     Some(OwnPackage {
         ecosystem: "maven",
         name: POM_ARTIFACT.captures(&own)?[1].to_string(),
@@ -94,7 +105,7 @@ pub(super) fn pom_package(content: &str) -> Option<OwnPackage> {
 }
 
 pub(super) fn pom(rel: &str, content: &str) -> Vec<DepHit> {
-    let content = POM_NOT_DEPS.replace_all(content, "");
+    let content = without(&XML_COMMENT.replace_all(content, ""), POM_NOT_DEPS);
     let own_group = pom_group(&content).unwrap_or_default();
     let mut out = Vec::new();
     for block in POM_DEP.captures_iter(&content) {
