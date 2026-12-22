@@ -1,6 +1,11 @@
 //! Reports for people and CI: Markdown and JUnit. The terminal one is in `console`.
 
-use super::{CaseResult, DiffReport, FuzzSummary, Partial, Speed, slower_text, unused_text};
+use super::notes::SUGGESTED;
+use super::quiet::reason;
+use super::{
+    CaseResult, DiffReport, FuzzSummary, Partial, Speed, current_difference, pin_hint, slower_text,
+    unused_text,
+};
 use std::fmt::Write as _;
 
 /// How the speed claim reads in reports.
@@ -19,11 +24,15 @@ Check the commands and paths, add an input that succeeds, or use --compare-stder
 
 /// What a match without any output means.
 pub const ONLY_EXIT_CODES: &str = "Only exit codes were compared: no matching case printed anything. \
-If they write files, make the commands print them (`tool {} out.json && cat out.json`).";
+If they write files, make the commands print them (`rm -f out.json; tool {} out.json && cat out.json`).";
 
-/// What a pass means when the rules hide every output.
-pub const ALL_BLIND: &str = "The outputs match because the contract hides them: no planted change was noticed \
-in any case. Narrow the [[diff.replace]] patterns or the float_tolerance.";
+/// What a pass means when few matches have an output behind them.
+pub const MOSTLY_EXIT_CODES: &str = "Nothing differs, but most matches compare only the exit code. Check that \
+those cases are meant to print nothing, add inputs that succeed, or use --compare-stderr if the error text is the contract.";
+
+/// What a pass means when the rules hide all of stdout or all of stderr.
+pub const ALL_BLIND: &str = "The contract hides a whole output in every case, so a match says nothing about it. \
+Narrow the [[diff.replace]] patterns or the float_tolerance.";
 
 /// What to do about programs that change their answer.
 pub const UNSTABLE: &str = "A program gave different answers to the same input. Fix it, mask the part that \
@@ -56,11 +65,38 @@ pub fn skipped_seeds(f: &FuzzSummary) -> Option<String> {
     })
 }
 
+/// How many matches have only an exit code behind them, for the reports.
+pub fn quiet_lines(r: &DiffReport) -> Vec<String> {
+    r.exit_code_only
+        .text(r.matched)
+        .into_iter()
+        .chain(r.exit_code_only.example_text())
+        .collect()
+}
+
+/// The same for generated inputs.
+pub fn quiet_fuzz(f: &FuzzSummary) -> Option<String> {
+    (f.only_exit_code > 0).then(|| {
+        format!(
+            "{} of {} matches: {}",
+            f.only_exit_code,
+            f.matched,
+            reason(f.only_exit_code, f.both_reject, "reject the input")
+        )
+    })
+}
+
 /// A summary to paste into a pull request.
 pub fn markdown(r: &DiffReport, show: usize) -> String {
     let mut md = String::new();
     let icon = match r.failed {
-        0 if r.partial.is_some() || r.only_exit_codes || r.comparison.all_blind() => "⚠️",
+        0 if r.partial.is_some()
+            || r.only_exit_codes
+            || r.mostly_exit_codes()
+            || r.comparison.all_blind() =>
+        {
+            "⚠️"
+        }
         0 => "✅",
         _ => "❌",
     };
@@ -92,6 +128,15 @@ pub fn markdown(r: &DiffReport, show: usize) -> String {
     if let Some(unused) = unused_text(&r.unused_replace) {
         let _ = writeln!(md, "- {unused}");
     }
+    if let Some(deviation) = r.comparison.deviation_text() {
+        let _ = writeln!(md, "- {deviation}");
+    }
+    if let Some(stderr) = r.stderr_text() {
+        let _ = writeln!(md, "- {stderr}");
+    }
+    for line in quiet_lines(r) {
+        let _ = writeln!(md, "- {line}");
+    }
     if let Some(speed) = speed_text(r.speedup, r.speed) {
         let _ = writeln!(
             md,
@@ -113,8 +158,8 @@ pub fn markdown(r: &DiffReport, show: usize) -> String {
             fuzz_tally(f),
             f.replay
         );
-        if let Some(skipped) = skipped_seeds(f) {
-            let _ = writeln!(md, "- fuzz: {skipped}");
+        for line in quiet_fuzz(f).into_iter().chain(skipped_seeds(f)) {
+            let _ = writeln!(md, "- fuzz: {line}");
         }
     }
     if r.nothing_compared && !r.passed() {
@@ -123,11 +168,18 @@ pub fn markdown(r: &DiffReport, show: usize) -> String {
     if r.only_exit_codes {
         let _ = writeln!(md, "\n**{ONLY_EXIT_CODES}**");
     }
+    let said = r.only_exit_codes || r.nothing_compared;
+    if r.failed == 0 && r.mostly_exit_codes() && !said {
+        let _ = writeln!(md, "\n**{MOSTLY_EXIT_CODES}**");
+    }
     if r.failed == 0 && r.comparison.all_blind() {
         let _ = writeln!(md, "\n**{ALL_BLIND}**");
     }
     if r.has_unstable() {
         let _ = writeln!(md, "\n**{UNSTABLE}**");
+    }
+    if let Some(entries) = r.suggested_toml() {
+        let _ = writeln!(md, "\n{SUGGESTED}\n\n```toml\n{entries}```");
     }
     let accepted: Vec<_> = r.cases.iter().filter(|c| c.accepted.is_some()).collect();
     if !accepted.is_empty() {
@@ -135,10 +187,14 @@ pub fn markdown(r: &DiffReport, show: usize) -> String {
         for c in accepted {
             let _ = writeln!(
                 md,
-                "- `{}`: {}",
+                "- `{}`: {}\n  - {}",
                 c.input,
-                c.accepted.as_deref().unwrap_or("")
+                c.accepted.as_deref().unwrap_or(""),
+                current_difference(c)
             );
+            if let Some(pin) = pin_hint(c) {
+                let _ = writeln!(md, "  - to accept only this: `{pin}`");
+            }
         }
     }
     if !r.stale_accepts.is_empty() {
@@ -208,6 +264,10 @@ pub(super) fn junit_case(md: &mut String, class: &str, c: &CaseResult) {
         xml(&c.input),
         c.new_ms / 1000.0
     );
+    if c.only_exit_code {
+        md.push_str(">\n      <system-out>only the exit code was compared: neither program printed anything</system-out>\n    </testcase>\n");
+        return;
+    }
     if c.ok {
         md.push_str("/>\n");
         return;
@@ -216,8 +276,9 @@ pub(super) fn junit_case(md: &mut String, class: &str, c: &CaseResult) {
     if let Some(reason) = &c.accepted {
         let _ = writeln!(
             md,
-            "      <skipped message=\"accepted in riir.toml: {}\"/>",
-            xml(reason)
+            "      <skipped message=\"accepted in riir.toml: {}\">{}</skipped>",
+            xml(reason),
+            xml(&current_difference(c))
         );
     } else {
         let mut body = c.problems.join("\n");
@@ -316,6 +377,8 @@ pub fn junit(r: &DiffReport) -> String {
                     .map(|s| format!("out-of-date accept entry {s}")),
             )
             .chain(r.only_exit_codes.then(|| ONLY_EXIT_CODES.to_string()))
+            .chain(quiet_lines(r))
+            .chain(r.fuzz.as_ref().and_then(quiet_fuzz))
             .chain(
                 (!r.comparison.rules.is_empty())
                     .then(|| format!("compared: {}", r.comparison.text())),
@@ -323,6 +386,13 @@ pub fn junit(r: &DiffReport) -> String {
             .chain(r.comparison.planted_text())
             .chain(slower_text(&r.slower_cases))
             .chain(unused_text(&r.unused_replace))
+            .chain(r.comparison.deviation_text())
+            .chain(r.stderr_text())
+            .chain(
+                r.suggested_toml()
+                    .map(|toml| format!("{SUGGESTED}\n\n{toml}")),
+            )
+            .chain((r.failed == 0 && r.comparison.all_blind()).then(|| ALL_BLIND.to_string()))
             .collect();
         if class == "riir.parity" && !lines.is_empty() {
             let _ = writeln!(

@@ -7,6 +7,7 @@
 //! inputs = ["tests/parity"]          # one case per file
 //! clean_env = true                   # optional: the same environment on every machine
 //! timeout_factor = 10                # optional: the port gets 10 times the original's time
+//! stderr = "strict"                  # "warn" (default) reports a difference, "ignore" allows it
 //! float_tolerance = 1e-9             # optional
 //! replace = [{ pattern = '\d+ ms', with = "<time>" }]
 //!
@@ -21,9 +22,10 @@
 //! [[diff.accept]]                    # differences kept on purpose, always shown
 //! case = "tests/parity/legacy-bug.txt"
 //! reason = "the original double-counts hyphens; fixed on purpose"
+//! difference = "0b5c1f2e9a7d4c33"   # optional: only this difference, as the report prints it
 //! ```
 
-use crate::diff::{Accept, CaseSpec, DiffOptions, Selection};
+use crate::diff::{Accept, CaseSpec, DiffOptions, Selection, is_fingerprint};
 use anyhow::{Context, Result, bail};
 use regex::bytes::Regex;
 use serde::Deserialize;
@@ -52,6 +54,7 @@ struct Section {
     clean_env: bool,
     #[serde(default)]
     compare_stderr: bool,
+    stderr: Option<Stderr>,
     #[serde(default)]
     ignore_trailing_whitespace: bool,
     #[serde(default)]
@@ -66,6 +69,18 @@ struct Section {
     cases: Vec<Case>,
     #[serde(default)]
     accept: Vec<AcceptEntry>,
+}
+
+/// What to do when stderr differs. `Strict` is `compare_stderr = true` by another name.
+#[derive(Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum Stderr {
+    /// It may differ.
+    Ignore,
+    /// The report says so. The default.
+    Warn,
+    /// The case fails.
+    Strict,
 }
 
 #[derive(Deserialize)]
@@ -93,6 +108,7 @@ struct Case {
 struct AcceptEntry {
     case: String,
     reason: String,
+    difference: Option<String>,
 }
 
 /// Read a contract. Commands run, and relative paths start, in the file's directory.
@@ -113,13 +129,17 @@ pub fn load(path: &Path) -> Result<DiffOptions> {
 pub fn parse(text: &str, dir: PathBuf) -> Result<DiffOptions> {
     let file: File = toml::from_str(text)?;
     let d = file.diff;
+    if d.compare_stderr && d.stderr.is_some_and(|s| s != Stderr::Strict) {
+        bail!("compare_stderr = true contradicts the value of stderr: keep one of the two");
+    }
     let mut opts = DiffOptions {
         old: d.old.unwrap_or_default(),
         new: d.new.unwrap_or_default(),
         inputs: d.inputs,
         env: d.env.into_iter().collect(),
         clean_env: d.clean_env,
-        compare_stderr: d.compare_stderr,
+        compare_stderr: d.compare_stderr || d.stderr == Some(Stderr::Strict),
+        ignore_stderr: d.stderr == Some(Stderr::Ignore),
         ignore_trailing_whitespace: d.ignore_trailing_whitespace,
         ignore_crlf: d.ignore_crlf,
         dir: Some(dir),
@@ -167,9 +187,16 @@ pub fn parse(text: &str, dir: PathBuf) -> Result<DiffOptions> {
         if a.reason.trim().is_empty() {
             bail!("accept `{}` needs a reason", a.case);
         }
+        if a.difference.as_deref().is_some_and(|d| !is_fingerprint(d)) {
+            bail!(
+                "accept `{}`: `difference` takes the 16 characters the report prints for that case",
+                a.case
+            );
+        }
         opts.accept.push(Accept {
             case: a.case,
             reason: a.reason,
+            difference: a.difference,
         });
     }
     Ok(opts)
@@ -288,12 +315,31 @@ reason = "new help text"
     }
 
     #[test]
+    fn stderr_has_three_levels() {
+        let stderr = |toml: &str| {
+            let opts = parse(&format!("[diff]\n{toml}\n"), PathBuf::from("/p"))?;
+            anyhow::Ok((opts.compare_stderr, opts.ignore_stderr))
+        };
+        assert_eq!(stderr("").unwrap(), (false, false));
+        assert_eq!(stderr("stderr = 'warn'").unwrap(), (false, false));
+        assert_eq!(stderr("stderr = 'ignore'").unwrap(), (false, true));
+        assert_eq!(stderr("stderr = 'strict'").unwrap(), (true, false));
+        assert_eq!(stderr("compare_stderr = true").unwrap(), (true, false));
+        assert!(stderr("compare_stderr = true\nstderr = 'ignore'").is_err());
+        assert_eq!(
+            stderr("compare_stderr = true\nstderr = 'strict'").unwrap(),
+            (true, false)
+        );
+    }
+
+    #[test]
     fn rejects_typos_and_unexplained_accepts() {
         let p = || PathBuf::from("/p");
         assert!(parse("[diff]\nold = 'a'\ninptus = []\n", p()).is_err());
         assert!(parse("[diff]\n[[diff.accept]]\ncase = 'x'\nreason = ' '\n", p()).is_err());
         assert!(parse("[diff]\nreplace = [{ pattern = '(', with = '' }]\n", p()).is_err());
         assert!(parse("[diff]\ntimeout = 0\n", p()).is_err());
+        assert!(parse("[diff]\nstderr = 'loud'\n", p()).is_err());
         assert!(parse("[diff]\nfloat_tolerance = -1\n", p()).is_err());
     }
 }
