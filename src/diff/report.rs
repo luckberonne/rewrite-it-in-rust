@@ -23,8 +23,9 @@ pub const NOTHING_COMPARED: &str = "Nothing was compared: both programs fail wit
 Check the commands and paths, add an input that succeeds, or use --compare-stderr if the error text is the contract.";
 
 /// What a match without any output means.
-pub const ONLY_EXIT_CODES: &str = "Only exit codes were compared: no matching case printed anything. \
-If they write files, make the commands print them (`rm -f out.json; tool {} out.json && cat out.json`).";
+pub const ONLY_EXIT_CODES: &str = "Only exit codes were compared: no matching case printed anything, nor \
+wrote anything in the files under comparison. If the programs write files, let them write to {out} \
+(`tool {} {out}/report.json`) or list the files in [diff.files] compare.";
 
 /// What a pass means when few matches have an output behind them.
 pub const MOSTLY_EXIT_CODES: &str = "Nothing differs, but most matches compare only the exit code. Check that \
@@ -33,6 +34,88 @@ those cases are meant to print nothing, add inputs that succeed, or use --compar
 /// What a pass means when the rules hide all of stdout or all of stderr.
 pub const ALL_BLIND: &str = "The contract hides a whole output in every case, so a match says nothing about it. \
 Narrow the [[diff.replace]] patterns or the float_tolerance.";
+
+/// Why a run without differences is still not good news.
+pub(super) fn warning(r: &DiffReport) -> Option<String> {
+    if r.failed > 0 {
+        None
+    } else if r.comparison.all_blind() {
+        Some(ALL_BLIND.to_string())
+    } else if r.only_exit_codes {
+        Some(ONLY_EXIT_CODES.to_string())
+    } else if r.mostly_exit_codes() && !r.nothing_compared {
+        Some(MOSTLY_EXIT_CODES.to_string())
+    } else {
+        changed_inputs(r).or_else(|| uncompared(r))
+    }
+}
+
+/// Everything to say about files that the comparison did not see, but for what is `said` already.
+pub(super) fn file_notes(r: &DiffReport, said: Option<&String>) -> Vec<String> {
+    [changed_inputs(r), uncompared(r)]
+        .into_iter()
+        .flatten()
+        .filter(|note| Some(note) != said)
+        .collect()
+}
+
+/// Up to five names, and how many more there are.
+fn some_of(files: &[String]) -> String {
+    const SHOWN: usize = 5;
+    let names: Vec<String> = files.iter().take(SHOWN).map(|f| format!("`{f}`")).collect();
+    match files.len().saturating_sub(SHOWN) {
+        0 => names.join(", "),
+        more => format!("{} and {more} more", names.join(", ")),
+    }
+}
+
+/// The inputs that the programs edited, and what to do about them.
+fn changed_inputs(r: &DiffReport) -> Option<String> {
+    (!r.changed_inputs.is_empty()).then(|| {
+        format!(
+            "A program changed files that other runs read: {}. What a run reads depends on the one \
+             before it, so a match there proves nothing. Restore them, and let the commands work on a \
+             copy in {{out}}.",
+            some_of(&r.changed_inputs)
+        )
+    })
+}
+
+/// The files that nobody compared, and what to do about them.
+fn uncompared(r: &DiffReport) -> Option<String> {
+    let first = r.uncompared_files.first()?;
+    Some(format!(
+        "Not compared: {} changed while the programs ran, and a run can see what the one before it \
+         left. If they write it, delete it and add \
+         `files = {{ compare = [\"{first}\"] }}` under [diff] in riir.toml, or let them write to \
+         {{out}}. If it doesn't matter, say so with `ignore`.",
+        some_of(&r.uncompared_files)
+    ))
+}
+
+/// How many files were compared.
+pub(super) fn files_text(r: &DiffReport) -> Option<String> {
+    let f = r.files.as_ref()?;
+    let ignored = if f.ignored > 0 {
+        format!(", {} ignored", f.ignored)
+    } else {
+        String::new()
+    };
+    let edited = if f.edited_inputs > 0 {
+        format!(
+            "; in {} the programs edit the input, which is put back after each run",
+            f.edited_inputs
+        )
+    } else {
+        String::new()
+    };
+    Some(format!(
+        "{} compared, in {} of {} cases{ignored}{edited}",
+        f.compared,
+        f.cases,
+        r.cases.len()
+    ))
+}
 
 /// What to do about programs that change their answer.
 pub const UNSTABLE: &str = "A program gave different answers to the same input. Fix it, mask the part that \
@@ -89,14 +172,9 @@ pub fn quiet_fuzz(f: &FuzzSummary) -> Option<String> {
 /// A summary to paste into a pull request.
 pub fn markdown(r: &DiffReport, show: usize) -> String {
     let mut md = String::new();
+    let warning = warning(r);
     let icon = match r.failed {
-        0 if r.partial.is_some()
-            || r.only_exit_codes
-            || r.mostly_exit_codes()
-            || r.comparison.all_blind() =>
-        {
-            "⚠️"
-        }
+        0 if r.partial.is_some() || warning.is_some() => "⚠️",
         0 => "✅",
         _ => "❌",
     };
@@ -137,6 +215,9 @@ pub fn markdown(r: &DiffReport, show: usize) -> String {
     for line in quiet_lines(r) {
         let _ = writeln!(md, "- {line}");
     }
+    if let Some(files) = files_text(r) {
+        let _ = writeln!(md, "- files: {files}");
+    }
     if let Some(speed) = speed_text(r.speedup, r.speed) {
         let _ = writeln!(
             md,
@@ -165,15 +246,11 @@ pub fn markdown(r: &DiffReport, show: usize) -> String {
     if r.nothing_compared && !r.passed() {
         let _ = writeln!(md, "\n**{NOTHING_COMPARED}**");
     }
-    if r.only_exit_codes {
-        let _ = writeln!(md, "\n**{ONLY_EXIT_CODES}**");
+    if let Some(warning) = &warning {
+        let _ = writeln!(md, "\n**{warning}**");
     }
-    let said = r.only_exit_codes || r.nothing_compared;
-    if r.failed == 0 && r.mostly_exit_codes() && !said {
-        let _ = writeln!(md, "\n**{MOSTLY_EXIT_CODES}**");
-    }
-    if r.failed == 0 && r.comparison.all_blind() {
-        let _ = writeln!(md, "\n**{ALL_BLIND}**");
+    for note in file_notes(r, warning.as_ref()) {
+        let _ = writeln!(md, "\n{note}");
     }
     if r.has_unstable() {
         let _ = writeln!(md, "\n**{UNSTABLE}**");
@@ -377,6 +454,8 @@ pub fn junit(r: &DiffReport) -> String {
                     .map(|s| format!("out-of-date accept entry {s}")),
             )
             .chain(r.only_exit_codes.then(|| ONLY_EXIT_CODES.to_string()))
+            .chain(files_text(r).map(|files| format!("files: {files}")))
+            .chain(file_notes(r, None))
             .chain(quiet_lines(r))
             .chain(r.fuzz.as_ref().and_then(quiet_fuzz))
             .chain(

@@ -38,8 +38,11 @@
   recognises masks such as `^error.*` that accept any text.
 - `diff` counts apart the matches that compare only an exit code, with an example, and does not say
   "Parity holds" when they are most of the matches.
-- The recommended way to compare written files removes the file first, so a port that writes nothing no
-  longer matches.
+- `diff` compares the files the programs write: `{out}` in the commands is an empty directory for each
+  run, and `[diff.files]` takes `compare`, `ignore` and `ignore_permissions`.
+- `diff` puts an input back after a program edits it in place, and compares the edit.
+- `diff` points out files that changed while the programs ran and that nobody compared, and no longer
+  recommends `tool {} out.json && cat out.json`, which a port that writes nothing passed.
 - `[[diff.accept]]` no longer covers a port that panics, crashes, times out, is not found or changes
   its answer: those cases fail now.
 - `[[diff.accept]]` takes `difference`, which limits the entry to the difference that was looked at. The

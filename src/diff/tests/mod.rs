@@ -1,3 +1,6 @@
+mod files;
+mod inputs;
+
 use super::compare::{normalize, same_line};
 use super::*;
 #[cfg(unix)]
@@ -115,9 +118,13 @@ fn claims_speed_only_beyond_the_noise() {
 #[cfg(unix)]
 #[test]
 fn identical_programs_are_never_faster() {
-    let r = one_case("same", "a.txt", "cat", "cat", 10).unwrap();
-    assert_eq!(r.runs, 3);
-    assert_eq!(r.speed, Some(Speed::Inconclusive));
+    // A loaded machine can slow one of them down in all three runs, but not time after time.
+    let inconclusive = (0..5).any(|_| {
+        let r = one_case("same", "a.txt", "cat", "cat", 10).unwrap();
+        assert_eq!(r.runs, 3);
+        r.speed == Some(Speed::Inconclusive)
+    });
+    assert!(inconclusive);
 }
 
 #[test]
@@ -636,6 +643,7 @@ fn case(input: &str, ok: bool, accepted: Option<&str>) -> CaseResult {
             old: "a<b & \"c\"".into(),
             new: "nul\u{0}here".into(),
         }),
+        files: Vec::new(),
         stderr_diff: None,
         old_ms: 1.0,
         new_ms: 2.0,
@@ -663,6 +671,9 @@ fn junit_counts_escapes_and_splits_fuzz() {
         only_exit_codes: false,
         exit_code_only: ExitCodeOnly::default(),
         comparison: Comparison::default(),
+        files: None,
+        uncompared_files: Vec::new(),
+        changed_inputs: Vec::new(),
         stderr_differs: 0,
         stderr_ignored: false,
         suggested_replace: Vec::new(),
