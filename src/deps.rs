@@ -120,13 +120,18 @@ static GRADLE_CONFIG: LazyLock<Regex> = LazyLock::new(|| {
     )
     .unwrap()
 });
-/// Attributes come in any order: `<PackageReference Version="1" Include="X" />`.
+/// Attributes come in any order, and a value may hold a `>`:
+/// `<PackageReference Condition="$(V) > 6" Include="X" />`.
 static NUGET: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r#"Package(?:Reference|Version)\s[^>]*?\bInclude\s*=\s*["']([^"']+)"#).unwrap()
+    Regex::new(
+        r#"Package(?:Reference|Version)\s(?:[^>"']|"[^"]*"|'[^']*')*?\bInclude\s*=\s*["']([^"']+)"#,
+    )
+    .unwrap()
 });
 static XML_COMMENT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?s)<!--.*?-->").unwrap());
+/// `#[[ … ]]`, or `#[=[ … ]=]` when the text holds a `]]`.
 static CMAKE_BLOCK_COMMENT: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?s)#\[\[.*?\]\]").unwrap());
+    LazyLock::new(|| Regex::new(r"(?s)#\[\[.*?\]\]|#\[=+\[.*?\]=+\]").unwrap());
 static GEM: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r#"(?m)^\s*gem\s+['"]([^'"]+)['"]"#).unwrap());
 static GEMSPEC_DEP: LazyLock<Regex> = LazyLock::new(|| {
@@ -859,7 +864,7 @@ mod tests {
         assert_eq!(
             found(
                 "CMakeLists.txt",
-                "# find_package(CURL)\n#[[ find_package(ZLIB)\n find_package(PNG) ]]\nmessage(\"a # b\") # it's\nfind_package(OpenSSL) # find_package(SQLite3)\n"
+                "# find_package(CURL)\n#[[ find_package(ZLIB)\n find_package(PNG) ]]\n#[=[ [[x]]\n find_package(LibXml2)\n]=]\nmessage(\"a # b\") # it's\nfind_package(OpenSSL) # find_package(SQLite3)\n"
             ),
             ["OpenSSL"]
         );
@@ -889,10 +894,10 @@ mod tests {
 
     #[test]
     fn package_references_in_any_attribute_order() {
-        let csproj = "<!-- <PackageReference Include=\"Serilog\" Version=\"1\"/> -->\n<PackageReference Version=\"13\" Include=\"Newtonsoft.Json\"/>\n<PackageReference\n  Include='Dapper'>\n<Version>2</Version></PackageReference>\n<PackageReference Update=\"NUnit\" Version=\"4\"/><Compile Include=\"A.cs\"/>";
+        let csproj = "<!-- <PackageReference Include=\"Serilog\" Version=\"1\"/> -->\n<PackageReference Version=\"13\" Include=\"Newtonsoft.Json\"/>\n<PackageReference\n  Include='Dapper'>\n<Version>2</Version></PackageReference>\n<PackageReference Update=\"NUnit\" Version=\"4\"/><Compile Include=\"A.cs\"/><PackageReference Condition=\"$(V) > 6\" Include=\"Polly\"/>";
         assert_eq!(
             names(&parse_manifest("a.csproj", "a.csproj", csproj)),
-            ["Newtonsoft.Json", "Dapper"]
+            ["Newtonsoft.Json", "Dapper", "Polly"]
         );
     }
 
