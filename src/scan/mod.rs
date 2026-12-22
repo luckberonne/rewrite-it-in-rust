@@ -1,207 +1,22 @@
 //! `cargo riir scan`: inventory a codebase and decide what to port first.
 
+mod classify;
+mod count;
+mod score;
+#[cfg(test)]
+mod tests;
+
 use crate::cratemap;
 use crate::deps::{self, DepHit};
 use crate::graph::{self, GraphFile, RawImport};
-use crate::lang::{self, Family, Lang};
+use crate::lang::{self, Lang};
 use crate::verdict::{self, Verdict};
 use anyhow::{Context, Result};
-use regex::Regex;
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::Path;
-use std::sync::LazyLock;
 
-/// Directories that are almost always vendored or generated.
-const SKIP_DIRS: &[&str] = &[
-    "node_modules",
-    "target",
-    "vendor",
-    "third_party",
-    "third-party",
-    "thirdparty",
-    "external",
-    "venv",
-    "__pycache__",
-    "dist",
-    "build",
-    "out",
-    "obj",
-    "Pods",
-    "site-packages",
-    "bower_components",
-    "coverage",
-    "_build",
-    "cmake-build-debug",
-    "cmake-build-release",
-];
-
-/// Names in `SKIP_DIRS` that real source packages also use.
-const AMBIGUOUS_SKIP_DIRS: &[&str] = &["build", "out", "obj", "dist", "coverage", "external"];
-
-/// Is this directory build output or vendored code, going by its name and contents?
-fn is_skipped_dir(path: &Path, name: &str, root: &Path) -> bool {
-    if !SKIP_DIRS.contains(&name) {
-        return false;
-    }
-    // A Java or Kotlin package called `target` or `vendor` is not build output.
-    let in_package = path.strip_prefix(root).is_ok_and(|rel| {
-        let file = format!("{}/_", rel.to_string_lossy().replace('\\', "/"));
-        lang::layout_depth(&file) + 1 < file.split('/').count()
-    });
-    if in_package {
-        return false;
-    }
-    // A Python package, or anything below `src/`, is source code whatever it is called,
-    // unless it is the output folder of the JavaScript package next to it.
-    let beside_package_json = path
-        .parent()
-        .is_some_and(|p| p.join("package.json").exists());
-    let is_source = AMBIGUOUS_SKIP_DIRS.contains(&name)
-        && (path.join("__init__.py").exists()
-            || !beside_package_json
-                && path
-                    .strip_prefix(root)
-                    .is_ok_and(|rel| rel.components().any(|c| c.as_os_str() == "src")));
-    !is_source
-}
-
-/// Manifests here describe docs, examples, tests or internal tooling, not the product.
-fn is_tooling_manifest(rel: &str) -> bool {
-    let tooling_dir = rel.rsplit_once('/').is_some_and(|(dir, _)| {
-        dir.split('/')
-            .any(|s| matches!(s, "hack" | "tools" | "scripts"))
-    });
-    // `utils/` is often product code, but a requirements file in it is for a helper.
-    let helper_requirements = rel.ends_with(".txt")
-        && rel
-            .rsplit_once('/')
-            .is_some_and(|(dir, _)| dir.split('/').any(|s| s == "utils"));
-    tooling_dir || helper_requirements || is_aux_path(rel) || lang::is_test_path(rel)
-}
-
-const MAX_FILE_BYTES: u64 = 1_500_000;
-
-/// Docs, examples and demos are not part of the product: keep them out of the port order.
-const AUX_DIRS: &[&str] = &[
-    "docs",
-    "doc",
-    "examples",
-    "example",
-    "samples",
-    "sample",
-    "demo",
-    "demos",
-    "benchmarks",
-    "benchmark",
-    "bench",
-    "fixtures",
-    "fuzz",
-    "fuzzing",
-];
-
-/// Build scripts and tool configuration: part of the project, but nothing to port.
-fn is_build_config(root: &Path, rel: &str) -> bool {
-    let (dir, file) = rel.rsplit_once('/').unwrap_or(("", rel));
-    if matches!(
-        file,
-        "build.gradle.kts" | "settings.gradle.kts" | "setup.py" | "gulpfile.js" | "Gruntfile.js"
-    ) || file.ends_with(".gradle")
-        || file.ends_with(".gradle.kts")
-    {
-        return true;
-    }
-    // `vite.config.ts` next to package.json, not `src/app/app.config.ts`.
-    let tool_config = [
-        ".config.js",
-        ".config.ts",
-        ".config.mjs",
-        ".config.cjs",
-        ".config.mts",
-    ]
-    .iter()
-    .any(|e| file.ends_with(e));
-    tool_config
-        && (!dir.split('/').any(|s| s == "src") || root.join(dir).join("package.json").exists())
-}
-
-/// Code written by a generator: rewrite the generator's input, not its output.
-fn is_generated(rel: &str, content: &str) -> bool {
-    let file = rel.rsplit('/').next().unwrap_or(rel);
-    if [
-        ".Designer.cs",
-        ".g.cs",
-        ".g.i.cs",
-        "ModelSnapshot.cs",
-        ".pb.go",
-        ".pb.cc",
-        ".pb.h",
-        "_pb2.py",
-        "_pb2_grpc.py",
-        ".g.dart",
-        ".min.js",
-    ]
-    .iter()
-    .any(|suffix| file.ends_with(suffix))
-    {
-        return true;
-    }
-    // The usual markers, only when they sit in a comment at the top of the file.
-    let header: Vec<String> = content
-        .lines()
-        .take(10)
-        .map(str::trim_start)
-        .filter(|line| {
-            ["//", "#", "/*", "*", "<!--", "--"]
-                .iter()
-                .any(|c| line.starts_with(c))
-        })
-        .map(str::to_ascii_lowercase)
-        .collect();
-    let says = |marker: &str| header.iter().any(|line| line.contains(marker));
-    says("<auto-generated")
-        || says("@generated")
-        // "Code generated by protoc… DO NOT EDIT", "Generated by orval. Do not edit".
-        || (says("generated by") || says("code generated")) && says("do not edit")
-}
-
-/// Syntax a C compiler would reject, at the start of a line.
-static CPP_ONLY: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(
-        r"(?m)^\s*(?:namespace\s+[\w:]*\s*\{|template\s*<|class\s+\w+[^;\n]*$|(?:public|private|protected):)",
-    )
-    .unwrap()
-});
-
-fn is_shader(content: &str) -> bool {
-    [
-        "#version",
-        "gl_FragColor",
-        "gl_Position",
-        "precision mediump",
-        "precision highp",
-    ]
-    .iter()
-    .any(|marker| content.contains(marker))
-}
-
-/// Qt Linguist translations share the `.ts` extension with TypeScript; they are XML.
-fn is_qt_translation(content: &str) -> bool {
-    let t = content.trim_start();
-    t.starts_with("<?xml")
-        || t.starts_with("<!DOCTYPE TS")
-        || t.starts_with("<TS ")
-        || t.starts_with("<TS>")
-}
-
-fn is_aux_path(rel: &str) -> bool {
-    let mut segments: Vec<&str> = rel.split('/').collect();
-    segments.pop();
-    segments
-        .iter()
-        .take(lang::layout_depth(rel))
-        .any(|s| AUX_DIRS.contains(&s.to_ascii_lowercase().as_str()))
-}
+pub use count::count_code;
 
 #[derive(Debug, Clone, Default)]
 pub struct ScanOptions {
@@ -324,103 +139,6 @@ struct FileRec {
     imports: Vec<RawImport>,
 }
 
-/// Count lines that are neither blank nor only comments.
-pub fn count_code(lang: Lang, content: &str) -> usize {
-    let prefixes = lang.comment_prefixes();
-    if prefixes.contains(&"/*") {
-        let backtick_strings = matches!(lang, Lang::Go | Lang::JavaScript | Lang::TypeScript);
-        return count_c_like(content, backtick_strings);
-    }
-    content
-        .lines()
-        .filter(|line| {
-            let t = line.trim();
-            !t.is_empty()
-                && !prefixes
-                    .iter()
-                    .any(|p| t.starts_with(p) && (*p != "*" || t == "*"))
-        })
-        .count()
-}
-
-/// `//` and `/* */`: a line counts when something other than a comment is left on it. Strings are
-/// skipped, so a `"src/*"` does not open a comment.
-fn count_c_like(content: &str, backtick_strings: bool) -> usize {
-    let mut count = 0;
-    let mut in_block = false;
-    // Lines inside a block that is still open: code after all if it never closes, which means
-    // what looked like `/*` was something else.
-    let mut pending = 0;
-    // What closes the multi-line string we are in.
-    let mut string_end: Option<&str> = None;
-    for line in content.lines() {
-        let mut rest = line.trim();
-        if rest.is_empty() {
-            continue;
-        }
-        let was_in_block = in_block;
-        let mut code = false;
-        while !rest.is_empty() {
-            if in_block {
-                let Some(end) = rest.find("*/") else { break };
-                in_block = false;
-                pending = 0;
-                rest = &rest[end + 2..];
-            } else if let Some(end) = string_end {
-                code = true;
-                let Some(at) = rest.find(end) else { break };
-                string_end = None;
-                rest = &rest[at + end.len()..];
-            } else if rest.starts_with("//") {
-                break;
-            } else if let Some(after) = rest.strip_prefix("/*") {
-                in_block = true;
-                rest = after;
-            } else if let Some(after) = rest.strip_prefix("\"\"\"") {
-                code = true;
-                string_end = Some("\"\"\"");
-                rest = after;
-            } else {
-                let mut chars = rest.chars();
-                let c = chars.next().unwrap_or_default();
-                code |= !c.is_whitespace();
-                match c {
-                    // `/\/*$/`: an escape outside a string is a regex literal's.
-                    '\\' => {
-                        chars.next();
-                    }
-                    '"' | '\'' | '`' => match closing_quote(chars.as_str(), c) {
-                        Some(at) => chars = chars.as_str()[at + 1..].chars(),
-                        None if c == '`' && backtick_strings => string_end = Some("`"),
-                        // A lifetime, a digit separator or an apostrophe: not a string.
-                        None => {}
-                    },
-                    _ => {}
-                }
-                rest = chars.as_str();
-            }
-        }
-        if code {
-            count += 1;
-        } else if was_in_block && in_block {
-            pending += 1;
-        }
-    }
-    count + if in_block { pending } else { 0 }
-}
-
-/// Where the next unescaped `quote` is.
-fn closing_quote(s: &str, quote: char) -> Option<usize> {
-    let mut escaped = false;
-    for (i, c) in s.char_indices() {
-        if c == quote && !escaped {
-            return Some(i);
-        }
-        escaped = c == '\\' && !escaped;
-    }
-    None
-}
-
 const GUI_NAMES: &[&str] = &[
     "tkinter",
     "pyqt5",
@@ -471,37 +189,6 @@ const UI_EXTS: &[&str] = &[
     "jsx",
 ];
 
-const PARSER_WORDS: &[&str] = &[
-    "pars", "decod", "encod", "codec", "lexer", "token", "serial", "protocol", "json", "xml",
-    "csv", "yaml", "image", "png", "jpeg", "compress", "zip", "inflate", "base64", "utf8",
-    "unicode", "packet", "crypto", "hash", "checksum", "crc", "url",
-];
-
-const UI_WORDS: &[&str] = &[
-    "view",
-    "widget",
-    "dialog",
-    "window",
-    "screen",
-    "page",
-    "component",
-    "layout",
-];
-
-const ENTRY_STEMS: &[&str] = &[
-    "main",
-    "app",
-    "index",
-    "__main__",
-    "cli",
-    "server",
-    "program",
-    "application",
-    "manage",
-    "wsgi",
-    "asgi",
-];
-
 pub fn scan(root: &Path, opts: &ScanOptions) -> Result<ScanReport> {
     let root = root
         .canonicalize()
@@ -521,7 +208,7 @@ pub fn scan(root: &Path, opts: &ScanOptions) -> Result<ScanReport> {
         let base = root.clone();
         builder.filter_entry(move |e| {
             let is_dir = e.file_type().is_some_and(|t| t.is_dir());
-            !(is_dir && is_skipped_dir(e.path(), &e.file_name().to_string_lossy(), &base))
+            !(is_dir && classify::is_skipped_dir(e.path(), &e.file_name().to_string_lossy(), &base))
         });
     }
 
@@ -549,7 +236,7 @@ pub fn scan(root: &Path, opts: &ScanOptions) -> Result<ScanReport> {
         if let Some(bs) = deps::build_system(&name) {
             build_systems.insert(bs.to_string());
         }
-        if entry.metadata().map(|m| m.len()).unwrap_or(0) > MAX_FILE_BYTES {
+        if entry.metadata().map(|m| m.len()).unwrap_or(0) > classify::MAX_FILE_BYTES {
             continue;
         }
         if name == "Cargo.toml" {
@@ -585,7 +272,7 @@ pub fn scan(root: &Path, opts: &ScanOptions) -> Result<ScanReport> {
                 deps::parse_manifest(&rel, &name, content)
                     .into_iter()
                     .map(|mut d| {
-                        d.dev |= is_tooling_manifest(&rel);
+                        d.dev |= classify::is_tooling_manifest(&rel);
                         d
                     }),
             );
@@ -601,19 +288,21 @@ pub fn scan(root: &Path, opts: &ScanOptions) -> Result<ScanReport> {
             }
         }
         if let Some(lang) = lang {
-            if !opts.all_dirs && is_generated(&rel, content) {
+            if !opts.all_dirs && classify::is_generated(&rel, content) {
                 generated_files += 1;
                 continue;
             }
             // `.fs` is also what people call fragment shaders.
-            if lang == Lang::FSharp && is_shader(content) {
+            if lang == Lang::FSharp && classify::is_shader(content) {
                 continue;
             }
-            if lang == Lang::TypeScript && is_qt_translation(content) {
+            if lang == Lang::TypeScript && classify::is_qt_translation(content) {
                 continue;
             }
             files.push(FileRec {
-                cpp_header: lang == Lang::C && rel.ends_with(".h") && CPP_ONLY.is_match(content),
+                cpp_header: lang == Lang::C
+                    && rel.ends_with(".h")
+                    && classify::CPP_ONLY.is_match(content),
                 code: count_code(lang, content),
                 is_test: lang::is_test_path(&rel),
                 imports: graph::extract_imports(lang, content),
@@ -747,8 +436,8 @@ pub fn scan(root: &Path, opts: &ScanOptions) -> Result<ScanReport> {
         .iter()
         .filter(|f| {
             !f.is_test
-                && !is_aux_path(&f.rel)
-                && !is_build_config(&root, &f.rel)
+                && !classify::is_aux_path(&f.rel)
+                && !classify::is_build_config(&root, &f.rel)
                 && f.lang.graph_supported()
         })
         .map(|f| GraphFile {
@@ -763,7 +452,7 @@ pub fn scan(root: &Path, opts: &ScanOptions) -> Result<ScanReport> {
         .units
         .iter()
         .map(|u| {
-            let (score, reasons) = score_unit(u);
+            let (score, reasons) = score::score_unit(u);
             Unit {
                 id: u.id.clone(),
                 language: u.lang.name().to_string(),
@@ -895,169 +584,4 @@ fn dedupe_deps(mut hits: Vec<DepHit>) -> Vec<Dependency> {
             .then(a.name.to_lowercase().cmp(&b.name.to_lowercase()))
     });
     out
-}
-
-fn score_unit(u: &graph::UnitNode) -> (i32, Vec<String>) {
-    let mut score = 100 - 10 * u.wave as i32;
-    let mut reasons = Vec::new();
-    if u.tangled {
-        score -= 40;
-        reasons.push("in a dependency cycle: cut the cycle before porting".to_string());
-    } else if u.wave == 0 {
-        reasons.push("leaf: depends on nothing internal".to_string());
-    }
-    match u.code {
-        0..=29 => reasons.push("tiny: perfect to wire Rust into the build".to_string()),
-        30..=600 => {
-            score += 10;
-            reasons.push("small enough for one reviewable PR".to_string());
-        }
-        601..=1500 => {}
-        _ => {
-            score -= 15;
-            reasons.push("large: port it function by function".to_string());
-        }
-    }
-    if u.used_by > 0 {
-        score += (u.used_by.min(10) * 2) as i32;
-        reasons.push(format!(
-            "used by {} module{}",
-            u.used_by,
-            if u.used_by == 1 { "" } else { "s" }
-        ));
-    }
-    let header_only = u.files.iter().all(|f| {
-        matches!(
-            f.rsplit('.').next(),
-            Some("h" | "hpp" | "hh" | "hxx" | "inl")
-        )
-    });
-    if header_only {
-        score -= 40;
-        reasons.insert(0, "header only: little to port on its own".to_string());
-    }
-    let id = u.id.to_lowercase();
-    // Go units are packages ("pkg/parser/*.go"): use the package directory name.
-    let base = id.strip_suffix("/*.go").unwrap_or(&id);
-    let stem = base.rsplit('/').next().unwrap_or(base);
-    if PARSER_WORDS.iter().any(|w| stem.contains(w)) {
-        if u.lang.family() == Family::MemoryUnsafe {
-            score += 15;
-            reasons.push("parses or decodes input: where memory safety pays most".to_string());
-        } else {
-            score += 5;
-            reasons.push("parsing/encoding logic: usually pure and easy to test".to_string());
-        }
-    }
-    let ui_ext = u.files.iter().any(|f| {
-        f.rsplit('.')
-            .next()
-            .is_some_and(|e| matches!(e, "tsx" | "jsx" | "vue" | "svelte"))
-    });
-    let ui_dir = id.split('/').any(|seg| {
-        matches!(
-            seg,
-            "ui" | "gui" | "views" | "widgets" | "components" | "screens" | "pages" | "frontend"
-        )
-    });
-    if ui_ext || ui_dir || UI_WORDS.iter().any(|w| stem.contains(w)) {
-        score -= 20;
-        reasons.push("UI code: port it last (or never)".to_string());
-    }
-    if ENTRY_STEMS.contains(&stem) {
-        score -= 10;
-        reasons.push("entry point: cut it over last".to_string());
-    }
-    (score, reasons)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn counts_code_lines() {
-        let c =
-            "// header\n#include <stdio.h>\n\n/* block\n * more\n */\nint main() {\n  *p = 1;\n}\n";
-        assert_eq!(count_code(Lang::C, c), 4);
-        let py = "# comment\nimport os\n\nx = 1  # trailing\n";
-        assert_eq!(count_code(Lang::Python, py), 2);
-    }
-
-    #[test]
-    fn block_comments_are_not_code() {
-        let c =
-            "/*\n  no leading stars\n\n*/\nint a; /* tail\n more */\n/* x */ int b;\n  * p = 1;\n";
-        assert_eq!(count_code(Lang::C, c), 3);
-        // Comment markers inside strings, chars and regex literals are not comments.
-        let js =
-            "const a = \"src/*\";\nconst b = '//x /*';\ns.replace(/\\/*$/, \"\");\nconst c = 1;\n";
-        assert_eq!(count_code(Lang::JavaScript, js), 4);
-        let template = "const q = `\n  src/*\n`;\n/* real\n*/\nrun(q);\n";
-        assert_eq!(count_code(Lang::TypeScript, template), 4);
-        let java = "String s = \"\"\"\n  a/*\n  \"\"\";\n/* c */\n";
-        assert_eq!(count_code(Lang::Java, java), 3);
-        let rust = "fn f<'a>(x: &'a str) {} /*\n*/\nlet y = 1;\n";
-        assert_eq!(count_code(Lang::Rust, rust), 2);
-        // A block that never closes was not a comment.
-        assert_eq!(count_code(Lang::C, "x();\nglob(src/*);\ny();\nz();\n"), 4);
-    }
-
-    #[test]
-    fn declared_dependencies_count_once_per_name() {
-        let hit = |name: &str, declared: bool| DepHit {
-            ecosystem: "python",
-            name: name.to_string(),
-            source: "requirements.txt".to_string(),
-            declared,
-            dev: false,
-        };
-        let deps = dedupe_deps(vec![
-            hit("requests", true),
-            hit("httpx", true),
-            hit("urllib3", true),
-            hit("Requests", true),
-            hit("beautifulsoup4", true),
-            hit("bs4", false),
-            hit("aiohttp", false),
-        ]);
-        let names: Vec<&str> = deps.iter().map(|d| d.name.as_str()).collect();
-        assert_eq!(names, ["beautifulsoup4", "httpx", "requests", "urllib3"]);
-    }
-
-    #[test]
-    fn zig_projects_are_scanned_and_named() {
-        let dir = std::env::temp_dir().join(format!("riir-zig-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(dir.join("build.zig"), "// build\n").unwrap();
-        std::fs::write(dir.join("main.zig"), "// entry\npub fn main() void {}\n").unwrap();
-        let report = scan(&dir, &ScanOptions { all_dirs: false }).unwrap();
-        std::fs::remove_dir_all(&dir).unwrap();
-        assert_eq!(report.languages[0].lang, Lang::Zig);
-        assert_eq!(report.build_systems, ["Zig build"]);
-        let pros = report.verdict.pros.join("\n");
-        assert!(pros.contains("of the code is Zig:"), "{pros}");
-    }
-
-    #[test]
-    fn qt_translations_are_not_typescript() {
-        let dir = std::env::temp_dir().join(format!("riir-qt-ts-{}", std::process::id()));
-        std::fs::create_dir_all(dir.join("locale")).unwrap();
-        let xml = "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<!DOCTYPE TS>\n<TS version=\"2.1\">\n<context><name>A</name></context>\n</TS>\n";
-        std::fs::write(dir.join("locale/app_es.ts"), xml).unwrap();
-        std::fs::write(
-            dir.join("locale/app_am.ts"),
-            "<TS version=\"2.1\" language=\"am\">\n</TS>\n",
-        )
-        .unwrap();
-        std::fs::write(dir.join("main.ts"), "export const x = 1;\n").unwrap();
-        let report = scan(&dir, &ScanOptions { all_dirs: false }).unwrap();
-        std::fs::remove_dir_all(&dir).unwrap();
-        let ts = report
-            .languages
-            .iter()
-            .find(|l| l.lang == Lang::TypeScript)
-            .unwrap();
-        assert_eq!((ts.files, ts.code), (1, 1));
-    }
 }
