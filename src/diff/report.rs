@@ -4,8 +4,8 @@ use super::about::{findings_text, omitted, shown};
 use super::notes::SUGGESTED;
 use super::quiet::reason;
 use super::{
-    CaseResult, DiffReport, FuzzSummary, Partial, Speed, current_difference, pin_hint, slower_text,
-    unused_text,
+    CaseResult, DiffReport, FuzzSummary, Partial, Speed, current_difference, groups, pin_hint,
+    slower_text, unused_text,
 };
 use crate::plan::code;
 use std::fmt::Write as _;
@@ -288,9 +288,10 @@ pub fn markdown(r: &DiffReport, show: usize) -> String {
     }
     let failing = r.failing();
     if !failing.is_empty() {
+        md.push_str(&groups::table(r));
         let _ = writeln!(md, "\n**Differences**\n");
         for c in failing.iter().take(show) {
-            let shown = shown(c);
+            let shown = shown(r, c);
             let _ = writeln!(md, "- `{}`: {}", c.input, shown.problems.join("; "));
             for line in &shown.about {
                 let _ = writeln!(md, "  - {}", code(line));
@@ -299,7 +300,7 @@ pub fn markdown(r: &DiffReport, show: usize) -> String {
                 let _ = writeln!(md, "  ```\n  old: {}\n  new: {}\n  ```", d.old, d.new);
             }
         }
-        if let Some(rest) = omitted(&failing, show) {
+        if let Some(rest) = omitted(r, show) {
             let _ = writeln!(md, "- …and {rest}");
         }
     }
@@ -327,7 +328,7 @@ pub(super) fn xml(text: &str) -> String {
     out
 }
 
-pub(super) fn junit_case(md: &mut String, class: &str, c: &CaseResult) {
+fn junit_case(md: &mut String, class: &str, r: &DiffReport, c: &CaseResult) {
     let _ = write!(
         md,
         "    <testcase classname=\"{}\" name=\"{}\" time=\"{:.3}\"",
@@ -352,7 +353,7 @@ pub(super) fn junit_case(md: &mut String, class: &str, c: &CaseResult) {
             xml(&current_difference(c))
         );
     } else {
-        let shown = shown(c);
+        let shown = shown(r, c);
         let mut body = shown.problems.join("\n");
         for line in &shown.about {
             let _ = write!(body, "\n{line}");
@@ -427,7 +428,7 @@ pub fn junit(r: &DiffReport) -> String {
             );
         }
         for c in cases {
-            junit_case(&mut md, class, c);
+            junit_case(&mut md, class, r, c);
         }
         for name in not_run {
             let _ = writeln!(
@@ -440,6 +441,7 @@ pub fn junit(r: &DiffReport) -> String {
             .partial
             .iter()
             .map(|p| format!("partial run: {}", p.text()))
+            .chain(groups::lines(r))
             .chain(
                 r.stale_accepts
                     .iter()

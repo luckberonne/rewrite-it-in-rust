@@ -781,9 +781,9 @@ fn diff_tool(a: DiffArgs) -> Result<Output> {
     }
     let report = diff::run(&opts)?;
     let remembered = diff::remember(&opts, &report);
-    let mut differing: Vec<&diff::CaseResult> = report.cases.iter().filter(|c| !c.ok).collect();
-    // The ones that say something new first.
-    differing.sort_by_key(|c| c.novelty());
+    // The ones that say something new first, and what the contract accepts last.
+    let mut differing = report.failing();
+    differing.extend(report.cases.iter().filter(|c| c.accepted.is_some()));
     let shown = &differing[..differing.len().min(a.show)];
     let mut v = serde_json::to_value(&report)?;
     v["passed"] = json!(report.passed());

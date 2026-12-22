@@ -127,12 +127,19 @@ coincide en las 42 entradas. El ingenuo asumió ASCII, pasó la prueba manual en
 primera palabra con tilde:
 
 ```console
-  ✓ 9 match   ✗ 33 differ
+  ✓ 9 match   ✗ 33 differ, in 2 ways
 
-  ✗ tests/parity/gen-01-es.txt
+  ✗ tests/parity/gen-29-fr.txt
+     22 cases like this · d79e2069 · stdout: a number
      stdout differs at line 1
-       old:     143 corazón
-       new:     529 n
+       old:      56 vu
+       new:      97 ve
+
+  ✗ tests/parity/gen-19-ja.txt
+     11 cases like this · 5fb9c59a · stdout: a symbol became text
+     stdout differs at line 1
+       old:      16 錆
+       new: total: 0 words, 0 unique
 
   Blazingly fast and blazingly wrong. Fix the diffs before you post the benchmark.
 ```

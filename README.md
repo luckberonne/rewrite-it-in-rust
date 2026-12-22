@@ -185,13 +185,20 @@ $ cargo riir diff --old 'python3 legacy/wordfreq.py {}' --new './target/release/
 $ cargo riir diff --old 'python3 legacy/wordfreq.py {}' --new './target/release/wordfreq-naive {}' --inputs tests/parity/
 🦀 cargo riir diff — 42 inputs
 
-  ✓ 9 match   ✗ 33 differ
+  ✓ 9 match   ✗ 33 differ, in 2 ways
   compared: exit code and stdout, byte for byte
 
-  ✗ tests/parity/gen-01-es.txt
+  ✗ tests/parity/gen-29-fr.txt
+     22 cases like this · d79e2069 · stdout: a number
      stdout differs at line 1
-       old:     143 corazón
-       new:     529 n
+       old:      56 vu
+       new:      97 ve
+
+  ✗ tests/parity/gen-19-ja.txt
+     11 cases like this · 5fb9c59a · stdout: a symbol became text
+     stdout differs at line 1
+       old:      16 錆
+       new: total: 0 words, 0 unique
   …
   ⏱  old 0.67s · new 0.10s → 🚀 6.5x faster
   (median of 3 run(s), wall time incl. process start-up; use hyperfine/criterion for real benchmarks)
@@ -200,7 +207,8 @@ $ cargo riir diff --old 'python3 legacy/wordfreq.py {}' --new './target/release/
 ```
 
 The naive port assumed ASCII. It passed the author's quick manual test in English. It failed on the
-first accented word. That's the whole point of this repo.
+first accented word. That's the whole point of this repo. Failures are put together by how they fail, with the
+shortest example first: 33 cases to fix are two things to look at.
 
 A C example is in [`examples/c-to-rust-jsmn`](examples/c-to-rust-jsmn): the jsmn JSON tokenizer ported behind its own header, checked with the upstream test-suite and `diff --fuzz`.
 A JavaScript one is in [`examples/js-to-rust-semver`](examples/js-to-rust-semver): npm's `semver` against the crate of the same name, which gets one yes/no question in ten wrong, and a hand port that gets none wrong.

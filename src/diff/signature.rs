@@ -7,7 +7,8 @@
 
 use super::compare::{compared, first_difference, prepare};
 use super::exec::{CaseRun, RunOutput};
-use super::{DiffOptions, FileProblem, Written};
+use super::{DiffOptions, FileProblem, Written, panics};
+use std::borrow::Cow;
 use std::fmt;
 
 /// Error text beyond this is not read: what matters is at the start, or on the last line.
@@ -104,6 +105,18 @@ impl Signature {
         })
     }
 
+    /// In words that hold for as long as the port fails like this, whatever else is edited in it.
+    pub(super) fn lasting(mut self, run: &CaseRun) -> String {
+        self.old.forget_the_line(&run.old);
+        let panicked = self.new.forget_the_line(&run.new);
+        // What is missing from the output of a port that dies depends on how far it got.
+        if self.old != self.new && (panicked || self.new.crashed()) {
+            self.outputs.clear();
+            self.file = None;
+        }
+        self.to_string()
+    }
+
     pub(super) fn new_ending(&self) -> &Ending {
         &self.new
     }
@@ -143,6 +156,19 @@ impl Ending {
         }
     }
 
+    /// Name a panic by its file and message. False if there was none.
+    fn forget_the_line(&mut self, run: &RunOutput) -> bool {
+        if let Ending::Exit {
+            error: Some(error), ..
+        } = self
+            && let Some(panic) = panics::lasting(&head(&run.stderr))
+        {
+            *error = panic;
+            return true;
+        }
+        false
+    }
+
     /// It showed nothing until the timeout, whatever that was.
     pub(super) fn takes_forever(&self) -> bool {
         matches!(self, Ending::TimedOut | Ending::Lingers)
@@ -166,12 +192,9 @@ impl Ending {
 /// The kind of error in a program's stderr: where a Rust program panicked, the type of an
 /// exception, or the first words of the message. Never the values in it, which come from the input.
 fn error_kind(stderr: &[u8]) -> Option<String> {
-    let head = String::from_utf8_lossy(&stderr[..stderr.len().min(MAX_ERROR_TEXT)]);
-    if let Some((_, rest)) = head.split_once("panicked at ") {
-        let line = rest.lines().next().unwrap_or("");
-        // Before Rust 1.73: `panicked at 'message', src/main.rs:5:10`.
-        let place = line.rsplit_once("', ").map_or(line, |(_, place)| place);
-        return Some(format!("panic at {}", place.trim_end_matches(':')));
+    let head = head(stderr);
+    if let Some(place) = panics::place(&head) {
+        return Some(format!("panic at {place}"));
     }
     if head.contains("Traceback (most recent call last)") {
         let tail = &stderr[stderr.len().saturating_sub(MAX_ERROR_TEXT)..];
@@ -200,6 +223,11 @@ fn error_kind(stderr: &[u8]) -> Option<String> {
         .take(MESSAGE_WORDS)
         .collect();
     (!words.is_empty()).then(|| words.join(" "))
+}
+
+/// The part of an error text that is read.
+fn head(stderr: &[u8]) -> Cow<'_, str> {
+    String::from_utf8_lossy(&stderr[..stderr.len().min(MAX_ERROR_TEXT)])
 }
 
 /// A quote or a digit: from here on, an error message is likely to repeat the input.

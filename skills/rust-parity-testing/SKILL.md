@@ -43,12 +43,26 @@ cargo riir diff \
 ```
 
 It compares exit codes, stdout (and stderr with `--compare-stderr`), shows the first differing
-line per input, reports old vs new wall time (median of `--runs`, "inconclusive" when within the
+line per case, reports old vs new wall time (median of `--runs`, "inconclusive" when within the
 noise), and exits 1 on any mismatch, so it can gate CI. A program that answers differently from one run
 to the next fails too: races, `HashMap` order, unmasked timestamps. Use `--runs 1` only if the commands
 keep state between runs, since it turns this check off. Generated inputs (`--fuzz`) run once.
 Without the CLI, a shell loop over inputs can approximate it, but it must compare exit codes (and
 stderr) as well as stdout.
+
+Hundreds of failing cases are usually a few problems. The report puts together the ones that fail alike (same exit
+codes, same error, outputs that start to differ in the same way) and shows the shortest example of each first:
+
+```
+  ✓ 9 match   ✗ 35 differ, in 4 ways
+
+  ✗ tests/parity/gen-29-fr.txt
+     22 cases like this · d79e2069 · stdout: a number
+```
+
+Fix one, run again, and see how many are left. `d79e2069` stands for that way of failing on every machine and after
+every run, also when the port gets new code around it. It is a guess at the cause: two bugs that show alike share
+one. Values don't count, only the kind of change. The Markdown, JUnit and JSON reports (`groups`) carry the same.
 
 ### Write the contract down: `riir.toml`
 

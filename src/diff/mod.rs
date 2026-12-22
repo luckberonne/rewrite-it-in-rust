@@ -13,9 +13,11 @@ mod env;
 mod exec;
 mod files;
 mod findings;
+mod groups;
 mod input;
 mod masked;
 mod notes;
+mod panics;
 mod quiet;
 mod report;
 mod select;
@@ -39,6 +41,7 @@ pub(crate) use compare::{first_diff, largest_deviation, prepare};
 pub use console::print;
 pub use files::{FileRules, Ignore};
 pub use findings::Shrunk;
+pub use groups::{Failure, FailureGroup};
 pub(crate) use masked::fully_masked;
 pub use quiet::{ExitCodeOnly, QuietMatch};
 pub use report::{
@@ -59,7 +62,8 @@ use cases::{build_cases, clean, fuzz_cases};
 use compare::{leaves_nothing, silent_failure};
 use exec::{quoted_placeholder, run_case};
 use files::Files;
-use findings::{Failure, Failures};
+use findings::Failures;
+use groups::Sizes;
 use regex::bytes::Regex;
 use serde::{Deserialize, Serialize};
 use signature::Signature;
@@ -209,6 +213,9 @@ pub struct CaseResult {
     pub difference: Option<String>,
     /// The accept entry is limited to this difference.
     pub pinned: bool,
+    /// How it fails, if it does and is not accepted. Cases that fail alike share it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub failure: Option<Failure>,
     pub problems: Vec<String>,
     /// A program answered differently when it ran again on this same case.
     pub unstable: bool,
@@ -326,6 +333,8 @@ pub struct DiffReport {
     pub accepted: usize,
     /// Cases that differ. The command fails when this is not zero.
     pub failed: usize,
+    /// The failing cases, put together by how they fail. The most common failure first.
+    pub groups: Vec<FailureGroup>,
     /// `None`: every case ran. Otherwise the numbers above say nothing about the rest.
     pub partial: Option<Partial>,
     /// Both programs failed without output on every case that would have matched, so those cases
@@ -370,17 +379,6 @@ pub struct DiffReport {
 }
 
 impl DiffReport {
-    /// The cases that differ and are not accepted, the ones that say something new first.
-    pub fn failing(&self) -> Vec<&CaseResult> {
-        let mut failing: Vec<&CaseResult> = self
-            .cases
-            .iter()
-            .filter(|c| !c.ok && c.accepted.is_none())
-            .collect();
-        failing.sort_by_key(|c| c.novelty());
-        failing
-    }
-
     /// The contract holds: every case ran, and none differs.
     pub fn passed(&self) -> bool {
         self.failed == 0 && self.partial.is_none()
@@ -437,6 +435,7 @@ fn never_written(output: &files::Output<'_>) -> CaseResult {
         accepted: None,
         difference: None,
         pinned: false,
+        failure: Some(Failure::new("a file under comparison is never written")),
         problems: vec![output.never_written()],
         unstable: false,
         only_exit_code: false,
@@ -470,6 +469,7 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
     let mut printed = false;
     let mut masks = Vec::new();
     let files = Files::new(opts, &specs)?;
+    let sizes = Sizes::of(opts, &specs);
     let watch = Watch::new(opts, &specs[..corpus]);
     let mut summary = FilesSummary::default();
     // What the contract compares and no case has written so far.
@@ -565,7 +565,7 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
             && judged.accepted.is_none()
             && let Some(signature) = Signature::of(&ran, &written, opts)
         {
-            let failure = Failure {
+            let failure = findings::Failure {
                 i: index - corpus,
                 signature,
                 took: (old_time, new_time),
@@ -582,6 +582,7 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
             accepted: None,
             difference: None,
             pinned: false,
+            failure: Failure::of(&ran, &written, opts),
             problems,
             unstable: !ran.changes.is_empty(),
             only_exit_code: quiet.last().is_some_and(Option::is_some),
@@ -630,6 +631,7 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
             };
             if let Some((problems, judged)) = quiet.filter(keep) {
                 c.fail(problems, judged);
+                c.failure = Some(Failure::new("both programs fail without output"));
             }
         }
     }
@@ -705,6 +707,7 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
     }
     slower_cases.sort_by(|a, b| b.ratio.total_cmp(&a.ratio));
     let accepted = cases.iter().filter(|c| c.accepted.is_some()).count();
+    let groups = groups::collect(&mut cases, &sizes);
     let new_ms = new_total.as_secs_f64() * 1000.0;
     let changes = watch.changes();
     Ok(DiffReport {
@@ -714,6 +717,7 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
         matched,
         accepted,
         failed: reported - matched - accepted,
+        groups,
         partial,
         nothing_compared,
         only_exit_codes: matched > 0

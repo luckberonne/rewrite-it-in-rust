@@ -160,9 +160,16 @@ fn mark(entry: &Entry, problem: FileProblem) -> String {
 
 /// 64-bit FNV-1a. The hashes of the standard library may change with the compiler, and these end
 /// up in contracts.
-struct Hash(u64);
+pub(super) struct Hash(u64);
 
 impl Hash {
+    /// 16 characters for one text.
+    pub(super) fn of(text: &str) -> String {
+        let mut hash = Hash::new();
+        hash.add(Some(text.as_bytes()));
+        format!("{:016x}", hash.0)
+    }
+
     fn new() -> Self {
         Hash(0xcbf2_9ce4_8422_2325)
     }

@@ -124,7 +124,7 @@ pub enum Command {
         /// Stop at the first difference.
         #[arg(long)]
         fail_fast: bool,
-        /// How many failing cases to print.
+        /// How many failing cases to print. First comes the shortest example of each way to fail.
         #[arg(long, default_value_t = 5)]
         show: usize,
         #[arg(long, conflicts_with = "markdown")]
