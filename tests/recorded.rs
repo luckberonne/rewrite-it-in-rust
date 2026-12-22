@@ -417,6 +417,45 @@ stdin = "words.txt"
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// `[[diff.compare]]` applies to what was recorded, when it is recorded and when it is checked.
+    #[test]
+    fn a_recording_is_compared_as_the_contract_says() {
+        let contract = format!(
+            "[diff]\nold = 'sh old.sh {{}}'\nnew = 'sh new.sh {{}}'\ninputs = ['corpus']\n\
+             old_recorded = '{FILE}'\nclean_env = true\n\
+             [[diff.compare]]\ncase = 'corpus/a.txt'\nas = 'json'\nignore = ['$.pid']\n"
+        );
+        let dir = project("json", &contract);
+        let old = r#"case $1 in *a.txt) echo "{\"pid\": $$, \"n\": 1, \"m\": null}";; *) echo '{"x": 1}';; esac"#;
+        let new =
+            r#"case $1 in *a.txt) echo '{"m":null,"n":1,"pid":0}';; *) echo '{"x": 1}';; esac"#;
+        write(&dir, "old.sh", old);
+        write(&dir, "new.sh", new);
+        save(&dir);
+        let r = json(&dir, &[]);
+        assert_eq!((&r["matched"], &r["failed"]), (&2.into(), &0.into()), "{r}");
+        let check = || {
+            Command::new(env!("CARGO_BIN_EXE_cargo-riir"))
+                .args(["riir", "status", "--check-old"])
+                .current_dir(&dir)
+                .output()
+                .unwrap()
+        };
+        assert_eq!(check().status.code(), Some(0), "{}", text(&check()));
+
+        // The value counts, and the entry is for one case only.
+        write(&dir, "new.sh", new.replace(r#""n":1"#, r#""n":2"#));
+        let out = riir(&dir, &[]);
+        assert_eq!(out.status.code(), Some(1), "{}", text(&out));
+        assert!(text(&out).contains("differs at $.n"), "{}", text(&out));
+        write(&dir, "new.sh", new.replace(r#""x": 1"#, r#""x":1"#));
+        let r = json(&dir, &[]);
+        assert_eq!((&r["matched"], &r["failed"]), (&1.into(), &1.into()), "{r}");
+        write(&dir, "old.sh", old.replace("null", "0"));
+        assert_eq!(check().status.code(), Some(1), "{}", text(&check()));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn only_a_recording_is_written_over() {
         let dir = project("target", "[diff]\nold = 'cat {}'\ninputs = ['corpus']\n");

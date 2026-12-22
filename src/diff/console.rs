@@ -74,6 +74,9 @@ pub fn print(r: &DiffReport, show: usize) {
     if let Some(unused) = unused_text(&r.unused_replace) {
         println!("  {} {unused}", yellow("!"));
     }
+    for note in r.compare_texts() {
+        println!("  {} {note}", yellow("!"));
+    }
     if r.comparison.rules.is_empty() {
         println!("  {}", dim(&format!("compared: {}", r.comparison.text())));
     } else {

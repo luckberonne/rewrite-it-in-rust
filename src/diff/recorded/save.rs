@@ -273,6 +273,8 @@ fn check_again(
     for (index, (case, before)) in specs.iter().zip(first).enumerate() {
         let original = original(case, opts);
         let again = run_old(&files, &label, case, index, opts, original.as_ref());
+        // With the `[[diff.compare]]` entries of the case.
+        let opts = &*opts.for_case(&case.name);
         let change = changed_between_runs("the original", before, &again, round + 1, opts);
         if let Some(change) = change {
             masks.extend(suggest::masks(&case.name, before, &again, opts));

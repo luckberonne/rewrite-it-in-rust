@@ -121,7 +121,8 @@ fn look(
     if let Some(why) = broken("the original", &ran.new) {
         return Seen::Broken(why);
     }
-    let (mut problems, first_diff) = compare::problems(&ran, &files.judge(&ran), opts);
+    let opts = &*opts.for_case(&case.name);
+    let (mut problems, first_diff) = compare::problems(&ran, &files.judge(&ran, opts), opts);
     if same_crash(&ran.old, &ran.new) {
         // It crashed when it was recorded too, and the contract accepts that.
         problems.retain(|p| p != compare::BOTH_CRASHED);

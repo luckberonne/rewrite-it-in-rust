@@ -95,6 +95,8 @@
   `riir-known.toml`. After that only new failures fail the run, a fixed case has to come off the list
   (exit status 4), and `--update-known` only shrinks it. Also `--known FILE` and `known` in
   `riir.toml`.
+- `[[diff.compare]]` in `riir.toml` compares outputs as JSON or as lines in any order, with paths to
+  ignore and lists without an order. The report counts what each match needed.
 - `float_tolerance` applies to decimals only: two integers must be equal, so ids, counts and years
   no longer pass for being close.
 - `diff` on Windows: programs got the `{}` path with literal quotes in it, and `riir.toml` commands

@@ -8,6 +8,7 @@ mod about;
 mod accept;
 mod cases;
 mod compare;
+mod compare_as;
 mod console;
 mod env;
 mod exec;
@@ -39,7 +40,11 @@ pub(crate) use accept::is_fingerprint;
 pub use accept::{current_difference, pin_hint};
 pub use cases::{FINDINGS, collect_inputs};
 pub use compare::Deviation;
-pub(crate) use compare::{first_diff, largest_deviation, prepare};
+pub(crate) use compare::{difference, largest_deviation};
+pub use compare_as::{CompareAs, CompareNotes, Format, JsonPath};
+pub(crate) use compare_as::{
+    Forgiven, compare_rules, file_output, forgiven, hides_all, json_rules, spots,
+};
 pub use console::print;
 pub use files::{FileRules, Ignore};
 pub use findings::Shrunk;
@@ -66,6 +71,7 @@ use accept::Judged;
 use anyhow::{Result, bail};
 use cases::{build_cases, clean, fuzz_cases};
 use compare::{leaves_nothing, silent_failure};
+use compare_as::Notes;
 use exec::{quoted_placeholder, run_case};
 use files::Files;
 use findings::Failures;
@@ -137,6 +143,8 @@ pub struct DiffOptions {
     pub replace: Vec<(Regex, String)>,
     /// Numbers that differ by at most this much are equal (relative; absolute below 1).
     pub float_tolerance: Option<f64>,
+    /// Outputs that are not compared byte for byte, but as JSON or in any order.
+    pub compare: Vec<CompareAs>,
     pub accept: Vec<Accept>,
     /// Cases that fail for now, and don't fail the run.
     pub known: Known,
@@ -175,6 +183,7 @@ impl Default for DiffOptions {
             runs: 3,
             replace: Vec::new(),
             float_tolerance: None,
+            compare: Vec::new(),
             accept: Vec::new(),
             known: Known::default(),
             dir: None,
@@ -203,16 +212,31 @@ pub struct FirstDiff {
     /// Set for binary outputs, where a line means nothing: the first byte that differs, from 0.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub offset: Option<usize>,
+    /// In an output read as JSON, how to get to the value: `$.items[2].name`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+    /// Why the output was not read as the contract says.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub why: Option<String>,
     pub old: String,
     pub new: String,
 }
 
 impl FirstDiff {
-    /// `line 3`, or `byte 1042` of a binary output.
+    /// `line 3`, `$.items[2].name (line 14)` of a JSON output, or `byte 1042` of a binary one.
     pub fn at(&self) -> String {
-        match self.offset {
-            Some(offset) => format!("byte {offset}"),
-            None => format!("line {}", self.line),
+        match (self.offset, &self.path) {
+            (Some(offset), _) => format!("byte {offset}"),
+            (None, Some(path)) => format!("{path} (line {})", self.line),
+            (None, None) => format!("line {}", self.line),
+        }
+    }
+
+    /// `differs at line 3`, and what else there is to know about it.
+    pub(crate) fn differs(&self) -> String {
+        match &self.why {
+            Some(why) => format!("differs at {}: {why}", self.at()),
+            None => format!("differs at {}", self.at()),
         }
     }
 }
@@ -401,6 +425,9 @@ pub struct DiffReport {
     pub known_failures: Option<KnownFailures>,
     /// `replace` patterns that match no output: a typo hides nothing, and nobody notices.
     pub unused_replace: Vec<String>,
+    /// Set when the contract has `[[diff.compare]]` entries.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub compare_notes: Option<CompareNotes>,
     pub old_total_ms: f64,
     pub new_total_ms: f64,
     /// old / new wall time. > 1 means the new program is faster.
@@ -533,6 +560,7 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
     let mut unwritten = files.outputs();
     let mut evidence = Collector::new(opts, files.compares());
     let mut unused = Unused::new(opts);
+    let mut notes = Notes::new(opts);
     let (mut old_total, mut new_total) = (Duration::ZERO, Duration::ZERO);
     let runs = opts.runs.max(1);
     let mut rounds = vec![(Duration::ZERO, Duration::ZERO); runs];
@@ -544,6 +572,13 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
         // Generated cases run once: they are there to find differences, and would skew the speed
         // with odd inputs.
         let generated = index >= corpus;
+        let seed = fuzzed
+            .as_ref()
+            .and_then(|f| f.cases.get(index.checked_sub(corpus)?))
+            .map(|c| c.1.as_str());
+        let covered_as = seed.unwrap_or(&case.name);
+        let own = opts.for_case(covered_as);
+        let opts = &*own;
         let runs = if generated { 1 } else { runs };
         let ran = run_case(case, index, runs, opts, &files, recording.as_ref());
         let (old, new, times) = (&ran.old, &ran.new, &ran.times);
@@ -568,7 +603,7 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
             }
         }
 
-        let written = files.judge(&ran);
+        let written = files.judge(&ran, opts);
         summary.compared += written.compared;
         summary.cases += usize::from(written.compared > 0);
         summary.ignored += written.ignored;
@@ -579,19 +614,27 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
         unwritten.retain(|output| !files.wrote(&[&old.files, &new.files], output));
         let (problems, first_diff) = compare::problems(&ran, &written, opts);
         let ok = problems.is_empty();
-        for (_, old, new) in compare::compared(&ran, opts) {
+        let names = (case.name.as_str(), covered_as);
+        for (stream, old, new) in compare::compared(&ran, opts) {
             unused.saw(old);
             unused.saw(new);
+            notes.saw(names, stream, "old", old);
+            notes.saw(names, stream, "new", new);
         }
-        if unused.any_left() {
-            written.each_text(|text| unused.saw(text));
+        if unused.any_left() || !notes.idle() {
+            written.each_text(|who, file, text| {
+                unused.saw(text);
+                if opts.files.ignored(file, false).is_none() {
+                    notes.saw(names, &file_output(&file.show()), who, text);
+                }
+            });
         }
         if ok {
             let streams: Vec<_> = compare::compared(&ran, opts)
                 .into_iter()
                 .map(|(_, old, new)| (old, new))
                 .collect();
-            evidence.matched(&case.name, &streams, Some(&written), generated);
+            evidence.matched(&case.name, &streams, Some(&written), seed);
         }
         // An accepted difference says nothing about the cases that match.
         printed |= ok && !(leaves_nothing(old, opts) && leaves_nothing(new, opts));
@@ -765,6 +808,7 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
         Some(_) => Vec::new(),
         None => unused.finish(),
     };
+    let compare_notes = notes.finish(partial.is_some());
     // Case by case, so before the next step adds any.
     let exit_code_only = ExitCodeOnly::count(&cases, &quiet);
     // Next to the corpus: the reports count generated cases from the end. A partial run says
@@ -812,6 +856,7 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
         stale_accepts,
         known_failures,
         unused_replace,
+        compare_notes,
         old_total_ms: old_total.as_secs_f64() * 1000.0,
         new_total_ms: new_ms,
         speedup: has_speed.then(|| old_total.as_secs_f64() * 1000.0 / new_ms),
