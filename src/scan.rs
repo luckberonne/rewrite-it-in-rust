@@ -2,7 +2,7 @@
 
 use crate::cratemap;
 use crate::deps::{self, DepHit};
-use crate::graph::{self, GraphFile, RawImport};
+use crate::graph::{self, GraphFile, RawImport, Unresolved};
 use crate::lang::{self, Family, Lang};
 use crate::verdict::{self, Verdict};
 use anyhow::{Context, Result};
@@ -245,6 +245,22 @@ pub struct Unit {
     pub tangled: bool,
     pub score: i32,
     pub reasons: Vec<String>,
+    /// Units it only takes types from. They do not count for the wave, but a port needs them.
+    pub types_from: Vec<String>,
+    /// Imports that may lead to internal units missing from `depends_on`.
+    pub unresolved: Vec<Unresolved>,
+    /// Nothing is unresolved here nor in the units below, so the wave is right.
+    pub certain: bool,
+}
+
+/// Imports that could not be followed, over the whole graph.
+#[derive(Debug, Clone, Serialize, Default)]
+pub struct UnresolvedCount {
+    pub imports: usize,
+    /// Units with at least one of them.
+    pub units: usize,
+    /// Units in wave 0 that may depend on something internal after all.
+    pub leaves: usize,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -275,6 +291,7 @@ pub struct ScanReport {
     pub dependencies: Vec<Dependency>,
     pub units: Vec<Unit>,
     pub cycles: Vec<Vec<String>>,
+    pub unresolved: UnresolvedCount,
     pub not_analyzed: Vec<NotAnalyzed>,
     /// Generated source files left out of every count.
     pub generated_files: usize,
@@ -285,7 +302,8 @@ pub struct ScanReport {
 impl ScanReport {
     /// Units to port first, in plan order: never part of a cycle, and never waiting on one,
     /// even through other units. Ranking a later wave ahead of an unbroken cycle it depends on
-    /// would suggest porting code whose dependencies can't be ported yet.
+    /// would suggest porting code whose dependencies can't be ported yet. Units whose imports were
+    /// not all followed go last: they may be waiting on something nobody sees.
     pub fn first_targets(&self, n: usize) -> Vec<&Unit> {
         // Units come in wave order, and a unit outside a cycle only depends on lower waves,
         // so one pass sees every dependency before the units that need it.
@@ -294,11 +312,35 @@ impl ScanReport {
         for u in &self.units {
             if u.tangled || u.depends_on.iter().any(|d| blocked.contains(d.as_str())) {
                 blocked.insert(&u.id);
-            } else if out.len() < n {
+            } else {
                 out.push(u);
             }
         }
+        out.sort_by_key(|u| !u.certain);
+        out.truncate(n);
         out
+    }
+
+    /// One sentence about the imports that could not be followed, if there are any.
+    pub fn unresolved_warning(&self) -> Option<String> {
+        let UnresolvedCount {
+            imports,
+            units,
+            leaves,
+        } = self.unresolved;
+        let plural = |n: usize| if n == 1 { "" } else { "s" };
+        let doubt = match leaves {
+            0 => "the modules above them may depend on more than it shows".to_string(),
+            1 => "1 module of wave 0 may not be a leaf".to_string(),
+            n => format!("{n} modules of wave 0 may not be leaves"),
+        };
+        (imports > 0).then(|| {
+            format!(
+                "{imports} import{} in {units} module{} could not be followed: {doubt}.",
+                plural(imports),
+                plural(units)
+            )
+        })
     }
 
     pub fn dominant(&self) -> Option<&LangStat> {
@@ -531,7 +573,7 @@ pub fn scan(root: &Path, opts: &ScanOptions) -> Result<ScanReport> {
     let mut own_packages: Vec<(&'static str, String)> = Vec::new();
     let mut generated_files = 0usize;
     let mut build_systems: BTreeSet<String> = BTreeSet::new();
-    let mut go_modules: Vec<(String, String)> = Vec::new();
+    let mut modules = graph::Project::new(&root);
     let mut ui_files = 0usize;
     let mut has_cargo_toml = false;
 
@@ -589,16 +631,7 @@ pub fn scan(root: &Path, opts: &ScanOptions) -> Result<ScanReport> {
                         d
                     }),
             );
-            if name == "go.mod"
-                && let Some(module) = content
-                    .lines()
-                    .find_map(|l| l.trim().strip_prefix("module "))
-            {
-                go_modules.push((
-                    module.trim().trim_matches('"').to_string(),
-                    graph::dir_of(&rel).to_string(),
-                ));
-            }
+            modules.add_manifest(&rel, content);
         }
         if let Some(lang) = lang {
             if !opts.all_dirs && is_generated(&rel, content) {
@@ -616,7 +649,7 @@ pub fn scan(root: &Path, opts: &ScanOptions) -> Result<ScanReport> {
                 cpp_header: lang == Lang::C && rel.ends_with(".h") && CPP_ONLY.is_match(content),
                 code: count_code(lang, content),
                 is_test: lang::is_test_path(&rel),
-                imports: graph::extract_imports(lang, content),
+                imports: graph::extract_imports(lang, &rel, content),
                 rel,
                 lang,
             });
@@ -698,9 +731,9 @@ pub fn scan(root: &Path, opts: &ScanOptions) -> Result<ScanReport> {
                     }
                 }
                 RawImport::Go(path) => {
-                    let internal = go_modules
-                        .iter()
-                        .any(|(m, _)| path == m || path.starts_with(&format!("{m}/")));
+                    let internal = modules
+                        .go_modules()
+                        .any(|m| path == m || path.starts_with(&format!("{m}/")));
                     if !internal && cratemap::map().lookup("go", path).is_some() {
                         hits.push(DepHit {
                             ecosystem: "go",
@@ -758,12 +791,12 @@ pub fn scan(root: &Path, opts: &ScanOptions) -> Result<ScanReport> {
             imports: &f.imports,
         })
         .collect();
-    let g = graph::build(&graph_files, &go_modules);
+    let g = graph::build(&graph_files, &modules);
     let mut units: Vec<Unit> = g
         .units
         .iter()
         .map(|u| {
-            let (score, reasons) = score_unit(u);
+            let (score, reasons) = score_unit(u, &g.units);
             Unit {
                 id: u.id.clone(),
                 language: u.lang.name().to_string(),
@@ -775,12 +808,21 @@ pub fn scan(root: &Path, opts: &ScanOptions) -> Result<ScanReport> {
                 tangled: u.tangled,
                 score,
                 reasons,
+                types_from: u.types.iter().map(|&t| g.units[t].id.clone()).collect(),
+                unresolved: u.unresolved.clone(),
+                certain: u.certain,
             }
         })
         .collect();
+    let unresolved = UnresolvedCount {
+        imports: units.iter().map(|u| u.unresolved.len()).sum(),
+        units: units.iter().filter(|u| !u.unresolved.is_empty()).count(),
+        leaves: units.iter().filter(|u| u.wave == 0 && !u.certain).count(),
+    };
     units.sort_by(|a, b| {
         a.wave
             .cmp(&b.wave)
+            .then(b.certain.cmp(&a.certain))
             .then(b.score.cmp(&a.score))
             .then(a.code.cmp(&b.code))
             .then(a.id.cmp(&b.id))
@@ -838,13 +880,14 @@ pub fn scan(root: &Path, opts: &ScanOptions) -> Result<ScanReport> {
         dependencies,
         units,
         cycles,
+        unresolved,
         not_analyzed,
         generated_files,
         signals: Signals {
             gui_dependencies,
             ui_files,
             has_cargo_toml,
-            go_modules: go_modules.into_iter().map(|(m, _)| m).collect(),
+            go_modules: modules.go_modules().map(String::from).collect(),
         },
         verdict,
     })
@@ -897,14 +940,54 @@ fn dedupe_deps(mut hits: Vec<DepHit>) -> Vec<Dependency> {
     out
 }
 
-fn score_unit(u: &graph::UnitNode) -> (i32, Vec<String>) {
+/// `a`, `b` and 3 more
+fn a_few<'a>(names: impl ExactSizeIterator<Item = &'a str>) -> String {
+    const SHOWN: usize = 2;
+    let more = names.len().saturating_sub(SHOWN);
+    let shown: Vec<String> = names.take(SHOWN).map(|n| format!("`{n}`")).collect();
+    match (more, shown.as_slice()) {
+        (0, [a, b]) => format!("{a} and {b}"),
+        (0, _) => shown.join(", "),
+        _ => format!("{} and {more} more", shown.join(", ")),
+    }
+}
+
+/// Why a unit is where it is in the port order.
+fn position(u: &graph::UnitNode, units: &[graph::UnitNode]) -> Option<String> {
+    if u.tangled {
+        return Some("in a dependency cycle: cut the cycle before porting".to_string());
+    }
+    if let Some(first) = u.unresolved.first() {
+        let imports = a_few(u.unresolved.iter().map(|i| i.import.as_str()));
+        let doubt = if u.wave == 0 {
+            "not certain to be a leaf"
+        } else {
+            "may depend on more than the plan shows"
+        };
+        let same = u.unresolved.iter().all(|i| i.reason == first.reason);
+        let reason = if same {
+            first.reason
+        } else {
+            "could not be followed"
+        };
+        return Some(format!("{doubt}: {imports} ({reason})"));
+    }
+    if u.wave > 0 {
+        return None;
+    }
+    Some(if u.types.is_empty() {
+        "leaf: depends on nothing internal".to_string()
+    } else {
+        let types = a_few(u.types.iter().map(|&t| units[t].id.as_str()));
+        format!("leaf at run time: only uses types of {types}")
+    })
+}
+
+fn score_unit(u: &graph::UnitNode, units: &[graph::UnitNode]) -> (i32, Vec<String>) {
     let mut score = 100 - 10 * u.wave as i32;
-    let mut reasons = Vec::new();
+    let mut reasons = Vec::from_iter(position(u, units));
     if u.tangled {
         score -= 40;
-        reasons.push("in a dependency cycle: cut the cycle before porting".to_string());
-    } else if u.wave == 0 {
-        reasons.push("leaf: depends on nothing internal".to_string());
     }
     match u.code {
         0..=29 => reasons.push("tiny: perfect to wire Rust into the build".to_string()),
