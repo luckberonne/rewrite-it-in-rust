@@ -18,11 +18,14 @@ mod tests;
 mod waves;
 
 pub(crate) use js::strip_js_comments;
+pub use jvm::JvmScope;
 pub use paths::{dir_of, normalize_path, strip_ext};
 pub use project::Project;
+pub use python::When;
+pub use ruby::RubyConstant;
 
 use crate::lang::Lang;
-use index::{Index, SuffixIndex, family};
+use index::{Index, family};
 use serde::Serialize;
 use std::collections::BTreeSet;
 
@@ -37,6 +40,7 @@ pub enum RawImport {
         module: String,
         names: Vec<String>,
         level: usize,
+        when: When,
     },
     /// JS/TS module specifier
     Js(String),
@@ -50,26 +54,25 @@ pub enum RawImport {
     Go(String),
     /// Java/Kotlin/Scala import
     Jvm(String),
-    /// What a Java/Kotlin/Scala file needs to link names it never imports one by
-    /// one: its own package and wildcard imports.
-    JvmScope {
-        package: String,
-        wildcards: Vec<String>,
-        /// Top-level types declared here.
-        declares: Vec<String>,
-        /// Capitalised, unqualified names mentioned in the code.
-        refs: Vec<String>,
-    },
+    /// What a Java/Kotlin/Scala file declares, and uses without an import.
+    JvmScope(JvmScope),
     /// Ruby require_relative
     RubyRel(String),
     /// Ruby require, internal when it matches a file under `lib/`.
     RubyLib(String),
+    /// The constants that a Ruby file defines and uses: most files need no `require`.
+    RubyScope {
+        declares: Vec<RubyConstant>,
+        /// (full names of the modules and classes around it, outermost first and separated by
+        /// spaces; name as it is written)
+        refs: Vec<(String, String)>,
+    },
 }
 
 impl RawImport {
     /// How to name the import in a message.
-    fn written(&self) -> &str {
-        match self {
+    fn written(&self) -> String {
+        let text = match self {
             Self::Include(s)
             | Self::SysInclude(s)
             | Self::Js(s)
@@ -79,10 +82,21 @@ impl RawImport {
             | Self::Jvm(s)
             | Self::RubyRel(s)
             | Self::RubyLib(s) => s,
-            Self::Py { module, .. } => module,
-            Self::JvmScope { package, .. } => package,
+            Self::Py {
+                module,
+                names,
+                level,
+                ..
+            } => {
+                let path = std::iter::once(module).chain(names);
+                let path: Vec<&str> = path.map(String::as_str).filter(|p| !p.is_empty()).collect();
+                return ".".repeat(*level) + &path.join(".");
+            }
+            Self::JvmScope(scope) => &scope.package,
             Self::ClassicScript => "(globals)",
-        }
+            Self::RubyScope { .. } => "(constants)",
+        };
+        text.to_string()
     }
 }
 
@@ -104,7 +118,7 @@ pub fn extract_imports(lang: Lang, rel: &str, content: &str) -> Vec<RawImport> {
         Lang::Python => python::extract(content, &mut out),
         Lang::JavaScript | Lang::TypeScript => js::extract(rel, content, &mut out),
         Lang::Go => go::extract(content, &mut out),
-        Lang::Java | Lang::Kotlin | Lang::Scala => jvm::extract(content, &mut out),
+        Lang::Java | Lang::Kotlin | Lang::Scala => jvm::extract(lang, rel, content, &mut out),
         Lang::Ruby => ruby::extract(content, &mut out),
         _ => {}
     }
@@ -153,9 +167,20 @@ pub struct Unresolved {
     pub reason: &'static str,
 }
 
+impl Unresolved {
+    fn new(file: &str, import: &str, reason: &'static str) -> Self {
+        Self {
+            file: file.to_string(),
+            import: import.to_string(),
+            reason,
+        }
+    }
+}
+
 const NO_FILE: &str = "no file matches it";
 const LEFT_OUT: &str = "left out of the plan: a test, an example, generated or ignored by git";
 const OUTSIDE: &str = "outside the scanned folder";
+pub(crate) const INSIDE: &str = "imported inside a function: needed to work, not to load";
 const COMPUTED: &str = "known only at run time";
 const GLOBALS: &str = "no import and no export: it may use what other scripts define";
 const IMPLICIT: &str = "this tool brings names into scope without an import";
@@ -211,9 +236,10 @@ struct Resolver<'a> {
     project: &'a Project,
     js: js::Resolver<'a>,
     classic_scripts: usize,
-    python: SuffixIndex,
-    jvm: SuffixIndex,
-    jvm_types: jvm::Types<'a>,
+    python: python::Resolver<'a>,
+    jvm: jvm::Resolver<'a>,
+    ruby: ruby::Resolver<'a>,
+    go: go::Resolver<'a>,
 }
 
 impl<'a> Resolver<'a> {
@@ -222,6 +248,13 @@ impl<'a> Resolver<'a> {
             .iter()
             .filter(|f| family(f.lang) == Lang::JavaScript)
             .map(|f| f.rel);
+        let go_imports = files
+            .iter()
+            .flat_map(|f| f.imports)
+            .filter_map(|i| match i {
+                RawImport::Go(path) => Some(path.as_str()),
+                _ => None,
+            });
         Self {
             index,
             project,
@@ -230,49 +263,35 @@ impl<'a> Resolver<'a> {
                 .iter()
                 .filter(|f| f.imports.contains(&RawImport::ClassicScript))
                 .count(),
-            python: SuffixIndex::new(index, &[Lang::Python]),
-            jvm: SuffixIndex::new(index, &[Lang::Java, Lang::Kotlin, Lang::Scala]),
-            jvm_types: jvm::Types::new(files, index),
+            python: python::Resolver::new(index, project),
+            jvm: jvm::Resolver::new(index, files),
+            ruby: ruby::Resolver::new(index, project, files),
+            go: go::Resolver::new(index, project, go_imports),
         }
     }
 
     fn target(&self, from: &str, import: &RawImport) -> Target {
         let index = self.index;
         match import {
-            RawImport::Include(spec) => c::resolve(index, from, spec).into(),
-            // `#include <project/header.h>` is how most C++ libraries include themselves.
-            RawImport::SysInclude(spec) if spec.contains('/') => {
-                c::resolve_by_suffix(index, from, spec).into()
-            }
-            RawImport::SysInclude(_) => Target::External,
+            RawImport::Include(spec) => c::resolve(index, self.project, from, spec),
+            RawImport::SysInclude(spec) => c::resolve_angle(index, from, spec),
             RawImport::Py {
                 module,
                 names,
                 level,
-            } => Target::Units(python::resolve(
-                index,
-                &self.python,
-                from,
-                (module, names, *level),
-            )),
+                ..
+            } => self.python.resolve(from, module, names, *level),
             RawImport::Js(spec) | RawImport::JsTypes(spec) => self.js.resolve(from, spec),
             RawImport::Computed(_) => Target::Unknown(COMPUTED),
             // One script alone has nobody to share globals with.
             RawImport::ClassicScript if self.classic_scripts > 1 => Target::Unknown(GLOBALS),
             RawImport::ClassicScript => Target::External,
-            RawImport::Go(path) => go::resolve(index, &self.project.go_modules, path).into(),
-            RawImport::Jvm(path) => jvm::resolve_import(index, &self.jvm, from, path).into(),
-            RawImport::JvmScope {
-                package,
-                wildcards,
-                refs,
-                ..
-            } => Target::Units(
-                self.jvm_types
-                    .resolve(index, from, (package, wildcards), refs),
-            ),
-            RawImport::RubyRel(spec) => ruby::resolve_relative(index, from, spec).into(),
-            RawImport::RubyLib(spec) => ruby::resolve_lib(index, spec).into(),
+            RawImport::Go(path) => self.go.resolve(from, path),
+            RawImport::Jvm(path) => self.jvm.import(from, path),
+            RawImport::JvmScope(scope) => Target::Units(self.jvm.scope(from, scope)),
+            RawImport::RubyRel(spec) => self.ruby.relative(from, spec),
+            RawImport::RubyLib(spec) => self.ruby.required(from, spec),
+            RawImport::RubyScope { refs, .. } => Target::Units(self.ruby.constants(from, refs)),
         }
     }
 }
@@ -284,30 +303,60 @@ struct Links {
     types: BTreeSet<usize>,
     vendored: BTreeSet<String>,
     unresolved: BTreeSet<Unresolved>,
+    /// Imports inside functions, and the units they lead to.
+    later: Vec<(Unresolved, Vec<usize>)>,
 }
 
 impl Links {
     fn add(&mut self, file: &str, import: &RawImport, target: Target) {
-        let only_types = matches!(import, RawImport::JsTypes(_));
+        let only_types = matches!(
+            import,
+            RawImport::JsTypes(_)
+                | RawImport::Py {
+                    when: When::Never,
+                    ..
+                }
+        );
+        let later = matches!(
+            import,
+            RawImport::Py {
+                when: When::Later,
+                ..
+            }
+        );
         match target {
+            Target::Units(units) if later => {
+                self.later
+                    .push((Unresolved::new(file, &import.written(), INSIDE), units));
+            }
             Target::Units(units) if only_types => self.types.extend(units),
             Target::Units(units) => self.deps.extend(units),
             Target::Unknown(reason) if !only_types => {
-                self.doubt(file, import.written(), reason);
+                self.doubt(file, &import.written(), reason);
             }
             Target::Vendored if !only_types => {
-                self.vendored.insert(import.written().to_string());
+                self.vendored.insert(import.written());
             }
             Target::Unknown(_) | Target::Vendored | Target::External => {}
         }
     }
 
     fn doubt(&mut self, file: &str, import: &str, reason: &'static str) {
-        self.unresolved.insert(Unresolved {
-            file: file.to_string(),
-            import: import.to_string(),
-            reason,
-        });
+        self.unresolved
+            .insert(Unresolved::new(file, import, reason));
+    }
+
+    /// What is left to tell once every import of the unit is known.
+    fn settle(&mut self, unit: usize) {
+        self.deps.remove(&unit);
+        self.types.remove(&unit);
+        self.types.retain(|t| !self.deps.contains(t));
+        for (import, units) in std::mem::take(&mut self.later) {
+            // The module also needs it to load: no news.
+            if !units.iter().all(|u| *u == unit || self.deps.contains(u)) {
+                self.unresolved.insert(import);
+            }
+        }
     }
 }
 
@@ -330,12 +379,20 @@ pub fn build(files: &[GraphFile], project: &Project) -> Graph {
         }
     }
 
+    // The rest of a Go package may be left out, and it is still part of the package.
+    for (rel, imports) in &project.generated {
+        if let Some(unit) = index.unit(Lang::Go, &go::unit_id(rel)) {
+            for import in imports {
+                links[unit].add(rel, import, resolver.target(rel, import));
+            }
+        }
+    }
+
     let mut units = index.units;
     let mut used_by = vec![0usize; units.len()];
     for (i, (unit, mut links)) in units.iter_mut().zip(links).enumerate() {
-        links.deps.remove(&i);
-        links.types.remove(&i);
-        unit.types = links.types.difference(&links.deps).copied().collect();
+        links.settle(i);
+        unit.types = links.types.into_iter().collect();
         unit.deps = links.deps.into_iter().collect();
         unit.vendored = links.vendored.into_iter().collect();
         unit.unresolved = links.unresolved.into_iter().collect();

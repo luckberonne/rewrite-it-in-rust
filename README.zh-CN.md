@@ -31,7 +31,7 @@ JavaScript/TypeScript、Go、Java/Kotlin、C#、Ruby、PHP、Elixir、Shell 脚�
 
 外表是梗，内核是一本迁移手册。
 
-**它的用途：判断一个代码库*是否*值得迁移到 Rust，以及*怎么*迁移。** `cargo riir scan` 能识别 35 种语言及其
+**它的用途：判断一个代码库*是否*值得迁移到 Rust，以及*怎么*迁移。** `cargo riir scan` 能识别 36 种语言及其
 依赖清单，把 1,200 多个库名映射到 crate，找出应该先迁移的叶子模块，并给出做或不做的结论；`/riir:should-i`
 和 `/riir:convince-my-boss` 把它变成一个决定和一份商业论证。之后，一致性工具（`riir.toml` 契约、生成的输入、
 变异测试）用你提供的输入验证每一步，并且只说它验证过的东西。

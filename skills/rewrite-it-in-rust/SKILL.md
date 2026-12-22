@@ -32,7 +32,7 @@ if the user declines, do the same steps by hand as described below.
 | `cargo riir scan [path]` | Languages, deps → crates, leaf-first targets, crab score (`--json` for you) |
 | `cargo riir plan [path] -o RIIR_PLAN.md` | Leaf-first migration plan with waves and a checklist |
 | `cargo riir crates <names…>` | Rust equivalents of libraries/concepts |
-| `cargo riir diff --old '<cmd> {}' --new '<cmd> {}' --inputs <dir>` | Differential test old vs new: exit code and stdout; stderr too with `--compare-stderr` |
+| `cargo riir diff --old '<cmd> {}' --new '<cmd> {}' --inputs <dir>` | Differential test old vs new: exit code and stdout; stderr too with `--compare-stderr`, and the files written to `{out}` |
 | `cargo riir diff` (with a `riir.toml`) · `--record`, then `cargo riir status` | The same check from the project's parity contract; parity over time, per commit |
 | `cargo riir audit [path] --fail-under 75` | `unsafe`/`unwrap`/transliterated-C smells, CI gate |
 
@@ -48,6 +48,7 @@ gives. `diff` is a tool only when the user started the server with `--allow-diff
 
 - Run `cargo riir scan <path> --json` or inventory by hand: languages and line counts, manifests,
   test suites, entry points, build system, platforms, who consumes the code (ABI? CLI? HTTP? Python import?).
+  Once a port has started, `rust_side` says which files were left out because they only serve the new crates.
 - Ask only what you cannot discover: the **goal** (memory safety, speed, footprint, single binary,
   maintainability), **end state**, and hard constraints (platforms, deadlines, public API/ABI).
 - If the verdict is "please don't" or "hot paths only", propose that scope instead of a full port.
@@ -98,8 +99,8 @@ repo/
 ├── legacy/ or src/        # original code, shrinking
 ├── rust/                  # Cargo workspace, growing
 │   ├── Cargo.toml
-│   └── crates/core/       # pure Rust logic (no FFI types here)
-│       crates/ffi/        # thin boundary crate (C ABI / PyO3 / napi)
+│   └── crates/mylib-core/ # pure Rust logic (no FFI types here); not plain `core`, which shadows Rust's own
+│       crates/mylib-ffi/  # thin boundary crate (C ABI / PyO3 / napi)
 └── tests/parity/          # shared corpus
 ```
 
@@ -113,7 +114,8 @@ Repeat per unit, one unit per PR:
 1. **Pick** the next unit: a leaf (depends on nothing internal not yet ported), small, used by others,
    ideally parsing/decoding (highest safety payoff). `cargo riir plan` lists them in waves. A unit
    marked "not certain to be a leaf" has imports the tool could not follow (computed at run time,
-   generated files, an alias it does not know): read them before you choose it.
+   generated files, an alias it does not know), and one that "loads alone" imports the rest inside
+   its functions: read those imports before you choose it.
 2. **Read** the original completely, plus its tests and every caller. Write down the observable
    behaviour: outputs, errors, exit codes, side effects, edge cases (empty, huge, unicode, negative,
    NaN, overflow, ordering, locale, time zone).
@@ -161,6 +163,10 @@ Check every one that applies to the unit you are porting:
   compares as strings.
 - **Regex dialect**: the `regex` crate has no backreferences or lookaround (`fancy-regex` does).
   Python `\w` and `.lower()` are Unicode-aware; `is_ascii_*` helpers are not.
+- **Side effects in assertions**: a release build does not evaluate the argument of `debug_assert!`, so
+  `debug_assert!(stack.pop().is_some())` stops popping. Do the call first and assert on its result. C's `assert` runs
+  unless `NDEBUG` is defined → `assert!`. `cargo clippy -- -W clippy::debug_assert_with_mut_call` finds the calls that
+  take `&mut`.
 - **I/O**: Rust's stdout is line-buffered even when piped → wrap it in `BufWriter` for bulk output.
   Exit codes and stderr messages are part of the interface; a Rust panic exits with 101.
 - **Time**: local time zone, DST, `strftime` dialects, epoch units (ms in JS/Java, s in Python/C).

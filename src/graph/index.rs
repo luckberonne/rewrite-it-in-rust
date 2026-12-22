@@ -14,6 +14,11 @@ pub(super) fn family(lang: Lang) -> Lang {
     }
 }
 
+/// A file that says its language in its first line instead of in its name.
+fn is_loose_script(rel: &str) -> bool {
+    !file_name(rel).contains('.')
+}
+
 /// Every unit, and how to find one by name or by one of its files.
 pub(super) struct Index {
     pub units: Vec<UnitNode>,
@@ -53,10 +58,13 @@ impl Index {
     /// `src/foo.c` and `src/foo.h` are one unit; `src/foo.py` next to `src/foo.js` are two.
     fn add(&mut self, f: &GraphFile, id: String, taken: &mut HashSet<String>) {
         let next = self.units.len();
-        let unit = *self
-            .by_name
-            .entry((family(f.lang), id.clone()))
-            .or_insert(next);
+        // Nothing can import a script without extension: `bin/tool` and `bin/tool.py` are two.
+        let key = if is_loose_script(f.rel) {
+            format!("{id}\0")
+        } else {
+            id.clone()
+        };
+        let unit = *self.by_name.entry((family(f.lang), key)).or_insert(next);
         if unit == next {
             // Another language already has this name: keep the extension to tell them apart.
             let shown = if taken.insert(id.clone()) {
@@ -94,6 +102,11 @@ impl Index {
         self.by_name.get(&(family(lang), id.to_string())).copied()
     }
 
+    /// The name of a unit by its path, even when another language shares it.
+    pub fn base_id(&self, unit: usize) -> &str {
+        &self.base_ids[unit]
+    }
+
     pub fn file(&self, rel: &str) -> Option<usize> {
         self.by_file.get(rel).copied()
     }
@@ -118,7 +131,7 @@ impl SuffixIndex {
     pub fn new(index: &Index, langs: &[Lang]) -> Self {
         let mut suffixes: HashMap<String, Vec<usize>> = HashMap::new();
         for (i, u) in index.units.iter().enumerate() {
-            if !langs.contains(&u.lang) {
+            if !langs.contains(&u.lang) || u.files.iter().all(|f| is_loose_script(f)) {
                 continue;
             }
             let dotted = index.base_ids[i].replace('/', ".");
@@ -134,11 +147,7 @@ impl SuffixIndex {
         Self(suffixes)
     }
 
-    pub fn contains(&self, dotted: &str) -> bool {
-        self.0.contains_key(dotted)
-    }
-
-    pub fn closest(&self, index: &Index, dotted: &str, from: &str) -> Option<usize> {
-        index.closest(self.0.get(dotted)?, from)
+    pub fn all(&self, dotted: &str) -> &[usize] {
+        self.0.get(dotted).map_or(&[], Vec::as_slice)
     }
 }
