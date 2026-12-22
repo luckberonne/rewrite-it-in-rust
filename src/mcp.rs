@@ -317,7 +317,9 @@ impl Server {
                  contract and compare exit codes, outputs and the files the contract names. This runs the contract's commands \
                  with the user's permissions; it takes no commands, inputs or contract path from \
                  the agent. Matching cases are left out of `cases`. `passed` is true only when \
-                 every case ran and none differs; `partial` says what a run left out.",
+                 every case ran and none differs; `partial` says what a run left out. `known` counts the \
+                 cases that riir-known.toml lists as failing for now: they are not in `failed`, and \
+                 with any of them it is not parity yet.",
                 json!({
                     "compare_stderr": { "type": "boolean", "default": false,
                                         "description": "Also require identical stderr." },
@@ -783,6 +785,7 @@ fn diff_tool(a: DiffArgs) -> Result<Output> {
     let remembered = diff::remember(&opts, &report);
     // The ones that say something new first, and what the contract accepts last.
     let mut differing = report.failing();
+    differing.extend(report.cases.iter().filter(|c| c.known.is_some()));
     differing.extend(report.cases.iter().filter(|c| c.accepted.is_some()));
     let shown = &differing[..differing.len().min(a.show)];
     let mut v = serde_json::to_value(&report)?;

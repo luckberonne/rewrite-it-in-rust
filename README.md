@@ -213,6 +213,9 @@ shortest example first: 33 cases to fix are two things to look at.
 A C example is in [`examples/c-to-rust-jsmn`](examples/c-to-rust-jsmn): the jsmn JSON tokenizer ported behind its own header, checked with the upstream test-suite and `diff --fuzz`.
 A JavaScript one is in [`examples/js-to-rust-semver`](examples/js-to-rust-semver): npm's `semver` against the crate of the same name, which gets one yes/no question in ten wrong, and a hand port that gets none wrong.
 
+Not finished yet? `cargo riir diff --update-known --allow-new` writes the cases that fail today, and how, to `riir-known.toml`.
+From then on only new failures fail the run, and the list only shrinks. It is not called parity until the list is empty.
+
 Write the check down once, next to the code, so CI, the PR and every laptop run the same thing.
 `cargo riir diff` with no `--old`/`--new` reads `riir.toml`:
 

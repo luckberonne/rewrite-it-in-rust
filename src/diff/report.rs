@@ -1,6 +1,7 @@
 //! Reports for people and CI: Markdown and JUnit. The terminal one is in `console`.
 
 use super::about::{findings_text, omitted, shown};
+use super::known;
 use super::notes::SUGGESTED;
 use super::quiet::reason;
 use super::{
@@ -46,7 +47,10 @@ pub(super) fn warning(r: &DiffReport) -> Option<String> {
     } else if r.only_exit_codes {
         Some(ONLY_EXIT_CODES.to_string())
     } else if r.mostly_exit_codes() && !r.nothing_compared {
-        Some(MOSTLY_EXIT_CODES.to_string())
+        Some(match r.known {
+            0 => MOSTLY_EXIT_CODES.to_string(),
+            _ => MOSTLY_EXIT_CODES.replacen("Nothing differs", "Nothing new differs", 1),
+        })
     } else {
         changed_inputs(r).or_else(|| uncompared(r))
     }
@@ -134,6 +138,9 @@ pub fn partial_match(p: &Partial) -> String {
 /// `198 match, 2 differ`, and how many did not run.
 pub fn fuzz_tally(f: &FuzzSummary) -> String {
     let mut tally = format!("{} match, {} differ", f.matched, f.failed);
+    if f.known > 0 {
+        let _ = write!(tally, ", {} known to fail", f.known);
+    }
     if f.not_run > 0 {
         let _ = write!(tally, ", {} not run", f.not_run);
     }
@@ -175,23 +182,36 @@ pub fn quiet_fuzz(f: &FuzzSummary) -> Option<String> {
 pub fn markdown(r: &DiffReport, show: usize) -> String {
     let mut md = String::new();
     let warning = warning(r);
+    let known_verdict = known::verdict(r);
     let icon = match r.failed {
-        0 if r.partial.is_some() || warning.is_some() => "⚠️",
+        0 if r.partial.is_some() || warning.is_some() || known_verdict.is_some() => "⚠️",
         0 => "✅",
         _ => "❌",
     };
     let _ = writeln!(
         md,
-        "### {icon} {}: {}/{} match · {} accepted · {} differ{}\n",
+        "### {icon} {}: {}/{} match · {} accepted · {}{} {}{}\n",
         if r.partial.is_some() {
             "Partial run"
+        } else if known_verdict.is_some() {
+            "Not parity yet"
         } else {
             "Parity"
         },
         r.matched,
         r.total,
         r.accepted,
+        if r.known_failures.is_some() {
+            format!("{} known to fail · ", r.known)
+        } else {
+            String::new()
+        },
         r.failed,
+        if r.known_failures.is_some() {
+            "new failures"
+        } else {
+            "differ"
+        },
         r.partial
             .as_ref()
             .map(|p| format!(" · {} not run", p.not_run))
@@ -200,6 +220,15 @@ pub fn markdown(r: &DiffReport, show: usize) -> String {
     let _ = writeln!(md, "- old: `{}`\n- new: `{}`", r.old, r.new);
     if let Some(p) = &r.partial {
         let _ = writeln!(md, "- partial: {}", p.text());
+    }
+    let known_lines = known::lines(r);
+    for line in &known_lines {
+        // The ways to fail hang from the line before them.
+        match line.strip_prefix("  ") {
+            Some(way) => writeln!(md, "  - {}", code(way)),
+            None => writeln!(md, "- {line}"),
+        }
+        .unwrap_or_default();
     }
     let _ = writeln!(md, "- compared: {}", r.comparison.text());
     if let Some(planted) = r.comparison.planted_text() {
@@ -251,6 +280,9 @@ pub fn markdown(r: &DiffReport, show: usize) -> String {
     }
     if r.nothing_compared && !r.passed() {
         let _ = writeln!(md, "\n**{NOTHING_COMPARED}**");
+    }
+    if let Some(verdict) = &known_verdict {
+        let _ = writeln!(md, "\n**{verdict}**");
     }
     if let Some(warning) = &warning {
         let _ = writeln!(md, "\n**{warning}**");
@@ -352,6 +384,13 @@ fn junit_case(md: &mut String, class: &str, r: &DiffReport, c: &CaseResult) {
             xml(reason),
             xml(&current_difference(c))
         );
+    } else if let Some(reason) = known::junit_reason(r, c) {
+        let _ = writeln!(
+            md,
+            "      <skipped message=\"{}\">{}</skipped>",
+            xml(&reason),
+            xml(&c.problems.join("; "))
+        );
     } else {
         let shown = shown(r, c);
         let mut body = shown.problems.join("\n");
@@ -394,8 +433,8 @@ pub fn junit(r: &DiffReport) -> String {
     let count = |cases: &[CaseResult], pick: fn(&CaseResult) -> bool| {
         cases.iter().filter(|c| pick(c)).count()
     };
-    let failed = |c: &CaseResult| !c.ok && c.accepted.is_none();
-    let skipped = |c: &CaseResult| c.accepted.is_some();
+    let failed = CaseResult::fails;
+    let skipped = |c: &CaseResult| c.accepted.is_some() || c.known.is_some();
     // Not `sum`: the sum of nothing is -0.0, and a suite can be empty.
     let seconds = |cases: &[CaseResult]| cases.iter().fold(0.0, |t, c| t + c.new_ms) / 1000.0;
 
@@ -442,6 +481,8 @@ pub fn junit(r: &DiffReport) -> String {
             .iter()
             .map(|p| format!("partial run: {}", p.text()))
             .chain(groups::lines(r))
+            .chain(known::lines(r))
+            .chain(known::verdict(r))
             .chain(
                 r.stale_accepts
                     .iter()

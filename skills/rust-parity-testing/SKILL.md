@@ -156,6 +156,29 @@ that compare only an exit code, with an example of what each program wrote to st
 `not yet implemented` or a usage message does not. If they are most of the matches, the run does not end in "Parity
 holds"; for `--fuzz` it says how many inputs both programs reject.
 
+### Gate CI before the port is finished
+
+A port fails most of its cases on the first day. Write down which, and gate on the rest:
+
+```bash
+cargo riir diff --update-known --allow-new   # writes riir-known.toml: read it, then commit it
+cargo riir diff                              # from now on, in CI: fails on anything that is not on the list
+cargo riir diff --update-known               # after a fix: takes out what no longer fails, and adds nothing
+```
+
+The list says which cases fail and in which way, by the id of the failure. A listed case that fails in another way is a new
+failure. One that no longer fails has to come off (exit status 4), so nobody breaks it again unnoticed. The list only grows
+with `--allow-new`; limit that with `--case NAME` when a fix turns one failure into the next. The report counts known failures
+apart and never says "Parity holds" while the list has entries.
+
+- It is not `[[diff.accept]]`, which is for a difference you keep. Don't list a regression: fix it.
+- Another place for the list: `known = "tests/known.toml"` under `[diff]`, or `--known FILE`.
+- Cases that change their answer between runs go under `[intermittent]`. Nothing watches them, and only you can remove them.
+- A command that can't run, or a run that compares nothing, is never listed.
+- Generated inputs are listed by a hash of the input. A new file in the corpus makes `--fuzz` generate others, and their
+  failures are new: while the list has entries, run `--fuzz` in a job of its own.
+- `--case`, `--failed`, `--fail-fast` and `--inputs` leave the entries of the cases that did not run alone.
+
 ### Programs that write files
 
 A port can print the right summary and write the wrong file. Tell `diff` where the files go:
@@ -188,7 +211,7 @@ While you fix the port, run less: `--case 'tests/parity/gen-*'` (repeatable; `*`
 `--failed` (what failed last time, from `.riir/failed.json`) and `--fail-fast` (stop at the first difference).
 None of them is a verdict. The report says `12 of 340 inputs` and never "Parity holds", `--record` refuses them,
 and the exit status is 3, not 0, when nothing that ran differs. Status 0 means that every case ran and none differs,
-1 that a case differs, 2 that the comparison could not run. Finish with a full run, and quote that one.
+1 that a case differs, 2 that the comparison could not run, 4 that a known failure has to come off its list. Finish with a full run, and quote that one.
 To find the commit that broke one case:
 
 ```bash
