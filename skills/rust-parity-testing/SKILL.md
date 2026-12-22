@@ -44,7 +44,9 @@ cargo riir diff \
 
 It compares exit codes, stdout (and stderr with `--compare-stderr`), shows the first differing
 line per input, reports old vs new wall time (median of `--runs`, "inconclusive" when within the
-noise; use `--runs 1` if the commands have side effects), and exits 1 on any mismatch, so it can gate CI.
+noise), and exits 1 on any mismatch, so it can gate CI. A program that answers differently from one run
+to the next fails too: races, `HashMap` order, unmasked timestamps. Use `--runs 1` only if the commands
+keep state between runs, since it turns this check off. Generated inputs (`--fuzz`) run once.
 Without the CLI, a shell loop over inputs can approximate it, but it must compare exit codes (and
 stderr) as well as stdout.
 
@@ -85,7 +87,9 @@ sparingly: each entry is a behaviour change that someone downstream may notice.
 
 If both programs fail with nothing on stdout on *every* case, the run fails with "nothing compared":
 that is what a wrong path or flag looks like. Fix the command, add an input that succeeds, or set
-`compare_stderr` when the error text is the contract.
+`compare_stderr` when the error text is the contract. If no matching case prints anything, it
+passes with a warning: only exit codes were compared. When the programs write files, print them from the
+command (`tool {} out.json && cat out.json`).
 
 - `cargo riir diff --markdown` prints a summary to paste into the PR; `--junit FILE.xml` writes a
   JUnit report for CI (accepted differences are skipped tests, generated inputs a suite of their
@@ -193,8 +197,9 @@ Decide explicitly, write it down, normalise in the comparison — never "eyeball
 - Error messages → decide whether text is part of the contract (it often is for CLIs and logs that
   someone parses).
 - Trailing whitespace / CRLF → `cargo riir diff --ignore-trailing-whitespace` if not part of the contract.
-- In `riir.toml`: `[[diff.replace]]` masks, `float_tolerance` compares numbers (whitespace still
-  counts, except the padding of a fixed-width column whose number changed), and `[[diff.accept]]`
+- In `riir.toml`: `[[diff.replace]]` masks, `float_tolerance` compares decimals
+  (integers must be equal, and whitespace still counts, except the padding of a fixed-width column
+  whose number changed), and `[[diff.accept]]`
   records each difference you keep, with its reason. Never mask what the contract covers.
 
 ## When a diff shows up

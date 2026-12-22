@@ -324,7 +324,7 @@ impl Server {
                     "timeout": { "type": "number", "exclusiveMinimum": 0,
                                  "description": "Per-run timeout in seconds (default: the contract's, or 10)." },
                     "runs": { "type": "integer", "minimum": 1,
-                              "description": "Runs per case to measure speed (1 = no speed claim)." },
+                              "description": "Runs per case, to measure speed and catch programs that change their answer (1 = neither)." },
                     "record": { "type": "boolean", "default": false,
                                 "description": "Append the result to .riir/history.jsonl, for `status`." },
                     "show": { "type": "integer", "minimum": 0, "default": 20,
