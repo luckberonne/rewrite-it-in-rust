@@ -1,5 +1,7 @@
 //! What each manifest format gives.
 
+mod formats;
+
 use super::*;
 
 fn names(hits: &[DepHit]) -> Vec<String> {
