@@ -44,6 +44,8 @@ pub(super) struct Manifest {
     pub requirement_files: Vec<(String, bool)>,
     /// The text of a requirements file, which only makes sense next to the others.
     pub requirements: Option<String>,
+    /// The text of a manifest that says where the modules of the project are.
+    pub modules: Option<String>,
 }
 
 /// What one file adds to the report.
@@ -54,6 +56,8 @@ pub(super) struct Seen {
     pub ui: bool,
     /// The path of a file that a generator wrote.
     pub generated: Option<String>,
+    /// What a generated Go file imports: the rest of its package needs it too.
+    pub generated_imports: Option<(String, Vec<RawImport>)>,
     pub source: Option<FileRec>,
     pub skipped: Option<Skipped>,
     /// The extension of a file that may be code in a language nobody here knows, its path and
@@ -184,6 +188,10 @@ fn read_one(path: &Path, rel: String, opts: &ScanOptions) -> Seen {
     };
     let Some(lang) = lang else { return seen };
     if !opts.all_dirs && classify::is_generated(&rel, content) {
+        if lang == Lang::Go && !lang::is_test_path(&rel) {
+            let imports = graph::extract_imports(lang, &rel, content);
+            seen.generated_imports = Some((rel.clone(), imports));
+        }
         seen.generated = Some(rel);
         return seen;
     }
@@ -192,7 +200,7 @@ fn read_one(path: &Path, rel: String, opts: &ScanOptions) -> Seen {
         bytes: size,
         code: count_code(lang, content),
         is_test: maybe_tcl || lang::is_test_path(&rel),
-        imports: graph::extract_imports(lang, content),
+        imports: graph::extract_imports(lang, &rel, content),
         rel,
         lang,
     });
@@ -230,6 +238,7 @@ fn read_manifest(rel: &str, name: &str, content: &str) -> Manifest {
             .map(|(file, dev)| (file, dev || tooling))
             .collect(),
         requirements: requirements.then(|| content.to_string()),
+        modules: graph::Project::reads(name).then(|| content.to_string()),
         rel: rel.to_string(),
     }
 }
