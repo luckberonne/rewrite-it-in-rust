@@ -4,6 +4,7 @@
 //! [`Signature`]). The id of a failure is a hash of those words, so it is the same after every run
 //! and on every machine, and it outlives the edits of the port that have nothing to do with it.
 
+use super::about::MORE_WAYS;
 use super::accept::Hash;
 use super::exec::{CaseRun, at};
 use super::signature::Signature;
@@ -149,7 +150,10 @@ impl DiffReport {
     /// The cases that differ and are not accepted: first the shortest example of each group, then
     /// the rest, the ones that say something new before the others.
     pub fn failing(&self) -> Vec<&CaseResult> {
-        let rank = |c: &CaseResult| self.groups.iter().position(|g| g.example == c.input);
+        let ranks: HashMap<&str, usize> = (self.groups.iter().map(|g| g.example.as_str()))
+            .zip(0..)
+            .collect();
+        let rank = |c: &CaseResult| ranks.get(c.input.as_str()).copied();
         let mut failing: Vec<&CaseResult> = self
             .cases
             .iter()
@@ -196,7 +200,7 @@ pub(super) fn table(r: &DiffReport) -> String {
         r.failed,
         r.ways()
     );
-    for g in &r.groups {
+    for g in r.groups.iter().take(MORE_WAYS) {
         let _ = writeln!(
             md,
             "| {} | {} | {} | `{}` |",
@@ -205,6 +209,10 @@ pub(super) fn table(r: &DiffReport) -> String {
             cell(&g.example),
             g.failure.id
         );
+    }
+    let rest = r.groups.len().saturating_sub(MORE_WAYS);
+    if rest > 0 {
+        let _ = writeln!(md, "\n…and {rest} more ways to fail");
     }
     md
 }

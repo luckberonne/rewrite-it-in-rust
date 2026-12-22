@@ -65,6 +65,10 @@
 - `scan` and `plan` find what Python, Ruby, Kotlin, Scala, Java, Go, C and C++ modules really depend on:
   Python imports by when they run and where Python looks, Ruby constants and requires across gems, Kotlin
   top-level functions, Scala import groups, nested Go modules and headers included with `<…>`.
+- `cargo riir diff` groups the failing cases by how they fail, with the shortest example first and an
+  id that lasts: "35 differ, in 4 ways". In every report; `groups` in the JSON.
+- Without a `riir.toml`, `cargo riir diff` names the cases from the current directory again, not by
+  their absolute path.
 - `float_tolerance` applies to decimals only: two integers must be equal, so ids, counts and years
   no longer pass for being close.
 - `diff` on Windows: programs got the `{}` path with literal quotes in it, and `riir.toml` commands
