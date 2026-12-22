@@ -157,6 +157,18 @@ replace = [
     )
     .unwrap();
     assert_eq!(json(&dir, &[])["unused_replace"], serde_json::json!([]));
+    // Part of the contract: the output it is for may be in a case that did not run.
+    std::fs::write(
+        dir.join("riir.toml"),
+        "[diff]\nold = 'echo'\nnew = 'echo'\nruns = 1\nreplace = [{ pattern = '\\d+ ms', with = 't' }]\n[[diff.case]]\nname = 'a'\nargs = 'done'\n[[diff.case]]\nname = 'b'\nargs = '5 ms'\n",
+    )
+    .unwrap();
+    let r = json(&dir, &["--case", "a"]);
+    assert_eq!(
+        (&r["matched"], &r["partial"]["not_run"]),
+        (&1.into(), &1.into())
+    );
+    assert_eq!(r["unused_replace"], serde_json::json!([]), "{r}");
     // Nothing was printed, so nobody can tell.
     std::fs::write(
         dir.join("riir.toml"),

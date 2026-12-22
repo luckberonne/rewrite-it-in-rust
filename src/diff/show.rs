@@ -53,7 +53,13 @@ pub(super) fn clip(text: &str) -> String {
 /// The two sides of a line that differs. A long one starts near the difference.
 fn pair(old: Option<&Vec<u8>>, new: Option<&Vec<u8>>) -> (String, String) {
     let text = |line: Option<&Vec<u8>>| line.map(|l| visible(l));
-    let (old, new) = (text(old), text(new));
+    let (mut a, mut b) = (text(old), text(new));
+    // A tab and the text `\t` read the same: escape the backslash too.
+    if a == b {
+        let bytes = |line: Option<&Vec<u8>>| line.map(|l| l.escape_ascii().to_string());
+        (a, b) = (bytes(old), bytes(new));
+    }
+    let (old, new) = (a, b);
     let from = match (&old, &new) {
         (Some(a), Some(b)) => {
             let same = a.chars().zip(b.chars()).take_while(|(x, y)| x == y).count();
@@ -148,6 +154,12 @@ mod tests {
         assert!(new.starts_with("100 bytes, from byte 50: 01 01"), "{new}");
         assert!(new.ends_with(" …"), "{new}");
         assert_eq!(show(0, b"", b"\0").1, "0 bytes, ends before byte 0");
+    }
+
+    #[test]
+    fn an_escape_is_not_taken_for_the_text_that_spells_it() {
+        let d = describe("stdout", 0, &lines(b"a\tb"), &lines(br"a\tb"));
+        assert_eq!((&*d.old, &*d.new), (r"a\tb", r"a\\tb"));
     }
 
     #[test]

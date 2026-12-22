@@ -7,11 +7,14 @@
 mod cases;
 mod compare;
 mod console;
+mod env;
 mod exec;
 mod report;
+mod select;
 mod show;
 #[cfg(test)]
 mod tests;
+mod time;
 mod unused;
 
 pub use cases::{FINDINGS, collect_inputs};
@@ -21,6 +24,8 @@ pub use report::{
     ALL_BLIND, NOTHING_COMPARED, ONLY_EXIT_CODES, UNSTABLE, junit, markdown, skipped_seeds,
     speed_text,
 };
+pub use select::{Partial, Selection, remember};
+pub use time::{SlowerCase, slower_text};
 pub use unused::unused_text;
 
 use crate::evidence::{Collector, Comparison};
@@ -30,6 +35,7 @@ use compare::{prints_nothing, silent_failure};
 use exec::{quoted_placeholder, run_case};
 use regex::bytes::Regex;
 use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
 use std::path::PathBuf;
 use std::time::Duration;
 use unused::Unused;
@@ -46,6 +52,8 @@ pub struct CaseSpec {
     /// Piped to stdin, whatever the command looks like.
     pub stdin: Option<PathBuf>,
     pub env: Vec<(String, String)>,
+    /// Instead of [`DiffOptions::timeout`].
+    pub timeout: Option<Duration>,
 }
 
 /// A difference kept on purpose. It is counted apart, never hidden.
@@ -63,11 +71,17 @@ pub struct DiffOptions {
     /// Corpus files or directories: one case per file.
     pub inputs: Vec<PathBuf>,
     pub cases: Vec<CaseSpec>,
+    /// Variables for every case. A case's own `env` wins.
+    pub env: Vec<(String, String)>,
+    /// Start from the same small environment on every machine, instead of inheriting this one's.
+    pub clean_env: bool,
     pub compare_stderr: bool,
     pub ignore_trailing_whitespace: bool,
     /// CRLF and LF are the same line ending. Other blanks still count.
     pub ignore_crlf: bool,
     pub timeout: Duration,
+    /// The port may take this many times what the original takes, within `timeout`.
+    pub timeout_factor: Option<f64>,
     /// Times each side runs on each case, to measure speed and to check that it always answers the
     /// same. The old/new comparison uses the first run.
     pub runs: usize,
@@ -82,6 +96,8 @@ pub struct DiffOptions {
     pub fuzz: usize,
     /// Seed for the mutations; `None` picks one, and the report says which.
     pub seed: Option<u64>,
+    /// The part of the contract to run.
+    pub select: Selection,
 }
 
 impl Default for DiffOptions {
@@ -91,10 +107,13 @@ impl Default for DiffOptions {
             new: String::new(),
             inputs: Vec::new(),
             cases: Vec::new(),
+            env: Vec::new(),
+            clean_env: false,
             compare_stderr: false,
             ignore_trailing_whitespace: false,
             ignore_crlf: false,
             timeout: Duration::from_secs(10),
+            timeout_factor: None,
             runs: 3,
             replace: Vec::new(),
             float_tolerance: None,
@@ -102,6 +121,7 @@ impl Default for DiffOptions {
             dir: None,
             fuzz: 0,
             seed: None,
+            select: Selection::default(),
         }
     }
 }
@@ -166,7 +186,7 @@ pub struct FuzzCase {
 
 #[derive(Debug, Clone, Serialize)]
 pub struct FuzzSummary {
-    /// `--seed` with this value replays the same inputs.
+    /// `--seed` with this value replays the same inputs, with the same `--fuzz` and `--case`.
     pub seed: u64,
     pub requested: usize,
     /// Fewer than requested when the corpus is too small to yield that many distinct inputs.
@@ -177,6 +197,10 @@ pub struct FuzzSummary {
     pub accepted_skipped: usize,
     pub matched: usize,
     pub failed: usize,
+    /// Left out by `--fail-fast`.
+    pub not_run: usize,
+    /// The flags that bring these inputs back.
+    pub replay: String,
     /// Where failing inputs were saved, if any failed.
     pub findings: Option<String>,
 }
@@ -185,14 +209,18 @@ pub struct FuzzSummary {
 pub struct DiffReport {
     pub old: String,
     pub new: String,
+    /// Every case, also the ones that did not run.
     pub total: usize,
     pub matched: usize,
     /// Cases that differ in a way the contract accepts.
     pub accepted: usize,
     /// Cases that differ. The command fails when this is not zero.
     pub failed: usize,
+    /// `None`: every case ran. Otherwise the numbers above say nothing about the rest.
+    pub partial: Option<Partial>,
     /// Both programs failed without output on every case that would have matched, so those cases
-    /// count as failed: a wrong path or flag makes any two programs agree on nothing.
+    /// count as failed: a wrong path or flag makes any two programs agree on nothing. A partial run
+    /// only warns: the cases that show the commands work may be among the ones left out.
     pub nothing_compared: bool,
     /// Nothing failed, but no matching case printed anything: only exit codes were compared.
     pub only_exit_codes: bool,
@@ -207,6 +235,9 @@ pub struct DiffReport {
     /// old / new wall time. > 1 means the new program is faster.
     pub speedup: Option<f64>,
     pub speed: Option<Speed>,
+    /// Cases where the port takes at least twice as long in every run, worst first. A faster total
+    /// says nothing about them.
+    pub slower_cases: Vec<SlowerCase>,
     pub runs: usize,
     pub cases: Vec<CaseResult>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -214,6 +245,11 @@ pub struct DiffReport {
 }
 
 impl DiffReport {
+    /// The contract holds: every case ran, and none differs.
+    pub fn passed(&self) -> bool {
+        self.failed == 0 && self.partial.is_none()
+    }
+
     /// A failing case where a program changed its answer.
     pub fn has_unstable(&self) -> bool {
         self.cases
@@ -256,7 +292,7 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
     if quoted_placeholder(&opts.old) || quoted_placeholder(&opts.new) {
         bail!("don't put quotes around {{}}: the input path is already passed safely quoted");
     }
-    let mut specs = build_cases(opts)?;
+    let (mut specs, mut left_out) = select::pick(build_cases(opts)?, opts)?;
     let corpus = specs.len();
     let fuzzed = if opts.fuzz > 0 {
         Some(fuzz_cases(opts, &specs)?)
@@ -276,6 +312,7 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
     let runs = opts.runs.max(1);
     let mut rounds = vec![(Duration::ZERO, Duration::ZERO); runs];
     let mut timed = 0;
+    let mut slower_cases = Vec::new();
 
     for (index, case) in specs.iter().enumerate() {
         // Generated cases run once: they are there to find differences, and would skew the speed
@@ -293,6 +330,14 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
             for (total, t) in rounds.iter_mut().zip(times) {
                 total.0 += t.0;
                 total.1 += t.1;
+            }
+            if time::much_slower(times) {
+                slower_cases.push(SlowerCase {
+                    input: case.name.clone(),
+                    old_ms: old_time.as_secs_f64() * 1000.0,
+                    new_ms: new_time.as_secs_f64() * 1000.0,
+                    ratio: new_time.as_secs_f64() / old_time.as_secs_f64(),
+                });
             }
         }
 
@@ -344,7 +389,14 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
             new_ms: new_time.as_secs_f64() * 1000.0,
             fuzz,
         });
+        if opts.select.fail_fast && cases.last().is_some_and(|c| !c.ok && c.accepted.is_none()) {
+            break;
+        }
     }
+    let ran = cases.len();
+    left_out.extend(specs.iter().take(corpus).skip(ran).map(|c| c.name.clone()));
+    let generated_left = specs.len() - ran.max(corpus);
+    let partial = Partial::new(opts, ran, left_out, generated_left, ran < specs.len());
 
     // Nothing failed, and nothing was compared either: not one match has an output behind it.
     let nothing_compared = cases.iter().any(|c| c.ok)
@@ -357,18 +409,25 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
         });
     if nothing_compared {
         for (c, quiet) in cases.iter_mut().zip(silent) {
-            if let Some(problems) = quiet {
+            let accepted = accept_for(opts, &c.input).map(|a| a.reason.clone());
+            if let Some(problems) = quiet.filter(|_| partial.is_none() || accepted.is_some()) {
                 c.ok = false;
                 c.problems = problems;
-                c.accepted = accept_for(opts, &c.input).map(|a| a.reason.clone());
+                c.accepted = accepted;
             }
         }
     }
 
     // An accepted difference that is gone, or that names no case, is a contract out of date.
+    // Nothing is known about the cases that did not run.
+    let not_run: HashSet<String> = partial
+        .iter()
+        .flat_map(|p| p.names.iter().map(|n| clean(n)))
+        .collect();
     let stale_accepts = opts
         .accept
         .iter()
+        .filter(|a| !not_run.contains(&clean(&a.case)))
         .filter_map(
             |a| match cases.iter().find(|c| clean(&c.input) == clean(&a.case)) {
                 None => Some(format!("`{}`: no case has this name", a.case)),
@@ -382,7 +441,7 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
         .collect();
 
     let fuzz = fuzzed.as_ref().map(|f| {
-        let generated = &cases[corpus..];
+        let generated = cases.get(corpus..).unwrap_or_default();
         let failed: Vec<&CaseResult> = generated
             .iter()
             .filter(|c| !c.ok && c.accepted.is_none())
@@ -390,37 +449,50 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
         FuzzSummary {
             seed: f.seed,
             requested: opts.fuzz,
-            generated: generated.len(),
+            generated: f.cases.len(),
             seeds: f.seeds,
             accepted_skipped: f.accepted_skipped,
             matched: generated.iter().filter(|c| c.ok).count(),
             failed: failed.len(),
+            not_run: f.cases.len() - generated.len(),
+            replay: select::replay(opts.fuzz, f.seed, &opts.select.cases),
             findings: failed
                 .iter()
                 .any(|c| c.fuzz.as_ref().is_some_and(|z| z.saved.is_some()))
                 .then(|| FINDINGS.to_string()),
         }
     });
+    // In a partial run, the output a pattern is for may be one that was not printed.
+    let unused_replace = match partial {
+        Some(_) => Vec::new(),
+        None => unused.finish(),
+    };
     let matched = cases.iter().filter(|c| c.ok).count();
+    if matched == 0 {
+        slower_cases.clear();
+    }
+    slower_cases.sort_by(|a, b| b.ratio.total_cmp(&a.ratio));
     let accepted = cases.iter().filter(|c| c.accepted.is_some()).count();
     let new_ms = new_total.as_secs_f64() * 1000.0;
     Ok(DiffReport {
         old: opts.old.clone(),
         new: opts.new.clone(),
-        total: cases.len(),
+        total: ran + partial.as_ref().map_or(0, |p| p.not_run),
         matched,
         accepted,
-        failed: cases.len() - matched - accepted,
+        failed: ran - matched - accepted,
+        partial,
         nothing_compared,
-        only_exit_codes: matched > 0 && matched + accepted == cases.len() && !printed,
+        only_exit_codes: matched > 0 && matched + accepted == ran && !printed && !nothing_compared,
         comparison: evidence.finish(),
         stale_accepts,
-        unused_replace: unused.finish(),
+        unused_replace,
         old_total_ms: old_total.as_secs_f64() * 1000.0,
         new_total_ms: new_ms,
         // Speed means nothing if not a single output matches.
         speedup: (matched > 0 && new_ms > 0.0).then(|| old_total.as_secs_f64() * 1000.0 / new_ms),
         speed: (matched > 0 && new_ms > 0.0).then(|| judge(&rounds, timed)),
+        slower_cases,
         runs: rounds.len(),
         cases,
         fuzz,

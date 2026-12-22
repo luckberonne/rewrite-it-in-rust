@@ -34,7 +34,7 @@ type-checking/dev-only tool, or the concept disappears in Rust (e.g. `@types/*`,
 | gRPC | `tonic` + `prost` |
 | Async runtime | `tokio` |
 | Database | `sqlx` (async, compile-time-checked SQL), `diesel` (ORM), `rusqlite`, `sea-orm` |
-| Dates & time | `jiff` (new code, time zones done right) or `chrono`; `time` |
+| Dates & time | `jiff` (time zones done right); `time` where a library asks for it |
 | Regex | `regex` (no backreferences/lookaround — `fancy-regex` if you need them) |
 | Data parallelism | `rayon` |
 | Random | `rand` |
@@ -61,7 +61,9 @@ type-checking/dev-only tool, or the concept disappears in Rust (e.g. `@types/*`,
 - `serde_json`: rejects trailing commas/comments (use `json5`/`serde_jsonc` if inputs have them);
   map ordering follows the target type (`BTreeMap` sorted, `IndexMap` insertion, `HashMap` random).
   Go's `encoding/json` escapes `<`, `>`, `&` as `\u003c` etc.; serde_json doesn't.
-- `chrono`/`jiff` vs Python `datetime`/JS `Date`: naive vs aware times, month indexing, parsing leniency.
+- `jiff` vs Python `datetime`/JS `Date`: naive vs aware times, month indexing, parsing leniency.
+- `chrono` and `chrono-tz` are unmaintained since 2026 (RUSTSEC-2026-0543): keep them in code that already
+  uses them, don't add them to a new port.
 - `reqwest`: doesn't follow `requests`' environment/proxy/retry defaults exactly; set timeouts explicitly.
 - Floats: `format!("{}", 0.1 + 0.2)` prints `0.30000000000000004` like Python's `repr`, but `%g`/
   `toFixed`/`String.format` styles must be reproduced explicitly.

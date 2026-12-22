@@ -76,7 +76,7 @@ pub(super) fn changed_between_runs(
     opts: &DiffOptions,
 ) -> Option<String> {
     // The first run was fine, so whatever is broken now is news.
-    if let Some(problem) = broken(who, again, opts.timeout) {
+    if let Some(problem) = broken(who, again) {
         return Some(format!("{problem} on run {run}, but not on run 1"));
     }
     if (first.code, first.signal) != (again.code, again.signal) {
@@ -242,7 +242,7 @@ pub(super) fn problems(run: &CaseRun, opts: &DiffOptions) -> (Vec<String>, Optio
     let mut problems = Vec::new();
     let mut diff = None;
     for (who, r) in [("old", old), ("new", new)] {
-        problems.extend(broken(who, r, opts.timeout));
+        problems.extend(broken(who, r));
     }
     if problems.is_empty() {
         if old.signal.is_some() && new.signal.is_some() {
