@@ -65,7 +65,11 @@ fn scan_plan_crates_and_audit_over_stdio() {
     msgs.push(call(2, "scan", json!({ "path": "examples/wordfreq" })));
     msgs.push(call(3, "plan", json!({ "path": "examples/wordfreq" })));
     msgs.push(call(4, "crates", json!({ "names": ["express"] })));
-    msgs.push(call(5, "audit", json!({ "path": "src" })));
+    msgs.push(call(
+        5,
+        "audit",
+        json!({ "path": "src", "original": "examples/wordfreq/legacy" }),
+    ));
     msgs.push(call(6, "scan", json!({ "path": "does/not/exist" })));
     let replies = session(&repo(), &[], &msgs);
     assert_eq!(
@@ -95,6 +99,7 @@ fn scan_plan_crates_and_audit_over_stdio() {
 
     let audit = &replies[5]["result"]["structuredContent"];
     assert_eq!(audit["unsafe_outside_ffi"], 0);
+    assert_eq!(audit["original"]["code"], 0);
     assert!(audit["score"].as_u64().unwrap() >= 75);
 
     assert_eq!(replies[6]["result"]["isError"], true);

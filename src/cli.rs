@@ -52,7 +52,8 @@ pub enum Command {
         /// Write a small SVG badge and print the Markdown to embed it.
         #[arg(long, value_name = "FILE.svg")]
         badge: Option<PathBuf>,
-        /// Also walk vendored/generated dirs (node_modules, vendor, build, dist…).
+        /// Also count vendored and generated code (node_modules, vendor, build, dist…) and the
+        /// scripts and tests that only serve the crates of a port in progress.
         #[arg(long)]
         all_dirs: bool,
     },
@@ -175,6 +176,8 @@ pub enum Command {
         /// Exit with an error when the code starts processes in more places than this (CI gate).
         #[arg(long)]
         max_spawns: Option<usize>,
+        #[command(flatten)]
+        real_port: audit::RealPort,
         #[arg(long, default_value_t = 8)]
         top: usize,
         /// Write a shareable SVG card of the score.
@@ -430,11 +433,12 @@ pub fn run(cmd: Command) -> Result<ExitCode> {
             fail_under,
             max_unsafe,
             max_spawns,
+            real_port,
             top,
             card,
             badge,
         } => {
-            let report = audit::audit(&path)?;
+            let report = audit::audit_with(&path, &real_port.options())?;
             if json {
                 println!("{}", serde_json::to_string_pretty(&report)?);
             } else {
@@ -489,6 +493,10 @@ pub fn run(cmd: Command) -> Result<ExitCode> {
                     report.spawns.len(),
                     report.spawns.join(", ")
                 );
+                failed = true;
+            }
+            for failure in real_port.failures(&report) {
+                eprintln!("{} {failure}", red("gate failed:"));
                 failed = true;
             }
             Ok(if failed {
@@ -760,6 +768,69 @@ fn tier_color(tier: Tier, s: &str) -> String {
     }
 }
 
+/// What the table does not cover, next to it: a share of tests means little without the tests.
+fn print_left_out(r: &ScanReport) {
+    if !r.not_counted.is_empty() {
+        println!(
+            "  {} Not counted, language unknown: {}",
+            orange("!"),
+            scan::describe_uncounted(&r.not_counted)
+        );
+    }
+    if let Some(first) = r.skipped.first() {
+        println!(
+            "  {} {} source file(s) skipped, e.g. {} ({})",
+            orange("!"),
+            r.skipped.len(),
+            first.file,
+            first.reason
+        );
+    }
+    if let Some(biggest) = r.large_files.iter().max_by_key(|f| f.code) {
+        println!(
+            "  {} {} very large file(s) counted, the biggest {} ({} lines)",
+            orange("!"),
+            r.large_files.len(),
+            biggest.file,
+            thousands(biggest.code)
+        );
+    }
+}
+
+/// Code that is there and is not work for the port.
+fn print_not_ported(r: &ScanReport) {
+    if r.generated_files > 0 {
+        let from = match r.generated_from.len() {
+            0 => String::new(),
+            n if n <= 3 => format!("; port {} instead", r.generated_from.join(", ")),
+            n => format!("; port their {n} grammars instead"),
+        };
+        println!(
+            "  {}",
+            dim(&format!(
+                "{} generated files left out (--all-dirs counts them){from}.",
+                r.generated_files
+            ))
+        );
+    }
+    if r.rust_side.files > 0 {
+        let dirs = &r.rust_side.dirs;
+        let shown: Vec<String> = dirs.iter().take(3).map(|d| format!("{d}/")).collect();
+        let more = match dirs.len() - shown.len() {
+            0 => String::new(),
+            n => format!(" and {n} more"),
+        };
+        println!(
+            "  {}",
+            dim(&format!(
+                "{} file(s) in {}{more} only serve the Rust code there: left out (--all-dirs counts them).",
+                r.rust_side.files,
+                shown.join(", "),
+            ))
+        );
+    }
+}
+
 fn print_scan(r: &ScanReport, top: usize) {
     println!(
         "{} {}",
@@ -771,8 +842,16 @@ fn print_scan(r: &ScanReport, top: usize) {
         println!("  {}", bold(&r.verdict.title));
         println!(
             "  {}",
-            dim("No source files here. Even the Strike Force can't rewrite a README and a PNG.")
+            dim(
+                if r.generated_files == 0 && r.skipped.is_empty() && r.not_counted.is_empty() {
+                    "No source files here. Even the Strike Force can't rewrite a README and a PNG."
+                } else {
+                    &r.verdict.summary
+                }
+            )
         );
+        print_left_out(r);
+        print_not_ported(r);
         return;
     }
     // Pad first, then colour: ANSI escapes would otherwise count towards the width.
@@ -795,6 +874,7 @@ fn print_scan(r: &ScanReport, top: usize) {
     if r.languages.len() > 8 {
         println!("  {}", dim(&format!("…and {} more", r.languages.len() - 8)));
     }
+    print_left_out(r);
     println!();
     if !r.build_systems.is_empty() {
         println!("  Build:  {}", r.build_systems.join(", "));
@@ -900,15 +980,7 @@ fn print_scan(r: &ScanReport, top: usize) {
         );
         println!();
     }
-    if r.generated_files > 0 {
-        println!(
-            "  {}",
-            dim(&format!(
-                "{} generated files left out (--all-dirs counts them).",
-                r.generated_files
-            ))
-        );
-    }
+    print_not_ported(r);
     println!(
         "  Next: {}  {}",
         bold("cargo riir plan -o RIIR_PLAN.md"),
@@ -1033,6 +1105,7 @@ fn print_audit(r: &AuditReport, top: usize) {
         ("panic!/todo!", c.panics_todos),
         ("Rc<RefCell<…>>", c.rc_refcell),
         ("process spawns", r.spawns.len()),
+        ("other runtimes", r.runtimes.len()),
     ];
     for (name, n) in rows {
         let value = if n == 0 { dim("0") } else { n.to_string() };
@@ -1063,6 +1136,7 @@ fn print_audit(r: &AuditReport, top: usize) {
             );
         }
     }
+    audit::print(r, top);
     println!();
     for a in &r.advice {
         println!("  • {a}");

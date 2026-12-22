@@ -58,9 +58,20 @@
   them all as they were.
 - `scan` and `plan` follow `tsconfig.json` paths and the packages of a monorepo, ignore imports that only
   bring types, and mark the modules whose imports could not all be followed instead of calling them leaves.
+- `audit --original <path>` looks for the original's code inside the port, with file, line and length,
+  and tells it from usage texts, licences and data. `--max-original` gates it.
+- `audit` lists the dependencies that can run code that is not Rust (`--max-runtimes`) and the pieces of
+  the parity corpus found in the port (`--corpus`, `--max-answers`). A gate with nothing to look at fails.
 - `scan` and `plan` find what Python, Ruby, Kotlin, Scala, Java, Go, C and C++ modules really depend on:
   Python imports by when they run and where Python looks, Ruby constants and requires across gems, Kotlin
   top-level functions, Scala import groups, nested Go modules and headers included with `<…>`.
+- `scan` follows `-r` in requirements files and reads setuptools dynamic files, `setup.cfg` and
+  `build.sbt`. Version pins (Gradle constraints and BOMs, NuGet central versions) and modules of the same
+  repository are no longer dependencies.
+- `scan` sees scripts without extension, and leaves out what only serves the crates of a started port. It
+  reads files in parallel: about twice as fast on a large project.
+- `scan` names the languages it does not know and the files it could not read, reads Tcl, `.perl` and
+  files of up to 64 MB, and leaves out code from Bison, flex, SWIG and others, naming the grammar to port.
 - `float_tolerance` applies to decimals only: two integers must be equal, so ids, counts and years
   no longer pass for being close.
 - `diff` on Windows: programs got the `{}` path with literal quotes in it, and `riir.toml` commands

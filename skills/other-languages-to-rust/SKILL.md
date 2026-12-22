@@ -32,6 +32,7 @@ follow its current docs rather than copying old snippets.
 | **Clojure / Groovy** | JNI or Java's FFM API, as in `java-kotlin-to-rust` | Or a service boundary |
 | **Julia / Nim / Crystal** | C ABI `cdylib`: `ccall` (Julia), `importc` (Nim), `lib` (Crystal) | Kernels and parsers first |
 | **Perl** | `FFI::Platypus` over a C ABI `cdylib` | Or a process boundary |
+| **Tcl** | Process boundary, or a C ABI `cdylib` that Tcl loads with `load` | Often the test suite of a C program: keep it as the oracle and run it against the port |
 | **Haskell / OCaml** | C ABI (`foreign import ccall` / `ctypes`); `ocaml-rs` for OCaml | Pure functional code ports cleanly to Rust enums + iterators |
 | **Delphi / Pascal / VB6** | C ABI `cdylib` (`extern "system"`: stdcall on 32-bit Windows, C elsewhere) | Keep the UI, move logic first |
 | **Shell scripts** | — (rewrite as a CLI) | `clap`, `std::process::Command`, `xshell`/`duct`, `walkdir`, `glob`, `anyhow` |
