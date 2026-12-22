@@ -373,6 +373,11 @@ fn is_c_header(rel: &str) -> bool {
     )
 }
 
+/// A file that says its language in its first line instead of in its name.
+fn is_loose_script(rel: &str) -> bool {
+    !file_name(rel).contains('.')
+}
+
 fn common_prefix_len(a: &str, b: &str) -> usize {
     a.bytes().zip(b.bytes()).take_while(|(x, y)| x == y).count()
 }
@@ -438,7 +443,13 @@ pub fn build(files: &[GraphFile], go_modules: &[(String, String)]) -> Graph {
     let mut file_unit: HashMap<String, usize> = HashMap::new();
     for f in files {
         let id = unit_id(f);
-        let key = (family(f.lang), id.clone());
+        // Nothing can import a script without extension: `bin/tool` and `bin/tool.py` are two.
+        let key = if is_loose_script(f.rel) {
+            format!("{id}\0")
+        } else {
+            id.clone()
+        };
+        let key = (family(f.lang), key);
         let idx = *unit_index.entry(key).or_insert_with(|| {
             // Another language already has this name: keep the extension to tell them apart.
             let shown = if taken.insert(id.clone()) {
@@ -481,6 +492,7 @@ pub fn build(files: &[GraphFile], go_modules: &[(String, String)]) -> Graph {
     let mut jvm_index: HashMap<String, Vec<usize>> = HashMap::new();
     for (i, u) in units.iter().enumerate() {
         let index = match u.lang {
+            Lang::Python if u.files.iter().all(|f| is_loose_script(f)) => continue,
             Lang::Python => &mut py_index,
             Lang::Java | Lang::Kotlin | Lang::Scala => &mut jvm_index,
             _ => continue,
