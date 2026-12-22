@@ -38,7 +38,7 @@ one module at a time, with proof that nothing broke. It ships as:
 It's a meme on the outside and a migration playbook on the inside.
 
 **What it's for: deciding *whether* to move a codebase to Rust, and *how*.** `cargo riir scan` reads
-35 languages and their manifests, maps more than 1,200 library names to crates, finds the leaf
+36 languages and their manifests, maps more than 1,200 library names to crates, finds the leaf
 modules to start with and gives a go/no-go verdict; `/riir:should-i` and `/riir:convince-my-boss` turn
 that into a decision and a business case. Then the parity tools (a `riir.toml` contract, generated
 inputs, mutation testing) check each step on the inputs you give them, and say exactly that much.
@@ -97,8 +97,16 @@ cargo riir --help                   # or cargo-riir --help
 
 Or grab a prebuilt binary for Linux (x86_64, ARM64), macOS (Apple Silicon) or Windows from
 [Releases](https://github.com/luckberonne/rewrite-it-in-rust/releases/latest) and put `cargo-riir` on your `PATH`.
-The Linux binaries need glibc 2.34 or newer (Ubuntu 22.04+, Debian 12+); on older distributions, use
-`cargo install`.
+On Linux, npm and the GitHub action install the static build (`-musl`), which runs on any distribution, Alpine
+included; cargo-binstall takes it where the `-gnu` one does not run. The `-gnu` archives scan a little faster
+and need glibc 2.34 or newer (Ubuntu 22.04+, Debian 12+). Releases up to v0.5.3 only have those.
+
+After v0.5.3, each file of a release comes with a signed record of the commit and the workflow that built it.
+To check a download with the [GitHub CLI](https://cli.github.com):
+
+```bash
+gh attestation verify cargo-riir-vX.Y.Z-x86_64-unknown-linux-musl.tar.gz --repo luckberonne/rewrite-it-in-rust
+```
 
 **As an MCP server** (for agents that prefer tools to shell commands)
 

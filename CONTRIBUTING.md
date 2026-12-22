@@ -57,9 +57,20 @@ The CLI must keep `#![forbid(unsafe_code)]` and must not use the network.
 2. Merge it and wait until CI and **Build binaries** pass on `main`.
 3. Tag that commit: `git tag vX.Y.Z && git push origin vX.Y.Z`. **Release** builds the files again and
    creates the GitHub release with all of them, then **Publish to npm and the MCP Registry** starts.
-   **Publish to crates.io** starts with the tag and does not wait for either.
-4. If a job fails because of the network, re-run the failed jobs. If the code or a workflow needs a
-   change, release the next version: crates.io and npm never accept the same number twice.
+   **Publish to crates.io** starts with the tag and waits up to an hour for the GitHub release, so
+   nothing is published if a build or the signing fails. When they finish, download an archive and check
+   it with the `gh attestation verify` command of the README.
+4. If a job fails because of the network, re-run the failed jobs, those of **Publish to crates.io** too.
+   If the code or a workflow needs a change, release the next version: crates.io and npm never accept the
+   same number twice.
+5. If only the signing keeps failing, the files that run built can go out without it. Say so in the
+   release notes: `gh attestation verify` will find nothing for them.
+
+   ```bash
+   gh run download <id of the Release run> -n release-files -D dist
+   gh release create vX.Y.Z dist/* --title vX.Y.Z --generate-notes --verify-tag --latest
+   gh workflow run publish-npm.yml -f tag=vX.Y.Z   # it only follows a Release that passes
+   ```
 
 The workflows pin actions to commits, and Dependabot proposes the updates once a month. Merge them
 like any other pull request, but not between steps 2 and 3.

@@ -16,8 +16,9 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const TARGETS = [
-  { target: "x86_64-unknown-linux-gnu", pkg: "cargo-riir-linux-x64", os: "linux", cpu: "x64", libc: "glibc" },
-  { target: "aarch64-unknown-linux-gnu", pkg: "cargo-riir-linux-arm64", os: "linux", cpu: "arm64", libc: "glibc" },
+  // Static binaries: one package for glibc and musl.
+  { target: "x86_64-unknown-linux-musl", pkg: "cargo-riir-linux-x64", os: "linux", cpu: "x64" },
+  { target: "aarch64-unknown-linux-musl", pkg: "cargo-riir-linux-arm64", os: "linux", cpu: "arm64" },
   { target: "aarch64-apple-darwin", pkg: "cargo-riir-darwin-arm64", os: "darwin", cpu: "arm64" },
   { target: "x86_64-pc-windows-msvc", pkg: "@luckb/cargo-riir-win32-x64", os: "win32", cpu: "x64" },
 ];
@@ -101,7 +102,6 @@ function main() {
       license: main.license,
       os: [t.os],
       cpu: [t.cpu],
-      ...(t.libc ? { libc: [t.libc] } : {}),
       files: [`bin/${exe}`],
       preferUnplugged: true,
     };
