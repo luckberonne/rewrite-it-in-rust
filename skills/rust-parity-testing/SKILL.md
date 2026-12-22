@@ -88,11 +88,11 @@ sparingly: each entry is a behaviour change that someone downstream may notice.
 When the contract has `replace` or `float_tolerance`, the report counts the matches that needed each rule,
 and plants one-character changes in the old outputs, in memory, to see whether the comparison notices them.
 "None in N case(s)" means the rules hide those outputs completely: narrow the patterns. A rule that no match
-needs, run after run, can go.
+needs, run after run, can go; "any one of several" means that two rules cover each other.
 
 If both programs fail with nothing on stdout on *every* case, the run fails with "nothing compared":
 that is what a wrong path or flag looks like. Fix the command, add an input that succeeds, or set
-`compare_stderr` when the error text is the contract. If every case matches but nothing was printed, it
+`compare_stderr` when the error text is the contract. If no matching case prints anything, it
 passes with a warning: only exit codes were compared. When the programs write files, print them from the
 command (`tool {} out.json && cat out.json`).
 

@@ -282,6 +282,7 @@ fn a_quiet_failure_on_its_own_is_a_warning() {
     assert!(shown.contains("Nothing was compared"), "{shown}");
     let md = text(&riir(&dir, &["diff", "--case", "missing", "--markdown"]));
     assert!(md.contains("Nothing was compared"), "{md}");
+    assert!(!md.contains("Only exit codes"), "{md}");
 
     // Unless the contract says that the exit code is enough. The entry is not out of date.
     let contract = std::fs::read_to_string(dir.join("riir.toml")).unwrap();
