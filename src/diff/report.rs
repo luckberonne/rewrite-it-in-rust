@@ -1,7 +1,7 @@
 //! Reports for people and CI: Markdown and JUnit. The terminal one is in `console`.
 
 use super::quiet::reason;
-use super::{CaseResult, DiffReport, FuzzSummary, Partial, Speed, slower_text};
+use super::{CaseResult, DiffReport, FuzzSummary, Partial, Speed, slower_text, unused_text};
 use std::fmt::Write as _;
 
 /// How the speed claim reads in reports.
@@ -123,6 +123,9 @@ pub fn markdown(r: &DiffReport, show: usize) -> String {
     }
     for line in quiet_lines(r) {
         let _ = writeln!(md, "- {line}");
+    }
+    if let Some(unused) = unused_text(&r.unused_replace) {
+        let _ = writeln!(md, "- {unused}");
     }
     if let Some(speed) = speed_text(r.speedup, r.speed) {
         let _ = writeln!(
@@ -270,8 +273,11 @@ pub(super) fn junit_case(md: &mut String, class: &str, c: &CaseResult) {
         if let Some(d) = &c.first_diff {
             let _ = write!(
                 body,
-                "\n{} line {}\nold: {}\nnew: {}",
-                d.stream, d.line, d.old, d.new
+                "\n{} {}\nold: {}\nnew: {}",
+                d.stream,
+                d.at(),
+                d.old,
+                d.new
             );
         }
         let _ = writeln!(
@@ -361,6 +367,7 @@ pub fn junit(r: &DiffReport) -> String {
             )
             .chain(r.comparison.planted_text())
             .chain(slower_text(&r.slower_cases))
+            .chain(unused_text(&r.unused_replace))
             .collect();
         if class == "riir.parity" && !lines.is_empty() {
             let _ = writeln!(

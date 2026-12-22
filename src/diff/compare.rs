@@ -2,6 +2,7 @@
 
 use super::exec::{CaseRun, RunOutput, broken, exit_name};
 use super::quiet::last_error;
+use super::show::{clip, describe, visible};
 use super::{DiffOptions, FirstDiff};
 use regex::bytes::{Match, Regex};
 use std::sync::LazyLock;
@@ -29,10 +30,7 @@ pub(super) fn normalize(bytes: &[u8], trim: bool) -> Vec<Vec<u8>> {
 pub(super) fn show_line(line: Option<&Vec<u8>>) -> String {
     match line {
         None => "<end of output>".to_string(),
-        Some(l) => match std::str::from_utf8(l) {
-            Ok(s) => clip(s),
-            Err(_) => clip(&l.escape_ascii().to_string()),
-        },
+        Some(l) => clip(&visible(l)),
     }
 }
 
@@ -98,24 +96,31 @@ pub(super) fn changed_between_runs(
             opts.float_tolerance,
         )?;
         Some(format!(
-            "{who} changes between runs: {stream} line {} is `{}` on run 1, `{}` on run {run}",
-            d.line, d.old, d.new
+            "{who} changes between runs: {stream} {} is `{}` on run 1, `{}` on run {run}",
+            d.at(),
+            d.old,
+            d.new
         ))
     })
 }
 
-pub(super) fn clip(s: &str) -> String {
-    const MAX: usize = 160;
-    if s.chars().count() > MAX {
-        format!("{}…", s.chars().take(MAX).collect::<String>())
-    } else {
-        s.to_string()
+/// CRLF as LF, when the contract says that line endings may differ.
+pub(super) fn line_endings(bytes: &[u8], opts: &DiffOptions) -> Vec<u8> {
+    if !opts.ignore_crlf {
+        return bytes.to_vec();
     }
+    let mut out = Vec::with_capacity(bytes.len());
+    for (i, b) in bytes.iter().enumerate() {
+        if *b != b'\r' || bytes.get(i + 1) != Some(&b'\n') {
+            out.push(*b);
+        }
+    }
+    out
 }
 
 /// Output lines after the contract's replacements and whitespace rules.
 pub(crate) fn prepare(bytes: &[u8], opts: &DiffOptions) -> Vec<Vec<u8>> {
-    let mut bytes = bytes.to_vec();
+    let mut bytes = line_endings(bytes, opts);
     for (pattern, with) in &opts.replace {
         bytes = pattern.replace_all(&bytes, with.as_bytes()).into_owned();
     }
@@ -222,12 +227,7 @@ pub(crate) fn first_diff(
             (Some(a), Some(b)) => same_line(a, b, tolerance),
             _ => false,
         };
-        (!same).then(|| FirstDiff {
-            stream: stream.to_string(),
-            line: i + 1,
-            old: show_line(a),
-            new: show_line(b),
-        })
+        (!same).then(|| describe(stream, i, old, new))
     })
 }
 
@@ -253,7 +253,7 @@ pub(super) fn problems(run: &CaseRun, opts: &DiffOptions) -> (Vec<String>, Optio
         for (stream, a, b) in compared(run, opts) {
             let (a, b) = (prepare(a, opts), prepare(b, opts));
             if let Some(d) = first_diff(stream, &a, &b, opts.float_tolerance) {
-                problems.push(format!("{stream} differs at line {}", d.line));
+                problems.push(format!("{stream} differs at {}", d.at()));
                 diff.get_or_insert(d);
             }
         }
