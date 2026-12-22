@@ -233,6 +233,8 @@ Each input runs three times and the answers must agree, which catches many ports
 `--fuzz 200` adds 200 inputs mutated from the corpus (unicode, invalid UTF-8, CRLF, edge numbers,
 shuffled lines…): a port that only memorized the corpus outputs passes the corpus and fails these.
 Failing inputs land in `.riir/findings/`, and the printed seed replays them.
+While you fix the port, `--case 'tests/parity/gen-*'`, `--failed` and `--fail-fast` run less. A partial run never
+passes for a full one: the report says `12 of 340 inputs`, `--record` refuses it, and it exits with 3, not 0.
 
 In CI, `--junit riir-junit.xml` writes a report any JUnit viewer shows, and the action installs
 the prebuilt binary (checksum verified). [`examples/github-actions/riir.yml`](examples/github-actions/riir.yml)

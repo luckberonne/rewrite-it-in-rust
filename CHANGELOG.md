@@ -17,6 +17,10 @@
   the original matches on every input. The score does not change.
 - `riir.toml`: `clean_env = true` runs both programs in the same small environment on every machine
   (UTC, `C` locale, 80 columns), and `[diff.env]` sets variables for every case.
+- `cargo riir diff --case GLOB`, `--failed` and `--fail-fast` run part of a contract. The reports say
+  how much was left out, `--record` refuses such runs, and they exit with status 3 when nothing that
+  ran differs.
+- On Windows, `[[diff.accept]]` entries match a case written with `/` or with `\`.
 - `float_tolerance` applies to decimals only: two integers must be equal, so ids, counts and years
   no longer pass for being close.
 - `diff` on Windows: programs got the `{}` path with literal quotes in it, and `riir.toml` commands
