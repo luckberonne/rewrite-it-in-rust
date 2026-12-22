@@ -7,8 +7,9 @@ use crate::diff::accept::Hash;
 use crate::diff::compare::{same_line, same_number};
 use std::collections::{HashMap, VecDeque};
 
-/// Pairs of values looked at while searching which elements of a list match within a tolerance.
-/// Past it the search gives up, and what has no pair yet is a difference.
+/// Pairs of values looked at while searching which elements of a list match within a tolerance, or
+/// which ones are the most alike. Past it the search gives up, and what has no pair yet is a
+/// difference.
 const MAX_SEARCH: usize = 20_000_000;
 
 /// Lists in any order, one inside the other, where a tolerance still finds the pairs.
@@ -181,7 +182,12 @@ impl<'a> Walk<'a> {
                 }
                 continue;
             };
-            self.budget = self.budget.saturating_sub(usize::from(nested > 0));
+            if nested > 0 {
+                if self.budget == 0 {
+                    return false;
+                }
+                self.budget -= 1;
+            }
             let (x, y) = (self.old.node(a), self.new.node(b));
             if x.ignored && y.ignored {
                 continue;
@@ -295,7 +301,9 @@ impl<'a> Walk<'a> {
             kids.iter().map(|i| keys[*i as usize]).collect()
         };
         let (keys_x, keys_y) = (of(&keys[0], x), of(&keys[1], y));
-        let search = self.tolerance.is_some() && nested < MAX_NESTED;
+        // With one element on each side there is nothing to choose.
+        let choice = x.len().max(y.len()) > 1;
+        let search = self.tolerance.is_some() && nested < MAX_NESTED && choice;
         let mut similar = |i: usize, j: usize| {
             keys_x[i].shape == keys_y[j].shape && self.alike((x[i], y[j]), nested + 1)
         };
@@ -328,9 +336,6 @@ impl<'a> Walk<'a> {
 
     /// Two elements match, with the tolerance.
     fn alike(&mut self, pair: (u32, u32), nested: usize) -> bool {
-        if self.budget == 0 {
-            return false;
-        }
         let before = self.forgiven;
         let same = self.values(
             pair,
@@ -342,8 +347,11 @@ impl<'a> Walk<'a> {
         same
     }
 
-    /// The position in `left` of the element with the fewest differences.
+    /// The position in `left` of the element with the fewest differences, if there is a choice.
     fn closest(&mut self, a: u32, left: &VecDeque<usize>, kids: &[u32]) -> Option<usize> {
+        if left.len() < 2 {
+            return None;
+        }
         let before = self.forgiven;
         let mut best = (None, usize::MAX);
         for (position, j) in left.iter().enumerate().take(CANDIDATES) {

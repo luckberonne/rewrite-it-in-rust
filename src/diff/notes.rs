@@ -1,7 +1,7 @@
 //! What a report adds to its verdict: what was left out of the comparison, and what to do about it.
 //! The terminal, Markdown and JUnit reports print the same words.
 
-use super::DiffReport;
+use super::{CompareNotes, DiffReport};
 
 impl DiffReport {
     /// stderr differs, and nobody compares it.
@@ -30,6 +30,12 @@ impl DiffReport {
             quote(&d.old),
             quote(&d.new)
         ))
+    }
+
+    /// What there is to say about the `[[diff.compare]]` entries.
+    pub fn compare_texts(&self) -> Vec<String> {
+        let notes = self.compare_notes.as_ref();
+        notes.map(CompareNotes::texts).unwrap_or_default()
     }
 
     /// What "every input" leaves out of the claim.

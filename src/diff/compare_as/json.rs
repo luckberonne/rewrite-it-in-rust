@@ -670,6 +670,40 @@ mod tests {
         assert!(Reading::of(b"\"\xff\"".to_vec()).error.is_some());
     }
 
+    /// The same with thousands of documents that something broke, or not.
+    #[test]
+    fn agrees_with_serde_json_on_mutated_documents() {
+        let seeds: Vec<Vec<u8>> = [
+            r#"{"a": [1, -2.5e+3, "x\ny", null], "b": {"c": true, "d": {}}}"#,
+            r#"[{"id": 10, "name": "caf\u00e9 é"}, {"id": 0, "name": "\ud83e\udd80"}]"#,
+            "\"text\"",
+            "[[], [[1.0, 0.1], false]]\n",
+        ]
+        .iter()
+        .map(|s| s.as_bytes().to_vec())
+        .collect();
+        let (mut valid, mut broken) = (0, 0);
+        for m in crate::fuzz::generate(&seeds, 5000, 7) {
+            let theirs = serde_json::from_slice::<serde_json::Value>(&m.data);
+            if let Err(e) = &theirs {
+                let e = e.to_string();
+                // Limits of `serde_json`, not of JSON.
+                if ["out of range", "surrogate", "hex escape"]
+                    .iter()
+                    .any(|l| e.contains(l))
+                {
+                    continue;
+                }
+            }
+            let shown = String::from_utf8_lossy(&m.data).into_owned();
+            let ours = Reading::of(m.data);
+            let one = ours.error.is_none() && ours.items.len() == 1;
+            assert_eq!(one, theirs.is_ok(), "{shown}: {ours:?} {theirs:?}");
+            *(if one { &mut valid } else { &mut broken }) += 1;
+        }
+        assert!(valid > 200 && broken > 200, "{valid} {broken}");
+    }
+
     #[test]
     fn finds_json_among_text() {
         assert_eq!(shape("{\"a\":1}\n{\"a\":2}\n").len(), 2);

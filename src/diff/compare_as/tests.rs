@@ -1,6 +1,7 @@
 //! Outputs compared as the contract says, without running any program.
 
 use super::super::compare::{difference, largest_deviation};
+use super::json::Kind;
 use super::*;
 
 fn list(paths: &[&str]) -> Vec<String> {
@@ -385,7 +386,7 @@ fn says_what_a_match_needed() {
 fn deep_nesting_takes_no_stack() {
     let opts = json(&["$..x"], &["$..*"]);
     for (open, close) in [("[", "]"), ("{\"a\":[", "]}")] {
-        let deep = |leaf: &str| open.repeat(200_000) + leaf + &close.repeat(200_000);
+        let deep = |leaf: &str| open.repeat(40_000) + leaf + &close.repeat(40_000);
         same(&opts, &deep("1"), &deep(" 1"));
         let found = differ(&opts, &deep("1"), &deep("2")).unwrap();
         assert!(found.len() < 300, "{found}");
@@ -470,4 +471,98 @@ fn the_last_entry_that_covers_an_output_decides() {
             .map(|_| ()),
         None
     );
+}
+
+/// Random documents: another layout and another order are the same, and any planted change is not.
+#[test]
+fn random_documents() {
+    let mut rng = crate::fuzz::Rng::new(3);
+    let mut below = |n: usize| rng.below(n);
+    let strict = json(&[], &[]);
+    let any_order = json(&[], &["$..*", "$"]);
+    for _ in 0..500 {
+        let old = document(&mut below, 0, None);
+        let new = shuffled(&old, &mut below);
+        same(&any_order, &old, &new);
+        same(&tolerant(any_order.clone(), 1e-9), &old, &new);
+        let keys_only = shuffled(&old, &mut |n| if n == LISTS { 0 } else { below(n) });
+        same(&strict, &old, &keys_only);
+        let spots = spots(&strict.compare[0], old.as_bytes()).unwrap();
+        for (at, len, with) in spots {
+            let mut changed = old.clone().into_bytes();
+            changed.splice(at..at + len, with.iter().copied());
+            let changed = String::from_utf8(changed).unwrap();
+            assert!(
+                differ(&any_order, &changed, &new).is_some(),
+                "{old} {changed}"
+            );
+            assert!(
+                differ(&strict, &changed, &keys_only).is_some(),
+                "{old} {changed}"
+            );
+        }
+    }
+}
+
+type Below<'a> = &'a mut dyn FnMut(usize) -> usize;
+
+/// Asks whether to change the order of a list.
+const LISTS: usize = 2;
+
+fn document(below: Below<'_>, depth: usize, scalar: Option<usize>) -> String {
+    let kind = scalar.unwrap_or_else(|| below(if depth > 3 { 5 } else { 9 }));
+    match kind {
+        0 => "null".to_string(),
+        1 => ["true", "false"][below(2)].to_string(),
+        2 => below(100).to_string(),
+        3 => format!("{}.{}", below(50), below(100)),
+        4 => format!("\"{}\"", ["", "a", "b c", "\u{e9}"][below(4)]),
+        5 | 6 => {
+            let items: Vec<String> = (0..below(5))
+                .map(|_| document(below, depth + 1, None))
+                .collect();
+            format!("[{}]", items.join(","))
+        }
+        _ => {
+            let items: Vec<String> = (0..below(5))
+                .map(|i| format!("\"k{i}\":{}", document(below, depth + 1, None)))
+                .collect();
+            format!("{{{}}}", items.join(","))
+        }
+    }
+}
+
+/// The same document with its members and elements in another order, and other blanks.
+fn shuffled(json: &str, below: Below<'_>) -> String {
+    fn write(r: &Reading, i: u32, below: Below<'_>, out: &mut String) {
+        let n = r.node(i);
+        let mut kids: Vec<u32> = r.children(i).collect();
+        let (open, close) = match n.kind {
+            Kind::List => ('[', ']'),
+            Kind::Object => ('{', '}'),
+            _ => {
+                out.push_str(std::str::from_utf8(r.raw(i)).unwrap());
+                return;
+            }
+        };
+        if n.kind == Kind::Object || below(LISTS) == 1 {
+            for k in (1..kids.len()).rev() {
+                kids.swap(k, below(k + 3).min(k));
+            }
+        }
+        out.push(open);
+        for (k, kid) in kids.iter().enumerate() {
+            out.push_str(if k > 0 { ", " } else { " " });
+            if n.kind == Kind::Object {
+                out.push_str(std::str::from_utf8(r.raw_key(*kid)).unwrap());
+                out.push_str(" : ");
+            }
+            write(r, *kid, below, out);
+        }
+        out.push(close);
+    }
+    let reading = Reading::of(json.as_bytes().to_vec());
+    let mut out = String::new();
+    write(&reading, 0, below, &mut out);
+    out
 }

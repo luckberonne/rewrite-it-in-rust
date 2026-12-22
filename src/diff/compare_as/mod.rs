@@ -279,8 +279,7 @@ fn describe(stream: &str, old: &Reading, new: &Reading, found: &Found) -> Option
         Found::Value { old: a, new: b, .. } => {
             let (side, node) = a.map(|a| (old, a)).or_else(|| b.map(|b| (new, b)))?;
             let value = |i: usize, node: Option<u32>| {
-                node.map(|node| compact(sides[i].raw(node)))
-                    .map_or_else(|| b"<missing>".to_vec(), |v| v)
+                node.map_or_else(|| b"<missing>".to_vec(), |node| compact(sides[i].raw(node)))
             };
             let shown = pair(Some(&value(0, a)), Some(&value(1, b)));
             let path = clip(&visible(path::show(side, node).as_bytes()));

@@ -206,6 +206,9 @@ pub fn markdown(r: &DiffReport, show: usize) -> String {
     if let Some(unused) = unused_text(&r.unused_replace) {
         let _ = writeln!(md, "- {unused}");
     }
+    for note in r.compare_texts() {
+        let _ = writeln!(md, "- {note}");
+    }
     if let Some(deviation) = r.comparison.deviation_text() {
         let _ = writeln!(md, "- {deviation}");
     }
@@ -465,6 +468,7 @@ pub fn junit(r: &DiffReport) -> String {
             .chain(r.comparison.planted_text())
             .chain(slower_text(&r.slower_cases))
             .chain(unused_text(&r.unused_replace))
+            .chain(r.compare_texts())
             .chain(r.comparison.deviation_text())
             .chain(r.stderr_text())
             .chain(
