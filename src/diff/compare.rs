@@ -1,5 +1,6 @@
 //! Whether two outputs are the same, under the rules of the contract.
 
+use super::compare_as;
 use super::exec::{CaseRun, RunOutput, broken, exit_name};
 use super::quiet::last_error;
 use super::show::{clip, describe, visible};
@@ -93,12 +94,7 @@ pub(super) fn changed_between_runs(
         if a == b {
             return None;
         }
-        let d = first_diff(
-            stream,
-            &prepare(a, opts),
-            &prepare(b, opts),
-            opts.float_tolerance,
-        )?;
+        let d = difference(stream, a, b, opts)?;
         Some(format!(
             "{who} changes between runs: {stream} {} is `{}` on run 1, `{}` on run {run}",
             d.at(),
@@ -137,13 +133,36 @@ pub(super) fn line_endings(bytes: &[u8], opts: &DiffOptions) -> Vec<u8> {
     out
 }
 
-/// Output lines after the contract's replacements and whitespace rules.
-pub(crate) fn prepare(bytes: &[u8], opts: &DiffOptions) -> Vec<Vec<u8>> {
+/// An output after the contract's replacements.
+pub(super) fn masked(bytes: &[u8], opts: &DiffOptions) -> Vec<u8> {
     let mut bytes = line_endings(bytes, opts);
     for (pattern, with) in &opts.replace {
         bytes = pattern.replace_all(&bytes, with.as_bytes()).into_owned();
     }
-    normalize(&bytes, opts.ignore_trailing_whitespace)
+    bytes
+}
+
+/// Output lines after the contract's replacements and whitespace rules.
+pub(crate) fn prepare(bytes: &[u8], opts: &DiffOptions) -> Vec<Vec<u8>> {
+    normalize(&masked(bytes, opts), opts.ignore_trailing_whitespace)
+}
+
+/// Where two outputs differ first, under the rules of the contract for `stream`.
+pub(crate) fn difference(
+    stream: &str,
+    old: &[u8],
+    new: &[u8],
+    opts: &DiffOptions,
+) -> Option<FirstDiff> {
+    match opts.compare_as(stream) {
+        Some(entry) => compare_as::difference(entry, stream, old, new, opts),
+        None => first_diff(
+            stream,
+            &prepare(old, opts),
+            &prepare(new, opts),
+            opts.float_tolerance,
+        ),
+    }
 }
 
 pub(super) static NUMBER: LazyLock<Regex> =
@@ -200,8 +219,8 @@ pub(super) fn same_text(a: (&[&[u8]], &[Match<'_>]), b: (&[&[u8]], &[Match<'_>])
 }
 
 /// Digits and a sign: a count, an id, a year. Rounding never explains a difference between two.
-pub(super) fn is_integer(m: &Match<'_>) -> bool {
-    m.as_bytes()
+pub(super) fn is_integer(number: &[u8]) -> bool {
+    number
         .iter()
         .all(|b| b.is_ascii_digit() || matches!(b, b'+' | b'-'))
 }
@@ -221,13 +240,13 @@ pub(super) fn same_line(a: &[u8], b: &[u8], tolerance: Option<f64>) -> bool {
         && nums_a
             .iter()
             .zip(&nums_b)
-            .all(|(x, y)| same_number(x, y, tolerance))
+            .all(|(x, y)| same_number(x.as_bytes(), y.as_bytes(), tolerance))
 }
 
 /// Two integers match only as text. So do numbers too large for an `f64` (`1e309`): they would all
 /// become infinity, which is within any tolerance of everything.
-fn same_number(x: &Match<'_>, y: &Match<'_>, tolerance: f64) -> bool {
-    if x.as_bytes() == y.as_bytes() {
+pub(super) fn same_number(x: &[u8], y: &[u8], tolerance: f64) -> bool {
+    if x == y {
         return true;
     }
     if is_integer(x) && is_integer(y) {
@@ -240,8 +259,8 @@ fn same_number(x: &Match<'_>, y: &Match<'_>, tolerance: f64) -> bool {
 }
 
 /// `None` for a number too large for an `f64`.
-fn value(m: &Match<'_>) -> Option<f64> {
-    let number: f64 = std::str::from_utf8(m.as_bytes()).ok()?.parse().ok()?;
+fn value(number: &[u8]) -> Option<f64> {
+    let number: f64 = std::str::from_utf8(number).ok()?.parse().ok()?;
     number.is_finite().then_some(number)
 }
 
@@ -250,44 +269,75 @@ fn scale(x: f64, y: f64) -> f64 {
     x.abs().max(y.abs()).max(1.0)
 }
 
-/// The two numbers that differ the most between lines that match under a tolerance.
+/// The two numbers that differ the most between outputs that match under a tolerance.
 #[derive(Debug, Clone, Serialize)]
 pub struct Deviation {
     pub case: String,
     pub stream: String,
     pub line: usize,
+    /// In an output read as JSON, how to get to the number.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
     pub old: String,
     pub new: String,
     /// Relative to the larger number, absolute below 1: what `float_tolerance` is compared with.
     pub deviation: f64,
 }
 
+impl Deviation {
+    /// Look at the numbers of pairs of texts. Each comes with its line, from 0.
+    pub(super) fn largest<'t>(
+        case: &str,
+        stream: &str,
+        pairs: impl Iterator<Item = (usize, &'t [u8], &'t [u8])>,
+    ) -> Option<Deviation> {
+        let mut largest: Option<Deviation> = None;
+        for (i, a, b) in pairs.filter(|(_, a, b)| a != b) {
+            for (x, y) in NUMBER.find_iter(a).zip(NUMBER.find_iter(b)) {
+                let (Some(p), Some(q)) = (value(x.as_bytes()), value(y.as_bytes())) else {
+                    continue;
+                };
+                let found = (p - q).abs() / scale(p, q);
+                if found > largest.as_ref().map_or(0.0, |l| l.deviation) {
+                    largest = Some(Deviation {
+                        case: case.to_string(),
+                        stream: stream.to_string(),
+                        line: i + 1,
+                        path: None,
+                        old: show_line(Some(&x.as_bytes().to_vec())),
+                        new: show_line(Some(&y.as_bytes().to_vec())),
+                        deviation: found,
+                    });
+                }
+            }
+        }
+        largest
+    }
+}
+
+/// The largest deviation between two outputs that match.
 pub(crate) fn largest_deviation(
+    case: &str,
+    stream: &str,
+    old: &[u8],
+    new: &[u8],
+    opts: &DiffOptions,
+) -> Option<Deviation> {
+    if let Some(entry) = opts.compare_as(stream) {
+        return compare_as::deviation(entry, case, stream, old, new, opts);
+    }
+    opts.float_tolerance?;
+    line_deviation(case, stream, &prepare(old, opts), &prepare(new, opts))
+}
+
+pub(super) fn line_deviation(
     case: &str,
     stream: &str,
     old: &[Vec<u8>],
     new: &[Vec<u8>],
 ) -> Option<Deviation> {
-    let mut largest: Option<Deviation> = None;
-    for (i, (a, b)) in old.iter().zip(new).enumerate().filter(|(_, (a, b))| a != b) {
-        for (x, y) in NUMBER.find_iter(a).zip(NUMBER.find_iter(b)) {
-            let (Some(p), Some(q)) = (value(&x), value(&y)) else {
-                continue;
-            };
-            let found = (p - q).abs() / scale(p, q);
-            if found > largest.as_ref().map_or(0.0, |l| l.deviation) {
-                largest = Some(Deviation {
-                    case: case.to_string(),
-                    stream: stream.to_string(),
-                    line: i + 1,
-                    old: show_line(Some(&x.as_bytes().to_vec())),
-                    new: show_line(Some(&y.as_bytes().to_vec())),
-                    deviation: found,
-                });
-            }
-        }
-    }
-    largest
+    let lines = old.iter().zip(new).enumerate();
+    Deviation::largest(case, stream, lines.map(|(i, (a, b))| (i, &a[..], &b[..])))
 }
 
 pub(crate) fn first_diff(
@@ -334,9 +384,8 @@ pub(super) fn problems(
             ));
         }
         for (stream, a, b) in compared(run, opts) {
-            let (a, b) = (prepare(a, opts), prepare(b, opts));
-            if let Some(d) = first_diff(stream, &a, &b, opts.float_tolerance) {
-                problems.push(format!("{stream} differs at {}", d.at()));
+            if let Some(d) = difference(stream, a, b, opts) {
+                problems.push(format!("{stream} {}", d.differs()));
                 diff.get_or_insert(d);
             }
         }
@@ -362,11 +411,7 @@ pub(super) fn stderr_left_out(run: &CaseRun, opts: &DiffOptions) -> Option<First
     if opts.compare_stderr || !ran {
         return None;
     }
-    let (old, new) = (
-        prepare(&run.old.stderr, opts),
-        prepare(&run.new.stderr, opts),
-    );
-    first_diff("stderr", &old, &new, opts.float_tolerance)
+    difference("stderr", &run.old.stderr, &run.new.stderr, opts)
 }
 
 /// The outputs under comparison: name, old, new. Stdout first.

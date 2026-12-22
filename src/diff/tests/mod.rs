@@ -1,7 +1,7 @@
 mod files;
 mod inputs;
 
-use super::compare::{normalize, same_line};
+use super::compare::{first_diff, normalize, same_line};
 use super::*;
 #[cfg(unix)]
 use std::time::Instant;
@@ -640,6 +640,8 @@ fn case(input: &str, ok: bool, accepted: Option<&str>) -> CaseResult {
             stream: "stdout".into(),
             line: 1,
             offset: None,
+            path: None,
+            why: None,
             old: "a<b & \"c\"".into(),
             new: "nul\u{0}here".into(),
         }),
@@ -678,6 +680,7 @@ fn junit_counts_escapes_and_splits_fuzz() {
         stderr_ignored: false,
         suggested_replace: Vec::new(),
         stale_accepts: vec!["`gone`: no case has this name".into()],
+        compare_notes: None,
         unused_replace: vec![],
         old_total_ms: 0.0,
         new_total_ms: 0.0,

@@ -5,6 +5,7 @@
 
 use super::cases::accept_for;
 use super::compare::{compared, prepare, same_line};
+use super::compare_as::{self, file_output};
 use super::exec::{CaseRun, RunOutput, broken, exit_name};
 use super::tree::{Entry, Kind, show_path};
 use super::written::{FileProblem, Written};
@@ -114,7 +115,7 @@ fn fingerprint(run: &CaseRun, files: &Written<'_>, opts: &DiffOptions) -> String
     hash.add(Some(exit_name(&run.old).as_bytes()));
     hash.add(Some(exit_name(&run.new).as_bytes()));
     for (stream, old, new) in compared(run, opts) {
-        hash.add_lines(stream, old, new, opts);
+        hash.add_output(stream, stream, old, new, opts);
     }
     if !files.diffs.is_empty() {
         add_files(&mut hash, files, opts);
@@ -140,7 +141,7 @@ fn add_files(hash: &mut Hash, files: &Written<'_>, opts: &DiffOptions) {
                 );
             }
         } else if let Some((path, old, new)) = files.texts(name) {
-            hash.add_lines(&path, &old, &new, opts);
+            hash.add_output(&path, &file_output(&path), &old, &new, opts);
         } else {
             for side in sides {
                 hash.add_file(side);
@@ -160,24 +161,44 @@ fn mark(entry: &Entry, problem: FileProblem) -> String {
 
 /// 64-bit FNV-1a. The hashes of the standard library may change with the compiler, and these end
 /// up in contracts.
-struct Hash(u64);
+pub(super) struct Hash(u64);
 
 impl Hash {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         Hash(0xcbf2_9ce4_8422_2325)
+    }
+
+    pub(super) fn value(&self) -> u64 {
+        self.0
     }
 
     fn byte(&mut self, byte: u8) {
         self.0 = (self.0 ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3);
     }
 
+    /// How two outputs differ. The contract knows them as `output`.
+    fn add_output(&mut self, name: &str, output: &str, old: &[u8], new: &[u8], opts: &DiffOptions) {
+        let Some(entry) = opts.compare_as(output) else {
+            let (old, new) = (prepare(old, opts), prepare(new, opts));
+            return self.add_lines(name, &old, &new, opts.float_tolerance);
+        };
+        if let Some(difference) = compare_as::fingerprint(entry, output, old, new, opts) {
+            self.add(Some(name.as_bytes()));
+            self.add(Some(&difference.to_be_bytes()));
+        }
+    }
+
     /// The lines that differ between two outputs.
-    fn add_lines(&mut self, stream: &str, old: &[u8], new: &[u8], opts: &DiffOptions) {
-        let (old, new) = (prepare(old, opts), prepare(new, opts));
+    pub(super) fn add_lines(
+        &mut self,
+        stream: &str,
+        old: &[Vec<u8>],
+        new: &[Vec<u8>],
+        tolerance: Option<f64>,
+    ) {
         for i in 0..old.len().max(new.len()) {
             let (a, b) = (old.get(i), new.get(i));
-            let same =
-                matches!((a, b), (Some(a), Some(b)) if same_line(a, b, opts.float_tolerance));
+            let same = matches!((a, b), (Some(a), Some(b)) if same_line(a, b, tolerance));
             if !same {
                 self.add(Some(stream.as_bytes()));
                 self.add(Some(i.to_string().as_bytes()));
@@ -200,7 +221,7 @@ impl Hash {
 
     /// One field. The marks around it keep `ab`, `c` apart from `a`, `bc`, and a missing line from
     /// an empty one.
-    fn add(&mut self, field: Option<&[u8]>) {
+    pub(super) fn add(&mut self, field: Option<&[u8]>) {
         match field {
             None => self.byte(0),
             Some(bytes) => {

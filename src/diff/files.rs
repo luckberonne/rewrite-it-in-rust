@@ -258,14 +258,15 @@ impl<'a> Files<'a> {
 
     /// Compare what the first runs of both programs wrote. Nothing, if one of them did not finish:
     /// that is what the report has to say.
-    pub(super) fn judge<'r>(&self, ran: &'r CaseRun) -> Written<'r> {
+    /// `opts` are the ones for that case.
+    pub(super) fn judge<'r>(&self, ran: &'r CaseRun, opts: &DiffOptions) -> Written<'r> {
         let (old, new) = (&ran.old, &ran.new);
         let finished = |r: &RunOutput| broken("", r).is_none();
         let edited = old.files.edits_input() || new.files.edits_input();
         if !(self.compares() || edited) || !finished(old) || !finished(new) {
             return Written::nothing(&old.files, &new.files);
         }
-        let mut written = written::compare(&old.files, &new.files, ["old", "new"], self.opts);
+        let mut written = written::compare(&old.files, &new.files, ["old", "new"], opts);
         if old.spelled != new.spelled {
             written.needs.insert(self.opts.files.spelling_rule());
         }

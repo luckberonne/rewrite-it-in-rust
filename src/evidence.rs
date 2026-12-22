@@ -1,12 +1,13 @@
 //! How much a match in `cargo riir diff` proves.
 //!
-//! `replace`, `float_tolerance` and `ignore_trailing_whitespace` let outputs match that are not the
-//! same. That is their job, and also how a contract ends up comparing nothing. So the report says
+//! `replace`, `float_tolerance`, `ignore_trailing_whitespace` and `[[diff.compare]]` let outputs match
+//! that are not the same. That is their job, and also how a contract ends up comparing nothing. So the report says
 //! which matches needed each rule, and small changes are planted in the outputs, in memory, to see
 //! whether the comparison would notice a wrong port at all.
 
 use crate::diff::{
-    Deviation, DiffOptions, Written, first_diff, fully_masked, largest_deviation, prepare,
+    CompareAs, Deviation, DiffOptions, Forgiven, Format, NO_TOLERANCE, Written, difference,
+    file_output, forgiven, fully_masked, hides_all, largest_deviation, spots as spots_in,
 };
 use serde::Serialize;
 
@@ -27,7 +28,8 @@ pub struct Rule {
     pub needed_by: usize,
 }
 
-/// One-character changes to the old outputs, compared under the same rules.
+/// One-character changes to the old outputs, compared under the same rules. In JSON, `true` and
+/// `false` change into each other.
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct Planted {
     pub cases: usize,
@@ -119,8 +121,16 @@ impl Comparison {
     pub fn deviation_text(&self) -> Option<String> {
         let d = self.largest_deviation.as_ref()?;
         Some(format!(
-            "largest difference accepted by float_tolerance: {:.1e}, `{}` and `{}` ({}, {} line {})",
-            d.deviation, d.old, d.new, d.case, d.stream, d.line
+            "largest difference accepted by float_tolerance: {:.1e}, `{}` and `{}` ({}, {} {}line {})",
+            d.deviation,
+            d.old,
+            d.new,
+            d.case,
+            d.stream,
+            d.path
+                .as_ref()
+                .map_or_else(String::new, |p| format!("{p}, ")),
+            d.line
         ))
     }
 
@@ -189,17 +199,20 @@ struct Probe {
 impl Probe {
     /// Change an output that matched, one character at a time, and compare again. `None`: there is
     /// no letter or digit to change.
-    fn new(old: &[u8], new: &[u8], opts: &DiffOptions) -> Option<Self> {
-        let spots = spots(old);
+    fn new(stream: &str, old: &[u8], new: &[u8], opts: &DiffOptions) -> Option<Self> {
+        let entry = opts.compare_as(stream);
+        let spots = entry
+            .and_then(|entry| spots_in(entry, old))
+            .map_or_else(|| spots(old), spread);
         if spots.is_empty() {
             return None;
         }
         let (mut noticed, mut letters_missed) = (0, false);
         for (at, len, with) in &spots {
             let mut changed = old.to_vec();
-            changed.splice(*at..at + len, [*with]);
-            if same(&changed, new, opts) {
-                letters_missed |= !with.is_ascii_digit();
+            changed.splice(*at..at + len, with.iter().copied());
+            if same(stream, &changed, new, opts) {
+                letters_missed |= !with.iter().all(u8::is_ascii_digit);
             } else {
                 noticed += 1;
             }
@@ -209,7 +222,9 @@ impl Probe {
             noticed,
             // `^error.*` notices a change in `error`, and accepts any text after it. `took \d+ ms`
             // covers all of its line too, but only a number fits there.
-            hidden: noticed == 0 || (letters_missed && fully_masked(old, opts)),
+            hidden: noticed == 0
+                || (letters_missed && fully_masked(old, opts))
+                || entry.is_some_and(|entry| hides_all(entry, old, opts)),
         })
     }
 }
@@ -223,7 +238,52 @@ pub(crate) struct Collector<'a> {
     ///
     /// [`FileRules::names`]: crate::diff::FileRules::names
     files_needed: Vec<usize>,
+    /// Matches that needed what comes with reading an output as JSON, in the order of [`json_rules`].
+    json_needed: [usize; 4],
     report: Comparison,
+}
+
+/// What reading an output as JSON forgives, whatever the paths of the contract.
+fn json_rules(f: Forgiven) -> [(&'static str, bool); 4] {
+    [
+        ("json key order", f.key_order),
+        ("json spacing", f.spacing),
+        ("json string escapes", f.escapes),
+        ("json number spelling", f.numbers),
+    ]
+}
+
+/// The rules of the `[[diff.compare]]` entries that can be taken away, and the options without each.
+fn compare_rules(opts: &DiffOptions) -> Vec<(String, DiffOptions)> {
+    let mut rules = Vec::new();
+    for (i, entry) in opts.compare.iter().enumerate() {
+        let name = entry.format.name();
+        let scope = entry.scope();
+        let mut add = |rule: String, change: &dyn Fn(&mut CompareAs)| {
+            let mut fewer = opts.clone();
+            change(&mut fewer.compare[i]);
+            rules.push((format!("{rule}{scope}"), fewer));
+        };
+        if entry.format == Format::SortedLines {
+            add(name.to_string(), &|e| e.format = Format::Text);
+        }
+        for (n, path) in entry.ignore.iter().enumerate() {
+            add(format!("{name} ignore `{}`", path.as_str()), &|e| {
+                e.ignore.remove(n);
+            });
+        }
+        for (n, path) in entry.unordered.iter().enumerate() {
+            add(format!("{name} unordered `{}`", path.as_str()), &|e| {
+                e.unordered.remove(n);
+            });
+        }
+        if let Some(tolerance) = entry.float_tolerance {
+            add(format!("{name} float_tolerance {tolerance:e}"), &|e| {
+                e.float_tolerance = Some(NO_TOLERANCE);
+            });
+        }
+    }
+    rules
 }
 
 impl<'a> Collector<'a> {
@@ -267,12 +327,16 @@ impl<'a> Collector<'a> {
                 },
             );
         }
+        for (rule, fewer) in compare_rules(opts) {
+            add(rule, fewer);
+        }
         let mut streams = vec!["stdout"];
         if opts.compare_stderr {
             streams.push("stderr");
         }
         // Trailing whitespace can't hide a letter or a digit: nothing to plant.
-        let can_hide = !opts.replace.is_empty() || opts.float_tolerance.is_some();
+        let can_hide =
+            !opts.replace.is_empty() || opts.float_tolerance.is_some() || !opts.compare.is_empty();
         let planted = can_hide.then(|| Planted {
             streams: streams
                 .iter()
@@ -290,6 +354,7 @@ impl<'a> Collector<'a> {
             opts,
             without,
             files_needed: vec![0; opts.files.names().len()],
+            json_needed: [0; 4],
             report: Comparison {
                 streams,
                 rules,
@@ -303,23 +368,26 @@ impl<'a> Collector<'a> {
     }
 
     /// A case that matched. `streams` are the (old, new) pairs compared, stdout first; `files`, what
-    /// the programs wrote, when the contract compares that.
+    /// the programs wrote, when the contract compares that. `seed` is the case that a generated one
+    /// was made from.
     pub(crate) fn matched(
         &mut self,
         name: &str,
         streams: &[(&[u8], &[u8])],
         files: Option<&Written<'_>>,
-        generated: bool,
+        seed: Option<&str>,
     ) {
+        let own = self.opts.for_case(seed.unwrap_or(name));
+        let opts = &*own;
         let exact = files.is_none_or(Written::exact);
         if !exact || streams.iter().any(|(old, new)| old != new) {
             self.report.inexact += 1;
-            self.measure(name, streams, files);
-            self.count_rules(streams, files);
+            self.measure(name, streams, files, opts);
+            self.count_rules(seed.unwrap_or(name), streams, files, opts);
         }
-        if !generated {
-            self.plant(name, streams);
-            self.plant_in_files(name, files);
+        if seed.is_none() {
+            self.plant(name, streams, opts);
+            self.plant_in_files(name, files, opts);
         }
     }
 
@@ -330,31 +398,56 @@ impl<'a> Collector<'a> {
         }
     }
 
-    /// Which rules this match needed.
-    fn count_rules(&mut self, streams: &[(&[u8], &[u8])], files: Option<&Written<'_>>) {
-        let mut needed: Vec<bool> = self
+    /// Which rules this match needed. `opts` are the ones for its case, which goes by `covered_as`.
+    fn count_rules(
+        &mut self,
+        covered_as: &str,
+        streams: &[(&[u8], &[u8])],
+        files: Option<&Written<'_>>,
+        opts: &DiffOptions,
+    ) {
+        let without: Vec<_> = self
             .without
             .iter()
-            .map(|opts| streams.iter().any(|(old, new)| !same(old, new, opts)))
+            .map(|opts| opts.for_case(covered_as))
             .collect();
-        // One file at a time: they can be large.
-        for (_, old, new) in files.iter().flat_map(|f| f.loose_texts()) {
-            for (needed, opts) in needed.iter_mut().zip(&self.without) {
-                *needed = *needed || !same(&old, &new, opts);
+        let mut needed = vec![false; without.len()];
+        let mut json = json_rules(Forgiven::default());
+        let mut look = |stream: &str, old: &[u8], new: &[u8]| {
+            for (needed, opts) in needed.iter_mut().zip(&without) {
+                *needed = *needed || !same(stream, old, new, opts);
             }
+            if let Some(entry) = opts.compare_as(stream) {
+                let found = json_rules(forgiven(entry, stream, old, new, opts));
+                for (rule, found) in json.iter_mut().zip(found) {
+                    rule.1 |= found.1;
+                }
+            }
+        };
+        for (stream, (old, new)) in STREAMS.into_iter().zip(streams) {
+            look(stream, old, new);
         }
+        // One file at a time: they can be large.
+        for (path, old, new) in files.iter().flat_map(|f| f.loose_texts()) {
+            look(&file_output(&path), &old, &new);
+        }
+        drop(without);
         let for_files = files.is_some_and(|f| !f.needs.is_empty());
-        let overlap = !for_files && !needed.contains(&true);
+        let for_json = json.iter().any(|(_, needed)| *needed);
+        let overlap = !for_files && !for_json && !needed.contains(&true);
         self.report.overlapping += usize::from(overlap);
         for (rule, needed) in self.report.rules.iter_mut().zip(needed) {
             rule.needed_by += usize::from(needed);
+        }
+        for (count, (_, needed)) in self.json_needed.iter_mut().zip(json) {
+            *count += usize::from(needed);
         }
         for (i, count) in self.files_needed.iter_mut().enumerate() {
             *count += usize::from(files.is_some_and(|f| f.needs.contains(&i)));
         }
     }
 
-    fn plant(&mut self, name: &str, outputs: &[(&[u8], &[u8])]) {
+    fn plant(&mut self, name: &str, outputs: &[(&[u8], &[u8])], opts: &DiffOptions) {
         let Some(planted) = &mut self.report.planted else {
             return;
         };
@@ -365,7 +458,7 @@ impl<'a> Collector<'a> {
                 planted.too_large += 1;
                 continue;
             }
-            let Some(probe) = Probe::new(old, new, self.opts) else {
+            let Some(probe) = Probe::new(stream.stream, old, new, opts) else {
                 continue;
             };
             checked = true;
@@ -390,13 +483,13 @@ impl<'a> Collector<'a> {
     }
 
     /// The same for some of the files the programs wrote.
-    fn plant_in_files(&mut self, name: &str, files: Option<&Written<'_>>) {
+    fn plant_in_files(&mut self, name: &str, files: Option<&Written<'_>>, opts: &DiffOptions) {
         let (Some(_), Some(files)) = (&self.report.planted, files) else {
             return;
         };
         for (path, old, new) in files.sample_texts(FILES_CHECKED, MAX_CHECKED as u64) {
             let planted = self.report.planted_files.get_or_insert_default();
-            let Some(probe) = Probe::new(&old, &new, self.opts) else {
+            let Some(probe) = Probe::new(&file_output(&path), &old, &new, opts) else {
                 continue;
             };
             planted.cases += 1;
@@ -409,30 +502,52 @@ impl<'a> Collector<'a> {
     }
 
     /// Keep the largest difference between numbers that the tolerance accepted.
-    fn measure(&mut self, name: &str, streams: &[(&[u8], &[u8])], files: Option<&Written<'_>>) {
-        if self.opts.float_tolerance.is_none() {
-            return;
-        }
-        let prepared = |old: &[u8], new: &[u8]| (prepare(old, self.opts), prepare(new, self.opts));
-        let names = ["stdout", "stderr"].into_iter().map(str::to_string);
-        let streams = names
-            .zip(streams)
-            .map(|(name, (old, new))| (name, prepared(old, new)));
-        let files = files
-            .iter()
-            .flat_map(|f| f.loose_texts())
-            .map(|(path, old, new)| (format!("`{path}`"), prepared(&old, &new)));
-        for (stream, (old, new)) in streams.chain(files) {
-            let found = largest_deviation(name, &stream, &old, &new);
+    fn measure(
+        &mut self,
+        name: &str,
+        streams: &[(&[u8], &[u8])],
+        files: Option<&Written<'_>>,
+        opts: &DiffOptions,
+    ) {
+        let mut look = |shown: &str, stream: &str, old: &[u8], new: &[u8]| {
+            if opts.tolerance_for(stream).is_none() {
+                return;
+            }
+            let found = largest_deviation(name, stream, old, new, opts);
             let so_far = self.report.largest_deviation.as_ref();
             if found.as_ref().map_or(0.0, |d| d.deviation) > so_far.map_or(0.0, |d| d.deviation) {
-                self.report.largest_deviation = found;
+                let stream = shown.to_string();
+                self.report.largest_deviation = found.map(|d| Deviation { stream, ..d });
             }
+        };
+        for (stream, (old, new)) in STREAMS.into_iter().zip(streams) {
+            look(stream, stream, old, new);
+        }
+        for (path, old, new) in files.iter().flat_map(|f| f.loose_texts()) {
+            look(&format!("`{path}`"), &file_output(&path), &old, &new);
         }
     }
 
     pub(crate) fn finish(self) -> Comparison {
         let mut report = self.report;
+        let json: Vec<Rule> = json_rules(Forgiven::default())
+            .into_iter()
+            .zip(self.json_needed)
+            .filter(|(_, needed_by)| *needed_by > 0)
+            .map(|((rule, _), needed_by)| Rule {
+                rule: rule.to_string(),
+                needed_by,
+            })
+            .collect();
+        // The contract asked for it, so it is listed even if nothing needed it.
+        let asked = self.opts.compare.iter().any(|c| c.format == Format::Json);
+        if json.is_empty() && asked {
+            report.rules.push(Rule {
+                rule: "json".to_string(),
+                needed_by: 0,
+            });
+        }
+        report.rules.extend(json);
         let files = self.opts.files.names().into_iter().zip(self.files_needed);
         // What the contract asks for is always listed; the rest, when it hid something.
         let asked = |i: usize| {
@@ -449,36 +564,54 @@ impl<'a> Collector<'a> {
     }
 }
 
-fn same(old: &[u8], new: &[u8], opts: &DiffOptions) -> bool {
-    first_diff(
-        "",
-        &prepare(old, opts),
-        &prepare(new, opts),
-        opts.float_tolerance,
-    )
-    .is_none()
+/// The streams that [`Collector::matched`] gets, in order.
+const STREAMS: [&str; 2] = ["stdout", "stderr"];
+
+fn same(stream: &str, old: &[u8], new: &[u8], opts: &DiffOptions) -> bool {
+    difference(stream, old, new, opts).is_none()
 }
 
-/// Where to plant changes: letters and digits spread evenly over the output, as (offset, length,
-/// what to put there). A digit stays a digit, so a mask such as `\d+` treats it like any other.
-fn spots(output: &[u8]) -> Vec<(usize, usize, u8)> {
+/// A change to plant: offset, length, and what to put there.
+pub(crate) type Change = (usize, usize, &'static [u8]);
+
+/// Where to plant changes: the letters and digits of a text.
+fn spots(output: &[u8]) -> Vec<Change> {
     let mut all = Vec::new();
     let mut offset = 0;
     for chunk in output.utf8_chunks() {
         for (i, c) in chunk.valid().char_indices() {
-            let with = match c {
-                '0'..='4' => c as u8 + 5,
-                '5'..='9' => c as u8 - 5,
-                'x' => b'y',
-                c if c.is_alphanumeric() => b'x',
-                _ => continue,
-            };
-            all.push((offset + i, c.len_utf8(), with));
+            if let Some(with) = other_character(c) {
+                all.push((offset + i, c.len_utf8(), with));
+            }
         }
         offset += chunk.valid().len() + chunk.invalid().len();
     }
+    spread(all)
+}
+
+/// Some of the changes, evenly over the output.
+fn spread(all: Vec<Change>) -> Vec<Change> {
     let n = all.len().min(PLANTED);
     (0..n).map(|i| all[i * all.len() / n]).collect()
+}
+
+/// What to put instead of a letter or a digit. A digit stays a digit, so a mask such as `\d+` treats
+/// it like any other, and never becomes a 0: `05` is not a number in JSON.
+pub(crate) fn other_character(c: char) -> Option<&'static [u8]> {
+    Some(match c {
+        '0' => b"5",
+        '1' => b"6",
+        '2' => b"7",
+        '3' => b"8",
+        '4' => b"9",
+        '5' | '6' => b"1",
+        '7' => b"2",
+        '8' => b"3",
+        '9' => b"4",
+        'x' => b"y",
+        c if c.is_alphanumeric() => b"x",
+        _ => return None,
+    })
 }
 
 #[cfg(test)]
@@ -500,12 +633,15 @@ mod tests {
     fn compare(opts: &DiffOptions, cases: &[(&str, &str)]) -> Comparison {
         let mut c = Collector::new(opts, false);
         for (i, (old, new)) in cases.iter().enumerate() {
-            assert!(same(old.as_bytes(), new.as_bytes(), opts), "{old} {new}");
+            assert!(
+                same("stdout", old.as_bytes(), new.as_bytes(), opts),
+                "{old} {new}"
+            );
             c.matched(
                 &format!("case {i}"),
                 &[(old.as_bytes(), new.as_bytes())],
                 None,
-                false,
+                None,
             );
         }
         c.finish()
@@ -624,7 +760,7 @@ mod tests {
             for (i, (stdout, stderr)) in cases.iter().enumerate() {
                 let stdout = stdout.as_bytes();
                 let streams = [(stdout, stdout), (stderr.as_bytes(), &b"panicked"[..])];
-                c.matched(&format!("case {i}"), &streams, None, false);
+                c.matched(&format!("case {i}"), &streams, None, None);
             }
             c.finish()
         };
@@ -645,7 +781,7 @@ mod tests {
         // A mask that only takes a number still compares the words around it.
         let took = options(&[r"took \d+ ms"], None);
         let mut c = Collector::new(&took, false);
-        c.matched("case", &[(b"took 5 ms", b"took 7 ms")], None, false);
+        c.matched("case", &[(b"took 5 ms", b"took 7 ms")], None, None);
         assert!(!c.finish().all_blind());
         // One case where something of stderr is left is not all of them.
         let c = compare(&[("ab", "bad line 3"), ("cd", "panicked\nline 3")]);
@@ -667,8 +803,8 @@ mod tests {
     #[test]
     fn plants_changes_in_any_text() {
         assert!(spots(b" \n--\n").is_empty());
-        assert_eq!(spots("é9".as_bytes()), [(0, 2, b'x'), (2, 1, b'4')]);
-        assert_eq!(spots(b"\xffx"), [(1, 1, b'y')]);
+        assert_eq!(spots("é9".as_bytes()), [(0, 2, &b"x"[..]), (2, 1, b"4")]);
+        assert_eq!(spots(b"\xffx"), [(1, 1, &b"y"[..])]);
         let long = spots("abc ".repeat(1000).as_bytes());
         assert_eq!(long.len(), PLANTED);
         assert!(long.last().unwrap().0 > 3000);

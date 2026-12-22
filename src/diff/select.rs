@@ -100,7 +100,7 @@ pub(super) fn replay(requested: usize, seed: u64, cases: &[String]) -> String {
     flags
 }
 
-fn glob(pattern: &str) -> Result<Regex> {
+pub(super) fn glob(pattern: &str) -> Result<Regex> {
     let mut re = String::from("(?s)^");
     for c in clean(pattern).chars() {
         match c {

@@ -18,6 +18,14 @@
 //! compare = ["report.html"]          # written where the commands run
 //! ignore = ["*.log"]                 # .gitignore patterns
 //!
+//! [[diff.compare]]                   # outputs that are not compared byte for byte
+//! case = "tests/parity/api"          # optional: a case, a directory or a pattern
+//! output = "stdout"                  # optional: stdout, stderr or a file, such as "{out}/*.json"
+//! as = "json"                        # or "sorted-lines", or "text": byte for byte
+//! ignore = ["$.generated_at"]        # values that may differ
+//! unordered = ["$.items[*].tags"]    # lists in any order
+//! float_tolerance = 1e-6             # instead of the one for all outputs
+//!
 //! [[diff.case]]                      # cases with their own arguments, stdin or environment
 //! name = "usage"
 //! args = "--help"
@@ -29,7 +37,9 @@
 //! difference = "0b5c1f2e9a7d4c33"   # optional: only this difference, as the report prints it
 //! ```
 
-use crate::diff::{Accept, CaseSpec, DiffOptions, FileRules, Ignore, Selection, is_fingerprint};
+use crate::diff::{
+    Accept, CaseSpec, CompareAs, DiffOptions, FileRules, Format, Ignore, Selection, is_fingerprint,
+};
 use anyhow::{Context, Result, bail};
 use regex::bytes::Regex;
 use serde::Deserialize;
@@ -70,6 +80,8 @@ struct Section {
     #[serde(default)]
     replace: Vec<Replace>,
     #[serde(default)]
+    compare: Vec<Compare>,
+    #[serde(default)]
     files: Files,
     #[serde(default, rename = "case")]
     cases: Vec<Case>,
@@ -94,6 +106,42 @@ enum Stderr {
 struct Replace {
     pattern: String,
     with: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Compare {
+    case: Option<String>,
+    output: Option<String>,
+    #[serde(rename = "as")]
+    format: As,
+    #[serde(default)]
+    ignore: Vec<String>,
+    #[serde(default)]
+    unordered: Vec<String>,
+    float_tolerance: Option<f64>,
+}
+
+#[derive(Clone, Copy, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+enum As {
+    Json,
+    SortedLines,
+    Text,
+}
+
+impl Compare {
+    fn read(self) -> Result<CompareAs> {
+        let format = match self.format {
+            As::Json => Format::Json,
+            As::SortedLines => Format::SortedLines,
+            As::Text => Format::Text,
+        };
+        let mut entry = CompareAs::new(format, self.case.as_deref(), self.output.as_deref())?
+            .paths(&self.ignore, &self.unordered)?;
+        entry.float_tolerance = self.float_tolerance.map(tolerance).transpose()?;
+        Ok(entry)
+    }
 }
 
 #[derive(Deserialize, Default)]
@@ -184,11 +232,11 @@ pub fn parse(text: &str, dir: PathBuf) -> Result<DiffOptions> {
     if let Some(runs) = d.runs {
         opts.runs = runs;
     }
-    if let Some(t) = d.float_tolerance {
-        if !t.is_finite() || t < 0.0 {
-            bail!("float_tolerance must be a number ≥ 0");
-        }
-        opts.float_tolerance = Some(t);
+    opts.float_tolerance = d.float_tolerance.map(tolerance).transpose()?;
+    for (i, c) in d.compare.into_iter().enumerate() {
+        let entry = c.read();
+        opts.compare
+            .push(entry.with_context(|| format!("[[diff.compare]] number {}", i + 1))?);
     }
     for r in d.replace {
         let pattern = Regex::new(&r.pattern)
@@ -227,6 +275,13 @@ pub fn parse(text: &str, dir: PathBuf) -> Result<DiffOptions> {
         });
     }
     Ok(opts)
+}
+
+fn tolerance(t: f64) -> Result<f64> {
+    if !t.is_finite() || t < 0.0 {
+        bail!("float_tolerance must be a number ≥ 0");
+    }
+    Ok(t)
 }
 
 /// What `cargo riir diff` (or the MCP `diff` tool) was given on top of a contract.
@@ -377,5 +432,35 @@ reason = "new help text"
         assert!(parse("[diff]\nfloat_tolerance = -1\n", p()).is_err());
         assert!(parse("[diff]\nfiles = { comapre = ['a'] }\n", p()).is_err());
         assert!(parse("[diff]\nfiles = { ignore = ['!a'] }\n", p()).is_err());
+    }
+
+    #[test]
+    fn reads_how_to_compare_each_output() {
+        let read = |entry: &str| {
+            let toml = format!("[diff]\nfloat_tolerance = 0.5\n[[diff.compare]]\n{entry}\n");
+            parse(&toml, PathBuf::from("/p"))
+        };
+        let opts = read(
+            "case = 'api'\noutput = 'stdout'\nas = 'json'\nignore = ['$.at']\n\
+             unordered = ['$.tags']\nfloat_tolerance = 0",
+        )
+        .unwrap();
+        let tolerance = |case: &str, output: &str| opts.for_case(case).tolerance_for(output);
+        assert_eq!(tolerance("api/users.txt", "stdout"), Some(0.0));
+        assert_eq!(tolerance("api/users.txt", "stderr"), Some(0.5));
+        assert_eq!(tolerance("apis.txt", "stdout"), Some(0.5));
+        assert_eq!(opts.compare[0].ignore[0].as_str(), "$.at");
+        for wrong in [
+            "",
+            "as = 'yaml'",
+            "as = 'json'\nignores = []",
+            "as = 'json'\nignore = ['at']",
+            "as = 'json'\nfloat_tolerance = -1",
+            "as = 'json'\ncase = ''",
+            "as = 'sorted-lines'\nignore = ['$.at']",
+            "as = 'text'\nunordered = ['$.at']",
+        ] {
+            assert!(read(wrong).is_err(), "{wrong}");
+        }
     }
 }
