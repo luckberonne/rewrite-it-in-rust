@@ -96,7 +96,7 @@ C++ includes the generated `rust/cxx.h` and `<crate>/src/lib.rs.h` headers. In C
 | Boost.Program_options | `clap` |
 | Qt widgets | keep Qt via cxx-qt, or `slint`/`egui`/`iced` for new UIs |
 
-Run `cargo riir crates boost qt eigen opencv protobuf` for library equivalents.
+Run `cargo riir crates boost qt eigen protobuf` for library equivalents.
 
 ## Behaviour traps
 
