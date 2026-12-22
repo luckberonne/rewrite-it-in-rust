@@ -582,6 +582,7 @@ fn junit_counts_escapes_and_splits_fuzz() {
         new_total_ms: 0.0,
         speedup: None,
         speed: None,
+        slower_cases: vec![],
         runs: 1,
         cases: vec![
             case("a.txt", true, None),

@@ -21,6 +21,8 @@
   how much was left out, `--record` refuses such runs, and they exit with status 3 when nothing that
   ran differs.
 - On Windows, `[[diff.accept]]` entries match a case written with `/` or with `\`.
+- `riir.toml`: `timeout` per case, and `timeout_factor` to stop a port that takes many times what the
+  original does. The reports name the cases where the port is much slower, also when the total is faster.
 - `float_tolerance` applies to decimals only: two integers must be equal, so ids, counts and years
   no longer pass for being close.
 - `diff` on Windows: programs got the `{}` path with literal quotes in it, and `riir.toml` commands
