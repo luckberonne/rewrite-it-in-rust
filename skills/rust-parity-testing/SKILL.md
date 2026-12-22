@@ -89,6 +89,11 @@ When the contract has `replace` or `float_tolerance`, the report counts the matc
 and plants one-character changes in the old outputs, in memory, to see whether the comparison notices them.
 "None in N case(s)" means the rules hide those outputs completely: narrow the patterns. A rule that no match
 needs, run after run, can go; "any one of several" means that two rules cover each other.
+A pattern that "matched nothing in any output" is usually a typo.
+
+The first difference is shown so that it can be seen: control and zero-width characters and a blank at the end of a
+line are escaped (`\t`, `\r`, `\u{feff}`, `\x20`), a long line starts near the difference, and binary output shows
+its size and the first byte that differs, in hexadecimal.
 
 If both programs fail with nothing on stdout on *every* case, the run fails with "nothing compared":
 that is what a wrong path or flag looks like. Fix the command, add an input that succeeds, or set
@@ -201,7 +206,8 @@ Decide explicitly, write it down, normalise in the comparison — never "eyeball
   for a straight port, expect bit-identical results.
 - Error messages → decide whether text is part of the contract (it often is for CLIs and logs that
   someone parses).
-- Trailing whitespace / CRLF → `cargo riir diff --ignore-trailing-whitespace` if not part of the contract.
+- CRLF against LF → `cargo riir diff --ignore-crlf`; any trailing whitespace → `--ignore-trailing-whitespace`. Only if
+  it is not part of the contract. Both are also keys of `riir.toml`.
 - In `riir.toml`: `[[diff.replace]]` masks, `float_tolerance` compares decimals
   (integers must be equal, and whitespace still counts, except the padding of a fixed-width column
   whose number changed), and `[[diff.accept]]`

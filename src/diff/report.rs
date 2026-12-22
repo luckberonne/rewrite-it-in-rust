@@ -1,6 +1,6 @@
 //! Reports for people and CI: Markdown and JUnit. The terminal one is in `console`.
 
-use super::{CaseResult, DiffReport, FuzzSummary, Speed};
+use super::{CaseResult, DiffReport, FuzzSummary, Speed, unused_text};
 use std::fmt::Write as _;
 
 /// How the speed claim reads in reports.
@@ -56,6 +56,9 @@ pub fn markdown(r: &DiffReport, show: usize) -> String {
     let _ = writeln!(md, "- compared: {}", r.comparison.text());
     if let Some(planted) = r.comparison.planted_text() {
         let _ = writeln!(md, "- check of the contract: {planted}");
+    }
+    if let Some(unused) = unused_text(&r.unused_replace) {
+        let _ = writeln!(md, "- {unused}");
     }
     if let Some(speed) = speed_text(r.speedup, r.speed) {
         let _ = writeln!(
@@ -189,8 +192,11 @@ pub(super) fn junit_case(md: &mut String, class: &str, c: &CaseResult) {
         if let Some(d) = &c.first_diff {
             let _ = write!(
                 body,
-                "\n{} line {}\nold: {}\nnew: {}",
-                d.stream, d.line, d.old, d.new
+                "\n{} {}\nold: {}\nnew: {}",
+                d.stream,
+                d.at(),
+                d.old,
+                d.new
             );
         }
         let _ = writeln!(
@@ -261,6 +267,7 @@ pub fn junit(r: &DiffReport) -> String {
                     .then(|| format!("compared: {}", r.comparison.text())),
             )
             .chain(r.comparison.planted_text())
+            .chain(unused_text(&r.unused_replace))
             .collect();
         if class == "riir.parity" && !lines.is_empty() {
             let _ = writeln!(
