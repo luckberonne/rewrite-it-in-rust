@@ -2161,8 +2161,8 @@ note = "bindgen: C headers -> Rust; cbindgen: Rust -> C headers; cc: compile C f
 [[entry]]
 from = "concept"
 names = ["cpp-bindings", "cpp-ffi", "c++-interop"]
-crates = ["cxx", "autocxx"]
-note = ""
+crates = ["cxx"]
+note = "autocxx (bindings generated from headers) was archived by Google in 2026; a fork continues it: github.com/Choochmeque/autocxx"
 
 [[entry]]
 from = "concept"

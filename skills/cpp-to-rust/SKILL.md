@@ -1,6 +1,6 @@
 ---
 name: cpp-to-rust
-description: Migrate C++ code to Rust incrementally - choosing between cxx, autocxx, a C ABI shim and a process boundary, CMake integration with corrosion, mapping C++ concepts (RAII, smart pointers, templates, inheritance and virtual functions, exceptions, move semantics, STL, Boost, Qt) to Rust, and the C++ behaviours that change in a port. Use when rewriting C++ libraries, services, game or engine code, Qt apps or performance-critical modules in Rust, or when cargo riir recommends the cpp-to-rust skill.
+description: Migrate C++ code to Rust incrementally - choosing between cxx, a C ABI shim and a process boundary, CMake integration with corrosion, mapping C++ concepts (RAII, smart pointers, templates, inheritance and virtual functions, exceptions, move semantics, STL, Boost, Qt) to Rust, and the C++ behaviours that change in a port. Use when rewriting C++ libraries, services, game or engine code, Qt apps or performance-critical modules in Rust, or when cargo riir recommends the cpp-to-rust skill.
 license: MIT
 metadata:
   version: "0.5.3"
@@ -17,10 +17,15 @@ Read `rewrite-it-in-rust` for the overall process and `rust-ffi-boundary` for bo
 | Tool | Use when | Notes |
 |---|---|---|
 | **cxx** (default) | You control both sides and can describe the boundary | Safe, typed bridge; supports `String`/`&str`, `Vec`, `Box`, `UniquePtr`, `SharedPtr`, `CxxString`, `CxxVector`, `Result` ↔ exceptions |
-| **autocxx** | Calling a large existing C++ API from Rust | Generates cxx bindings from headers; works best with simple types |
 | **C ABI shim** (`extern "C"` + cbindgen/bindgen) | Templates/complex types, other consumers need a C API too | Write a thin `extern "C"` layer in C++; most control, most boilerplate |
 | **Process boundary** | Separate services or tools | gRPC/HTTP/CLI contract, no shared ABI at all |
 | **cxx-qt** | Qt/QML applications | Rust objects exposed to QML; keep the UI in QML |
+
+**autocxx** generates cxx bindings from C++ headers. Google stopped maintaining it and archived
+`google/autocxx` in 2026; the crate is now released from a community fork,
+[Choochmeque/autocxx](https://github.com/Choochmeque/autocxx). Do not pick it by default: use it only
+if a large C++ API makes hand-written bridges impractical, and tell the user about that change of hands.
+[crubit](https://github.com/google/crubit) is Google's own alternative.
 
 ### cxx example
 

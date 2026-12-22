@@ -353,7 +353,7 @@ Know another defendant? Send a PR with its verdict.
 | [`idiomatic-rust-cleanup`](skills/idiomatic-rust-cleanup/SKILL.md) | From c2rust output / transliterated code to safe, idiomatic Rust |
 | [`rust-crate-equivalents`](skills/rust-crate-equivalents/SKILL.md) | More than 1,200 library names from pip, npm, Go, Maven, NuGet, gems, Composer, C/C++ → crates |
 | [`c-to-rust`](skills/c-to-rust/SKILL.md) | Leaf-first replacement, c2rust, Make/CMake/Meson linking, C traps |
-| [`cpp-to-rust`](skills/cpp-to-rust/SKILL.md) | cxx/autocxx, corrosion, RAII/templates/inheritance mapping, C++ traps |
+| [`cpp-to-rust`](skills/cpp-to-rust/SKILL.md) | cxx, corrosion, RAII/templates/inheritance mapping, C++ traps |
 | [`python-to-rust`](skills/python-to-rust/SKILL.md) | PyO3 + maturin hot paths or whole-program ports, Python traps |
 | [`js-ts-to-rust`](skills/js-ts-to-rust/SKILL.md) | napi-rs, WebAssembly, Node service rewrites, JS traps |
 | [`go-to-rust`](skills/go-to-rust/SKILL.md) | Strangler fig over gRPC/HTTP, cgo, goroutines/channels mapping, Go traps |
@@ -403,7 +403,7 @@ The rules the skills enforce:
 | From | Usual bridge | Skill |
 |---|---|---|
 | C | Rust `staticlib` behind the C header, cbindgen/bindgen, corrosion, c2rust as a first draft | `c-to-rust` |
-| C++ | cxx / autocxx, corrosion, cxx-qt for Qt | `cpp-to-rust` |
+| C++ | cxx, corrosion, cxx-qt for Qt | `cpp-to-rust` |
 | Python | PyO3 + maturin native extension | `python-to-rust` |
 | JavaScript / TypeScript | napi-rs addon, wasm-bindgen | `js-ts-to-rust` |
 | Go | gRPC/HTTP strangler fig (tonic, axum), cgo | `go-to-rust` |

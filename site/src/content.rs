@@ -546,7 +546,7 @@ pub mod shared {
         },
         LangRow {
             from: "C++",
-            bridge: "cxx / autocxx, corrosion, cxx-qt for Qt",
+            bridge: "cxx, corrosion, cxx-qt for Qt",
             skill: "cpp-to-rust",
         },
         LangRow {

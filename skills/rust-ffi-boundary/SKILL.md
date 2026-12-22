@@ -116,7 +116,7 @@ Use `std::ffi::{c_int, c_long, c_char, c_void}`; never assume `long` is 64-bit (
   or from `build.rs`). Commit the header or regenerate in CI and diff it.
 - **C header → Rust:** `bindgen` (in `build.rs`, or pre-generated and committed for reproducible builds).
 - **Compile C from Cargo:** `cc` crate in `build.rs` (`cc::Build::new().file("legacy/x.c").compile("legacy")`).
-- **C++:** prefer `cxx` (safe, typed bridge) or `autocxx`; see `cpp-to-rust`.
+- **C++:** prefer `cxx` (safe, typed bridge); see `cpp-to-rust`.
 - **Linking a Rust staticlib into C/C++:** `crate-type = ["staticlib"]`; get the extra system
   libraries with `cargo rustc --release -- --print native-static-libs`.
 - **CMake:** `corrosion` (`corrosion_import_crate(MANIFEST_PATH rust/Cargo.toml)` then
