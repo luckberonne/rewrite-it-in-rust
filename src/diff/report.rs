@@ -1,6 +1,7 @@
 //! Reports for people and CI: Markdown and JUnit. The terminal one is in `console`.
 
-use super::{CaseResult, DiffReport, FuzzSummary, Partial, Speed};
+use super::notes::SUGGESTED;
+use super::{CaseResult, DiffReport, FuzzSummary, Partial, Speed, slower_text, unused_text};
 use std::fmt::Write as _;
 
 /// How the speed claim reads in reports.
@@ -89,6 +90,15 @@ pub fn markdown(r: &DiffReport, show: usize) -> String {
     if let Some(planted) = r.comparison.planted_text() {
         let _ = writeln!(md, "- check of the contract: {planted}");
     }
+    if let Some(unused) = unused_text(&r.unused_replace) {
+        let _ = writeln!(md, "- {unused}");
+    }
+    if let Some(deviation) = r.comparison.deviation_text() {
+        let _ = writeln!(md, "- {deviation}");
+    }
+    if let Some(stderr) = r.stderr_text() {
+        let _ = writeln!(md, "- {stderr}");
+    }
     if let Some(speed) = speed_text(r.speedup, r.speed) {
         let _ = writeln!(
             md,
@@ -97,6 +107,9 @@ pub fn markdown(r: &DiffReport, show: usize) -> String {
             r.new_total_ms / 1000.0,
             r.runs
         );
+    }
+    if let Some(slower) = slower_text(&r.slower_cases) {
+        let _ = writeln!(md, "- {slower}");
     }
     if let Some(f) = &r.fuzz {
         let _ = writeln!(
@@ -122,6 +135,9 @@ pub fn markdown(r: &DiffReport, show: usize) -> String {
     }
     if r.has_unstable() {
         let _ = writeln!(md, "\n**{UNSTABLE}**");
+    }
+    if let Some(entries) = r.suggested_toml() {
+        let _ = writeln!(md, "\n{SUGGESTED}\n\n```toml\n{entries}```");
     }
     let accepted: Vec<_> = r.cases.iter().filter(|c| c.accepted.is_some()).collect();
     if !accepted.is_empty() {
@@ -224,8 +240,11 @@ pub(super) fn junit_case(md: &mut String, class: &str, c: &CaseResult) {
         if let Some(d) = &c.first_diff {
             let _ = write!(
                 body,
-                "\n{} line {}\nold: {}\nnew: {}",
-                d.stream, d.line, d.old, d.new
+                "\n{} {}\nold: {}\nnew: {}",
+                d.stream,
+                d.at(),
+                d.old,
+                d.new
             );
         }
         let _ = writeln!(
@@ -312,6 +331,14 @@ pub fn junit(r: &DiffReport) -> String {
                     .then(|| format!("compared: {}", r.comparison.text())),
             )
             .chain(r.comparison.planted_text())
+            .chain(slower_text(&r.slower_cases))
+            .chain(unused_text(&r.unused_replace))
+            .chain(r.comparison.deviation_text())
+            .chain(r.stderr_text())
+            .chain(
+                r.suggested_toml()
+                    .map(|toml| format!("{SUGGESTED}\n\n{toml}")),
+            )
             .chain((r.failed == 0 && r.comparison.all_blind()).then(|| ALL_BLIND.to_string()))
             .collect();
         if class == "riir.parity" && !lines.is_empty() {

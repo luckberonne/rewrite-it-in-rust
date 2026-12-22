@@ -1,8 +1,10 @@
 //! Whether two outputs are the same, under the rules of the contract.
 
 use super::exec::{CaseRun, RunOutput, broken, exit_name};
+use super::show::{clip, describe, visible};
 use super::{DiffOptions, FirstDiff};
 use regex::bytes::{Match, Regex};
+use serde::Serialize;
 use std::sync::LazyLock;
 
 /// Lines as raw bytes: lossy UTF-8 decoding would make different invalid bytes look equal.
@@ -28,10 +30,7 @@ pub(super) fn normalize(bytes: &[u8], trim: bool) -> Vec<Vec<u8>> {
 pub(super) fn show_line(line: Option<&Vec<u8>>) -> String {
     match line {
         None => "<end of output>".to_string(),
-        Some(l) => match std::str::from_utf8(l) {
-            Ok(s) => clip(s),
-            Err(_) => clip(&l.escape_ascii().to_string()),
-        },
+        Some(l) => clip(&visible(l)),
     }
 }
 
@@ -78,7 +77,7 @@ pub(super) fn changed_between_runs(
     opts: &DiffOptions,
 ) -> Option<String> {
     // The first run was fine, so whatever is broken now is news.
-    if let Some(problem) = broken(who, again, opts.timeout) {
+    if let Some(problem) = broken(who, again) {
         return Some(format!("{problem} on run {run}, but not on run 1"));
     }
     if (first.code, first.signal) != (again.code, again.signal) {
@@ -103,24 +102,31 @@ pub(super) fn changed_between_runs(
             opts.float_tolerance,
         )?;
         Some(format!(
-            "{who} changes between runs: {stream} line {} is `{}` on run 1, `{}` on run {run}",
-            d.line, d.old, d.new
+            "{who} changes between runs: {stream} {} is `{}` on run 1, `{}` on run {run}",
+            d.at(),
+            d.old,
+            d.new
         ))
     })
 }
 
-pub(super) fn clip(s: &str) -> String {
-    const MAX: usize = 160;
-    if s.chars().count() > MAX {
-        format!("{}…", s.chars().take(MAX).collect::<String>())
-    } else {
-        s.to_string()
+/// CRLF as LF, when the contract says that line endings may differ.
+pub(super) fn line_endings(bytes: &[u8], opts: &DiffOptions) -> Vec<u8> {
+    if !opts.ignore_crlf {
+        return bytes.to_vec();
     }
+    let mut out = Vec::with_capacity(bytes.len());
+    for (i, b) in bytes.iter().enumerate() {
+        if *b != b'\r' || bytes.get(i + 1) != Some(&b'\n') {
+            out.push(*b);
+        }
+    }
+    out
 }
 
 /// Output lines after the contract's replacements and whitespace rules.
 pub(crate) fn prepare(bytes: &[u8], opts: &DiffOptions) -> Vec<Vec<u8>> {
-    let mut bytes = bytes.to_vec();
+    let mut bytes = line_endings(bytes, opts);
     for (pattern, with) in &opts.replace {
         bytes = pattern.replace_all(&bytes, with.as_bytes()).into_owned();
     }
@@ -214,14 +220,61 @@ fn same_number(x: &Match<'_>, y: &Match<'_>, tolerance: f64) -> bool {
     if is_integer(x) && is_integer(y) {
         return false;
     }
-    let value = |m: &Match<'_>| -> Option<f64> {
-        let number: f64 = std::str::from_utf8(m.as_bytes()).ok()?.parse().ok()?;
-        number.is_finite().then_some(number)
-    };
     let (Some(x), Some(y)) = (value(x), value(y)) else {
         return false;
     };
-    (x - y).abs() <= tolerance * x.abs().max(y.abs()).max(1.0)
+    (x - y).abs() <= tolerance * scale(x, y)
+}
+
+/// `None` for a number too large for an `f64`.
+fn value(m: &Match<'_>) -> Option<f64> {
+    let number: f64 = std::str::from_utf8(m.as_bytes()).ok()?.parse().ok()?;
+    number.is_finite().then_some(number)
+}
+
+/// What a tolerance is relative to: the larger number, or 1 below it.
+fn scale(x: f64, y: f64) -> f64 {
+    x.abs().max(y.abs()).max(1.0)
+}
+
+/// The two numbers that differ the most between lines that match under a tolerance.
+#[derive(Debug, Clone, Serialize)]
+pub struct Deviation {
+    pub case: String,
+    pub stream: String,
+    pub line: usize,
+    pub old: String,
+    pub new: String,
+    /// Relative to the larger number, absolute below 1: what `float_tolerance` is compared with.
+    pub deviation: f64,
+}
+
+pub(crate) fn largest_deviation(
+    case: &str,
+    stream: &str,
+    old: &[Vec<u8>],
+    new: &[Vec<u8>],
+) -> Option<Deviation> {
+    let mut largest: Option<Deviation> = None;
+    for (i, (a, b)) in old.iter().zip(new).enumerate().filter(|(_, (a, b))| a != b) {
+        for (x, y) in NUMBER.find_iter(a).zip(NUMBER.find_iter(b)) {
+            let (Some(p), Some(q)) = (value(&x), value(&y)) else {
+                continue;
+            };
+            let found = (p - q).abs() / scale(p, q);
+            if found > largest.as_ref().map_or(0.0, |l| l.deviation) {
+                largest = Some(Deviation {
+                    case: case.to_string(),
+                    stream: stream.to_string(),
+                    line: i + 1,
+                    old: show_line(Some(&x.as_bytes().to_vec())),
+                    new: show_line(Some(&y.as_bytes().to_vec())),
+                    deviation: found,
+                });
+            }
+        }
+    }
+    largest
 }
 
 pub(crate) fn first_diff(
@@ -237,12 +290,7 @@ pub(crate) fn first_diff(
             (Some(a), Some(b)) => same_line(a, b, tolerance),
             _ => false,
         };
-        (!same).then(|| FirstDiff {
-            stream: stream.to_string(),
-            line: i + 1,
-            old: show_line(a),
-            new: show_line(b),
-        })
+        (!same).then(|| describe(stream, i, old, new))
     })
 }
 
@@ -252,7 +300,7 @@ pub(super) fn problems(run: &CaseRun, opts: &DiffOptions) -> (Vec<String>, Optio
     let mut problems = Vec::new();
     let mut diff = None;
     for (who, r) in [("old", old), ("new", new)] {
-        problems.extend(broken(who, r, opts.timeout));
+        problems.extend(broken(who, r));
     }
     if problems.is_empty() {
         if old.signal.is_some() && new.signal.is_some() {
@@ -268,13 +316,29 @@ pub(super) fn problems(run: &CaseRun, opts: &DiffOptions) -> (Vec<String>, Optio
         for (stream, a, b) in compared(run, opts) {
             let (a, b) = (prepare(a, opts), prepare(b, opts));
             if let Some(d) = first_diff(stream, &a, &b, opts.float_tolerance) {
-                problems.push(format!("{stream} differs at line {}", d.line));
+                problems.push(format!("{stream} differs at {}", d.at()));
                 diff.get_or_insert(d);
             }
         }
     }
     problems.extend(run.changes.iter().cloned());
     (problems, diff)
+}
+
+/// Where stderr differs when the contract doesn't compare it. The rules apply, so this is what the
+/// case would fail with if it did.
+pub(super) fn stderr_left_out(run: &CaseRun, opts: &DiffOptions) -> Option<FirstDiff> {
+    let ran = [("old", &run.old), ("new", &run.new)]
+        .iter()
+        .all(|(who, r)| broken(who, r).is_none());
+    if opts.compare_stderr || !ran {
+        return None;
+    }
+    let (old, new) = (
+        prepare(&run.old.stderr, opts),
+        prepare(&run.new.stderr, opts),
+    );
+    first_diff("stderr", &old, &new, opts.float_tolerance)
 }
 
 /// The outputs under comparison: name, old, new. Stdout first.
