@@ -18,13 +18,14 @@ mod tests;
 mod waves;
 
 pub(crate) use js::strip_js_comments;
+pub use jvm::JvmScope;
 pub use paths::{dir_of, normalize_path, strip_ext};
 pub use project::Project;
 pub use python::When;
 pub use ruby::RubyConstant;
 
 use crate::lang::Lang;
-use index::{Index, SuffixIndex, family};
+use index::{Index, family};
 use serde::Serialize;
 use std::collections::BTreeSet;
 
@@ -53,16 +54,8 @@ pub enum RawImport {
     Go(String),
     /// Java/Kotlin/Scala import
     Jvm(String),
-    /// What a Java/Kotlin/Scala file needs to link names it never imports one by
-    /// one: its own package and wildcard imports.
-    JvmScope {
-        package: String,
-        wildcards: Vec<String>,
-        /// Top-level types declared here.
-        declares: Vec<String>,
-        /// Capitalised, unqualified names mentioned in the code.
-        refs: Vec<String>,
-    },
+    /// What a Java/Kotlin/Scala file declares, and uses without an import.
+    JvmScope(JvmScope),
     /// Ruby require_relative
     RubyRel(String),
     /// Ruby require, internal when it matches a file under `lib/`.
@@ -93,7 +86,7 @@ impl RawImport {
                 names.first().map_or(".", String::as_str)
             }
             Self::Py { module, .. } => module,
-            Self::JvmScope { package, .. } => package,
+            Self::JvmScope(scope) => &scope.package,
             Self::ClassicScript => "(globals)",
             Self::RubyScope { .. } => "(constants)",
         }
@@ -118,7 +111,7 @@ pub fn extract_imports(lang: Lang, rel: &str, content: &str) -> Vec<RawImport> {
         Lang::Python => python::extract(content, &mut out),
         Lang::JavaScript | Lang::TypeScript => js::extract(rel, content, &mut out),
         Lang::Go => go::extract(content, &mut out),
-        Lang::Java | Lang::Kotlin | Lang::Scala => jvm::extract(content, &mut out),
+        Lang::Java | Lang::Kotlin | Lang::Scala => jvm::extract(lang, rel, content, &mut out),
         Lang::Ruby => ruby::extract(content, &mut out),
         _ => {}
     }
@@ -237,8 +230,7 @@ struct Resolver<'a> {
     js: js::Resolver<'a>,
     classic_scripts: usize,
     python: python::Resolver<'a>,
-    jvm: SuffixIndex,
-    jvm_types: jvm::Types<'a>,
+    jvm: jvm::Resolver<'a>,
     ruby: ruby::Resolver<'a>,
 }
 
@@ -257,8 +249,7 @@ impl<'a> Resolver<'a> {
                 .filter(|f| f.imports.contains(&RawImport::ClassicScript))
                 .count(),
             python: python::Resolver::new(index, project),
-            jvm: SuffixIndex::new(index, &[Lang::Java, Lang::Kotlin, Lang::Scala]),
-            jvm_types: jvm::Types::new(files, index),
+            jvm: jvm::Resolver::new(index, files),
             ruby: ruby::Resolver::new(index, project, files),
         }
     }
@@ -284,16 +275,8 @@ impl<'a> Resolver<'a> {
             RawImport::ClassicScript if self.classic_scripts > 1 => Target::Unknown(GLOBALS),
             RawImport::ClassicScript => Target::External,
             RawImport::Go(path) => go::resolve(index, &self.project.go_modules, path).into(),
-            RawImport::Jvm(path) => jvm::resolve_import(index, &self.jvm, from, path).into(),
-            RawImport::JvmScope {
-                package,
-                wildcards,
-                refs,
-                ..
-            } => Target::Units(
-                self.jvm_types
-                    .resolve(index, from, (package, wildcards), refs),
-            ),
+            RawImport::Jvm(path) => self.jvm.import(from, path),
+            RawImport::JvmScope(scope) => Target::Units(self.jvm.scope(from, scope)),
             RawImport::RubyRel(spec) => self.ruby.relative(from, spec),
             RawImport::RubyLib(spec) => self.ruby.required(from, spec),
             RawImport::RubyScope { refs, .. } => Target::Units(self.ruby.constants(from, refs)),

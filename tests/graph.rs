@@ -537,3 +537,83 @@ fn ruby_follows_requires_across_gems_and_constants() {
     );
     assert_eq!(deps(&r, "lib/plain"), [""; 0]);
 }
+
+#[test]
+fn kotlin_functions_have_a_file() {
+    let p = Project::new(
+        "kotlin",
+        &[
+            (
+                "src/main/kotlin/org/acme/app/Headers.kt",
+                "package org.acme.app\nimport org.acme.app.internal.commonGet\nimport org.acme.app.proto.HeaderProto\nimport org.other.lib.Thing\nclass Headers { fun get() = commonGet() }\n",
+            ),
+            // The file is not called like the function, nor is it where the package says.
+            (
+                "src/main/kotlin/-Common.kt",
+                "package org.acme.app.internal\ninternal fun Any.commonGet(): String = \"\"\n",
+            ),
+            (
+                "src/main/kotlin/org/acme/app/Near.kt",
+                "package org.acme.app\nclass Near { fun x() = pad(\"a\".trimmed()) }\n",
+            ),
+            (
+                "src/main/kotlin/org/acme/app/Util.kt",
+                "package org.acme.app\nfun pad(s: String) = s\nfun String.trimmed() = this\n",
+            ),
+            // `trimmed` is a method of its own: no reason to think of `Util.kt`.
+            (
+                "src/main/java/org/acme/app/Old.java",
+                "package org.acme.app;\nclass Old { String s = UtilKt.pad(\"\"); org.acme.app.Near n; }\n",
+            ),
+        ],
+    );
+    let r = p.scan();
+    let dir = "src/main/kotlin/org/acme/app";
+    let headers = unit(&r, &format!("{dir}/Headers"));
+    assert_eq!(headers.depends_on, ["src/main/kotlin/-Common"]);
+    // Our own package, but the build writes the file.
+    assert_eq!(
+        headers.unresolved[0].import,
+        "org.acme.app.proto.HeaderProto"
+    );
+    assert_eq!(headers.unresolved.len(), 1);
+    let util = format!("{dir}/Util");
+    assert_eq!(deps(&r, &format!("{dir}/Near")), [util.as_str()]);
+    let near = format!("{dir}/Near");
+    assert_eq!(
+        deps(&r, "src/main/java/org/acme/app/Old"),
+        [near.as_str(), util.as_str()]
+    );
+}
+
+#[test]
+fn scala_groups_and_packages_are_read() {
+    let p = Project::new(
+        "scala",
+        &[
+            (
+                "a/src/main/scala/A.scala",
+                "package acme\npackage core\nimport acme.model.{User, Role => R}\nimport acme.Tools._\nobject A extends Base\n",
+            ),
+            (
+                "m/src/main/scala/User.scala",
+                "package acme.model\ncase class User(n: Int)\n",
+            ),
+            (
+                "m/src/main/scala/Roles.scala",
+                "package acme.model\nsealed trait Role\n",
+            ),
+            (
+                "m/src/main/scala/Tools.scala",
+                "package acme\nobject Tools { def t = 1 }\n",
+            ),
+            (
+                "m/src/main/scala/Base.scala",
+                "package acme\nabstract class Base\n",
+            ),
+        ],
+    );
+    let dir = "m/src/main/scala";
+    let want = ["Base", "Roles", "Tools", "User"].map(|n| format!("{dir}/{n}"));
+    assert_eq!(deps(&p.scan(), "a/src/main/scala/A"), want);
+}

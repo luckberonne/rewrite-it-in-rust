@@ -142,12 +142,4 @@ impl SuffixIndex {
     pub fn all(&self, dotted: &str) -> &[usize] {
         self.0.get(dotted).map_or(&[], Vec::as_slice)
     }
-
-    pub fn contains(&self, dotted: &str) -> bool {
-        self.0.contains_key(dotted)
-    }
-
-    pub fn closest(&self, index: &Index, dotted: &str, from: &str) -> Option<usize> {
-        index.closest(self.0.get(dotted)?, from)
-    }
 }
