@@ -6,7 +6,11 @@
 use super::cases::accept_for;
 use super::compare::{compared, prepare, same_line};
 use super::exec::{CaseRun, RunOutput, broken, exit_name};
+use super::tree::{Entry, Kind, show_path};
+use super::written::{FileProblem, Written};
 use super::{CaseResult, DiffOptions};
+use std::fs::File;
+use std::io::{BufReader, Write};
 
 /// The exit code of a Rust program that panics.
 const PANIC: i32 = 101;
@@ -26,15 +30,15 @@ pub(super) struct Judged {
     pub(super) refused: Option<String>,
 }
 
-pub(super) fn judge(name: &str, run: &CaseRun, opts: &DiffOptions) -> Judged {
+pub(super) fn judge(name: &str, run: &CaseRun, files: &Written<'_>, opts: &DiffOptions) -> Judged {
     let entry = accept_for(opts, name);
-    if let Some(why) = never(run) {
+    if let Some(why) = never(run, files) {
         return Judged {
             refused: entry.map(|_| why),
             ..Judged::default()
         };
     }
-    let now = fingerprint(run, opts);
+    let now = fingerprint(run, files, opts);
     let refused = entry.and_then(|a| match &a.difference {
         Some(pinned) if *pinned != now => Some(format!(
             "the case differs in another way than the accepted one. If this one is fine too: {}",
@@ -58,7 +62,7 @@ pub(super) fn judge(name: &str, run: &CaseRun, opts: &DiffOptions) -> Judged {
 }
 
 /// Why no entry may cover this run, whatever its reason says.
-fn never(run: &CaseRun) -> Option<String> {
+fn never(run: &CaseRun, files: &Written<'_>) -> Option<String> {
     let (old, new) = (&run.old, &run.new);
     if [("old", old), ("new", new)]
         .iter()
@@ -69,6 +73,8 @@ fn never(run: &CaseRun) -> Option<String> {
         Some(format!("the port {crash}"))
     } else if !run.changes.is_empty() {
         Some("a program changes its answer".to_string())
+    } else if files.unreadable() {
+        Some("a file could not be read".to_string())
     } else {
         None
     }
@@ -100,28 +106,56 @@ pub(crate) fn is_fingerprint(text: &str) -> bool {
             .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
-/// Identifies a difference: both exit codes and the lines that differ under the rules of the
-/// contract. What is masked or within the tolerance does not count, so the same difference has the
+/// Identifies a difference: both exit codes, and the lines and files that differ under the rules of
+/// the contract. What is masked or within the tolerance does not count, so the same difference has the
 /// same fingerprint on every machine.
-pub(super) fn fingerprint(run: &CaseRun, opts: &DiffOptions) -> String {
+fn fingerprint(run: &CaseRun, files: &Written<'_>, opts: &DiffOptions) -> String {
     let mut hash = Hash::new();
     hash.add(Some(exit_name(&run.old).as_bytes()));
     hash.add(Some(exit_name(&run.new).as_bytes()));
     for (stream, old, new) in compared(run, opts) {
-        let (old, new) = (prepare(old, opts), prepare(new, opts));
-        for i in 0..old.len().max(new.len()) {
-            let (a, b) = (old.get(i), new.get(i));
-            let same =
-                matches!((a, b), (Some(a), Some(b)) if same_line(a, b, opts.float_tolerance));
-            if !same {
-                hash.add(Some(stream.as_bytes()));
-                hash.add(Some(i.to_string().as_bytes()));
-                hash.add(a.map(Vec::as_slice));
-                hash.add(b.map(Vec::as_slice));
+        hash.add_lines(stream, old, new, opts);
+    }
+    if !files.diffs.is_empty() {
+        add_files(&mut hash, files, opts);
+    }
+    format!("{:016x}", hash.0)
+}
+
+fn add_files(hash: &mut Hash, files: &Written<'_>, opts: &DiffOptions) {
+    let names = files.names();
+    for d in &files.diffs {
+        hash.add(Some(d.path.as_bytes()));
+        let Some(name) = names.get(&d.path) else {
+            continue;
+        };
+        let sides = files.sides(name);
+        if d.problem != FileProblem::Content {
+            hash.add(Some(format!("{:?}", d.problem).as_bytes()));
+            for side in sides {
+                hash.add(
+                    side.map(|e| mark(e, d.problem))
+                        .as_deref()
+                        .map(str::as_bytes),
+                );
+            }
+        } else if let Some((path, old, new)) = files.texts(name) {
+            hash.add_lines(&path, &old, &new, opts);
+        } else {
+            for side in sides {
+                hash.add_file(side);
             }
         }
     }
-    format!("{:016x}", hash.0)
+}
+
+/// What one side of a difference is, when it is not about the contents.
+fn mark(entry: &Entry, problem: FileProblem) -> String {
+    match (problem, &entry.kind) {
+        (FileProblem::Permissions, _) => format!("{:o}", entry.mode),
+        (FileProblem::Target, Kind::Link(to)) => show_path(to),
+        (_, kind) => kind.name().to_string(),
+    }
 }
 
 /// 64-bit FNV-1a. The hashes of the standard library may change with the compiler, and these end
@@ -135,6 +169,33 @@ impl Hash {
 
     fn byte(&mut self, byte: u8) {
         self.0 = (self.0 ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3);
+    }
+
+    /// The lines that differ between two outputs.
+    fn add_lines(&mut self, stream: &str, old: &[u8], new: &[u8], opts: &DiffOptions) {
+        let (old, new) = (prepare(old, opts), prepare(new, opts));
+        for i in 0..old.len().max(new.len()) {
+            let (a, b) = (old.get(i), new.get(i));
+            let same =
+                matches!((a, b), (Some(a), Some(b)) if same_line(a, b, opts.float_tolerance));
+            if !same {
+                self.add(Some(stream.as_bytes()));
+                self.add(Some(i.to_string().as_bytes()));
+                self.add(a.map(Vec::as_slice));
+                self.add(b.map(Vec::as_slice));
+            }
+        }
+    }
+
+    /// All of a file that is not text, or is too large to look at its lines.
+    fn add_file(&mut self, entry: Option<&Entry>) {
+        let mut own = Hash::new();
+        let read = entry.is_some_and(|e| {
+            File::open(&e.at)
+                .and_then(|f| std::io::copy(&mut BufReader::new(f), &mut own))
+                .is_ok()
+        });
+        self.add(read.then(|| own.0.to_be_bytes()).as_ref().map(|b| &b[..]));
     }
 
     /// One field. The marks around it keep `ab`, `c` apart from `a`, `bc`, and a missing line from
@@ -152,6 +213,19 @@ impl Hash {
                 }
             }
         }
+    }
+}
+
+impl Write for Hash {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        for b in bytes {
+            self.byte(*b);
+        }
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
     }
 }
 
