@@ -60,9 +60,7 @@ pub fn record(dir: &Path, r: &DiffReport) -> Result<PathBuf> {
         if dirty { format!("{c}+dirty") } else { c }
     });
     let rec = Record {
-        time: SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_or(0, |d| d.as_secs()),
+        time: now(),
         commit,
         total: r.total,
         matched: r.matched,
@@ -111,6 +109,13 @@ pub fn load(path: &Path) -> Result<Vec<Record>> {
                 .with_context(|| format!("{}:{}: not a history record", path.display(), i + 1))
         })
         .collect()
+}
+
+/// Seconds since the Unix epoch.
+pub(crate) fn now() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
 }
 
 /// `YYYY-MM-DD HH:MM` in UTC, without a date library.

@@ -48,17 +48,22 @@ pub(super) fn warning(r: &DiffReport) -> Option<String> {
     } else if r.mostly_exit_codes() && !r.nothing_compared {
         Some(MOSTLY_EXIT_CODES.to_string())
     } else {
-        changed_inputs(r).or_else(|| uncompared(r))
+        changed_inputs(r).or_else(|| uncompared(&r.uncompared_files))
     }
 }
 
 /// Everything to say about files that the comparison did not see, but for what is `said` already.
 pub(super) fn file_notes(r: &DiffReport, said: Option<&String>) -> Vec<String> {
-    [changed_inputs(r), uncompared(r)]
+    [changed_inputs(r), uncompared(&r.uncompared_files)]
         .into_iter()
         .flatten()
         .filter(|note| Some(note) != said)
         .collect()
+}
+
+/// What can differ only because the original ran somewhere else.
+pub(super) fn recorded_notes(r: &DiffReport) -> &[String] {
+    r.old_recorded.as_ref().map_or(&[], |old| &old.notes)
 }
 
 /// Up to five names, and how many more there are.
@@ -84,14 +89,14 @@ fn changed_inputs(r: &DiffReport) -> Option<String> {
 }
 
 /// The files that nobody compared, and what to do about them.
-fn uncompared(r: &DiffReport) -> Option<String> {
-    let first = r.uncompared_files.first()?;
+pub(super) fn uncompared(files: &[String]) -> Option<String> {
+    let first = files.first()?;
     Some(format!(
         "Not compared: {} changed while the programs ran, and a run can see what the one before it \
          left. If they write it, delete it and add \
          `files = {{ compare = [\"{first}\"] }}` under [diff] in riir.toml, or let them write to \
          {{out}}. If it doesn't matter, say so with `ignore`.",
-        some_of(&r.uncompared_files)
+        some_of(files)
     ))
 }
 
@@ -197,7 +202,11 @@ pub fn markdown(r: &DiffReport, show: usize) -> String {
             .map(|p| format!(" · {} not run", p.not_run))
             .unwrap_or_default()
     );
-    let _ = writeln!(md, "- old: `{}`\n- new: `{}`", r.old, r.new);
+    let recorded = r
+        .old_recorded
+        .as_ref()
+        .map_or_else(String::new, |old| format!(", {}", old.line()));
+    let _ = writeln!(md, "- old: `{}`{recorded}\n- new: `{}`", r.old, r.new);
     if let Some(p) = &r.partial {
         let _ = writeln!(md, "- partial: {}", p.text());
     }
@@ -255,7 +264,10 @@ pub fn markdown(r: &DiffReport, show: usize) -> String {
     if let Some(warning) = &warning {
         let _ = writeln!(md, "\n**{warning}**");
     }
-    for note in file_notes(r, warning.as_ref()) {
+    for note in file_notes(r, warning.as_ref())
+        .iter()
+        .chain(recorded_notes(r))
+    {
         let _ = writeln!(md, "\n{note}");
     }
     if r.has_unstable() {
@@ -422,8 +434,14 @@ pub fn junit(r: &DiffReport) -> String {
         if class == "riir.parity" {
             let _ = writeln!(
                 md,
-                "    <properties>\n      <property name=\"old\" value=\"{}\"/>\n      <property name=\"new\" value=\"{}\"/>\n    </properties>",
+                "    <properties>\n      <property name=\"old\" value=\"{}\"/>\n{}      <property name=\"new\" value=\"{}\"/>\n    </properties>",
                 xml(&r.old),
+                r.old_recorded.as_ref().map_or_else(String::new, |old| {
+                    format!(
+                        "      <property name=\"old_recorded\" value=\"{}\"/>\n",
+                        xml(&old.text())
+                    )
+                }),
                 xml(&r.new)
             );
         }
@@ -448,8 +466,14 @@ pub fn junit(r: &DiffReport) -> String {
                     .map(|s| format!("out-of-date accept entry {s}")),
             )
             .chain(r.only_exit_codes.then(|| ONLY_EXIT_CODES.to_string()))
+            .chain(
+                r.old_recorded
+                    .iter()
+                    .map(|old| format!("old: {}", old.line())),
+            )
             .chain(files_text(r).map(|files| format!("files: {files}")))
             .chain(file_notes(r, None))
+            .chain(recorded_notes(r).iter().cloned())
             .chain(quiet_lines(r))
             .chain(r.fuzz.as_ref().and_then(quiet_fuzz))
             .chain(

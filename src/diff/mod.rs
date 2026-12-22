@@ -19,6 +19,7 @@ mod masked;
 mod notes;
 mod panics;
 mod quiet;
+mod recorded;
 mod report;
 mod select;
 mod show;
@@ -44,6 +45,7 @@ pub use findings::Shrunk;
 pub use groups::{Failure, FailureGroup};
 pub(crate) use masked::fully_masked;
 pub use quiet::{ExitCodeOnly, QuietMatch};
+pub use recorded::{OldRecorded, Saved, save_old};
 pub use report::{
     ALL_BLIND, MOSTLY_EXIT_CODES, NOTHING_COMPARED, ONLY_EXIT_CODES, UNSTABLE, junit, markdown,
     skipped_seeds, speed_text,
@@ -67,6 +69,7 @@ use groups::Sizes;
 use regex::bytes::Regex;
 use serde::{Deserialize, Serialize};
 use signature::Signature;
+use std::borrow::Cow;
 use std::collections::HashSet;
 use std::path::PathBuf;
 use std::time::Duration;
@@ -103,6 +106,8 @@ pub struct DiffOptions {
     /// Command for the original program. `{}` is replaced by the input path; without `{}` the input is piped to stdin.
     pub old: String,
     pub new: String,
+    /// What the original answered when it was recorded, to compare with that instead of running `old`.
+    pub old_recorded: Option<PathBuf>,
     /// Corpus files or directories: one case per file.
     pub inputs: Vec<PathBuf>,
     pub cases: Vec<CaseSpec>,
@@ -147,6 +152,7 @@ impl Default for DiffOptions {
         DiffOptions {
             old: String::new(),
             new: String::new(),
+            old_recorded: None,
             inputs: Vec::new(),
             cases: Vec::new(),
             env: Vec::new(),
@@ -326,6 +332,9 @@ pub struct FilesSummary {
 pub struct DiffReport {
     pub old: String,
     pub new: String,
+    /// The original did not run: this is where its answers come from.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub old_recorded: Option<OldRecorded>,
     /// Every case, also the ones that did not run.
     pub total: usize,
     pub matched: usize,
@@ -449,10 +458,19 @@ fn never_written(output: &files::Output<'_>) -> CaseResult {
 }
 
 pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
+    let recording = recorded::open(opts)?;
+    let old_recorded = recording.as_ref().map(|r| r.report(opts));
+    let opts = &*recording
+        .as_ref()
+        .map_or(Cow::Borrowed(opts), |r| r.options(opts));
     if let Some(it) = quoted_placeholder(&opts.old).or_else(|| quoted_placeholder(&opts.new)) {
         bail!("don't put quotes around {it}: the path is already passed safely quoted");
     }
-    let (mut specs, mut left_out) = select::pick(build_cases(opts)?, opts)?;
+    let specs = build_cases(opts)?;
+    if let Some(recording) = &recording {
+        recording.check(opts, &specs)?;
+    }
+    let (mut specs, mut left_out) = select::pick(specs, opts)?;
     let corpus = specs.len();
     let fuzzed = if opts.fuzz > 0 {
         Some(fuzz_cases(opts, &specs)?)
@@ -487,7 +505,8 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
         // Generated cases run once: they are there to find differences, and would skew the speed
         // with odd inputs.
         let generated = index >= corpus;
-        let ran = run_case(case, index, if generated { 1 } else { runs }, opts, &files);
+        let runs = if generated { 1 } else { runs };
+        let ran = run_case(case, index, runs, opts, &files, recording.as_ref());
         let (old, new, times) = (&ran.old, &ran.new, &ran.times);
         let old_time = median(times.iter().map(|t| t.0).collect());
         let new_time = median(times.iter().map(|t| t.1).collect());
@@ -500,7 +519,7 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
                 total.0 += t.0;
                 total.1 += t.1;
             }
-            if time::much_slower(times) {
+            if recording.is_none() && time::much_slower(times) {
                 slower_cases.push(SlowerCase {
                     input: case.name.clone(),
                     old_ms: old_time.as_secs_f64() * 1000.0,
@@ -518,7 +537,7 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
             summary.edited_inputs += 1;
             evidence.compares_files();
         }
-        unwritten.retain(|output| !files.wrote(&ran, output));
+        unwritten.retain(|output| !files.wrote(&[&old.files, &new.files], output));
         let (problems, first_diff) = compare::problems(&ran, &written, opts);
         let ok = problems.is_empty();
         for (_, old, new) in compare::compared(&ran, opts) {
@@ -710,9 +729,12 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
     let groups = groups::collect(&mut cases, &sizes);
     let new_ms = new_total.as_secs_f64() * 1000.0;
     let changes = watch.changes();
+    // Speed means nothing if not a single output matches, or if the original did not run.
+    let has_speed = matched > 0 && new_ms > 0.0 && recording.is_none();
     Ok(DiffReport {
         old: opts.old.clone(),
         new: opts.new.clone(),
+        old_recorded,
         total: reported + partial.as_ref().map_or(0, |p| p.not_run),
         matched,
         accepted,
@@ -736,9 +758,8 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
         unused_replace,
         old_total_ms: old_total.as_secs_f64() * 1000.0,
         new_total_ms: new_ms,
-        // Speed means nothing if not a single output matches.
-        speedup: (matched > 0 && new_ms > 0.0).then(|| old_total.as_secs_f64() * 1000.0 / new_ms),
-        speed: (matched > 0 && new_ms > 0.0).then(|| judge(&rounds, timed)),
+        speedup: has_speed.then(|| old_total.as_secs_f64() * 1000.0 / new_ms),
+        speed: has_speed.then(|| judge(&rounds, timed)),
         slower_cases,
         runs: rounds.len(),
         cases,
