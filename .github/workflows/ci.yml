@@ -28,9 +28,17 @@ jobs:
       - name: cargo riir audits itself
         run: cargo run --quiet --locked -- audit . --fail-under 90
 
-  windows:
-    name: test (Windows)
-    runs-on: windows-latest
+  test-other-os:
+    name: test (${{ matrix.name }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Windows
+            os: windows-latest
+          - name: macOS
+            os: macos-latest
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
