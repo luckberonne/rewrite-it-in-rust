@@ -10,7 +10,7 @@ mod tests;
 
 use crate::cratemap;
 use crate::deps::{self, DepHit, OwnPackage, Requirements};
-use crate::graph::{self, GraphFile, RawImport};
+use crate::graph::{self, GraphFile, RawImport, Unresolved};
 use crate::lang::Lang;
 use crate::verdict::{self, Verdict};
 use anyhow::{Context, Result};
@@ -66,6 +66,24 @@ pub struct Unit {
     pub tangled: bool,
     pub score: i32,
     pub reasons: Vec<String>,
+    /// Units it only takes types from. They do not count for the wave, but a port needs them.
+    pub types_from: Vec<String>,
+    /// Imports of vendored code: a port needs a crate for them, or to port them too.
+    pub vendored: Vec<String>,
+    /// Imports that may lead to internal units missing from `depends_on`.
+    pub unresolved: Vec<Unresolved>,
+    /// Nothing is unresolved here nor in the units below, so the wave is right.
+    pub certain: bool,
+}
+
+/// Imports that could not be followed, over the whole graph.
+#[derive(Debug, Clone, Serialize, Default)]
+pub struct UnresolvedCount {
+    pub imports: usize,
+    /// Units with at least one of them.
+    pub units: usize,
+    /// Units in wave 0 that may depend on something internal after all.
+    pub leaves: usize,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -96,6 +114,7 @@ pub struct ScanReport {
     pub dependencies: Vec<Dependency>,
     pub units: Vec<Unit>,
     pub cycles: Vec<Vec<String>>,
+    pub unresolved: UnresolvedCount,
     pub not_analyzed: Vec<NotAnalyzed>,
     /// Generated source files left out of every count.
     pub generated_files: usize,
@@ -109,7 +128,8 @@ pub struct ScanReport {
 impl ScanReport {
     /// Units to port first, in plan order: never part of a cycle, and never waiting on one,
     /// even through other units. Ranking a later wave ahead of an unbroken cycle it depends on
-    /// would suggest porting code whose dependencies can't be ported yet.
+    /// would suggest porting code whose dependencies can't be ported yet. Units whose imports were
+    /// not all followed go last: they may be waiting on something nobody sees.
     pub fn first_targets(&self, n: usize) -> Vec<&Unit> {
         // Units come in wave order, and a unit outside a cycle only depends on lower waves,
         // so one pass sees every dependency before the units that need it.
@@ -118,11 +138,36 @@ impl ScanReport {
         for u in &self.units {
             if u.tangled || u.depends_on.iter().any(|d| blocked.contains(d.as_str())) {
                 blocked.insert(&u.id);
-            } else if out.len() < n {
+            } else {
                 out.push(u);
             }
         }
+        out.sort_by_key(|u| !u.certain);
+        out.truncate(n);
         out
+    }
+
+    /// One sentence about the imports that could not be followed, if there are any.
+    pub fn unresolved_warning(&self) -> Option<String> {
+        let UnresolvedCount {
+            imports,
+            units,
+            leaves,
+        } = self.unresolved;
+        let plural = |n: usize| if n == 1 { "" } else { "s" };
+        let doubt = match leaves {
+            0 => "the modules above them may depend on more than it shows".to_string(),
+            1 => "1 module of wave 0 may not be a leaf".to_string(),
+            n => format!("{n} modules of wave 0 may not be leaves"),
+        };
+        (imports > 0).then(|| {
+            format!(
+                "{imports} import{} in {units} module{} {verb} missing from the graph: {doubt}.",
+                plural(imports),
+                plural(units),
+                verb = if imports == 1 { "is" } else { "are" },
+            )
+        })
     }
 
     pub fn dominant(&self) -> Option<&LangStat> {
@@ -210,11 +255,13 @@ pub fn scan(root: &Path, opts: &ScanOptions) -> Result<ScanReport> {
     let mut manifests: Vec<Manifest> = Vec::new();
     let mut build_systems: BTreeSet<&str> = BTreeSet::new();
     let mut generated_files = 0usize;
+    let mut generated_imports = Vec::new();
     let mut ui_files = 0usize;
     let mut has_cargo_toml = false;
     for one in seen {
         build_systems.extend(one.build_system);
         generated_files += usize::from(one.generated);
+        generated_imports.extend(one.generated_imports);
         ui_files += usize::from(one.ui);
         has_cargo_toml |= one.cargo_toml;
         files.extend(one.source);
@@ -233,7 +280,7 @@ pub fn scan(root: &Path, opts: &ScanOptions) -> Result<ScanReport> {
 
     // Names this repository publishes: depending on them is not third-party.
     let mut own_packages: Vec<OwnPackage> = Vec::new();
-    let mut go_modules: Vec<(String, String)> = Vec::new();
+    let mut modules = graph::Project::new(&root);
     let mut hits: Vec<DepHit> = Vec::new();
     let mut requirements = Requirements::default();
     for m in manifests {
@@ -244,12 +291,10 @@ pub fn scan(root: &Path, opts: &ScanOptions) -> Result<ScanReport> {
         for (rel, dev) in m.requirement_files {
             requirements.declare(rel, dev);
         }
-        if let Some(own) = m.own {
-            if own.ecosystem == "go" {
-                go_modules.push((own.name.clone(), graph::dir_of(&m.rel).to_string()));
-            }
-            own_packages.push(own);
+        if let Some(content) = m.modules {
+            modules.add_manifest(&m.rel, &content);
         }
+        own_packages.extend(m.own);
     }
     hits.extend(requirements.resolve(&root));
     for hit in &mut hits {
@@ -301,7 +346,11 @@ pub fn scan(root: &Path, opts: &ScanOptions) -> Result<ScanReport> {
                     .any(|i| matches!(i, RawImport::Go(path) if in_module(path, &hit.name)))
             });
     }
-    hits.extend(imported(&files, &go_modules));
+    for (rel, imports) in generated_imports {
+        // Nothing to port, but the package it belongs to needs what it imports.
+        modules.add_generated(&rel, imports);
+    }
+    hits.extend(imported(&files, &modules));
     // A Gemfile in a project that is not Ruby only holds its release tools.
     let ruby: usize = files
         .iter()
@@ -325,6 +374,10 @@ pub fn scan(root: &Path, opts: &ScanOptions) -> Result<ScanReport> {
         .collect();
     gui_dependencies.dedup();
 
+    for d in dependencies.iter().filter(|d| d.declared) {
+        modules.add_library(&d.ecosystem, &d.name);
+    }
+
     // Import graph over non-test sources of supported languages.
     let graph_files: Vec<GraphFile> = files
         .iter()
@@ -341,30 +394,43 @@ pub fn scan(root: &Path, opts: &ScanOptions) -> Result<ScanReport> {
             imports: &f.imports,
         })
         .collect();
-    let g = graph::build(&graph_files, &go_modules);
+    let g = graph::build(&graph_files, &modules);
     let ids: Vec<String> = g.units.iter().map(|u| u.id.clone()).collect();
+    let scores: Vec<_> = g
+        .units
+        .iter()
+        .map(|u| score::score_unit(u, &g.units))
+        .collect();
     let mut units: Vec<Unit> = g
         .units
         .into_iter()
-        .map(|u| {
-            let (score, reasons) = score::score_unit(&u);
-            Unit {
-                id: u.id,
-                language: u.lang.name().to_string(),
-                files: u.files,
-                code: u.code,
-                depends_on: u.deps.iter().map(|&d| ids[d].clone()).collect(),
-                used_by: u.used_by,
-                wave: u.wave,
-                tangled: u.tangled,
-                score,
-                reasons,
-            }
+        .zip(scores)
+        .map(|(u, (score, reasons))| Unit {
+            id: u.id,
+            language: u.lang.name().to_string(),
+            files: u.files,
+            code: u.code,
+            depends_on: u.deps.iter().map(|&d| ids[d].clone()).collect(),
+            used_by: u.used_by,
+            wave: u.wave,
+            tangled: u.tangled,
+            score,
+            reasons,
+            types_from: u.types.iter().map(|&t| ids[t].clone()).collect(),
+            vendored: u.vendored,
+            unresolved: u.unresolved,
+            certain: u.certain,
         })
         .collect();
+    let unresolved = UnresolvedCount {
+        imports: units.iter().map(|u| u.unresolved.len()).sum(),
+        units: units.iter().filter(|u| !u.unresolved.is_empty()).count(),
+        leaves: units.iter().filter(|u| u.wave == 0 && !u.certain).count(),
+    };
     units.sort_by(|a, b| {
         a.wave
             .cmp(&b.wave)
+            .then(b.certain.cmp(&a.certain))
             .then(b.score.cmp(&a.score))
             .then(a.code.cmp(&b.code))
             .then(a.id.cmp(&b.id))
@@ -422,6 +488,7 @@ pub fn scan(root: &Path, opts: &ScanOptions) -> Result<ScanReport> {
         dependencies,
         units,
         cycles,
+        unresolved,
         not_analyzed,
         generated_files,
         rust_side,
@@ -429,14 +496,14 @@ pub fn scan(root: &Path, opts: &ScanOptions) -> Result<ScanReport> {
             gui_dependencies,
             ui_files,
             has_cargo_toml,
-            go_modules: go_modules.into_iter().map(|(m, _)| m).collect(),
+            go_modules: modules.go_modules().map(String::from).collect(),
         },
         verdict,
     })
 }
 
 /// Dependencies guessed from imports and includes, kept only when the crate map knows them.
-fn imported(files: &[FileRec], go_modules: &[(String, String)]) -> Vec<DepHit> {
+fn imported(files: &[FileRec], modules: &graph::Project) -> Vec<DepHit> {
     let map = cratemap::map();
     let mut hits = Vec::new();
     // Every folder and module of the project shadows a third-party module of that name. A
@@ -473,7 +540,7 @@ fn imported(files: &[FileRec], go_modules: &[(String, String)]) -> Vec<DepHit> {
                 }
             }
             RawImport::Go(path) => {
-                let internal = go_modules.iter().any(|(module, _)| in_module(path, module));
+                let internal = modules.go_modules().any(|module| in_module(path, module));
                 if !internal && map.lookup("go", path).is_some() {
                     let source = "import".to_string();
                     hits.push(DepHit::from_import("go", path.clone(), source));
