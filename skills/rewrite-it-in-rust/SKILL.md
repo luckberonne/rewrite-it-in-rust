@@ -48,6 +48,7 @@ gives. `diff` is a tool only when the user started the server with `--allow-diff
 
 - Run `cargo riir scan <path> --json` or inventory by hand: languages and line counts, manifests,
   test suites, entry points, build system, platforms, who consumes the code (ABI? CLI? HTTP? Python import?).
+  Once a port has started, `rust_side` says which files were left out because they only serve the new crates.
 - Ask only what you cannot discover: the **goal** (memory safety, speed, footprint, single binary,
   maintainability), **end state**, and hard constraints (platforms, deadlines, public API/ABI).
 - If the verdict is "please don't" or "hot paths only", propose that scope instead of a full port.
