@@ -75,6 +75,8 @@
 - Skills: corrected the FFI template (crate names, `cbindgen.toml`, `panic = "abort"`), the `c2rust` and
   napi-rs commands and the corrosion bridge call. The JNI export uses `jni` 0.22, and `autocxx` is no
   longer recommended by default.
+- Skills: new behaviour traps for `debug_assert!`, JS `||` and whole numbers, napi-rs `Either`, bindgen
+  enums, Go libraries on musl, the MSVC debug runtime and Python type stubs.
 - `float_tolerance` applies to decimals only: two integers must be equal, so ids, counts and years
   no longer pass for being close.
 - `diff` on Windows: programs got the `{}` path with literal quotes in it, and `riir.toml` commands

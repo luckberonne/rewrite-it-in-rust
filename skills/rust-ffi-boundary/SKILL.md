@@ -125,7 +125,10 @@ Use `std::ffi::{c_int, c_long, c_char, c_void}`; never assume `long` is 64-bit (
   [enum]
   prefix_with_name = true     # MylibStatus_Ok
   ```
-- **C header → Rust:** `bindgen` (in `build.rs`, or pre-generated and committed for reproducible builds).
+- **C header → Rust:** `bindgen` (in `build.rs`, or pre-generated and committed for reproducible builds: one file per
+  target). The type of a C enum changes with the platform: the same `enum { RED, GREEN }` is `c_uint` on Linux and
+  Windows-GNU, `c_int` on Windows-MSVC. Name bindgen's alias in your code, never `u32`. To see another target:
+  `bindgen x.h -- --target=x86_64-pc-windows-msvc`.
 - **Compile C from Cargo:** `cc` crate in `build.rs` (`cc::Build::new().file("legacy/x.c").compile("legacy")`).
 - **C++:** prefer `cxx` (safe, typed bridge); see `cpp-to-rust`.
 - **Linking a Rust staticlib into C/C++:** `crate-type = ["staticlib"]`; get the extra system

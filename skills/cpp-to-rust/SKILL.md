@@ -110,6 +110,9 @@ Run `cargo riir crates boost qt eigen protobuf` for library equivalents.
   panic through C++. cxx converts declared `Result`s; for C ABI shims, `try/catch` in the shim.
 - **Object identity:** C++ code that compares pointers or stores `this` in registries needs an
   explicit ID/handle design in Rust.
+- **Debug runtime on Windows (MSVC):** Rust and the C++ that `cc` or `cxx-build` compile always use the release runtime
+  (`/MD`), also in a debug build, so linking with C++ built with `/MDd` fails. Build that C++ with `/MD` (CMake:
+  `CMAKE_MSVC_RUNTIME_LIBRARY=MultiThreadedDLL`), or set `CFLAGS=-MDd` and `CXXFLAGS=-MDd` for cargo.
 - **Static initialisation order** and global constructors: make initialisation explicit (`OnceLock`).
 - **Floating point:** `-ffast-math`, x87 extended precision or FMA contraction in the original can
   change low bits; compare with documented tolerances only when proven necessary.
