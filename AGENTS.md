@@ -32,7 +32,8 @@ Layout:
 | `agents/*.md` | Claude Code subagents (`name` = file name) |
 | `.claude-plugin/` | `plugin.json` + `marketplace.json` (plugin `riir`, source `./`) |
 | `src/` | the `cargo riir` CLI (`scan`, `plan`, `crates`, `diff`, `status`, `audit`, `mcp`, `setup`); `riir.toml` is the parity contract `diff` reads |
-| `src/diff/` | `diff`: `cases` (corpus, contract, fuzz) → `exec` (run both programs) → `compare` (rules) → `console` and `report` (Markdown, JUnit); `src/evidence.rs` says what a match proves |
+| `src/diff/` | `diff`: `cases` (corpus, contract, fuzz) → `exec` (run both programs) → `compare` (rules) and `files` (what they write: `tree`, `written`, `watch`) → `console` and `report` (Markdown, JUnit); `src/evidence.rs` says what a match proves |
+| `src/graph/` | the import graph behind `scan` and `plan`: one module per language (`extract` reads imports, `resolve` finds the unit they mean); `waves` orders the units |
 | `data/crate-map.toml` | single source of truth for library → crate mappings |
 | `skills/rust-crate-equivalents/references/crate-map.md` | generated from the TOML — never edit by hand |
 | `examples/wordfreq/` | Python → Rust example with a parity corpus, a `riir.toml` and a parity test for `cargo mutants` |

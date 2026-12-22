@@ -88,7 +88,7 @@ Integration patterns:
 | `numpy` | `ndarray`, `nalgebra`, `faer` |
 | `json` / `yaml` / `toml` / `csv` | `serde_json` / `serde_yaml_ng` / `toml` / `csv` |
 | `re` | `regex` (`fancy-regex` for lookaround/backrefs) |
-| `datetime` / `zoneinfo` | `jiff` or `chrono` + `chrono-tz` |
+| `datetime` / `zoneinfo` | `jiff` (or `time`, without named zones) |
 | `pathlib` / `os` / `shutil` | `std::path`, `std::fs`, `walkdir`, `fs_extra` |
 | `subprocess` | `std::process::Command` |
 | `pytest` | `#[test]`, `rstest`, `insta`, `proptest` |

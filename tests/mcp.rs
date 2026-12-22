@@ -140,6 +140,31 @@ fn diff_runs_the_contract_only_when_allowed() {
     let status = &replies[2]["result"]["structuredContent"];
     assert_eq!(status["runs_recorded"], 1);
     assert_eq!(status["latest"]["failed"], 1);
+
+    // Part of the contract: no difference is not a pass, and it does not enter the history.
+    let mut msgs = init();
+    msgs.push(call(1, "diff", json!({ "cases": ["*a.txt"] })));
+    msgs.push(call(
+        2,
+        "diff",
+        json!({ "cases": ["*a.txt"], "record": true }),
+    ));
+    msgs.push(call(3, "diff", json!({ "failed": true })));
+    let replies = session(&dir, &["--allow-diff"], &msgs);
+    let part = &replies[1]["result"]["structuredContent"];
+    assert_eq!(
+        (&part["failed"], &part["passed"]),
+        (&json!(0), &json!(false)),
+        "{part}"
+    );
+    assert_eq!(part["partial"]["not_run"], 1, "{part}");
+    assert_eq!(replies[2]["result"]["isError"], true);
+    let failed = &replies[3]["result"]["structuredContent"];
+    assert_eq!(
+        (&failed["failed"], &failed["partial"]["ran"]),
+        (&json!(1), &json!(1)),
+        "{failed}"
+    );
     std::fs::remove_dir_all(&dir).unwrap();
 }
 

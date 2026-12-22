@@ -62,9 +62,13 @@ paths start, in the file's directory. Unknown keys are an error, so a typo can't
 old = "python3 legacy/tool.py {}"
 new = "./target/release/tool {}"
 inputs = ["tests/parity"]
-compare_stderr = true
-# ignore_trailing_whitespace = true    timeout = 10    runs = 3
+stderr = "strict"                      # compare it too. "warn" (default) reports a difference, "ignore" allows it
+clean_env = true                       # the same environment on every machine, see below
+# ignore_trailing_whitespace = true    timeout = 10    runs = 3    timeout_factor = 10
 float_tolerance = 1e-9                 # relative; absolute below 1. Only if the algorithm changed
+
+[diff.env]                             # for every case; a case's own env wins
+TZ = "America/Argentina/Buenos_Aires"  # the zone production runs in
 
 [[diff.replace]]                       # regex applied to both outputs before comparing
 pattern = '\d{4}-\d{2}-\d{2}T[\d:.]+Z'
@@ -75,26 +79,109 @@ name = "reads stdin, honours LANG"
 args = "--verbose -"                   # appended to the command; no input, so no {}
 stdin = "tests/parity/big.csv"
 env = { LANG = "C" }
+timeout = 60                           # seconds, for this case only
+
+[diff.files]                           # files written where the commands run; see below
+compare = ["report.html"]
+ignore = ["*.log"]
 
 [[diff.accept]]                        # a difference kept on purpose
 case = "tests/parity/legacy-bug.txt"
 reason = "the original counts hyphens twice (issue #12); the port fixes it"
+difference = "f93e76970bf70eac"        # optional: only this difference, see below
 ```
+
+Time zone, language and terminal width change what programs print, so a contract that inherits them can pass
+on a laptop and fail in CI. With `clean_env = true` the commands start from `TZ=UTC`, `LANG=C`, `COLUMNS=80`
+and `TERM=dumb`, plus the machine's `PATH`, `LD_LIBRARY_PATH`, `HOME` and `TMPDIR` (on Windows, the variables
+programs need to start), and nothing else. `[diff.env]` adds or changes variables. Text tools count bytes in the
+`C` locale: if production runs in UTF-8, set `LANG` to a UTF-8 locale that every machine has. Without
+`clean_env`, set `LC_ALL` instead: a machine's own `LC_ALL` wins over `LANG`.
+
+`timeout_factor = 10` gives the port 10 times what the original took on the same case, within `timeout` and never
+less than 2 seconds: a port that hangs or goes quadratic fails soon, and says why. The report also names the cases
+where the port took at least twice as long in every run. A faster total hides them, so profile those first.
 
 An accepted difference needs a reason, no longer fails the run, and is reported (with the reason)
 on every run; once it stops differing, `cargo riir diff` asks you to remove the entry. Accept
 sparingly: each entry is a behaviour change that someone downstream may notice.
 
+An entry without `difference` accepts whatever that case does later, as long as both programs run to the end. So pin
+it: the report shows what differs today next to the reason, with the `difference = "…"` line to paste. When the case
+differs in another way, the run fails and prints the new line; look at the difference before you paste it. Masked text and
+numbers within the tolerance do not change it. No entry covers a port that panics, crashes, times out, is not found
+or changes its answer. A crash of the original can be accepted only with `difference`.
+
+Unless stderr is compared (`stderr = "strict"`, the same as `compare_stderr = true` or `--compare-stderr`),
+the report says in how many cases it differs and shows the first line. That fails nothing: decide whether
+someone reads those messages, and write `"strict"` or `"ignore"` in the contract.
+
+When a program changes its answer between runs and the change is a timestamp, a duration, a pid, an address,
+a UUID or a temporary path, the report prints the `[[diff.replace]]` entry that masks exactly that. Nothing is
+applied: read it and paste it only if that text is not part of the contract. A count or a word that changes
+gets no suggestion, because that is a race or an unordered map: fix the program. The entry follows the format of
+the original, so a port that prints the same time in another format still differs.
+
 When the contract has `replace` or `float_tolerance`, the report counts the matches that needed each rule,
 and plants one-character changes in the old outputs, in memory, to see whether the comparison notices them.
-"None in N case(s)" means the rules hide those outputs completely: narrow the patterns. A rule that no match
-needs, run after run, can go; "any one of several" means that two rules cover each other.
+"The rules hide everything in N case(s)" means that nothing in those outputs is compared: a mask such as `^error.*`
+covers all of it and accepts any text. Narrow the patterns. With `compare_stderr`, stdout and stderr are checked
+apart. A rule that no match needs, run after run, can go; "any one of several" means that two rules cover each other.
+With a `float_tolerance` it also shows the two numbers furthest apart that were accepted: if they are far below the
+tolerance, lower it. A pattern that "matched nothing in any output" is usually a typo.
+
+The first difference is shown so that it can be seen: control and zero-width characters and a blank at the end of a
+line are escaped (`\t`, `\r`, `\u{feff}`, `\x20`), a long line starts near the difference, and binary output shows
+its size and the first byte that differs, in hexadecimal.
 
 If both programs fail with nothing on stdout on *every* case, the run fails with "nothing compared":
 that is what a wrong path or flag looks like. Fix the command, add an input that succeeds, or set
 `compare_stderr` when the error text is the contract. If no matching case prints anything, it
-passes with a warning: only exit codes were compared. When the programs write files, print them from the
-command (`tool {} out.json && cat out.json`).
+passes with a warning: only exit codes were compared. With some output, the report still counts apart the matches
+that compare only an exit code, with an example of what each program wrote to stderr: a missing file belongs there,
+`not yet implemented` or a usage message does not. If they are most of the matches, the run does not end in "Parity
+holds"; for `--fuzz` it says how many inputs both programs reject.
+
+### Programs that write files
+
+A port can print the right summary and write the wrong file. Tell `diff` where the files go:
+
+- **The command takes the path**: write `{out}` in both commands, as in `tool {} {out}/report.json`. Each
+  run gets a new, empty directory, and everything in it is compared. `{out}` also works in `[diff.env]`, and in the `args` and
+  `env` of a case. Don't quote it; quote the rest if needed (`{out}/"my file.json"`).
+- **The program writes where it runs**: list the files or directories in `[diff.files] compare`. They must not
+  be there before the run, and are moved away after each one, so no program sees what another left.
+
+Missing files, extra files, kinds (file, directory, link), contents, link targets and permissions
+have to match; dates and owners are not compared. Text files follow `replace`, `float_tolerance` and
+`ignore_trailing_whitespace`, and the report shows the file and the line. Binary files, and any over 16 MiB,
+are compared byte for byte. Links are never followed, and a file that can't be read is a failure.
+
+- `ignore` takes `.gitignore` patterns, and `ignore_permissions = true` does what it says. The report counts the
+  matches that needed each of them, as with the other rules.
+- Both programs get the same path for `{out}`, and reports and `replace` patterns see it as `{out}`. On
+  Windows its other forms (`\\?\C:\…`, `/` for `\`) read the same, and the report says when a match needed that.
+- If no case writes to `{out}`, or to a path in `compare`, the run fails: it is a typo, or a missing input.
+- "Not compared: `out.json` changed while the programs ran" means they wrote something the contract doesn't
+  name, next to the inputs or at the top of the directory where they run. Writes anywhere else go unnoticed.
+- A program that edits its input in place (a formatter, `sed -i`) needs nothing special: the original is put back
+  after each run, and the edited file is compared like the rest, as `{}`. Inputs over 64 MiB can't be put back,
+  and changing one fails the case. Don't interrupt such a run without checking `git status` afterwards.
+- Two programs that share a path (`tool {} out.json && cat out.json`) prove nothing: if one of them writes
+  nothing, it shows what the other left. Use `{out}`.
+
+While you fix the port, run less: `--case 'tests/parity/gen-*'` (repeatable; `*` is any text, `?` one character),
+`--failed` (what failed last time, from `.riir/failed.json`) and `--fail-fast` (stop at the first difference).
+None of them is a verdict. The report says `12 of 340 inputs` and never "Parity holds", `--record` refuses them,
+and the exit status is 3, not 0, when nothing that ran differs. Status 0 means that every case ran and none differs,
+1 that a case differs, 2 that the comparison could not run. Finish with a full run, and quote that one.
+To find the commit that broke one case:
+
+```bash
+git bisect start HEAD <a commit where it matched>
+git bisect run sh -c 'cargo build --release || exit 125
+  cargo riir diff --case NAME; case $? in 0|3) exit 0;; 1) exit 1;; *) exit 125;; esac'
+```
 
 - `cargo riir diff --markdown` prints a summary to paste into the PR; `--junit FILE.xml` writes a
   JUnit report for CI (accepted differences are skipped tests, generated inputs a suite of their
@@ -102,7 +189,7 @@ command (`tool {} out.json && cat out.json`).
   `uses: luckberonne/rewrite-it-in-rust@<tag>` installs the CLI in a job.
 - `cargo riir diff --record` appends the result, with the git commit, to `.riir/history.jsonl`;
   `cargo riir status` shows parity over time and the commit where it broke (`--json` for scripts).
-  Commit the history to share it, or add `.riir/` to `.gitignore`. A CI runner starts without it:
+  Commit the history to share it (but not `.riir/failed.json`), or add `.riir/` to `.gitignore`. A CI runner starts without it:
   the example workflow keeps it in the Actions cache.
 - `cargo riir diff --fuzz 200` also runs 200 inputs made by mutating the corpus (bit flips, unicode
   and invalid UTF-8, dropped/duplicated/swapped lines, CRLF, edge numbers, splices, repeats, the empty
@@ -201,9 +288,10 @@ Decide explicitly, write it down, normalise in the comparison — never "eyeball
   for a straight port, expect bit-identical results.
 - Error messages → decide whether text is part of the contract (it often is for CLIs and logs that
   someone parses).
-- Trailing whitespace / CRLF → `cargo riir diff --ignore-trailing-whitespace` if not part of the contract.
+- CRLF against LF → `cargo riir diff --ignore-crlf`; any trailing whitespace → `--ignore-trailing-whitespace`. Only if
+  it is not part of the contract. Both are also keys of `riir.toml`.
 - In `riir.toml`: `[[diff.replace]]` masks, `float_tolerance` compares decimals
-  (integers must be equal, and whitespace still counts, except the padding of a fixed-width column
+  (integers and numbers beyond `f64`, such as `1e309`, must be equal, and whitespace still counts, except the padding of a fixed-width column
   whose number changed), and `[[diff.accept]]`
   records each difference you keep, with its reason. Never mask what the contract covers.
 
@@ -211,8 +299,8 @@ Decide explicitly, write it down, normalise in the comparison — never "eyeball
 
 A Rust program that starts `python3 legacy.py` matches on every input, fuzzed ones included. `cargo riir audit`
 lists the places that start a process, and `--max-spawns 0` fails on them. Read the ones a port legitimately
-needs. It is a text search: it does not see a `Command` imported under another name, nor an original loaded as a
-library or called over the network.
+needs. It is a text search over the code that ships (tests are left out). It follows a renamed `Command`, but it
+does not see an original loaded as a library or called over the network.
 
 ## When a diff shows up
 

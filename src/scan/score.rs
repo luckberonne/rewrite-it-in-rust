@@ -1,7 +1,7 @@
 //! Which unit to port first, and why.
 
 use crate::graph;
-use crate::lang::Family;
+use crate::lang::{Family, Lang};
 
 const PARSER_WORDS: &[&str] = &[
     "pars", "decod", "encod", "codec", "lexer", "token", "serial", "protocol", "json", "xml",
@@ -34,14 +34,69 @@ const ENTRY_STEMS: &[&str] = &[
     "asgi",
 ];
 
-pub(super) fn score_unit(u: &graph::UnitNode) -> (i32, Vec<String>) {
+/// `a`, `b` and 3 more
+fn a_few<'a>(names: impl ExactSizeIterator<Item = &'a str>) -> String {
+    const SHOWN: usize = 2;
+    let more = names.len().saturating_sub(SHOWN);
+    let shown: Vec<String> = names.take(SHOWN).map(|n| format!("`{n}`")).collect();
+    match (more, shown.as_slice()) {
+        (0, [a, b]) => format!("{a} and {b}"),
+        (0, _) => shown.join(", "),
+        _ => format!("{} and {more} more", shown.join(", ")),
+    }
+}
+
+/// Why a unit is where it is in the port order.
+fn position(u: &graph::UnitNode, units: &[graph::UnitNode]) -> Option<String> {
+    if u.tangled {
+        return Some("in a dependency cycle: cut the cycle before porting".to_string());
+    }
+    if let Some(first) = u.unresolved.first() {
+        let imports = a_few(u.unresolved.iter().map(|i| i.import.as_str()));
+        if u.unresolved.iter().all(|i| i.reason == graph::INSIDE) {
+            return Some(if u.wave == 0 {
+                format!("loads alone, but its functions import {imports}")
+            } else {
+                format!("its functions also import {imports}")
+            });
+        }
+        let doubt = if u.wave == 0 {
+            "not certain to be a leaf"
+        } else {
+            "may depend on more than the plan shows"
+        };
+        let same = u.unresolved.iter().all(|i| i.reason == first.reason);
+        let reason = if same {
+            first.reason
+        } else {
+            "could not be followed"
+        };
+        return Some(format!("{doubt}: {imports} ({reason})"));
+    }
+    if u.wave > 0 {
+        return None;
+    }
+    let types = a_few(u.types.iter().map(|&t| units[t].id.as_str()));
+    let vendored = a_few(u.vendored.iter().map(String::as_str));
+    Some(match (u.types.is_empty(), u.vendored.is_empty()) {
+        // A Ruby mixin calls methods that nothing in its file says where to find.
+        (true, true) if u.lang == Lang::Ruby => {
+            "leaf: names nothing internal (methods from other files are not checked)".to_string()
+        }
+        (true, true) => "leaf: depends on nothing internal".to_string(),
+        (false, true) => format!("leaf at run time: only uses types of {types}"),
+        (true, false) => format!("leaf, but it uses vendored code: {vendored}"),
+        (false, false) => {
+            format!("leaf at run time: uses types of {types}, and vendored code: {vendored}")
+        }
+    })
+}
+
+pub(super) fn score_unit(u: &graph::UnitNode, units: &[graph::UnitNode]) -> (i32, Vec<String>) {
     let mut score = 100 - 10 * u.wave as i32;
-    let mut reasons = Vec::new();
+    let mut reasons = Vec::from_iter(position(u, units));
     if u.tangled {
         score -= 40;
-        reasons.push("in a dependency cycle: cut the cycle before porting".to_string());
-    } else if u.wave == 0 {
-        reasons.push("leaf: depends on nothing internal".to_string());
     }
     match u.code {
         0..=29 => reasons.push("tiny: perfect to wire Rust into the build".to_string()),
