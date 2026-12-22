@@ -8,6 +8,7 @@
 //! - [`plan`] — render a leaf-first migration plan in Markdown
 //! - [`cratemap`] — "what's the Rust equivalent of X?"
 //! - [`diff`] — differential (old vs new) parity testing
+//! - [`evidence`] — what a `diff` match proves, and what the contract hides
 //! - [`contract`] — the `riir.toml` parity contract
 //! - [`status`] — parity over time, from recorded `diff` runs
 //! - [`card`] — shareable SVG card and badge
@@ -23,6 +24,7 @@ pub mod contract;
 pub mod cratemap;
 pub mod deps;
 pub mod diff;
+pub mod evidence;
 pub mod fuzz;
 pub mod graph;
 pub mod lang;

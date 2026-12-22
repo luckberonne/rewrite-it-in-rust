@@ -4,6 +4,7 @@
 //! A case is a corpus file, or an entry of a `riir.toml` contract with its own
 //! arguments, environment and stdin (see [`crate::contract`]).
 
+use crate::evidence::{Collector, Comparison};
 use anyhow::{Context, Result, bail};
 use regex::bytes::{Match, Regex};
 use serde::{Deserialize, Serialize};
@@ -163,6 +164,8 @@ pub struct DiffReport {
     pub nothing_compared: bool,
     /// Every case matches, but no program printed anything: only exit codes were compared.
     pub only_exit_codes: bool,
+    /// What a match means under this contract's rules.
+    pub comparison: Comparison,
     /// Accept entries that no longer match a difference.
     pub stale_accepts: Vec<String>,
     pub old_total_ms: f64,
@@ -610,7 +613,7 @@ fn clip(s: &str) -> String {
 }
 
 /// Output lines after the contract's replacements and whitespace rules.
-fn prepare(bytes: &[u8], opts: &DiffOptions) -> Vec<Vec<u8>> {
+pub(crate) fn prepare(bytes: &[u8], opts: &DiffOptions) -> Vec<Vec<u8>> {
     let mut bytes = bytes.to_vec();
     for (pattern, with) in &opts.replace {
         bytes = pattern.replace_all(&bytes, with.as_bytes()).into_owned();
@@ -705,7 +708,7 @@ fn same_line(a: &[u8], b: &[u8], tolerance: Option<f64>) -> bool {
         })
 }
 
-fn first_diff(
+pub(crate) fn first_diff(
     stream: &str,
     old: &[Vec<u8>],
     new: &[Vec<u8>],
@@ -954,6 +957,7 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
     // Per case: what to report if it turns out that no case compared anything.
     let mut silent: Vec<Option<Vec<String>>> = Vec::with_capacity(specs.len());
     let mut printed = false;
+    let mut evidence = Collector::new(opts);
     let (mut old_total, mut new_total) = (Duration::ZERO, Duration::ZERO);
     let runs = opts.runs.max(1);
     let mut rounds = vec![(Duration::ZERO, Duration::ZERO); runs];
@@ -1045,6 +1049,13 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
         let unstable = changes.iter().any(Option::is_some);
         problems.extend(changes.into_iter().flatten());
         let ok = problems.is_empty();
+        if ok {
+            let mut streams = vec![(&old.stdout[..], &new.stdout[..])];
+            if opts.compare_stderr {
+                streams.push((&old.stderr[..], &new.stderr[..]));
+            }
+            evidence.matched(&case.name, &streams, generated);
+        }
         silent.push(if ok {
             silent_failure(&old, &new, opts)
         } else {
@@ -1147,6 +1158,7 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
         failed: cases.len() - matched - accepted,
         nothing_compared,
         only_exit_codes: matched == cases.len() && !printed,
+        comparison: evidence.finish(),
         stale_accepts,
         old_total_ms: old_total.as_secs_f64() * 1000.0,
         new_total_ms: new_ms,
@@ -1177,6 +1189,10 @@ Check the commands and paths, add an input that succeeds, or use --compare-stder
 pub const ONLY_EXIT_CODES: &str = "Only exit codes were compared: neither program printed anything. \
 If they write files, make the commands print them (`tool {} out.json && cat out.json`).";
 
+/// What a pass means when the rules hide every output.
+pub const ALL_BLIND: &str = "The outputs match because the contract hides them: no planted change was noticed \
+in any case. Narrow the [[diff.replace]] patterns or the float_tolerance.";
+
 /// What to do about programs that change their answer.
 pub const UNSTABLE: &str = "A program gave different answers to the same input. Fix it, mask the part that \
 changes with [[diff.replace]], or use --runs 1 if the command keeps state between runs.";
@@ -1195,7 +1211,7 @@ pub fn skipped_seeds(f: &FuzzSummary) -> Option<String> {
 pub fn markdown(r: &DiffReport, show: usize) -> String {
     let mut md = String::new();
     let icon = match r.failed {
-        0 if r.only_exit_codes => "⚠️",
+        0 if r.only_exit_codes || r.comparison.all_blind() => "⚠️",
         0 => "✅",
         _ => "❌",
     };
@@ -1205,6 +1221,10 @@ pub fn markdown(r: &DiffReport, show: usize) -> String {
         r.matched, r.total, r.accepted, r.failed
     );
     let _ = writeln!(md, "- old: `{}`\n- new: `{}`", r.old, r.new);
+    let _ = writeln!(md, "- compared: {}", r.comparison.text());
+    if let Some(planted) = r.comparison.planted_text() {
+        let _ = writeln!(md, "- check of the contract: {planted}");
+    }
     if let Some(speed) = speed_text(r.speedup, r.speed) {
         let _ = writeln!(
             md,
@@ -1229,6 +1249,9 @@ pub fn markdown(r: &DiffReport, show: usize) -> String {
     }
     if r.only_exit_codes {
         let _ = writeln!(md, "\n**{ONLY_EXIT_CODES}**");
+    }
+    if r.failed == 0 && r.comparison.all_blind() {
+        let _ = writeln!(md, "\n**{ALL_BLIND}**");
     }
     if r.has_unstable() {
         let _ = writeln!(md, "\n**{UNSTABLE}**");
@@ -1401,6 +1424,11 @@ pub fn junit(r: &DiffReport) -> String {
             .iter()
             .map(|s| format!("out-of-date accept entry {s}"))
             .chain(r.only_exit_codes.then(|| ONLY_EXIT_CODES.to_string()))
+            .chain(
+                (!r.comparison.rules.is_empty())
+                    .then(|| format!("compared: {}", r.comparison.text())),
+            )
+            .chain(r.comparison.planted_text())
             .collect();
         if class == "riir.parity" && !lines.is_empty() {
             let _ = writeln!(
@@ -1641,6 +1669,41 @@ mod tests {
         assert!(!r.only_exit_codes);
         let r = one_case("quiet-diff", "a.txt", "true", "false", 10).unwrap();
         assert!(!r.only_exit_codes && r.failed == 1);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn says_what_a_match_means() {
+        let dir = scratch("loose");
+        std::fs::write(dir.join("a.txt"), "x\n").unwrap();
+        let mut opts = DiffOptions {
+            old: "echo result 1 at 10:30".into(),
+            new: "echo result 2 at 10:31".into(),
+            inputs: vec!["a.txt".into()],
+            dir: Some(dir.clone()),
+            replace: vec![(Regex::new(r"\d+:\d+").unwrap(), "<time>".into())],
+            runs: 1,
+            ..DiffOptions::default()
+        };
+        assert_eq!(run(&opts).unwrap().failed, 1);
+        // The wrong port passes once the mask is wide enough, and the report tells.
+        opts.replace = vec![(Regex::new(".+").unwrap(), "<masked>".into())];
+        let r = run(&opts).unwrap();
+        assert_eq!((r.matched, r.comparison.inexact), (1, 1));
+        assert!(r.comparison.all_blind());
+        let md = markdown(&r, 5);
+        assert!(md.contains("⚠️") && md.contains(ALL_BLIND), "{md}");
+        assert!(md.contains("replace `.+` (1)"), "{md}");
+        assert!(junit(&r).contains("replace `.+` (1)"));
+
+        opts.new = opts.old.clone();
+        opts.replace.clear();
+        let md = markdown(&run(&opts).unwrap(), 5);
+        assert!(
+            md.contains("- compared: exit code and stdout, byte for byte"),
+            "{md}"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[cfg(unix)]
@@ -1934,6 +1997,7 @@ mod tests {
             failed: 2,
             nothing_compared: false,
             only_exit_codes: false,
+            comparison: Comparison::default(),
             stale_accepts: vec!["`gone`: no case has this name".into()],
             old_total_ms: 0.0,
             new_total_ms: 0.0,

@@ -223,6 +223,8 @@ reason = "the original counts hyphens twice (#12); the port fixes it"
 
 It also takes `[[diff.replace]]` regexes for timestamps and temp paths, and `float_tolerance`.
 If both programs fail without output on every input, the run fails too: agreeing on nothing is not parity.
+The report says what a match means: `byte for byte`, or which rules the matches needed. It also plants
+one-character changes in the outputs, in memory, to check that your masks still let `diff` notice a wrong port.
 Each input runs three times and the answers must agree, which catches many ports that are right only sometimes (a race, `HashMap` order).
 `--fuzz 200` adds 200 inputs mutated from the corpus (unicode, invalid UTF-8, CRLF, edge numbers,
 shuffled lines…): a port that only memorized the corpus outputs passes the corpus and fails these.
@@ -249,6 +251,7 @@ Finally, grade the result:
 
 ```console
 $ cargo riir audit --fail-under 75      # crab purity score, unsafe/unwrap/clone hotspots; exit 1 below 75
+$ cargo riir audit --max-spawns 0       # a port that runs the original passes every diff: list what it starts
 ```
 
 From `🦀 CERTIFIED CRAB` to `☢️ C WITH EXTRA STEPS`. Yes, we ran it on ourselves: 95/100, zero `unsafe`.

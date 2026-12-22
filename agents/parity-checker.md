@@ -27,13 +27,16 @@ evidence says otherwise. Follow the `rust-parity-testing` skill.
 5. Check the tests themselves: with the corpus wired into a Rust test, run `cargo mutants` on the
    ported files and list every missed mutant. A high score does not prove the corpus covers the
    inputs that matter; report both.
-6. Measure performance with release builds (`hyperfine` or criterion) on representative inputs.
+6. Check that the port does the work itself: `cargo riir audit` lists the places that start a process.
+   None may run the original.
+7. Measure performance with release builds (`hyperfine` or criterion) on representative inputs.
 
 ## Output
 
 ```
 Contract checked: <what>
 Corpus: <n inputs> (+<m> generated cases)   Result: <n diffs> (<a> accepted in riir.toml)
+Comparison: <the report's "compared" line>; planted changes noticed: <n of m>, blind cases: <list or none>
 Mutants: <caught> caught, <missed> missed (<file:line of each missed one>)
 Divergences:
   1. <input> — old: <…> new: <…> — classification — suggested fix
