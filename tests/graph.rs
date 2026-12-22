@@ -312,13 +312,13 @@ fn certain_leaves_go_first() {
 fn scan_and_plan_show_what_was_not_followed() {
     let p = doubts("doubts-text");
     let warning =
-        "5 imports in 5 modules could not be followed: 5 modules of wave 0 may not be leaves.";
+        "5 imports in 5 modules are missing from the graph: 5 modules of wave 0 may not be leaves.";
     let text = p.run("scan");
     assert!(text.contains(warning), "{text}");
     let plan = p.run("plan");
     assert!(plan.contains(warning), "{plan}");
     assert!(
-        plan.contains("### Imports that could not be followed"),
+        plan.contains("### Imports missing from the graph"),
         "{plan}"
     );
     assert!(
@@ -330,8 +330,8 @@ fn scan_and_plan_show_what_was_not_followed() {
         "clean",
         &[("a.ts", X), ("b.ts", "import { x } from './a'\n")],
     );
-    assert!(!clean.run("scan").contains("could not be followed"));
-    assert!(!clean.run("plan").contains("could not be followed"));
+    assert!(!clean.run("scan").contains("missing from the graph"));
+    assert!(!clean.run("plan").contains("missing from the graph"));
 }
 
 #[test]
@@ -381,4 +381,324 @@ fn survives_broken_configuration() {
     let r = p.scan();
     assert!(!unit(&r, "a/b").certain);
     assert!(Path::new(&r.root).is_absolute());
+}
+
+#[test]
+fn python_imports_count_by_when_they_run() {
+    let p = Project::new(
+        "python-when",
+        &[
+            ("pkg/__init__.py", ""),
+            (
+                "pkg/a.py",
+                "\"\"\"Docs:\n\nfrom pkg import f\n\"\"\"\ntry:\n    from . import b\nexcept ImportError:\n    b = None\nif TYPE_CHECKING:\n    from .c import C\n",
+            ),
+            ("pkg/b.py", "X = 1\n"),
+            ("pkg/c.py", "class C: pass\n"),
+            (
+                "pkg/lazy.py",
+                "import os\ndef f():\n    import json\n    from .b import X\n",
+            ),
+            // The module also needs `b` to load: nothing to add.
+            (
+                "pkg/both.py",
+                "from .b import X\ndef f():\n    from .b import X\n",
+            ),
+            (
+                "pkg/plugins.py",
+                "import importlib\ndef f(n):\n    return importlib.import_module(n)\n",
+            ),
+            ("pkg/f.py", "X = 2\n"),
+            ("pkg/uses.py", "from pkg import f, test_data\n"),
+            ("pkg/test_data.py", "X = 3\n"),
+        ],
+    );
+    let r = p.scan();
+    assert_eq!(deps(&r, "pkg/a"), ["pkg/b"]);
+    assert_eq!(unit(&r, "pkg/a").types_from, ["pkg/c"]);
+    assert_eq!(unresolved(&r, "pkg/lazy"), [".b.X"]);
+    assert_eq!(
+        unit(&r, "pkg/lazy").reasons[0],
+        "loads alone, but its functions import `.b.X`"
+    );
+    assert_eq!(deps(&r, "pkg/both"), ["pkg/b"]);
+    assert_eq!(unresolved(&r, "pkg/plugins"), ["import_module(n)"]);
+    assert!(unit(&r, "pkg/f").certain);
+    // One name is a module of the plan and the other one is not.
+    assert_eq!(unit(&r, "pkg/uses").depends_on, ["pkg/f"]);
+    assert_eq!(unresolved(&r, "pkg/uses"), ["pkg.test_data"]);
+}
+
+#[test]
+fn python_looks_for_modules_where_python_does() {
+    let p = Project::new(
+        "python-roots",
+        &[
+            (
+                "core/pyproject.toml",
+                "[project]\nname = \"core\"\ndependencies = [\"installer\"]\n",
+            ),
+            ("core/src/app/__init__.py", "def main(): pass\n"),
+            (
+                "core/src/app/run.py",
+                "import json\nimport installer\nimport requests\nfrom app import main, json as j\nfrom acme.cloud import store\nfrom acme.cloud.gone import x\n",
+            ),
+            // Same names as a library, a declared dependency and the standard library.
+            ("core/src/app/installer.py", "X = 1\n"),
+            ("core/src/app/requests.py", "X = 1\n"),
+            ("core/src/app/json.py", "X = 1\n"),
+            // A namespace package: no __init__.py in `acme` nor in `acme/cloud`.
+            ("store/src/acme/cloud/store/__init__.py", "X = 1\n"),
+            ("scripts/tool.py", "import helper\nimport requests\n"),
+            ("scripts/helper.py", "X = 1\n"),
+            ("scripts/requests.py", "X = 1\n"),
+            ("up.py", "from ... import x\n"),
+        ],
+    );
+    let r = p.scan();
+    assert_eq!(
+        unit(&r, "core/src/app/run").depends_on,
+        [
+            "core/src/app/__init__",
+            "core/src/app/json",
+            "store/src/acme/cloud/store/__init__"
+        ]
+    );
+    assert_eq!(deps(&r, "scripts/tool"), ["scripts/helper"]);
+    assert_eq!(unresolved(&r, "up"), ["...x"]);
+}
+
+#[test]
+fn ruby_follows_requires_across_gems_and_constants() {
+    let p = Project::new(
+        "ruby",
+        &[
+            ("support/support.gemspec", ""),
+            (
+                "support/lib/support.rb",
+                "module Support\n  autoload :Text, 'support/text'\nend\n",
+            ),
+            (
+                "support/lib/support/text.rb",
+                "module Support\n  module Text\n    def self.x; end\n  end\nend\n",
+            ),
+            (
+                "record/lib/record/base.rb",
+                "require 'support/text'\nrequire 'json'\nmodule Record\n  class Base\n    TYPES = {}\n    def save = Errors.new(\"Cache\") # Cache\n  end\nend\n",
+            ),
+            (
+                "record/lib/record/errors.rb",
+                "module Record\n  class Errors < StandardError; end\nend\n",
+            ),
+            (
+                "record/lib/record/cache.rb",
+                "module Record\n  class Cache\n    x = 1\n  end\nend\n",
+            ),
+            (
+                "record/lib/record/native.rb",
+                "require 'record/record_ext'\n",
+            ),
+            // Rails: no `require` at all, and associations by name.
+            (
+                "app/models/user.rb",
+                "class User < ApplicationRecord\n  has_many :blog_posts\nend\n",
+            ),
+            (
+                "app/models/blog_post.rb",
+                "class BlogPost < ApplicationRecord\n  scope :x, -> { 1 }\nend\n",
+            ),
+            (
+                "app/models/application_record.rb",
+                "class ApplicationRecord < Record::Base\nend\n",
+            ),
+            ("config/initializers/user.rb", "class User\n  y\nend\n"),
+            (
+                "lib/core_ext/string.rb",
+                "class String\n  def z; end\nend\n",
+            ),
+            ("lib/plain.rb", "class Plain\n  def t = String.new\nend\n"),
+        ],
+    );
+    let r = p.scan();
+    assert_eq!(
+        deps(&r, "support/lib/support"),
+        ["support/lib/support/text"]
+    );
+    assert_eq!(
+        deps(&r, "record/lib/record/base"),
+        ["record/lib/record/errors", "support/lib/support/text"]
+    );
+    assert_eq!(
+        unresolved(&r, "record/lib/record/native"),
+        ["record/record_ext"]
+    );
+    assert_eq!(
+        deps(&r, "app/models/user"),
+        ["app/models/application_record", "app/models/blog_post"]
+    );
+    assert_eq!(
+        deps(&r, "app/models/application_record"),
+        ["record/lib/record/base"]
+    );
+    assert_eq!(deps(&r, "lib/plain"), [""; 0]);
+    assert!(unit(&r, "lib/plain").reasons[0].starts_with("leaf: names nothing internal"));
+}
+
+#[test]
+fn kotlin_functions_have_a_file() {
+    let p = Project::new(
+        "kotlin",
+        &[
+            (
+                "src/main/kotlin/org/acme/app/Headers.kt",
+                "package org.acme.app\nimport org.acme.app.internal.commonGet\nimport org.acme.app.proto.HeaderProto\nimport org.other.lib.Thing\nclass Headers { fun get() = commonGet() }\n",
+            ),
+            // The file is not called like the function, nor is it where the package says.
+            (
+                "src/main/kotlin/-Common.kt",
+                "package org.acme.app.internal\ninternal fun Any.commonGet(): String = \"\"\n",
+            ),
+            (
+                "src/main/kotlin/org/acme/app/Near.kt",
+                "package org.acme.app\nclass Near { fun x() = pad(\"a\".trimmed()) }\n",
+            ),
+            (
+                "src/main/kotlin/org/acme/app/Util.kt",
+                "package org.acme.app\nfun pad(s: String) = s\nfun String.trimmed() = this\n",
+            ),
+            (
+                "src/main/java/org/acme/app/Old.java",
+                "package org.acme.app;\nclass Old { String s = UtilKt.pad(\"\"); org.acme.app.Near n; }\n",
+            ),
+        ],
+    );
+    let r = p.scan();
+    let dir = "src/main/kotlin/org/acme/app";
+    let headers = unit(&r, &format!("{dir}/Headers"));
+    assert_eq!(headers.depends_on, ["src/main/kotlin/-Common"]);
+    // Our own package, but the build writes the file.
+    assert_eq!(
+        headers.unresolved[0].import,
+        "org.acme.app.proto.HeaderProto"
+    );
+    assert_eq!(headers.unresolved.len(), 1);
+    let util = format!("{dir}/Util");
+    assert_eq!(deps(&r, &format!("{dir}/Near")), [util.as_str()]);
+    let near = format!("{dir}/Near");
+    assert_eq!(
+        deps(&r, "src/main/java/org/acme/app/Old"),
+        [near.as_str(), util.as_str()]
+    );
+}
+
+#[test]
+fn scala_groups_and_packages_are_read() {
+    let p = Project::new(
+        "scala",
+        &[
+            (
+                "a/src/main/scala/A.scala",
+                "package acme\npackage core\nimport acme.model.{User, Role => R}\nimport acme.Tools._\nobject A extends Base\n",
+            ),
+            (
+                "m/src/main/scala/User.scala",
+                "package acme.model\ncase class User(n: Int)\n",
+            ),
+            (
+                "m/src/main/scala/Roles.scala",
+                "package acme.model\nsealed trait Role\n",
+            ),
+            (
+                "m/src/main/scala/Tools.scala",
+                "package acme\nobject Tools { def t = 1 }\n",
+            ),
+            (
+                "m/src/main/scala/Base.scala",
+                "package acme\nabstract class Base\n",
+            ),
+        ],
+    );
+    let dir = "m/src/main/scala";
+    let want = ["Base", "Roles", "Tools", "User"].map(|n| format!("{dir}/{n}"));
+    assert_eq!(deps(&p.scan(), "a/src/main/scala/A"), want);
+}
+
+#[test]
+fn go_finds_the_packages_of_every_module() {
+    let p = Project::new(
+        "go",
+        &[
+            ("go.mod", "module acme.dev/app // the app\n"),
+            (
+                "main.go",
+                "package main\nimport (\n\t\"fmt\" // (std)\n\t\"acme.dev/app/api/v1\"\n\t\"acme.dev/app/log\"\n\t\"github.com/x/log\"\n)\n",
+            ),
+            ("log/log.go", "package log\n"),
+            // A module inside the path of the other one, kept somewhere else.
+            ("staging/api/go.mod", "module acme.dev/app/api\n"),
+            ("staging/api/v1/types.go", "package v1\n"),
+            ("pb/a.pb.go", "package pb\n"),
+            ("mixed/m.go", "package mixed\n"),
+            (
+                "mixed/m.pb.go",
+                "// Code generated by x. DO NOT EDIT.\npackage mixed\nimport \"acme.dev/app/log\"\n",
+            ),
+            (
+                "server/s.go",
+                "package server\nimport \"acme.dev/app/pb\"\n",
+            ),
+            (
+                "fast/f.go",
+                "package fast\n// #include \"f.h\"\nimport \"C\"\n",
+            ),
+            ("fast/f.c", "int f(void) { return 1; }\n"),
+        ],
+    );
+    let r = p.scan();
+    assert_eq!(deps(&r, "./*.go"), ["log/*.go", "staging/api/v1/*.go"]);
+    assert_eq!(unresolved(&r, "server/*.go"), ["acme.dev/app/pb"]);
+    assert_eq!(deps(&r, "fast/*.go"), ["fast/f"]);
+    // Nobody ports the generated half of a package, but the package needs what it imports.
+    assert_eq!(deps(&r, "mixed/*.go"), ["log/*.go"]);
+    // Before go.mod, the path came from where the project was in $GOPATH.
+    let old = Project::new(
+        "gopath",
+        &[
+            (
+                "main.go",
+                "package main\nimport \"github.com/acme/app/log\"\nimport \"golang.org/x/net\"\n",
+            ),
+            ("log/log.go", "package log\n"),
+        ],
+    );
+    assert_eq!(deps(&old.scan(), "./*.go"), ["log/*.go"]);
+}
+
+#[test]
+fn c_headers_that_are_missing_leave_a_doubt() {
+    let p = Project::new(
+        "c",
+        &[
+            (
+                "src/a.c",
+                "#include \"config.h\"\n#include \"limits.h\"\n#include \"zlib.h\"\n#include \"table.inc\"\n#include \"../inc/b.h\"\n",
+            ),
+            ("src/table.inc", "1, 2,\n"),
+            ("inc/b.h", "int b(void);\n"),
+            (
+                "src/c.c",
+                "#include \"release.h\"\n#include <b.h>\n#include <regex.h>\n",
+            ),
+            ("compat/regex.h", "int r;\n"),
+            ("src/d.c", "#include \"settings.h\"\n"),
+            ("src/settings.h.in", "#define X @X@\n"),
+            ("src/e.c", "#include \"../../../outside.h\"\n"),
+        ],
+    );
+    let r = p.scan();
+    assert_eq!(deps(&r, "src/a"), ["inc/b"]);
+    assert_eq!(unresolved(&r, "src/c"), ["release.h"]);
+    assert_eq!(unit(&r, "src/c").depends_on, ["inc/b"]);
+    assert_eq!(deps(&r, "src/d"), [""; 0]);
+    assert_eq!(unresolved(&r, "src/e"), ["../../../outside.h"]);
 }
