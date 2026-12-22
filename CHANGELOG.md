@@ -72,6 +72,9 @@
   reads files in parallel: about twice as fast on a large project.
 - `scan` names the languages it does not know and the files it could not read, reads Tcl, `.perl` and
   files of up to 64 MB, and leaves out code from Bison, flex, SWIG and others, naming the grammar to port.
+- Skills: corrected the FFI template (crate names, `cbindgen.toml`, `panic = "abort"`), the `c2rust` and
+  napi-rs commands and the corrosion bridge call. The JNI export uses `jni` 0.22, and `autocxx` is no
+  longer recommended by default.
 - `float_tolerance` applies to decimals only: two integers must be equal, so ids, counts and years
   no longer pass for being close.
 - `diff` on Windows: programs got the `{}` path with literal quotes in it, and `riir.toml` commands

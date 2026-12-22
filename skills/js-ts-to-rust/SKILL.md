@@ -28,7 +28,8 @@ into scope leave a module "not certain".
 ## Route A — napi-rs addon
 
 ```bash
-npx @napi-rs/cli new        # scaffolds Cargo.toml, package.json, CI for prebuilt binaries
+npx -p @napi-rs/cli napi new fastslug --no-interactive   # Cargo.toml, package.json, CI for prebuilt binaries
+cd fastslug && npm install
 npm run build               # napi build --platform --release → index.js + index.d.ts + .node
 ```
 
@@ -54,7 +55,8 @@ pub fn checksum(data: Buffer) -> u32 {
 ```
 
 - CPU-heavy work must not block the event loop: implement napi's `Task` trait and return an
-  `AsyncTask` (runs on the libuv pool), or use `#[napi] async fn` with napi's tokio support.
+  `AsyncTask` (runs on the libuv pool), or use `#[napi] async fn` (add `async` to the features of `napi` in
+  `Cargo.toml`: the scaffold leaves it out, and the build fails without it).
 - Callbacks from other threads into JS: `ThreadsafeFunction`.
 - Classes: `#[napi]` on a struct + `#[napi] impl` with `#[napi(constructor)]`.
 - Ship prebuilt binaries as per-platform optional dependencies (the scaffold's CI does this), so users

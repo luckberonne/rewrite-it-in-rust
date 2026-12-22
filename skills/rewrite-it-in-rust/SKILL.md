@@ -32,7 +32,7 @@ if the user declines, do the same steps by hand as described below.
 | `cargo riir scan [path]` | Languages, deps → crates, leaf-first targets, crab score (`--json` for you) |
 | `cargo riir plan [path] -o RIIR_PLAN.md` | Leaf-first migration plan with waves and a checklist |
 | `cargo riir crates <names…>` | Rust equivalents of libraries/concepts |
-| `cargo riir diff --old '<cmd> {}' --new '<cmd> {}' --inputs <dir>` | Differential test old vs new: exit code and stdout; stderr too with `--compare-stderr` |
+| `cargo riir diff --old '<cmd> {}' --new '<cmd> {}' --inputs <dir>` | Differential test old vs new: exit code and stdout; stderr too with `--compare-stderr`, and the files written to `{out}` |
 | `cargo riir diff` (with a `riir.toml`) · `--record`, then `cargo riir status` | The same check from the project's parity contract; parity over time, per commit |
 | `cargo riir audit [path] --fail-under 75` | `unsafe`/`unwrap`/transliterated-C smells, CI gate |
 
@@ -99,8 +99,8 @@ repo/
 ├── legacy/ or src/        # original code, shrinking
 ├── rust/                  # Cargo workspace, growing
 │   ├── Cargo.toml
-│   └── crates/core/       # pure Rust logic (no FFI types here)
-│       crates/ffi/        # thin boundary crate (C ABI / PyO3 / napi)
+│   └── crates/mylib-core/ # pure Rust logic (no FFI types here); not plain `core`, which shadows Rust's own
+│       crates/mylib-ffi/  # thin boundary crate (C ABI / PyO3 / napi)
 └── tests/parity/          # shared corpus
 ```
 

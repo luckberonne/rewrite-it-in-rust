@@ -26,7 +26,8 @@ run `should-i-rewrite-it-in-rust` first.
 ### gRPC parity
 
 ```rust
-// build.rs — generate from the same .proto the Go service uses
+// build.rs — generate from the same .proto the Go service uses. Cargo.toml: tonic, tonic-prost and prost,
+// and tonic-prost-build under [build-dependencies]
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     tonic_prost_build::compile_protos("proto/orders.proto")?;   // older tonic: tonic_build::compile_protos
     Ok(())
