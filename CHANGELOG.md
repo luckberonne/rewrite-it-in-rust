@@ -111,6 +111,8 @@
   directory of the project.
 - `diff` on systems without procps (slim Debian images): a timeout left the program's children
   running, and a process left writing into `{out}` went unnoticed.
+- The wordfreq example port matches the original on combining marks and on symbols that Rust counts as
+  alphabetic, and takes file names that are not UTF-8.
 - `float_tolerance` applies to decimals only: two integers must be equal, so ids, counts and years
   no longer pass for being close.
 - `diff` on Windows: programs got the `{}` path with literal quotes in it, and `riir.toml` commands

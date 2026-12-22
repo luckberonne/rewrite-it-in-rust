@@ -184,9 +184,9 @@ Then prove the port. From [`examples/wordfreq`](examples/wordfreq) — a Python 
 
 ```console
 $ cargo riir diff --old 'python3 legacy/wordfreq.py {}' --new './target/release/wordfreq {}' --inputs tests/parity/
-🦀 cargo riir diff — 42 inputs
+🦀 cargo riir diff — 45 inputs
 
-  ✓ 42 match   ✗ 0 differ
+  ✓ 45 match   ✗ 0 differ
   compared: exit code and stdout, byte for byte
 
   ⏱  old 0.67s · new 0.12s → 🚀 5.5x faster
@@ -197,16 +197,16 @@ $ cargo riir diff --old 'python3 legacy/wordfreq.py {}' --new './target/release/
 
 ```console
 $ cargo riir diff --old 'python3 legacy/wordfreq.py {}' --new './target/release/wordfreq-naive {}' --inputs tests/parity/
-🦀 cargo riir diff — 42 inputs
+🦀 cargo riir diff — 45 inputs
 
-  ✓ 9 match   ✗ 33 differ, in 2 ways
+  ✓ 10 match   ✗ 35 differ, in 2 ways
   compared: exit code and stdout, byte for byte
 
-  ✗ tests/parity/gen-29-fr.txt
-     22 cases like this · d79e2069 · stdout: a number
+  ✗ tests/parity/sigma-marks.txt
+     24 cases like this · d79e2069 · stdout: a number
      stdout differs at line 1
-       old:      56 vu
-       new:      97 ve
+       old:       1 a
+       new:       2 a
 
   ✗ tests/parity/gen-19-ja.txt
      11 cases like this · 5fb9c59a · stdout: a symbol became text
@@ -222,7 +222,7 @@ $ cargo riir diff --old 'python3 legacy/wordfreq.py {}' --new './target/release/
 
 The naive port assumed ASCII. It passed the author's quick manual test in English. It failed on the
 first accented word. That's the whole point of this repo. Failures are put together by how they fail, with the
-shortest example first: 33 cases to fix are two things to look at.
+shortest example first: 35 cases to fix are two things to look at.
 
 A C example is in [`examples/c-to-rust-jsmn`](examples/c-to-rust-jsmn): the jsmn JSON tokenizer ported behind its own header, checked with the upstream test-suite and `diff --fuzz`.
 A JavaScript one is in [`examples/js-to-rust-semver`](examples/js-to-rust-semver): npm's `semver` against the crate of the same name, which gets one yes/no question in ten wrong, and a hand port that gets none wrong.
@@ -296,9 +296,9 @@ parity over time and the commit where it broke. A run that left something
 uncompared is kept as such, and `status` does not call it parity.
 
 Parity only proves as much as the tests notice. [cargo-mutants](https://mutants.rs) plants small bugs
-in the port and checks that a test fails for each one; the example's parity test catches 9 of 9.
+in the port and checks that a test fails for each one; the example's parity test catches 15 of 15.
 Then the catch: tested on an English sample only, the naive port *also* scores 7 of 7 while failing
-35 of 44 cases. Mutants change your code, not your inputs. You need both, and the
+37 of 47 cases. Mutants change your code, not your inputs. You need both, and the
 [parity skill](skills/rust-parity-testing/SKILL.md) shows how.
 
 Finally, grade the result:

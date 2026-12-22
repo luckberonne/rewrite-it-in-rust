@@ -1,17 +1,24 @@
 //! Port of `legacy/wordfreq.py`. Same arguments, same output, same exit codes.
 use std::collections::HashMap;
 use std::io::{BufWriter, Write};
+use std::path::PathBuf;
 use std::process::ExitCode;
 
+mod python_word;
+
 /// Python's `\w` on `str`: `str.isalnum()` or `_`.
-// PARITY: `char::is_alphanumeric` also accepts a few combining marks that Python's
-// `isalnum` rejects (Other_Alphabetic); none appear in tests/parity. Revisit if they do.
+// PARITY: `char::is_alphanumeric` is another set: it also accepts combining marks (U+0610) and
+// symbols (🅰) that Python rejects, and follows the Unicode version of the Rust toolchain. So the
+// port carries Python's own table. That of 3.15: an older Python does not know the letters added
+// after its Unicode version.
 fn is_word_char(c: char) -> bool {
-    c.is_alphanumeric() || c == '_'
+    let after = python_word::WORD.partition_point(|&(first, _)| first <= c);
+    after > 0 && c <= python_word::WORD[after - 1].1
 }
 
 fn main() -> ExitCode {
-    let Some(path) = std::env::args().nth(1) else {
+    // PARITY: a file name need not be UTF-8, and `std::env::args` panics on one that is not.
+    let Some(path) = std::env::args_os().nth(1).map(PathBuf::from) else {
         eprintln!("usage: wordfreq <file>");
         return ExitCode::from(1);
     };
@@ -19,7 +26,7 @@ fn main() -> ExitCode {
         Ok(t) => t,
         Err(e) => {
             // PARITY: Python exits with status 1 on any uncaught exception.
-            eprintln!("wordfreq: {path}: {e}");
+            eprintln!("wordfreq: {}: {e}", path.display());
             return ExitCode::from(1);
         }
     };

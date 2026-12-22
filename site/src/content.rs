@@ -237,9 +237,9 @@ pub mod shared {
     pub const DIFF_OK: &[&str] = &[
         "$ cargo riir diff --old 'python3 legacy/wordfreq.py {}' \\",
         "    --new './target/release/wordfreq {}' --inputs tests/parity/",
-        "🦀 cargo riir diff — 42 inputs",
+        "🦀 cargo riir diff — 45 inputs",
         "",
-        "  ✓ 42 match   ✗ 0 differ",
+        "  ✓ 45 match   ✗ 0 differ",
         "  compared: exit code and stdout, byte for byte",
         "",
         "  ⏱  old 0.67s · new 0.12s → 🚀 5.5x faster",
@@ -251,16 +251,16 @@ pub mod shared {
     pub const DIFF_BAD: &[&str] = &[
         "$ cargo riir diff --old 'python3 legacy/wordfreq.py {}' \\",
         "    --new './target/release/wordfreq-naive {}' --inputs tests/parity/",
-        "🦀 cargo riir diff — 42 inputs",
+        "🦀 cargo riir diff — 45 inputs",
         "",
-        "  ✓ 9 match   ✗ 33 differ, in 2 ways",
+        "  ✓ 10 match   ✗ 35 differ, in 2 ways",
         "  compared: exit code and stdout, byte for byte",
         "",
-        "  ✗ tests/parity/gen-29-fr.txt",
-        "     22 cases like this · d79e2069 · stdout: a number",
+        "  ✗ tests/parity/sigma-marks.txt",
+        "     24 cases like this · d79e2069 · stdout: a number",
         "     stdout differs at line 1",
-        "       old:      56 vu",
-        "       new:      97 ve",
+        "       old:       1 a",
+        "       new:       2 a",
         "",
         "  ✗ tests/parity/gen-19-ja.txt",
         "     11 cases like this · 5fb9c59a · stdout: a symbol became text",
@@ -324,10 +324,10 @@ pub mod shared {
         "# case = \"tests/parity/gen-06-ja.txt\"",
         "# reason = \"…\"",
         "$ cargo riir diff --record",
-        "🦀 cargo riir diff — 44 inputs",
+        "🦀 cargo riir diff — 47 inputs",
         "",
-        "  ✓ 44 match   ✗ 0 differ",
-        "  ≈ 2 of 44 matches compare only the exit code: both programs fail without output",
+        "  ✓ 47 match   ✗ 0 differ",
+        "  ≈ 2 of 47 matches compare only the exit code: both programs fail without output",
         "  ≈ stderr is not compared, e.g. no arguments: exit 1, old: IndexError: list index out of range, new: usage: wordfreq <file>",
         "  compared: exit code and stdout, byte for byte",
         "",
@@ -342,15 +342,15 @@ pub mod shared {
         "$ cargo riir status",
         "🦀 cargo riir status — 4 recorded run(s)",
         "",
-        "  ██▄▃  44/44 → 11/44 match",
+        "  ██▄▃  47/47 → 12/47 match",
         "",
         "  When (UTC)        Commit              Match  Accepted  Differ  Speed",
-        "  2026-12-17 12:26  a7edb41             44/44         0       0  6.2x faster",
-        "  2026-12-17 12:27  63d83c1             44/44         0       0  5.8x faster",
-        "  2026-12-17 12:28  d8e7eb4             20/44         0      24  6.6x faster",
-        "  2026-12-17 12:29  69bd9e2             11/44         0      33  6.8x faster",
+        "  2026-12-17 12:26  a7edb41             47/47         0       0  6.2x faster",
+        "  2026-12-17 12:27  63d83c1             47/47         0       0  5.8x faster",
+        "  2026-12-17 12:28  d8e7eb4             21/47         0      26  6.6x faster",
+        "  2026-12-17 12:29  69bd9e2             12/47         0      35  6.8x faster",
         "",
-        "  Parity broke at d8e7eb4 (2026-12-17 12:28), and 33 input(s) still differ.",
+        "  Parity broke at d8e7eb4 (2026-12-17 12:28), and 35 input(s) still differ.",
     ];
 
     pub const CRATES: &[&str] = &[
@@ -688,7 +688,7 @@ pub static EN: Page = Page {
             Tab {
                 id: "diff",
                 label: "diff ✓",
-                caption: "Differential testing: the Python original and the Rust port on the same 42 inputs, output first, speed second.",
+                caption: "Differential testing: the Python original and the Rust port on the same 45 inputs, output first, speed second.",
                 lines: DIFF_OK,
             },
             Tab {
@@ -904,7 +904,7 @@ pub static EN: Page = Page {
             ),
             (
                 "My tests pass. Are they good enough?",
-                "Run <code>cargo mutants</code>: it plants small bugs and checks that a test fails for each. Then read the score with care. In our example, the naive ASCII-only port, tested on an English sample only, scores 7 of 7 caught and still fails 35 of 44 parity cases. Mutants change your code, not your inputs: you need a varied corpus too.",
+                "Run <code>cargo mutants</code>: it plants small bugs and checks that a test fails for each. Then read the score with care. In our example, the naive ASCII-only port, tested on an English sample only, scores 7 of 7 caught and still fails 37 of 47 parity cases. Mutants change your code, not your inputs: you need a varied corpus too.",
             ),
             (
                 "Is this affiliated with the Rust project?",
@@ -1033,7 +1033,7 @@ pub static ES: Page = Page {
             Tab {
                 id: "diff",
                 label: "diff ✓",
-                caption: "Pruebas diferenciales: el Python original y el port en Rust con las mismas 42 entradas, primero la salida, después la velocidad.",
+                caption: "Pruebas diferenciales: el Python original y el port en Rust con las mismas 45 entradas, primero la salida, después la velocidad.",
                 lines: DIFF_OK,
             },
             Tab {
@@ -1249,7 +1249,7 @@ pub static ES: Page = Page {
             ),
             (
                 "Mis tests pasan. ¿Alcanzan?",
-                "Corré <code>cargo mutants</code>: siembra errores chicos y mira que algún test falle con cada uno. Después leé el puntaje con cuidado. En nuestro ejemplo, el port ingenuo que solo entiende ASCII, probado con una muestra en inglés, atrapa 7 de 7 y aun así falla en 35 de 44 casos de paridad. Los mutantes cambian el código, no las entradas: también hace falta un corpus variado.",
+                "Corré <code>cargo mutants</code>: siembra errores chicos y mira que algún test falle con cada uno. Después leé el puntaje con cuidado. En nuestro ejemplo, el port ingenuo que solo entiende ASCII, probado con una muestra en inglés, atrapa 7 de 7 y aun así falla en 37 de 47 casos de paridad. Los mutantes cambian el código, no las entradas: también hace falta un corpus variado.",
             ),
             (
                 "¿Tiene relación con el proyecto Rust?",
@@ -1378,7 +1378,7 @@ pub static ZH: Page = Page {
             Tab {
                 id: "diff",
                 label: "diff ✓",
-                caption: "差分测试：Python 原版和 Rust 移植版跑同样的 42 个输入，先看输出，再看速度。",
+                caption: "差分测试：Python 原版和 Rust 移植版跑同样的 45 个输入，先看输出，再看速度。",
                 lines: DIFF_OK,
             },
             Tab {
@@ -1588,7 +1588,7 @@ pub static ZH: Page = Page {
             ),
             (
                 "我的测试都通过了，够了吗？",
-                "运行 <code>cargo mutants</code>：它会植入小错误，检查每个错误是否都有测试失败。然后谨慎看待分数。在我们的示例里，只认 ASCII 的草率版本只用一份英文样本测试，7 个变异全部被捕获，却仍在 44 个一致性用例中错了 35 个。变异测试改的是代码，不是输入：你还需要一份多样的语料。",
+                "运行 <code>cargo mutants</code>：它会植入小错误，检查每个错误是否都有测试失败。然后谨慎看待分数。在我们的示例里，只认 ASCII 的草率版本只用一份英文样本测试，7 个变异全部被捕获，却仍在 47 个一致性用例中错了 37 个。变异测试改的是代码，不是输入：你还需要一份多样的语料。",
             ),
             (
                 "这和 Rust 官方有关吗？",
