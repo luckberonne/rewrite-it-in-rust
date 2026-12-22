@@ -74,7 +74,7 @@ cargo binstall cargo-riir           # 同一个二进制，通过 cargo-binstall
 cargo install --locked --git https://github.com/luckberonne/rewrite-it-in-rust cargo-riir   # 从源码编译
 ```
 
-也可以从 [Releases](https://github.com/luckberonne/rewrite-it-in-rust/releases/latest) 下载 Linux、macOS、Windows 的预编译版本。Linux 版本需要 glibc 2.34 或更高（Ubuntu 22.04+、Debian 12+）；更旧的发行版请使用 `cargo install`。
+也可以从 [Releases](https://github.com/luckberonne/rewrite-it-in-rust/releases/latest) 下载 Linux、macOS、Windows 的预编译版本。在 Linux 上，npm、cargo-binstall 和 GitHub Action 安装的是静态版本（`-musl`），可在任何发行版上运行，包括 Alpine。`-gnu` 版本扫描稍快，但需要 glibc 2.34 或更高（Ubuntu 22.04+、Debian 12+）。v0.5.3 及更早的版本只有 `-gnu`。
 
 **MCP 服务器**（适合更喜欢调用工具而不是 shell 命令的 Agent）
 

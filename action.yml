@@ -29,9 +29,10 @@ runs:
       run: |
         set -euo pipefail
         case "$RIIR_OS/$RIIR_ARCH" in
-          Linux/X64)   target=x86_64-unknown-linux-gnu ;;
-          Linux/ARM64) target=aarch64-unknown-linux-gnu ;;
-          macOS/ARM64) target=aarch64-apple-darwin ;;
+          # The static build runs in any container. Releases up to v0.5.3 only have the glibc one.
+          Linux/X64)   targets="x86_64-unknown-linux-musl x86_64-unknown-linux-gnu" ;;
+          Linux/ARM64) targets="aarch64-unknown-linux-musl aarch64-unknown-linux-gnu" ;;
+          macOS/ARM64) targets=aarch64-apple-darwin ;;
           *)
             echo "::error::No prebuilt cargo-riir for $RIIR_OS/$RIIR_ARCH. Use: cargo install --locked --git https://github.com/luckberonne/rewrite-it-in-rust cargo-riir"
             exit 1
@@ -39,13 +40,17 @@ runs:
         esac
         dir="$RUNNER_TEMP/cargo-riir"
         rm -rf "$dir" && mkdir -p "$dir" && cd "$dir"
-        args=(--repo luckberonne/rewrite-it-in-rust --pattern "*-$target.tar.gz" --pattern SHA256SUMS)
+        args=(--repo luckberonne/rewrite-it-in-rust --pattern SHA256SUMS)
+        for target in $targets; do args+=(--pattern "*-$target.tar.gz"); done
         if [ "$RIIR_VERSION" = "latest" ]; then
           gh release download "${args[@]}"
         else
           gh release download "$RIIR_VERSION" "${args[@]}"
         fi
-        asset=$(ls ./*-"$target".tar.gz)
+        for target in $targets; do
+          asset=$(find . -name "*-$target.tar.gz")
+          if [ -n "$asset" ]; then break; fi
+        done
         asset=${asset#./}
         # Check the archive against the published checksums before running anything from it.
         grep "  $asset\$" SHA256SUMS > expected
