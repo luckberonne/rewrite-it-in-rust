@@ -204,3 +204,25 @@ fn accepted_cases_stay_out_and_generated_ones_come_in() {
     assert!(accepted.get("failure").is_none(), "{accepted:#}");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// The start of an error message can come from the input: then each case is a group of its own.
+#[test]
+fn many_ways_to_fail_are_cut_short() {
+    let dir = project("many");
+    std::fs::remove_dir_all(dir.join("in")).unwrap();
+    std::fs::create_dir(dir.join("in")).unwrap();
+    for (a, b) in ('a'..='e').flat_map(|a| ('a'..='e').map(move |b| (a, b))) {
+        std::fs::write(dir.join(format!("in/{a}{b}.txt")), format!("{a}{b}\n")).unwrap();
+    }
+    std::fs::write(
+        dir.join("port.sh"),
+        "echo \"unknown $(cat \"$1\")\" >&2; exit 2\n",
+    )
+    .unwrap();
+    let md = text(&dir, &["--markdown", "--show", "2"]);
+    assert!(md.contains("**25 cases differ, in 25 ways**"), "{md}");
+    let rows = md.lines().filter(|l| l.starts_with("| 1 |")).count();
+    assert_eq!(rows, 20, "{md}");
+    assert!(md.contains("\n…and 5 more ways to fail\n"), "{md}");
+    std::fs::remove_dir_all(dir).unwrap();
+}

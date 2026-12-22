@@ -259,6 +259,13 @@ Each kind of failure is shrunk to the few bytes that matter, still failing for t
      old:       1 aéa
      new:       2 a
 ```
+If the original can't run in CI, or is about to be retired, record it once: `cargo riir diff --save-old
+tests/original.jsonl` runs only the original, and `old_recorded = "tests/original.jsonl"` in `riir.toml`
+compares the port with that file. It is text, one line per line of output, so a git diff shows what changed. A
+recording made for another command, input, argument or variable is an error, never a match, and the report
+says when and where the original ran. With `old_sources = ["legacy"]`, so is one made before the original changed;
+`cargo riir status --check-old` runs the original again and shows what it answers now.
+
 While you fix the port, `--case 'tests/parity/gen-*'`, `--failed` and `--fail-fast` run less. A partial run never
 passes for a full one: the report says `12 of 340 inputs`, `--record` refuses it, and it exits with 3, not 0.
 
@@ -284,6 +291,7 @@ Finally, grade the result:
 ```console
 $ cargo riir audit --fail-under 75      # crab purity score, unsafe/unwrap/clone hotspots; exit 1 below 75
 $ cargo riir audit --max-spawns 0       # a port that runs the original passes every diff: list what it starts
+$ cargo riir audit --original ../legacy  # …and look for the original's code, or your test answers, inside the port
 ```
 
 From `🦀 CERTIFIED CRAB` to `☢️ C WITH EXTRA STEPS`. Yes, we ran it on ourselves: 95/100, zero `unsafe`.

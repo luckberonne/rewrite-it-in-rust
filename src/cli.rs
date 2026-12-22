@@ -22,7 +22,7 @@ use std::process::ExitCode;
     bin_name = "cargo riir",
     version,
     about = "🦀 Have you considered rewriting it in Rust? Scan, plan, map crates, diff and audit a migration to Rust.",
-    after_help = "Examples:\n  cargo riir scan ./legacy-app\n  cargo riir plan ./legacy-app -o RIIR_PLAN.md\n  cargo riir crates requests numpy express\n  cargo riir diff --old 'python3 old.py {}' --new './target/release/new {}' --inputs tests/parity\n  cargo riir diff --record   (reads ./riir.toml)\n  cargo riir diff --fuzz 200 (plus 200 mutated inputs)\n  cargo riir status\n  cargo riir audit --fail-under 75"
+    after_help = "Examples:\n  cargo riir scan ./legacy-app\n  cargo riir plan ./legacy-app -o RIIR_PLAN.md\n  cargo riir crates requests numpy express\n  cargo riir diff --old 'python3 old.py {}' --new './target/release/new {}' --inputs tests/parity\n  cargo riir diff --record   (reads ./riir.toml)\n  cargo riir diff --fuzz 200 (plus 200 mutated inputs)\n  cargo riir diff --save-old tests/original.jsonl\n  cargo riir status\n  cargo riir audit --fail-under 75"
 )]
 pub struct Cli {
     /// Disable colored output (also honours NO_COLOR).
@@ -94,6 +94,18 @@ pub enum Command {
         /// Rust port, same convention.
         #[arg(long)]
         new: Option<String>,
+        /// Run only the original, and write what it answers to every case in FILE. Commit it to
+        /// compare the port where the original can't run (see --old-recorded).
+        #[arg(long, value_name = "FILE",
+              conflicts_with_all = ["old_recorded", "cases", "failed", "fail_fast", "json", "markdown", "record", "fuzz", "junit", "known", "update_known"])]
+        save_old: Option<PathBuf>,
+        /// Compare with the answers in FILE, made by --save-old, instead of running the original.
+        /// Also `old_recorded` in the contract.
+        #[arg(long, value_name = "FILE")]
+        old_recorded: Option<PathBuf>,
+        /// Run the original even if the contract says `old_recorded`.
+        #[arg(long, conflicts_with_all = ["old_recorded", "save_old"])]
+        run_old: bool,
         /// Input files or directories (walked recursively). Replaces the contract's inputs.
         #[arg(long, num_args = 1..)]
         inputs: Vec<PathBuf>,
@@ -160,6 +172,9 @@ pub enum Command {
         junit: Option<PathBuf>,
     },
     /// Parity over time, from the runs saved by `cargo riir diff --record`.
+    #[command(
+        after_help = "Exit status of --check-old:\n  0  the recording says what the original does\n  1  the original changed\n  2  the check could not run"
+    )]
     Status {
         /// Project directory (with .riir/history.jsonl) or a history file.
         #[arg(default_value = ".")]
@@ -167,6 +182,10 @@ pub enum Command {
         /// How many recent runs to list.
         #[arg(long, default_value_t = 10)]
         last: usize,
+        /// Run the original, and tell whether it still answers what its recording says
+        /// (`old_recorded` in PATH/riir.toml).
+        #[arg(long, conflicts_with = "last")]
+        check_old: bool,
         #[arg(long)]
         json: bool,
     },
@@ -185,6 +204,8 @@ pub enum Command {
         /// Exit with an error when the code starts processes in more places than this (CI gate).
         #[arg(long)]
         max_spawns: Option<usize>,
+        #[command(flatten)]
+        real_port: audit::RealPort,
         #[arg(long, default_value_t = 8)]
         top: usize,
         /// Write a shareable SVG card of the score.
@@ -349,6 +370,9 @@ pub fn run(cmd: Command) -> Result<ExitCode> {
         Command::Diff {
             old,
             new,
+            save_old,
+            old_recorded,
+            run_old,
             inputs,
             config,
             compare_stderr,
@@ -374,6 +398,9 @@ pub fn run(cmd: Command) -> Result<ExitCode> {
             let opts = contract::resolve(contract::Overrides {
                 old,
                 new,
+                old_recorded,
+                run_old,
+                save_old: save_old.is_some(),
                 inputs,
                 config,
                 compare_stderr,
@@ -396,6 +423,10 @@ pub fn run(cmd: Command) -> Result<ExitCode> {
                     diff::Update::Shrink
                 }),
             })?;
+            if let Some(to) = save_old {
+                print_saved(&diff::save_old(&opts, &to)?);
+                return Ok(ExitCode::SUCCESS);
+            }
             if record {
                 status::check_recordable(&opts)?;
             }
@@ -446,7 +477,34 @@ pub fn run(cmd: Command) -> Result<ExitCode> {
                 ExitCode::SUCCESS
             })
         }
-        Command::Status { path, last, json } => {
+        Command::Status {
+            path,
+            check_old: true,
+            json,
+            ..
+        } => {
+            let contract = if path.is_dir() {
+                path.join(contract::FILE)
+            } else {
+                path
+            };
+            let drift = diff::drift(&contract::load(&contract)?)?;
+            if json {
+                let mut v = serde_json::to_value(&drift)?;
+                v["holds"] = drift.holds().into();
+                println!("{}", serde_json::to_string_pretty(&v)?);
+            } else {
+                print_drift(&drift);
+            }
+            Ok(if drift.holds() {
+                ExitCode::SUCCESS
+            } else {
+                ExitCode::from(1)
+            })
+        }
+        Command::Status {
+            path, last, json, ..
+        } => {
             let records = status::load(&status::history_path(&path))?;
             if json {
                 let recent = &records[records.len().saturating_sub(last)..];
@@ -462,11 +520,12 @@ pub fn run(cmd: Command) -> Result<ExitCode> {
             fail_under,
             max_unsafe,
             max_spawns,
+            real_port,
             top,
             card,
             badge,
         } => {
-            let report = audit::audit(&path)?;
+            let report = audit::audit_with(&path, &real_port.options())?;
             if json {
                 println!("{}", serde_json::to_string_pretty(&report)?);
             } else {
@@ -521,6 +580,10 @@ pub fn run(cmd: Command) -> Result<ExitCode> {
                     report.spawns.len(),
                     report.spawns.join(", ")
                 );
+                failed = true;
+            }
+            for failure in real_port.failures(&report) {
+                eprintln!("{} {failure}", red("gate failed:"));
                 failed = true;
             }
             Ok(if failed {
@@ -909,6 +972,14 @@ fn print_scan(r: &ScanReport, top: usize) {
             short_cycle(&r.cycles[0])
         );
     }
+    if let Some(warning) = r.unresolved_warning() {
+        println!();
+        println!("  {} {warning}", yellow("!"));
+        println!(
+            "    {}",
+            dim("`cargo riir plan` lists them, and `--json` has them for every module.")
+        );
+    }
     println!();
     let uncovered: Vec<_> = r
         .not_analyzed
@@ -947,6 +1018,92 @@ fn short_cycle(modules: &[String]) -> String {
     match modules.len().saturating_sub(SHOWN) {
         0 => head,
         more => format!("{head} ↔ …{more} more"),
+    }
+}
+
+fn print_saved(saved: &diff::Saved) {
+    println!(
+        "{} {}",
+        orange("🦀 cargo riir diff"),
+        dim("— only the original ran")
+    );
+    println!(
+        "\n  {} recorded in {}: {} cases, {} KiB. Each one ran {} times, with the same result under the contract.\n",
+        green("✓"),
+        bold(&saved.file),
+        saved.cases,
+        saved.bytes.div_ceil(1024),
+        saved.runs
+    );
+    for note in &saved.notes {
+        println!("  {} {note}", yellow("!"));
+    }
+    println!(
+        "\n  Commit it, and compare the port with it: `old_recorded = \"{0}\"` under [diff] in riir.toml, \
+         or --old-recorded {0}\n",
+        saved.file.replace('\\', "/")
+    );
+}
+
+fn print_drift(drift: &diff::Drift) {
+    const SHOWN: usize = 5;
+    let old = &drift.old_recorded;
+    println!(
+        "{} {}",
+        orange("🦀 cargo riir status"),
+        dim(&format!("— the original, {}", old.text()))
+    );
+    println!();
+    let drifted = drift.drifted.len();
+    if drifted == 0 {
+        println!(
+            "  {} it answers what {} says in all {} cases",
+            green("✓"),
+            old.file,
+            drift.total
+        );
+    } else {
+        println!(
+            "  {} it answers something else now in {drifted} of {} cases {}",
+            red("✗"),
+            drift.total,
+            dim("(old: the recording, new: the original now)")
+        );
+    }
+    for source in &drift.sources {
+        println!("  {} {source}", yellow("!"));
+    }
+    for case in drift.drifted.iter().take(SHOWN) {
+        println!("\n  {} {}", red("✗"), bold(&case.input));
+        for problem in &case.problems {
+            println!("     {problem}");
+        }
+        if let Some(d) = &case.first_diff {
+            println!("       {} {}", dim("old:"), d.old);
+            println!("       {} {}", dim("new:"), d.new);
+        }
+    }
+    if drifted > SHOWN {
+        println!(
+            "\n  {}",
+            dim(&format!("…{} more (--json lists them)", drifted - SHOWN))
+        );
+    }
+    println!();
+    for note in &old.notes {
+        println!("  {} {note}\n", yellow("!"));
+    }
+    if drift.holds() {
+        println!("  {}", green("The recording is up to date."));
+    } else {
+        println!(
+            "  {}",
+            yellow(&format!(
+                "The recording is out of date. If the original is right, record it again and read the git diff: \
+                 cargo riir diff --save-old {}",
+                old.file
+            ))
+        );
     }
 }
 
@@ -1063,6 +1220,7 @@ fn print_audit(r: &AuditReport, top: usize) {
         ("panic!/todo!", c.panics_todos),
         ("Rc<RefCell<…>>", c.rc_refcell),
         ("process spawns", r.spawns.len()),
+        ("other runtimes", r.runtimes.len()),
     ];
     for (name, n) in rows {
         let value = if n == 0 { dim("0") } else { n.to_string() };
@@ -1093,6 +1251,7 @@ fn print_audit(r: &AuditReport, top: usize) {
             );
         }
     }
+    audit::print(r, top);
     println!();
     for a in &r.advice {
         println!("  • {a}");

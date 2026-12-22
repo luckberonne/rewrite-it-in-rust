@@ -23,6 +23,28 @@ pub(super) fn join(dir: &str, spec: &str) -> String {
     }
 }
 
+/// `spec` seen from `dir`, or `None` when it climbs out of the project. A leading `/` counts from
+/// the root.
+pub(super) fn resolve(dir: &str, spec: &str) -> Option<String> {
+    let mut parts: Vec<&str> = Vec::new();
+    let dir = if spec.starts_with('/') { "" } else { dir };
+    for segment in dir.split('/').chain(spec.split('/')) {
+        match segment {
+            "" | "." => {}
+            ".." => {
+                parts.pop()?;
+            }
+            s => parts.push(s),
+        }
+    }
+    Some(parts.join("/"))
+}
+
+/// `a/b`, `a` and the root.
+pub(super) fn ancestors(dir: &str) -> impl Iterator<Item = &str> {
+    std::iter::successors(Some(dir), |d| (!d.is_empty()).then(|| dir_of(d)))
+}
+
 /// Resolve `.` and `..` segments.
 pub fn normalize_path(path: &str) -> String {
     let mut parts: Vec<&str> = Vec::new();
@@ -49,6 +71,11 @@ mod tests {
     #[test]
     fn normalizes_paths() {
         assert_eq!(normalize_path("src/./a/../b.h"), "src/b.h");
+        assert_eq!(resolve("src/a", "../b.h").as_deref(), Some("src/b.h"));
+        assert_eq!(resolve("src", "/b.h").as_deref(), Some("b.h"));
+        assert_eq!(resolve("src", "..").as_deref(), Some(""));
+        assert_eq!(resolve("src", "../../b.h"), None);
+        assert_eq!(ancestors("a/b").collect::<Vec<_>>(), ["a/b", "a", ""]);
         assert_eq!(strip_ext("src/a.test.ts"), "src/a.test");
         assert_eq!(strip_ext(".bashrc"), ".bashrc");
     }

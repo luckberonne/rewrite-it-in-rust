@@ -266,7 +266,8 @@ impl<'a> Files<'a> {
             return Written::nothing(&old.files, &new.files);
         }
         let mut written = written::compare(&old.files, &new.files, ["old", "new"], self.opts);
-        if old.spelled != new.spelled {
+        let spelling = &old.files.spelling;
+        if !spelling.same_form(&new.files.spelling, [&old.spelled, &new.spelled]) {
             written.needs.insert(self.opts.files.spelling_rule());
         }
         written
@@ -279,9 +280,9 @@ impl<'a> Files<'a> {
         out.chain(listed).collect()
     }
 
-    /// Whether one of the programs left something there that gets compared.
-    pub(super) fn wrote(&self, ran: &CaseRun, output: &Output<'_>) -> bool {
-        [&ran.old.files, &ran.new.files].iter().any(|tree| {
+    /// Whether one of the runs left something there that gets compared.
+    pub(super) fn wrote(&self, trees: &[&Tree], output: &Output<'_>) -> bool {
+        trees.iter().any(|tree| {
             tree.entries.iter().any(|(name, entry)| {
                 let is_dir = entry.kind == Kind::Dir;
                 output.holds(name, is_dir) && self.opts.files.ignored(name, is_dir).is_none()

@@ -105,6 +105,12 @@ pub struct Changed {
 }
 
 impl Known {
+    /// The case does not fail the run: it is on the list, or is about to be.
+    pub(super) fn lets_pass(&self, case: &CaseResult) -> bool {
+        let of_the_port = case.failure.as_ref().is_some_and(|f| f.of_the_port);
+        case.known.is_some() || self.update == Some(Update::Grow) && of_the_port
+    }
+
     /// How the list has a failure of the case with this key, if it does.
     pub(super) fn covers(&self, key: &str, failure: &Failure) -> Option<KnownAs> {
         covers(self.list.as_ref()?, key, failure)

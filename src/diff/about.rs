@@ -59,7 +59,7 @@ pub(super) fn shown<'a>(r: &DiffReport, c: &'a CaseResult) -> Shown<'a> {
     }
 }
 
-/// The ways of failing listed after the cases, one line each. More than these, and they are no summary.
+/// The ways of failing listed after the cases, or in the Markdown table, one line each. More than these, and they are no summary.
 pub(super) const MORE_WAYS: usize = 20;
 
 /// What to say about the failing cases that are not listed, when there are any.

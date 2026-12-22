@@ -255,3 +255,42 @@ fn accepted_is_not_known_and_the_history_does_not_call_it_parity() {
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// When every case is on the list, no failure is left to stop the run for these.
+#[test]
+fn a_run_that_compares_nothing_never_passes_behind_the_list() {
+    let contract = |old: &str, new: &str, more: &str| {
+        format!("[diff]\nold = '{old}'\nnew = '{new}'\ninputs = ['in']\nruns = 1\n{more}")
+    };
+    let gate = |dir: &Path| [&["--update-known", "--allow-new"][..], &[]].map(|a| diff(dir, a));
+
+    let dir = project("unwritten");
+    let files = "[diff.files]\ncompare = ['report.csv']\n";
+    let text = contract("cat {}", "echo no", files);
+    std::fs::write(dir.join("riir.toml"), text).unwrap();
+    for (code, text) in gate(&dir) {
+        assert_eq!(code, 1, "{text}");
+        assert!(text.contains("report.csv"), "{text}");
+    }
+    assert!(!list(&dir).contains("report.csv"), "{}", list(&dir));
+
+    // The original can't start its work on any input. The port ends another way on one of them.
+    let port = "case {} in *a) exit 2;; *) exit 1;; esac";
+    let text = contract("cat {}/nope", port, "");
+    std::fs::write(dir.join("riir.toml"), text).unwrap();
+    for (code, text) in gate(&dir) {
+        assert_eq!(code, 1, "{text}");
+        assert!(text.contains("Nothing was compared"), "{text}");
+    }
+
+    // An empty port only matches where the original fails too. That one can be gated.
+    let old = "case {} in *d) exit 1;; *) cat {};; esac";
+    let text = contract(old, "false {}", "");
+    std::fs::write(dir.join("riir.toml"), text).unwrap();
+    std::fs::remove_file(dir.join(LIST)).unwrap();
+    for (code, text) in gate(&dir) {
+        assert_eq!(code, 0, "{text}");
+        assert!(text.contains("Not parity yet"), "{text}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
