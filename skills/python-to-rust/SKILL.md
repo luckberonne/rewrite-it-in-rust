@@ -68,6 +68,10 @@ Integration patterns:
 - **Packaging:** `maturin build --release`; CI with `PyO3/maturin-action` (or `cibuildwheel`) for Linux
   (manylinux/musllinux), macOS and Windows wheels. The `abi3` feature gives one wheel per platform
   across Python versions. Publish an sdist too.
+- **Type stubs:** an extension has no types that mypy or an editor can read, so a package that had annotations loses them.
+  Add the `experimental-inspect` feature to `pyo3` and build with `maturin build --release --generate-stubs`: the wheel
+  gets a `.pyi` and `py.typed`. To commit them, `maturin generate-stubs -o stubs`, run with the oldest Python you
+  support. PyO3 still calls this feature experimental: read the result, or write the `.pyi` by hand.
 - **Free-threaded Python (3.14t+):** PyO3 0.28+ assumes modules are thread-safe: audit shared state and
   `unsafe`, or opt out with `#[pymodule(gil_used = true)]`. `abi3` is ignored on those builds, so they
   need their own wheel (or `abi3t` for 3.15+).
@@ -99,7 +103,7 @@ Integration patterns:
 | `None` | `Option<T>` |
 | generators / itertools | `Iterator` adapters, `itertools` |
 
-`cargo riir crates <package>` covers 100+ PyPI packages.
+`cargo riir crates <package>` covers 300+ PyPI names.
 
 ## Behaviour traps (mark kept quirks with `// PARITY:`)
 

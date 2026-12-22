@@ -32,7 +32,7 @@ poco**, un módulo por vez, con pruebas de que nada se rompió. Trae:
 
 Es un meme por fuera y un manual de migración por dentro.
 
-**Para qué sirve: decidir *si* conviene llevar un código a Rust, y *cómo*.** `cargo riir scan` lee 35
+**Para qué sirve: decidir *si* conviene llevar un código a Rust, y *cómo*.** `cargo riir scan` lee 36
 lenguajes y sus manifiestos, mapea más de 1.200 librerías a crates, encuentra los módulos hoja por
 donde empezar y da un veredicto de sí o no; `/riir:should-i` y `/riir:convince-my-boss` lo convierten
 en una decisión y un caso de negocio. Después, las herramientas de paridad (un contrato `riir.toml`,

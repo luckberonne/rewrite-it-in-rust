@@ -52,7 +52,8 @@ pub enum Command {
         /// Write a small SVG badge and print the Markdown to embed it.
         #[arg(long, value_name = "FILE.svg")]
         badge: Option<PathBuf>,
-        /// Also walk vendored/generated dirs (node_modules, vendor, build, dist…).
+        /// Also count vendored and generated code (node_modules, vendor, build, dist…) and the
+        /// scripts and tests that only serve the crates of a port in progress.
         #[arg(long)]
         all_dirs: bool,
     },
@@ -767,6 +768,69 @@ fn tier_color(tier: Tier, s: &str) -> String {
     }
 }
 
+/// What the table does not cover, next to it: a share of tests means little without the tests.
+fn print_left_out(r: &ScanReport) {
+    if !r.not_counted.is_empty() {
+        println!(
+            "  {} Not counted, language unknown: {}",
+            orange("!"),
+            scan::describe_uncounted(&r.not_counted)
+        );
+    }
+    if let Some(first) = r.skipped.first() {
+        println!(
+            "  {} {} source file(s) skipped, e.g. {} ({})",
+            orange("!"),
+            r.skipped.len(),
+            first.file,
+            first.reason
+        );
+    }
+    if let Some(biggest) = r.large_files.iter().max_by_key(|f| f.code) {
+        println!(
+            "  {} {} very large file(s) counted, the biggest {} ({} lines)",
+            orange("!"),
+            r.large_files.len(),
+            biggest.file,
+            thousands(biggest.code)
+        );
+    }
+}
+
+/// Code that is there and is not work for the port.
+fn print_not_ported(r: &ScanReport) {
+    if r.generated_files > 0 {
+        let from = match r.generated_from.len() {
+            0 => String::new(),
+            n if n <= 3 => format!("; port {} instead", r.generated_from.join(", ")),
+            n => format!("; port their {n} grammars instead"),
+        };
+        println!(
+            "  {}",
+            dim(&format!(
+                "{} generated files left out (--all-dirs counts them){from}.",
+                r.generated_files
+            ))
+        );
+    }
+    if r.rust_side.files > 0 {
+        let dirs = &r.rust_side.dirs;
+        let shown: Vec<String> = dirs.iter().take(3).map(|d| format!("{d}/")).collect();
+        let more = match dirs.len() - shown.len() {
+            0 => String::new(),
+            n => format!(" and {n} more"),
+        };
+        println!(
+            "  {}",
+            dim(&format!(
+                "{} file(s) in {}{more} only serve the Rust code there: left out (--all-dirs counts them).",
+                r.rust_side.files,
+                shown.join(", "),
+            ))
+        );
+    }
+}
+
 fn print_scan(r: &ScanReport, top: usize) {
     println!(
         "{} {}",
@@ -778,8 +842,16 @@ fn print_scan(r: &ScanReport, top: usize) {
         println!("  {}", bold(&r.verdict.title));
         println!(
             "  {}",
-            dim("No source files here. Even the Strike Force can't rewrite a README and a PNG.")
+            dim(
+                if r.generated_files == 0 && r.skipped.is_empty() && r.not_counted.is_empty() {
+                    "No source files here. Even the Strike Force can't rewrite a README and a PNG."
+                } else {
+                    &r.verdict.summary
+                }
+            )
         );
+        print_left_out(r);
+        print_not_ported(r);
         return;
     }
     // Pad first, then colour: ANSI escapes would otherwise count towards the width.
@@ -802,6 +874,7 @@ fn print_scan(r: &ScanReport, top: usize) {
     if r.languages.len() > 8 {
         println!("  {}", dim(&format!("…and {} more", r.languages.len() - 8)));
     }
+    print_left_out(r);
     println!();
     if !r.build_systems.is_empty() {
         println!("  Build:  {}", r.build_systems.join(", "));
@@ -907,15 +980,7 @@ fn print_scan(r: &ScanReport, top: usize) {
         );
         println!();
     }
-    if r.generated_files > 0 {
-        println!(
-            "  {}",
-            dim(&format!(
-                "{} generated files left out (--all-dirs counts them).",
-                r.generated_files
-            ))
-        );
-    }
+    print_not_ported(r);
     println!(
         "  Next: {}  {}",
         bold("cargo riir plan -o RIIR_PLAN.md"),

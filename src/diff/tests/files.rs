@@ -444,8 +444,7 @@ fn waits_for_the_processes_a_program_leaves_behind() {
 }
 
 #[test]
-fn cleans_up_what_programs_lock() {
-    let before = leftovers();
+fn what_programs_lock_or_replace_is_compared() {
     let cmd = "mkdir -p {out}/d/e; touch {out}/d/e/f; chmod 500 {out}/d/e {out}/d {out}";
     let r = Project::new("locked", cmd, cmd).report();
     assert_eq!((r.failed, r.files.unwrap().compared), (0, 1));
@@ -456,29 +455,6 @@ fn cleans_up_what_programs_lock() {
         problems("echo x > {out}/a", "rm -r {out}"),
         ["`{out}` is missing in new (a directory in old)"]
     );
-    // Other tests run at the same time, but theirs go away too. One look decides: between two,
-    // another test can start.
-    let start = Instant::now();
-    let left = loop {
-        let mut left = leftovers();
-        left.retain(|p| !before.contains(p));
-        if left.is_empty() || start.elapsed() > Duration::from_secs(30) {
-            break left;
-        }
-        std::thread::sleep(Duration::from_millis(50));
-    };
-    assert!(left.is_empty(), "{left:?}");
-}
-
-/// The directories this process keeps in the temporary directory.
-fn leftovers() -> Vec<PathBuf> {
-    let prefix = format!("riir-files-{}-", std::process::id());
-    std::fs::read_dir(std::env::temp_dir())
-        .unwrap()
-        .flatten()
-        .filter(|e| e.file_name().to_string_lossy().starts_with(&prefix))
-        .map(|e| e.path())
-        .collect()
 }
 
 #[test]

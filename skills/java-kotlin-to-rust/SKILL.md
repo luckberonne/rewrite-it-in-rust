@@ -41,31 +41,37 @@ pub fn parse_quote(line: &str) -> Result<Quote, QuoteError> { /* port */ todo!()
 
 ```bash
 cargo ndk -t arm64-v8a -t armeabi-v7a -t x86_64 -o app/src/main/jniLibs build --release
+cargo build --release     # a build for this machine, only to read the interface from
 cargo run --bin uniffi-bindgen generate target/release/libquotes.so --language kotlin --out-dir out/
 ```
 
 (`crate-type = ["cdylib", "staticlib"]`; the `uniffi-bindgen` binary is a tiny bin target in your
-crate as shown in the UniFFI docs; it needs `uniffi = { features = ["cli"] }`.) Kotlin gets a `QuoteException` sealed class; Swift gets `throws`.
+crate as shown in the UniFFI docs; it needs `uniffi = { version = "…", features = ["cli"] }`.) The Kotlin code calls the library through JNA: add
+`net.java.dev.jna:jna` to the app. Kotlin gets a `QuoteException` sealed class; Swift gets `throws`.
 
-### JNI (shape of an export; pin `jni = "0.21"` — 0.22 changed this API)
+### JNI (shape of an export, `jni` 0.22)
 
 ```rust
-use jni::JNIEnv;
+use jni::errors::ThrowRuntimeExAndDefault;
 use jni::objects::{JClass, JString};
 use jni::sys::jlong;
+use jni::EnvUnowned;
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_com_example_Native_wordCount<'local>(
-    mut env: JNIEnv<'local>, _class: JClass<'local>, text: JString<'local>,
+    mut env: EnvUnowned<'local>, _class: JClass<'local>, text: JString<'local>,
 ) -> jlong {
-    let Ok(text) = env.get_string(&text) else { return -1 };
-    let text: String = text.into();
-    text.split_whitespace().count() as jlong
+    env.with_env(|env| -> jni::errors::Result<jlong> {
+        let text = text.try_to_string(env)?;
+        Ok(text.split_whitespace().count() as jlong)
+    })
+    .resolve::<ThrowRuntimeExAndDefault>()
 }
 ```
 
-Catch panics at the boundary and throw a Java exception instead (`env.throw_new(...)`); never let a
-panic unwind into the JVM. Cache class/method IDs; minimise crossings.
+`with_env` catches errors and panics, and `ThrowRuntimeExAndDefault` throws them as a Java `RuntimeException`: no
+panic unwinds into the JVM. Code written for `jni` 0.21 (`mut env: JNIEnv`, `env.get_string`) does not compile with
+0.22; keep it on 0.21 until you migrate it, and catch panics there yourself. Cache class/method IDs; minimise crossings.
 
 ## Concept map
 
@@ -111,5 +117,5 @@ panic unwind into the JVM. Cache class/method IDs; minimise crossings.
 - **Kotlin `==` is structural** (calls `equals`), `===` is identity — identity has no direct Rust
   equivalent; introduce IDs if code relies on it.
 - **Exceptions as control flow** (e.g. `NumberFormatException` to detect non-numbers) → explicit `parse` results.
-- **Default charset and locale** (`String.toUpperCase()` with Turkish locale, `getBytes()` platform
-  charset): make them explicit before porting.
+- **Default charset and locale** (`String.toUpperCase()` with Turkish locale, `getBytes()` with the
+  platform charset before Java 18, UTF-8 since): make them explicit before porting.
