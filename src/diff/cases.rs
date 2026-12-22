@@ -225,7 +225,14 @@ pub(super) fn fuzz_file_name(seed: u64, i: usize, source: Option<&Path>) -> Stri
     }
 }
 
-/// Keep a failing generated input. Returns its path as reported, or `None` if it can't be written.
+/// Where a failing generated input is kept, from where the commands run.
+pub(super) fn finding_path(seed: u64, i: usize, spec: &CaseSpec) -> PathBuf {
+    let source = spec.input.as_deref().or(spec.stdin.as_deref());
+    Path::new(FINDINGS).join(fuzz_file_name(seed, i, source))
+}
+
+/// Keep a failing generated input, in one step: it is replaced while it shrinks, and the user can
+/// interrupt that at any time. Returns its path as reported, or `None` if it can't be written.
 pub(super) fn save_finding(
     opts: &DiffOptions,
     seed: u64,
@@ -233,13 +240,11 @@ pub(super) fn save_finding(
     spec: &CaseSpec,
     data: &[u8],
 ) -> Option<String> {
-    let rel = Path::new(FINDINGS).join(fuzz_file_name(
-        seed,
-        i,
-        spec.input.as_deref().or(spec.stdin.as_deref()),
-    ));
+    let rel = finding_path(seed, i, spec);
     let full = at(opts.dir.as_deref(), &rel);
     std::fs::create_dir_all(full.parent()?).ok()?;
-    std::fs::write(&full, data).ok()?;
+    let part = full.with_file_name(format!(".{}.part", full.file_name()?.to_string_lossy()));
+    std::fs::write(&part, data).ok()?;
+    std::fs::rename(&part, &full).ok()?;
     Some(rel.display().to_string())
 }

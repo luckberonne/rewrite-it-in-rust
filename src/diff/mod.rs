@@ -4,6 +4,7 @@
 //! A case is a corpus file, or an entry of a `riir.toml` contract with its own
 //! arguments, environment and stdin (see [`crate::contract`]).
 
+mod about;
 mod accept;
 mod cases;
 mod compare;
@@ -12,6 +13,7 @@ mod console;
 mod env;
 mod exec;
 mod files;
+mod findings;
 mod input;
 mod masked;
 mod notes;
@@ -19,6 +21,7 @@ mod quiet;
 mod report;
 mod select;
 mod show;
+mod signature;
 mod spelling;
 mod suggest;
 #[cfg(test)]
@@ -40,6 +43,7 @@ pub(crate) use compare_as::{
 };
 pub use console::print;
 pub use files::{FileRules, Ignore};
+pub use findings::Shrunk;
 pub(crate) use masked::fully_masked;
 pub use quiet::{ExitCodeOnly, QuietMatch};
 pub use report::{
@@ -56,13 +60,15 @@ pub use written::{FileDiff, FileProblem};
 use crate::evidence::{Collector, Comparison};
 use accept::Judged;
 use anyhow::{Result, bail};
-use cases::{build_cases, clean, fuzz_cases, save_finding};
+use cases::{build_cases, clean, fuzz_cases};
 use compare::{leaves_nothing, silent_failure};
 use compare_as::Notes;
 use exec::{quoted_placeholder, run_case};
 use files::Files;
+use findings::{Failure, Failures};
 use regex::bytes::Regex;
 use serde::{Deserialize, Serialize};
+use signature::Signature;
 use std::collections::HashSet;
 use std::path::PathBuf;
 use std::time::Duration;
@@ -131,6 +137,9 @@ pub struct DiffOptions {
     pub fuzz: usize,
     /// Seed for the mutations; `None` picks one, and the report says which.
     pub seed: Option<u64>,
+    /// Shrink the generated inputs that fail and save one example of each failure. Otherwise every
+    /// one is saved as it was generated.
+    pub shrink: bool,
     /// The files the programs write, besides those in `{out}`.
     pub files: FileRules,
     /// The part of the contract to run.
@@ -160,6 +169,7 @@ impl Default for DiffOptions {
             dir: None,
             fuzz: 0,
             seed: None,
+            shrink: true,
             files: FileRules::default(),
             select: Selection::default(),
         }
@@ -243,6 +253,15 @@ pub struct CaseResult {
 }
 
 impl CaseResult {
+    /// Sorts failing cases by how much they add: first the corpus and one generated input of each
+    /// kind, then more examples of a kind, then the ones that were not worth saving.
+    pub fn novelty(&self) -> u8 {
+        match &self.fuzz {
+            Some(f) if f.same_as.is_some() => 1 + u8::from(f.saved.is_none()),
+            _ => 0,
+        }
+    }
+
     /// The case differs, and this is what the contract says about it.
     fn fail(&mut self, problems: Vec<String>, judged: Judged) {
         self.ok = false;
@@ -259,13 +278,26 @@ impl CaseResult {
     }
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Default, Serialize)]
 pub struct FuzzCase {
     /// The corpus case it was mutated from.
     pub from: String,
     pub mutations: Vec<String>,
-    /// The failing input, kept so it can join the corpus.
+    /// The failing input, kept so it can join the corpus. Only some examples of each kind of
+    /// failure are kept, and shrunk first, unless shrinking is off.
     pub saved: Option<String>,
+    /// How it fails, without what is particular to this input.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub signature: Option<String>,
+    /// The case that stands for all the ones that fail this way, when it is another one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub same_as: Option<String>,
+    /// The saved input, if it is smaller than the generated one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub shrunk: Option<Shrunk>,
+    /// Why the saved input is the generated one, when it should have been shrunk.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub not_shrunk: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -285,6 +317,8 @@ pub struct FuzzSummary {
     /// Of those, the ones where both programs fail.
     pub both_reject: usize,
     pub failed: usize,
+    /// How many different ways of failing there are among them (see [`FuzzCase::signature`]).
+    pub kinds: usize,
     /// Left out by `--fail-fast`.
     pub not_run: usize,
     /// The flags that bring these inputs back.
@@ -363,6 +397,17 @@ pub struct DiffReport {
 }
 
 impl DiffReport {
+    /// The cases that differ and are not accepted, the ones that say something new first.
+    pub fn failing(&self) -> Vec<&CaseResult> {
+        let mut failing: Vec<&CaseResult> = self
+            .cases
+            .iter()
+            .filter(|c| !c.ok && c.accepted.is_none())
+            .collect();
+        failing.sort_by_key(|c| c.novelty());
+        failing
+    }
+
     /// The contract holds: every case ran, and none differs.
     pub fn passed(&self) -> bool {
         self.failed == 0 && self.partial.is_none()
@@ -463,6 +508,7 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
     let runs = opts.runs.max(1);
     let mut rounds = vec![(Duration::ZERO, Duration::ZERO); runs];
     let mut timed = 0;
+    let mut failures = Failures::default();
     let mut slower_cases = Vec::new();
 
     for (index, case) in specs.iter().enumerate() {
@@ -540,16 +586,11 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
             None
         });
         let fuzz = fuzzed.as_ref().filter(|_| generated).map(|f| {
-            let i = index - corpus;
-            let (spec, from, ops, data) = &f.cases[i];
+            let (_, from, ops, _) = &f.cases[index - corpus];
             FuzzCase {
                 from: from.clone(),
                 mutations: ops.clone(),
-                saved: if ok {
-                    None
-                } else {
-                    save_finding(opts, f.seed, i, spec, data)
-                },
+                ..FuzzCase::default()
             }
         });
         // A match on nothing may turn out to be a difference: see `nothing_compared`.
@@ -563,6 +604,17 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
         } else {
             accept::judge(&case.name, &ran, &written, opts)
         };
+        if let Some(f) = fuzzed.as_ref().filter(|_| generated)
+            && judged.accepted.is_none()
+            && let Some(signature) = Signature::of(&ran, &written, opts)
+        {
+            let failure = Failure {
+                i: index - corpus,
+                signature,
+                took: (old_time, new_time),
+            };
+            failures.add(opts, f, failure);
+        }
         let stderr_diff = compare::stderr_left_out(&ran, opts);
         if judged.accepted.is_none() {
             masks.extend(ran.masks.iter().cloned());
@@ -599,6 +651,10 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
     left_out.extend(specs.iter().take(corpus).skip(ran).map(|c| c.name.clone()));
     let generated_left = specs.len() - ran.max(corpus);
     let partial = Partial::new(opts, ran, left_out, generated_left, ran < specs.len());
+
+    if let Some(f) = &fuzzed {
+        failures.settle(opts, f, cases.get_mut(corpus..).unwrap_or_default());
+    }
 
     // Nothing failed, and nothing was compared either: not one match has an output behind it.
     let nothing_compared = cases.iter().any(|c| c.ok)
@@ -660,6 +716,11 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
             only_exit_code: rejected.matches,
             both_reject: rejected.both_fail,
             failed: failed.len(),
+            kinds: failed
+                .iter()
+                .filter_map(|c| c.fuzz.as_ref())
+                .filter(|z| z.signature.is_some() && z.same_as.is_none())
+                .count(),
             not_run: f.cases.len() - generated.len(),
             replay: select::replay(opts.fuzz, f.seed, &opts.select.cases),
             findings: failed

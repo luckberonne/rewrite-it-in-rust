@@ -456,16 +456,17 @@ fn cleans_up_what_programs_lock() {
         problems("echo x > {out}/a", "rm -r {out}"),
         ["`{out}` is missing in new (a directory in old)"]
     );
-    // Other tests run at the same time, but theirs go away too.
-    let ours = |all: &[PathBuf]| all.iter().filter(|p| !before.contains(p)).count();
+    // Other tests run at the same time, but theirs go away too. One look decides: between two,
+    // another test can start.
     let start = Instant::now();
-    while ours(&leftovers()) > 0 && start.elapsed() < Duration::from_secs(30) {
+    let left = loop {
+        let mut left = leftovers();
+        left.retain(|p| !before.contains(p));
+        if left.is_empty() || start.elapsed() > Duration::from_secs(30) {
+            break left;
+        }
         std::thread::sleep(Duration::from_millis(50));
-    }
-    let left: Vec<_> = leftovers()
-        .into_iter()
-        .filter(|p| !before.contains(p))
-        .collect();
+    };
     assert!(left.is_empty(), "{left:?}");
 }
 

@@ -1,11 +1,13 @@
 //! Reports for people and CI: Markdown and JUnit. The terminal one is in `console`.
 
+use super::about::{findings_text, omitted, shown};
 use super::notes::SUGGESTED;
 use super::quiet::reason;
 use super::{
     CaseResult, DiffReport, FuzzSummary, Partial, Speed, current_difference, pin_hint, slower_text,
     unused_text,
 };
+use crate::plan::code;
 use std::fmt::Write as _;
 
 /// How the speed claim reads in reports.
@@ -242,7 +244,11 @@ pub fn markdown(r: &DiffReport, show: usize) -> String {
             fuzz_tally(f),
             f.replay
         );
-        for line in quiet_fuzz(f).into_iter().chain(skipped_seeds(f)) {
+        for line in quiet_fuzz(f)
+            .into_iter()
+            .chain(skipped_seeds(f))
+            .chain(findings_text(f))
+        {
             let _ = writeln!(md, "- fuzz: {line}");
         }
     }
@@ -283,33 +289,21 @@ pub fn markdown(r: &DiffReport, show: usize) -> String {
             let _ = writeln!(md, "- {s}");
         }
     }
-    let failing: Vec<_> = r
-        .cases
-        .iter()
-        .filter(|c| !c.ok && c.accepted.is_none())
-        .collect();
+    let failing = r.failing();
     if !failing.is_empty() {
         let _ = writeln!(md, "\n**Differences**\n");
         for c in failing.iter().take(show) {
-            let _ = writeln!(md, "- `{}`: {}", c.input, c.problems.join("; "));
-            if let Some(z) = &c.fuzz {
-                let _ = writeln!(
-                    md,
-                    "  from `{}`: {}{}",
-                    z.from,
-                    z.mutations.join(", "),
-                    z.saved
-                        .as_deref()
-                        .map(|p| format!(" → `{p}`"))
-                        .unwrap_or_default()
-                );
+            let shown = shown(c);
+            let _ = writeln!(md, "- `{}`: {}", c.input, shown.problems.join("; "));
+            for line in &shown.about {
+                let _ = writeln!(md, "  - {}", code(line));
             }
-            if let Some(d) = &c.first_diff {
+            if let Some(d) = shown.first_diff {
                 let _ = writeln!(md, "  ```\n  old: {}\n  new: {}\n  ```", d.old, d.new);
             }
         }
-        if failing.len() > show {
-            let _ = writeln!(md, "- …and {} more", failing.len() - show);
+        if let Some(rest) = omitted(&failing, show) {
+            let _ = writeln!(md, "- …and {rest}");
         }
     }
     let _ = writeln!(md, "\n<sub>cargo riir diff</sub>");
@@ -361,14 +355,12 @@ pub(super) fn junit_case(md: &mut String, class: &str, c: &CaseResult) {
             xml(&current_difference(c))
         );
     } else {
-        let mut body = c.problems.join("\n");
-        if let Some(z) = &c.fuzz {
-            let _ = write!(body, "\nfrom {}: {}", z.from, z.mutations.join(", "));
-            if let Some(saved) = &z.saved {
-                let _ = write!(body, "\nsaved in {saved}");
-            }
+        let shown = shown(c);
+        let mut body = shown.problems.join("\n");
+        for line in &shown.about {
+            let _ = write!(body, "\n{line}");
         }
-        if let Some(d) = &c.first_diff {
+        if let Some(d) = shown.first_diff {
             let _ = write!(
                 body,
                 "\n{} {}\nold: {}\nnew: {}",
@@ -381,7 +373,7 @@ pub(super) fn junit_case(md: &mut String, class: &str, c: &CaseResult) {
         let _ = writeln!(
             md,
             "      <failure type=\"parity\" message=\"{}\">{}</failure>",
-            xml(&c.problems.join("; ")),
+            xml(&shown.problems.join("; ")),
             xml(&body)
         );
     }

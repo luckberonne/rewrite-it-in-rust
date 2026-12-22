@@ -17,8 +17,9 @@ evidence says otherwise. Follow the `rust-parity-testing` skill.
    - programs: `cargo riir diff` with the project's `riir.toml`, or
      `cargo riir diff --old '<old cmd> {}' --new '<new cmd> {}' --inputs tests/parity/`
      (add `--compare-stderr` if stderr is part of the contract). Propose a `riir.toml` when there is none.
-     Then add `--fuzz 200`: inputs mutated from the corpus catch a port fitted to it. Report the
-     seed, and move each saved input from `.riir/findings/` into the corpus once it is fixed.
+     Then add `--fuzz 200`: inputs mutated from the corpus catch a port fitted to it. It shrinks an
+     example of each kind of failure into `.riir/findings/`. Report the seed and the shrunk inputs, move
+     each one into the corpus once it is fixed, and run again: one failure can hide another.
      The verdict comes from a full run: `--case`, `--failed` and `--fail-fast` are for narrowing down;
    - libraries: a differential property test (proptest / hypothesis / fast-check) calling both;
    - parsers: a `cargo fuzz` differential target, seeded with the corpus, for a bounded time.
@@ -28,8 +29,10 @@ evidence says otherwise. Follow the `rust-parity-testing` skill.
 5. Check the tests themselves: with the corpus wired into a Rust test, run `cargo mutants` on the
    ported files and list every missed mutant. A high score does not prove the corpus covers the
    inputs that matter; report both.
-6. Check that the port does the work itself: `cargo riir audit` lists the places that start a process.
-   None may run the original.
+6. Check that the port does the work itself: `cargo riir audit <port> --original <old program>`. Read
+   every process it starts, every dependency that can run other code, every piece of the original's
+   code and every piece of the corpus it lists, and what it says it could not compare. None may run
+   the original or answer from memory. Usage texts, messages and data tables may be the same.
 7. Measure performance with release builds (`hyperfine` or criterion) on representative inputs.
 
 ## Output
