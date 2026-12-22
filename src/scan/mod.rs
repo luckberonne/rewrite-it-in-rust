@@ -2,6 +2,7 @@
 
 mod classify;
 mod count;
+mod license;
 mod score;
 #[cfg(test)]
 mod tests;
@@ -17,6 +18,8 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::Path;
 
 pub use count::count_code;
+
+pub use license::License;
 
 #[derive(Debug, Clone, Default)]
 pub struct ScanOptions {
@@ -113,6 +116,8 @@ pub struct ScanReport {
     /// Generated source files left out of every count.
     pub generated_files: usize,
     pub signals: Signals,
+    /// `null` when no file or header says.
+    pub license: Option<License>,
     pub verdict: Verdict,
 }
 
@@ -266,6 +271,7 @@ pub fn scan(root: &Path, opts: &ScanOptions) -> Result<ScanReport> {
     let mut modules = graph::Project::new(&root);
     let mut ui_files = 0usize;
     let mut has_cargo_toml = false;
+    let mut license_headers = BTreeSet::new();
 
     for entry in builder.build().flatten() {
         if !entry.file_type().is_some_and(|t| t.is_file()) {
@@ -324,6 +330,7 @@ pub fn scan(root: &Path, opts: &ScanOptions) -> Result<ScanReport> {
             modules.add_manifest(&rel, content);
         }
         if let Some(lang) = lang {
+            license_headers.extend(license::header(content));
             if !opts.all_dirs && classify::is_generated(&rel, content) {
                 generated_files += 1;
                 if lang == Lang::Go && !lang::is_test_path(&rel) {
@@ -569,6 +576,8 @@ pub fn scan(root: &Path, opts: &ScanOptions) -> Result<ScanReport> {
         tangled_units: units.iter().filter(|u| u.tangled).count(),
     });
 
+    let license = license::detect(&root, license_headers);
+
     Ok(ScanReport {
         tool: format!("cargo-riir {}", env!("CARGO_PKG_VERSION")),
         root: root.display().to_string(),
@@ -584,6 +593,7 @@ pub fn scan(root: &Path, opts: &ScanOptions) -> Result<ScanReport> {
         unresolved,
         not_analyzed,
         generated_files,
+        license,
         signals: Signals {
             gui_dependencies,
             ui_files,

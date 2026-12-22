@@ -853,6 +853,10 @@ fn print_scan(r: &ScanReport, top: usize) {
     for c in &v.cons {
         println!("   {} {c}", red("−"));
     }
+    if !matches!(v.tier, crate::verdict::Tier::AlreadyRust) {
+        println!();
+        println!("  {}", scan::License::sentence(r.license.as_ref()));
+    }
 
     let firsts = r.first_targets(top);
     if !firsts.is_empty() {

@@ -151,6 +151,9 @@ $ cargo riir scan ./jq
 Verdicts range from `🦀🦀🦀 BLAZINGLY JUSTIFIED` to `🛑 PLEASE DON'T (yet)`. A tidy, well-tested Go
 service will *not* get a green light just because it's not Rust.
 
+`scan` and `plan` also state the licence of the original (from LICENSE/COPYING files, package manifests or
+SPDX headers): a port may count as a derivative work, so settle that before starting.
+
 ```console
 $ cargo riir plan ./jq -o RIIR_PLAN.md          # waves, boundaries, crate map, checklist
 $ cargo riir crates requests express github.com/spf13/cobra libcurl
