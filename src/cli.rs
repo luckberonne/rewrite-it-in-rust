@@ -152,6 +152,9 @@ pub enum Command {
         /// Exit with an error when there are more `unsafe` outside FFI files (CI gate).
         #[arg(long)]
         max_unsafe: Option<usize>,
+        /// Exit with an error when the code starts processes in more places than this (CI gate).
+        #[arg(long)]
+        max_spawns: Option<usize>,
         #[arg(long, default_value_t = 8)]
         top: usize,
         /// Write a shareable SVG card of the score.
@@ -377,6 +380,7 @@ pub fn run(cmd: Command) -> Result<ExitCode> {
             json,
             fail_under,
             max_unsafe,
+            max_spawns,
             top,
             card,
             badge,
@@ -424,6 +428,17 @@ pub fn run(cmd: Command) -> Result<ExitCode> {
                     "{} {} unsafe outside FFI files (max {max})",
                     red("gate failed:"),
                     report.unsafe_outside_ffi
+                );
+                failed = true;
+            }
+            if let Some(max) = max_spawns
+                && report.spawns.len() > max
+            {
+                eprintln!(
+                    "{} {} place(s) start a process (max {max}): {}",
+                    red("gate failed:"),
+                    report.spawns.len(),
+                    report.spawns.join(", ")
                 );
                 failed = true;
             }
@@ -895,6 +910,14 @@ fn print_diff(r: &DiffReport, show: usize) {
     for s in &r.stale_accepts {
         println!("  {} accept {s}", yellow("!"));
     }
+    if r.comparison.rules.is_empty() {
+        println!("  {}", dim(&format!("compared: {}", r.comparison.text())));
+    } else {
+        println!("  {} compared: {}", yellow("≈"), r.comparison.text());
+        if let Some(planted) = r.comparison.planted_text() {
+            println!("  {} {planted}", yellow("≈"));
+        }
+    }
     for c in r
         .cases
         .iter()
@@ -1009,7 +1032,9 @@ fn print_diff(r: &DiffReport, show: usize) {
         );
     }
     println!();
-    if r.only_exit_codes {
+    if r.failed == 0 && r.comparison.all_blind() {
+        println!("  {}", yellow(diff::ALL_BLIND));
+    } else if r.only_exit_codes {
         println!("  {}", yellow(diff::ONLY_EXIT_CODES));
     } else if r.failed == 0 && r.accepted > 0 {
         println!(
@@ -1147,6 +1172,7 @@ fn print_audit(r: &AuditReport, top: usize) {
         ("`as` casts", c.numeric_casts),
         ("panic!/todo!", c.panics_todos),
         ("Rc<RefCell<…>>", c.rc_refcell),
+        ("process spawns", r.spawns.len()),
     ];
     for (name, n) in rows {
         let value = if n == 0 { dim("0") } else { n.to_string() };

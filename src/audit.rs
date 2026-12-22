@@ -59,6 +59,8 @@ pub struct FileAudit {
     /// Declares `extern "C"` / `no_mangle`: unsafe here is expected and weighed less.
     pub ffi_boundary: bool,
     pub unsafe_at_boundary: usize,
+    /// Lines that start another process.
+    pub spawns: Vec<usize>,
     pub counts: Counts,
     pub weight: f64,
 }
@@ -71,6 +73,9 @@ pub struct AuditReport {
     pub counts: Counts,
     /// `unsafe` occurrences outside `extern` / `no_mangle` items.
     pub unsafe_outside_ffi: usize,
+    /// `file:line` of the code that starts another process. It does not lower the score: many
+    /// programs have to. But a port that runs the original passes every parity check.
+    pub spawns: Vec<String>,
     pub score: u8,
     pub grade: String,
     pub advice: Vec<String>,
@@ -94,6 +99,15 @@ static RE_CAST: LazyLock<Regex> = LazyLock::new(|| {
 });
 static RE_PANIC: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\b(?:panic|todo|unimplemented)!").unwrap());
+/// `Command` from `std::process`, `tokio::process`, `async_process`… or all of `process::*`.
+/// `clap::Command` starts nothing.
+static RE_PROCESS_COMMAND: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?:\b|_)process::(?:(?:\{[^}]*\b)?Command\b|\*)").unwrap());
+static RE_COMMAND_NEW: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\bCommand::new\s*\(").unwrap());
+static RE_SPAWN: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"\bcmd!\s*\(|\blibc::(?:system|popen|posix_spawnp?|exec[lv]\w*)\b").unwrap()
+});
 static RE_RC_REFCELL: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\b(?:Rc|Arc)<\s*(?:RefCell|Mutex|RwLock)<").unwrap());
 /// Runs on stripped code, where the ABI string `"C"` has been blanked to `" "`. With the group, it
@@ -308,12 +322,22 @@ fn ffi_lines(code: &str) -> HashSet<usize> {
     lines
 }
 
+/// A build script runs git or a compiler as a matter of course, and does not ship. It sits next to
+/// `Cargo.toml`: a `build.rs` under `src/` is a module like any other.
+fn is_build_script(path: &str) -> bool {
+    let mut parts = path.rsplit('/');
+    parts.next() == Some("build.rs") && parts.all(|dir| dir != "src")
+}
+
 /// Audit one Rust source file. `#[cfg(test)]` items are skipped.
 pub fn audit_source(path: &str, src: &str) -> FileAudit {
     let code = blank_test_items(&strip_comments_and_strings(src));
     let ffi = ffi_lines(&code);
     let (mut counts, mut at_boundary) = (Counts::default(), Counts::default());
     let mut code_lines = 0;
+    let mut spawns = Vec::new();
+    let ships = !is_build_script(path);
+    let has_command = RE_PROCESS_COMMAND.is_match(&code);
     for (number, line) in code.lines().enumerate() {
         if line.trim().is_empty() {
             continue;
@@ -337,6 +361,9 @@ pub fn audit_source(path: &str, src: &str) -> FileAudit {
             rc_refcell: n(&RE_RC_REFCELL),
         };
         counts.add(&found);
+        if ships && (RE_SPAWN.is_match(line) || has_command && RE_COMMAND_NEW.is_match(line)) {
+            spawns.push(number + 1);
+        }
         if ffi.contains(&number) {
             at_boundary.add(&found);
         }
@@ -347,6 +374,7 @@ pub fn audit_source(path: &str, src: &str) -> FileAudit {
         code_lines,
         ffi_boundary: !ffi.is_empty(),
         unsafe_at_boundary: at_boundary.unsafe_kw,
+        spawns,
         counts,
         weight,
     }
@@ -428,12 +456,15 @@ pub fn audit(root: &Path) -> Result<AuditReport> {
     let mut points = 0.0;
     let mut code_lines = 0;
     let mut unsafe_outside_ffi = 0;
+    let mut spawns = Vec::new();
     for f in &files {
+        spawns.extend(f.spawns.iter().map(|line| format!("{}:{line}", f.path)));
         counts.add(&f.counts);
         points += f.weight;
         code_lines += f.code_lines;
         unsafe_outside_ffi += f.counts.unsafe_kw - f.unsafe_at_boundary;
     }
+    spawns.sort();
     let kloc = (code_lines as f64 / 1000.0).max(0.2);
     let density = points / kloc;
     // 0 points/kLOC = 100. ~40 points per kLOC (e.g. 8 unsafe per 1k lines) ≈ 50.
@@ -480,6 +511,16 @@ pub fn audit(root: &Path) -> Result<AuditReport> {
     if per_k(counts.rc_refcell) > 3.0 {
         advice.push("Many `Rc<RefCell<…>>`/`Arc<Mutex<…>>`: consider ownership trees, indices/arenas (`slotmap`) or message passing.".to_string());
     }
+    if !spawns.is_empty() {
+        const SHOWN: usize = 5;
+        let more = spawns.len().saturating_sub(SHOWN);
+        advice.push(format!(
+            "{} place(s) start another process ({}{}). In a port, check that none runs the original: it would pass every parity check. `--max-spawns` gates it.",
+            spawns.len(),
+            spawns[..spawns.len().min(SHOWN)].join(", "),
+            if more > 0 { format!(", {more} more") } else { String::new() }
+        ));
+    }
     advice.push("Next: `cargo clippy --all-targets -- -W clippy::pedantic`, `cargo +nightly miri test` for FFI code, `cargo fuzz` for parsers.".to_string());
 
     let mut worst: Vec<FileAudit> = files.into_iter().filter(|f| f.counts.total() > 0).collect();
@@ -492,6 +533,7 @@ pub fn audit(root: &Path) -> Result<AuditReport> {
         test_files_skipped: skipped,
         counts,
         unsafe_outside_ffi,
+        spawns,
         score,
         grade: grade(score).to_string(),
         advice,
@@ -612,6 +654,30 @@ fn g() -> &'static str { "unsafe { transmute(x) } extern \"C\"" }
         assert_eq!(f.counts.unsafe_kw, 5);
         // Only the block in `register`: the types and the exported function are the boundary.
         assert_eq!(f.counts.unsafe_kw - f.unsafe_at_boundary, 1);
+    }
+
+    #[test]
+    fn finds_code_that_starts_processes() {
+        let lines = |path: &str, src: &str| audit_source(path, src).spawns;
+        let port = "use std::process::{self, Command};\nfn main() {\n    Command::new(\"python3\").arg(\"legacy.py\");\n}\n#[cfg(test)]\nmod t { fn a() { Command::new(\"x\"); } }\n";
+        assert_eq!(lines("src/main.rs", port), [3]);
+        assert_eq!(lines("build.rs", port), [0usize; 0]);
+        assert_eq!(lines("crates/a/build.rs", port), [0usize; 0]);
+        assert_eq!(lines("src/build.rs", port), [3]);
+        assert_eq!(
+            lines(
+                "src/a.rs",
+                "fn f() { tokio::process::Command::new(p); }\nfn g() { cmd!(sh, \"ls\"); }\nfn h() { unsafe { libc::execvp(a, b) }; }"
+            ),
+            [1, 2, 3]
+        );
+        for import in ["use std::process::*;", "use async_process::Command;"] {
+            let src = format!("{import}\nfn f() {{ Command::new(p); }}\n");
+            assert_eq!(lines("src/a.rs", &src), [2], "{import}");
+        }
+        // clap's builder, a comment and a string.
+        let clap = "use clap::Command;\nfn f() { Command::new(\"app\"); } // process::Command\nconst S: &str = \"process::Command\";\n";
+        assert_eq!(lines("src/cli.rs", clap), [0usize; 0]);
     }
 
     #[test]

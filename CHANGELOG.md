@@ -10,6 +10,11 @@
   use `--runs 1` for commands that keep state.
 - `diff` says so when no matching case printed anything, so that only exit codes were compared,
   instead of "Parity holds".
+- `diff` says what a match means: `byte for byte`, or how many matches needed each `replace` pattern,
+  the `float_tolerance` or `ignore_trailing_whitespace`. With such rules it also plants one-character
+  changes in the outputs, in memory, and names the cases where none was noticed.
+- `audit` lists the code that starts other processes, and `--max-spawns N` gates it: a port that runs
+  the original matches on every input. The score does not change.
 - `float_tolerance` applies to decimals only: two integers must be equal, so ids, counts and years
   no longer pass for being close.
 - `diff` on Windows: programs got the `{}` path with literal quotes in it, and `riir.toml` commands
