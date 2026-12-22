@@ -59,19 +59,20 @@ fn save(dir: &Path) {
 /// The same contract and the same recording on Linux, macOS and Windows.
 #[test]
 fn a_recording_replaces_the_original() {
-    let (print, copy) = if cfg!(windows) {
-        ("type {}", "type {} > {out}/copy.txt")
+    // `&` runs one command after the other only in `cmd`: in `sh` they would race.
+    let (print, copy, then) = if cfg!(windows) {
+        ("type {}", "type {} > {out}/copy.txt", "&")
     } else {
-        ("cat {}", "cat {} > {out}/copy.txt")
+        ("cat {}", "cat {} > {out}/copy.txt", ";")
     };
     let dir = project(
         "replaces",
         &format!(
-            "[diff]\nold = 'original {{}}'\nnew = '{copy}& {print}& echo {{out}}'\n\
+            "[diff]\nold = 'original {{}}'\nnew = '{copy}{then} {print}{then} echo {{out}}'\n\
              inputs = ['corpus']\nold_recorded = '{FILE}'\nclean_env = true\n"
         ),
     );
-    let old = format!("{copy}& {print}& echo {{out}}");
+    let old = format!("{copy}{then} {print}{then} echo {{out}}");
     let out = riir(&dir, &["--save-old", FILE, "--old", &old]);
     assert_eq!(out.status.code(), Some(0), "{}", text(&out));
     assert!(text(&out).contains("2 cases"), "{}", text(&out));

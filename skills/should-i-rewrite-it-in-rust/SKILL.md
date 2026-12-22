@@ -20,6 +20,10 @@ defend in a design review a year from now — including "no".
 - **Pain evidence** — search the issue tracker / git log for: `segfault`, `crash`, `use-after-free`,
   `double free`, `overflow`, `data race`, `deadlock`, `memory leak`, `OOM`, `CVE`, `latency`, `GC pause`.
   Count them. This is the strongest argument either way.
+- **Licence of the original** — `scan` states it (`license` in `--json`), from LICENSE/COPYING
+  files, package manifests or `SPDX-License-Identifier` headers. A port may count as a derivative
+  work: the new code's licence has to be settled before anyone ports a line. This is not legal
+  advice; say who should decide.
 - **Performance evidence** — is there a profile? Which functions are hot? "Python is slow" is not
   a profile.
 - **People** — who will maintain the Rust code? Does anyone on the team know Rust? Bus factor of
@@ -87,6 +91,7 @@ boundary and build work.
 
 **Verdict:** <tier> (crab score NN/100) — <one sentence>
 **Recommended scope:** <one of the four>
+**Licence:** <original's licence> — <what the port's will be, or who has to decide>
 
 **Why**
 - ✅ <evidence-backed pro>

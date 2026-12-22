@@ -3,6 +3,7 @@
 use super::compare::changed_between_runs;
 use super::files::{Files, OUT, Place};
 use super::input::Original;
+use super::process::{group_is_alive, kill_tree};
 use super::recorded::Recording;
 use super::suggest::{self, Mask};
 use super::time::{Limit, Limits};
@@ -11,7 +12,7 @@ use super::{CaseSpec, DiffOptions, env};
 use std::collections::BTreeSet;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, ExitStatus, Stdio};
+use std::process::{Command, ExitStatus, Stdio};
 use std::sync::mpsc::{self, Receiver};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -156,61 +157,6 @@ fn shell_command(line: &str, case: &CaseSpec, opts: &DiffOptions, place: &Place)
     #[cfg(unix)]
     std::os::unix::process::CommandExt::process_group(&mut command, 0);
     command
-}
-
-pub(super) fn kill_tree(child: &mut Child) {
-    let pid = child.id();
-    let mut killer = if cfg!(windows) {
-        let mut c = Command::new("taskkill");
-        c.args(["/F", "/T", "/PID", &pid.to_string()]);
-        c
-    } else {
-        let mut c = Command::new("kill");
-        c.args(["-KILL", "--", &format!("-{pid}")]);
-        c
-    };
-    let _ = killer
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status();
-    let _ = child.kill();
-}
-
-/// Whether a command left processes behind. They are in the group it started.
-#[cfg(unix)]
-fn group_is_alive(pid: u32) -> bool {
-    let signalled = Command::new("kill")
-        .args(["-0", "--", &format!("-{pid}")])
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status();
-    signalled.is_ok_and(|s| s.success()) && !only_zombies(pid)
-}
-
-/// Windows has no process groups. A process that still writes keeps its files open, and moving
-/// them fails.
-#[cfg(not(unix))]
-fn group_is_alive(_: u32) -> bool {
-    false
-}
-
-/// In a container whose first process doesn't collect orphans, a finished one still gets signals.
-#[cfg(unix)]
-fn only_zombies(group: u32) -> bool {
-    let Ok(processes) = std::fs::read_dir("/proc") else {
-        return false;
-    };
-    let mut states = processes.flatten().filter_map(|p| {
-        // `pid (name) state parent group …`, and the name can hold anything, `)` included.
-        let stat = std::fs::read_to_string(p.path().join("stat")).ok()?;
-        let mut fields = stat[stat.rfind(')')? + 1..].split_whitespace();
-        let state = fields.next()?.to_string();
-        (fields.nth(1)?.parse() == Ok(group)).then_some(state)
-    });
-    // Without a readable list of processes, trust the signal.
-    states.next().is_some_and(|first| first == "Z") && states.all(|s| s == "Z")
 }
 
 /// Drain a pipe on its own thread, keeping at most `MAX_OUTPUT` bytes.

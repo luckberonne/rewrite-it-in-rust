@@ -405,7 +405,7 @@ Contents: [Python (PyPI)](#python-pypi) · [JavaScript / TypeScript (npm)](#java
 | python-bindings, python-extension | `pyo3`, `maturin` |  |
 | node-bindings, node-addon, nodejs-native | `napi`, `napi-derive` |  |
 | c-bindings, c-ffi, c-abi | `bindgen`, `cbindgen`, `cc` | bindgen: C headers -> Rust; cbindgen: Rust -> C headers; cc: compile C from build.rs |
-| cpp-bindings, cpp-ffi, c++-interop | `cxx`, `autocxx` |  |
+| cpp-bindings, cpp-ffi, c++-interop | `cxx` | autocxx (bindings generated from headers) was archived by Google in 2026; a fork continues it: github.com/Choochmeque/autocxx |
 | mobile-bindings, kotlin-bindings, swift-bindings | `uniffi`, `swift-bridge` |  |
 | java-bindings, jni | `jni`, `uniffi` |  |
 | dotnet-bindings, csharp-bindings, pinvoke | `csbindgen` |  |
