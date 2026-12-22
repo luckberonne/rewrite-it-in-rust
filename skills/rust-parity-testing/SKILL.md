@@ -63,8 +63,12 @@ old = "python3 legacy/tool.py {}"
 new = "./target/release/tool {}"
 inputs = ["tests/parity"]
 stderr = "strict"                      # compare it too. "warn" (default) reports a difference, "ignore" allows it
-# ignore_trailing_whitespace = true    timeout = 10    runs = 3
+clean_env = true                       # the same environment on every machine, see below
+# ignore_trailing_whitespace = true    timeout = 10    runs = 3    timeout_factor = 10
 float_tolerance = 1e-9                 # relative; absolute below 1. Only if the algorithm changed
+
+[diff.env]                             # for every case; a case's own env wins
+TZ = "America/Argentina/Buenos_Aires"  # the zone production runs in
 
 [[diff.replace]]                       # regex applied to both outputs before comparing
 pattern = '\d{4}-\d{2}-\d{2}T[\d:.]+Z'
@@ -75,11 +79,23 @@ name = "reads stdin, honours LANG"
 args = "--verbose -"                   # appended to the command; no input, so no {}
 stdin = "tests/parity/big.csv"
 env = { LANG = "C" }
+timeout = 60                           # seconds, for this case only
 
 [[diff.accept]]                        # a difference kept on purpose
 case = "tests/parity/legacy-bug.txt"
 reason = "the original counts hyphens twice (issue #12); the port fixes it"
 ```
+
+Time zone, language and terminal width change what programs print, so a contract that inherits them can pass
+on a laptop and fail in CI. With `clean_env = true` the commands start from `TZ=UTC`, `LANG=C`, `COLUMNS=80`
+and `TERM=dumb`, plus the machine's `PATH`, `LD_LIBRARY_PATH`, `HOME` and `TMPDIR` (on Windows, the variables
+programs need to start), and nothing else. `[diff.env]` adds or changes variables. Text tools count bytes in the
+`C` locale: if production runs in UTF-8, set `LANG` to a UTF-8 locale that every machine has. Without
+`clean_env`, set `LC_ALL` instead: a machine's own `LC_ALL` wins over `LANG`.
+
+`timeout_factor = 10` gives the port 10 times what the original took on the same case, within `timeout` and never
+less than 2 seconds: a port that hangs or goes quadratic fails soon, and says why. The report also names the cases
+where the port took at least twice as long in every run. A faster total hides them, so profile those first.
 
 An accepted difference needs a reason, no longer fails the run, and is reported (with the reason)
 on every run; once it stops differing, `cargo riir diff` asks you to remove the entry. Accept
@@ -99,7 +115,11 @@ and plants one-character changes in the old outputs, in memory, to see whether t
 "None in N case(s)" means the rules hide those outputs completely: narrow the patterns. A rule that no match
 needs, run after run, can go; "any one of several" means that two rules cover each other. With a
 `float_tolerance` it also shows the two numbers furthest apart that were accepted: if they are far below the
-tolerance, lower it.
+tolerance, lower it. A pattern that "matched nothing in any output" is usually a typo.
+
+The first difference is shown so that it can be seen: control and zero-width characters and a blank at the end of a
+line are escaped (`\t`, `\r`, `\u{feff}`, `\x20`), a long line starts near the difference, and binary output shows
+its size and the first byte that differs, in hexadecimal.
 
 If both programs fail with nothing on stdout on *every* case, the run fails with "nothing compared":
 that is what a wrong path or flag looks like. Fix the command, add an input that succeeds, or set
@@ -107,13 +127,26 @@ that is what a wrong path or flag looks like. Fix the command, add an input that
 passes with a warning: only exit codes were compared. When the programs write files, print them from the
 command (`tool {} out.json && cat out.json`).
 
+While you fix the port, run less: `--case 'tests/parity/gen-*'` (repeatable; `*` is any text, `?` one character),
+`--failed` (what failed last time, from `.riir/failed.json`) and `--fail-fast` (stop at the first difference).
+None of them is a verdict. The report says `12 of 340 inputs` and never "Parity holds", `--record` refuses them,
+and the exit status is 3, not 0, when nothing that ran differs. Status 0 means that every case ran and none differs,
+1 that a case differs, 2 that the comparison could not run. Finish with a full run, and quote that one.
+To find the commit that broke one case:
+
+```bash
+git bisect start HEAD <a commit where it matched>
+git bisect run sh -c 'cargo build --release || exit 125
+  cargo riir diff --case NAME; case $? in 0|3) exit 0;; 1) exit 1;; *) exit 125;; esac'
+```
+
 - `cargo riir diff --markdown` prints a summary to paste into the PR; `--junit FILE.xml` writes a
   JUnit report for CI (accepted differences are skipped tests, generated inputs a suite of their
   own). `examples/github-actions/riir.yml` in this repository is a complete workflow, and
   `uses: luckberonne/rewrite-it-in-rust@<tag>` installs the CLI in a job.
 - `cargo riir diff --record` appends the result, with the git commit, to `.riir/history.jsonl`;
   `cargo riir status` shows parity over time and the commit where it broke (`--json` for scripts).
-  Commit the history to share it, or add `.riir/` to `.gitignore`. A CI runner starts without it:
+  Commit the history to share it (but not `.riir/failed.json`), or add `.riir/` to `.gitignore`. A CI runner starts without it:
   the example workflow keeps it in the Actions cache.
 - `cargo riir diff --fuzz 200` also runs 200 inputs made by mutating the corpus (bit flips, unicode
   and invalid UTF-8, dropped/duplicated/swapped lines, CRLF, edge numbers, splices, repeats, the empty
@@ -212,7 +245,8 @@ Decide explicitly, write it down, normalise in the comparison — never "eyeball
   for a straight port, expect bit-identical results.
 - Error messages → decide whether text is part of the contract (it often is for CLIs and logs that
   someone parses).
-- Trailing whitespace / CRLF → `cargo riir diff --ignore-trailing-whitespace` if not part of the contract.
+- CRLF against LF → `cargo riir diff --ignore-crlf`; any trailing whitespace → `--ignore-trailing-whitespace`. Only if
+  it is not part of the contract. Both are also keys of `riir.toml`.
 - In `riir.toml`: `[[diff.replace]]` masks, `float_tolerance` compares decimals
   (integers must be equal, and whitespace still counts, except the padding of a fixed-width column
   whose number changed), and `[[diff.accept]]`

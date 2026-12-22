@@ -83,6 +83,11 @@ fn stderr_that_differs_is_reported_not_failed() {
     assert_eq!(r.json["cases"][1]["stderr_diff"]["new"], "new");
     assert_eq!(r.json["cases"][1]["ok"], true);
 
+    // A partial run counts the cases that ran.
+    let part = riir(&dir, &["diff", "--case", "corpus/a.txt"]);
+    let part = text(&part);
+    assert!(part.contains("stderr differs in 1 of 1 case(s)"), "{part}");
+
     // The contract can settle it: any stderr will do…
     std::fs::write(dir.join("riir.toml"), contract("stderr = \"ignore\"")).unwrap();
     let r = reports(&dir, &[]);

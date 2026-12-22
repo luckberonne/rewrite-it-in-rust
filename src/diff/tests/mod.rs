@@ -547,6 +547,7 @@ fn case(input: &str, ok: bool, accepted: Option<&str>) -> CaseResult {
         first_diff: (!ok).then(|| FirstDiff {
             stream: "stdout".into(),
             line: 1,
+            offset: None,
             old: "a<b & \"c\"".into(),
             new: "nul\u{0}here".into(),
         }),
@@ -572,6 +573,7 @@ fn junit_counts_escapes_and_splits_fuzz() {
         matched: 1,
         accepted: 1,
         failed: 2,
+        partial: None,
         nothing_compared: false,
         only_exit_codes: false,
         comparison: Comparison::default(),
@@ -579,10 +581,12 @@ fn junit_counts_escapes_and_splits_fuzz() {
         stderr_ignored: false,
         suggested_replace: Vec::new(),
         stale_accepts: vec!["`gone`: no case has this name".into()],
+        unused_replace: vec![],
         old_total_ms: 0.0,
         new_total_ms: 0.0,
         speedup: None,
         speed: None,
+        slower_cases: vec![],
         runs: 1,
         cases: vec![
             case("a.txt", true, None),
@@ -598,6 +602,8 @@ fn junit_counts_escapes_and_splits_fuzz() {
             accepted_skipped: 0,
             matched: 0,
             failed: 1,
+            not_run: 0,
+            replay: "--fuzz 1 --seed 9".into(),
             findings: Some(FINDINGS.into()),
         }),
     };

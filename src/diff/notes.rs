@@ -12,7 +12,8 @@ impl DiffReport {
             .find_map(|c| Some((&c.input, c.stderr_diff.as_ref()?)))?;
         let differs = format!(
             "stderr differs in {} of {} case(s)",
-            self.stderr_differs, self.total
+            self.stderr_differs,
+            self.cases.len()
         );
         if self.stderr_ignored {
             return Some(format!("{differs}, ignored by the contract"));
@@ -22,10 +23,10 @@ impl DiffReport {
             line => format!("`{line}`"),
         };
         Some(format!(
-            "{differs} and is not compared. First, {case} line {}: old {}, new {}. If it is part of \
+            "{differs} and is not compared. First, {case} {}: old {}, new {}. If it is part of \
              the contract, compare it with --compare-stderr or stderr = \"strict\"; if not, say so \
              with stderr = \"ignore\"",
-            d.line,
+            d.at(),
             quote(&d.old),
             quote(&d.new)
         ))

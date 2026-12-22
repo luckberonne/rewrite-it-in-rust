@@ -1,20 +1,24 @@
 //! The report of `cargo riir diff` on the terminal.
 
 use super::notes::SUGGESTED;
-use super::report::{ALL_BLIND, NOTHING_COMPARED, ONLY_EXIT_CODES, UNSTABLE, skipped_seeds};
-use super::{DiffReport, Speed};
+use super::report::{
+    ALL_BLIND, NOTHING_COMPARED, ONLY_EXIT_CODES, UNSTABLE, fuzz_tally, partial_match,
+    skipped_seeds,
+};
+use super::{DiffReport, Speed, slower_text, unused_text};
 use crate::ui::{bold, dim, green, orange, red, yellow};
 
 /// The report on the terminal, with the first `show` failing cases.
 pub fn print(r: &DiffReport, show: usize) {
-    let header = match &r.fuzz {
-        Some(f) => format!(
-            "— {} inputs + {} generated",
-            r.total - f.generated,
-            f.generated
-        ),
-        None => format!("— {} inputs", r.total),
+    let generated = r.fuzz.as_ref().map_or(0, |f| f.generated);
+    let corpus = r.total - generated;
+    let mut header = match &r.partial {
+        Some(p) => format!("— {} of {corpus} inputs", corpus - p.names.len()),
+        None => format!("— {corpus} inputs"),
     };
+    if r.fuzz.is_some() {
+        header.push_str(&format!(" + {generated} generated"));
+    }
     println!("{} {}", orange("🦀 cargo riir diff"), dim(&header));
     println!();
     if r.accepted > 0 {
@@ -36,6 +40,14 @@ pub fn print(r: &DiffReport, show: usize) {
             r.failed
         );
     }
+    if let Some(p) = &r.partial {
+        println!(
+            "  {} {} not run: {}",
+            yellow("!"),
+            p.not_run,
+            p.by.join(", ")
+        );
+    }
     for c in r.cases.iter().filter(|c| c.accepted.is_some()) {
         println!(
             "  {} {} {}",
@@ -46,6 +58,9 @@ pub fn print(r: &DiffReport, show: usize) {
     }
     for s in &r.stale_accepts {
         println!("  {} accept {s}", yellow("!"));
+    }
+    if let Some(unused) = unused_text(&r.unused_replace) {
+        println!("  {} {unused}", yellow("!"));
     }
     if r.comparison.rules.is_empty() {
         println!("  {}", dim(&format!("compared: {}", r.comparison.text())));
@@ -137,19 +152,27 @@ pub fn print(r: &DiffReport, show: usize) {
                 r.runs
             ))
         );
+        if let Some(slower) = slower_text(&r.slower_cases) {
+            println!("  {} {slower}", yellow("!"));
+        }
     }
     if let Some(f) = &r.fuzz {
         println!();
         let tally = format!(
-            "🎲 {} generated from {} corpus case(s), seed {}: {} match, {} differ",
-            f.generated, f.seeds, f.seed, f.matched, f.failed
+            "🎲 {} generated from {} corpus case(s), seed {}: {}",
+            f.generated,
+            f.seeds,
+            f.seed,
+            fuzz_tally(f)
         );
         println!(
             "  {}",
-            if f.failed == 0 {
-                green(&tally)
-            } else {
+            if f.failed > 0 {
                 red(&tally)
+            } else if f.not_run > 0 {
+                yellow(&tally)
+            } else {
+                green(&tally)
             }
         );
         if let Some(skipped) = skipped_seeds(f) {
@@ -166,13 +189,12 @@ pub fn print(r: &DiffReport, show: usize) {
         println!(
             "  {}",
             dim(&format!(
-                "replay: --fuzz {} --seed {} · a pass covers these inputs, not every input",
-                f.requested, f.seed
+                "replay: {} · a pass covers these inputs, not every input",
+                f.replay
             ))
         );
     }
-    let corpus = r.total - r.fuzz.as_ref().map_or(0, |f| f.generated);
-    if corpus < 30 {
+    if corpus < 30 && r.partial.is_none() {
         println!();
         let hint = if r.fuzz.is_some() {
             "add edge cases and real-world samples."
@@ -187,6 +209,13 @@ pub fn print(r: &DiffReport, show: usize) {
     println!();
     if r.failed == 0 && r.comparison.all_blind() {
         println!("  {}", yellow(ALL_BLIND));
+    } else if let (0, Some(p)) = (r.failed, &r.partial) {
+        if r.nothing_compared {
+            println!("  {}", yellow(NOTHING_COMPARED));
+        } else if r.only_exit_codes {
+            println!("  {}", yellow(ONLY_EXIT_CODES));
+        }
+        println!("  {}", yellow(&partial_match(p)));
     } else if r.only_exit_codes {
         println!("  {}", yellow(ONLY_EXIT_CODES));
     } else if r.failed == 0 && r.accepted > 0 {

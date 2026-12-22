@@ -177,7 +177,7 @@ fn explain(
     opts: &DiffOptions,
 ) -> Option<Vec<Mask>> {
     // No mask hides another exit status, nor an answer that never came.
-    if (first.code, first.signal) != (later.code, later.signal) || later.timed_out {
+    if (first.code, first.signal) != (later.code, later.signal) || later.timed_out.is_some() {
         return None;
     }
     let mut streams = vec![(&first.stdout, &later.stdout)];
@@ -337,7 +337,7 @@ mod tests {
             code: Some(0),
             signal: None,
             truncated: false,
-            timed_out: false,
+            timed_out: None,
             elapsed: std::time::Duration::ZERO,
             spawn_error: None,
         }
