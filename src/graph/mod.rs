@@ -71,8 +71,8 @@ pub enum RawImport {
 
 impl RawImport {
     /// How to name the import in a message.
-    fn written(&self) -> &str {
-        match self {
+    fn written(&self) -> String {
+        let text = match self {
             Self::Include(s)
             | Self::SysInclude(s)
             | Self::Js(s)
@@ -82,14 +82,21 @@ impl RawImport {
             | Self::Jvm(s)
             | Self::RubyRel(s)
             | Self::RubyLib(s) => s,
-            Self::Py { module, names, .. } if module.is_empty() => {
-                names.first().map_or(".", String::as_str)
+            Self::Py {
+                module,
+                names,
+                level,
+                ..
+            } => {
+                let path = std::iter::once(module).chain(names);
+                let path: Vec<&str> = path.map(String::as_str).filter(|p| !p.is_empty()).collect();
+                return ".".repeat(*level) + &path.join(".");
             }
-            Self::Py { module, .. } => module,
             Self::JvmScope(scope) => &scope.package,
             Self::ClassicScript => "(globals)",
             Self::RubyScope { .. } => "(constants)",
-        }
+        };
+        text.to_string()
     }
 }
 
@@ -320,15 +327,15 @@ impl Links {
         match target {
             Target::Units(units) if later => {
                 self.later
-                    .push((Unresolved::new(file, import.written(), INSIDE), units));
+                    .push((Unresolved::new(file, &import.written(), INSIDE), units));
             }
             Target::Units(units) if only_types => self.types.extend(units),
             Target::Units(units) => self.deps.extend(units),
             Target::Unknown(reason) if !only_types => {
-                self.doubt(file, import.written(), reason);
+                self.doubt(file, &import.written(), reason);
             }
             Target::Vendored if !only_types => {
-                self.vendored.insert(import.written().to_string());
+                self.vendored.insert(import.written());
             }
             Target::Unknown(_) | Target::Vendored | Target::External => {}
         }

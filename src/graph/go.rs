@@ -145,7 +145,7 @@ mod tests {
         let src = "package main\nimport (\n\t\"fmt\" // prints (and more)\n\t// \"off\"\n\tm \"example.com/app/internal/math\"\n)\nimport \"os\"\nimport _ `raw`\n\nfunc f() { x := `\nimport \"no\"\n` }\n";
         let mut out = Vec::new();
         extract(src, &mut out);
-        let paths: Vec<&str> = out.iter().map(RawImport::written).collect();
+        let paths: Vec<String> = out.iter().map(RawImport::written).collect();
         assert_eq!(paths, ["os", "raw", "fmt", "example.com/app/internal/math"]);
     }
 

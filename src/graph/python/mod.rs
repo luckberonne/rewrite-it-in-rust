@@ -73,7 +73,7 @@ fn read(statement: &Statement, when: When, out: &mut Vec<RawImport>) {
             })
         }));
     } else if let Some(rest) = keyword(text, "from") {
-        out.extend(from_import(rest, when));
+        out.extend(from_import(rest, when).into_iter().flatten());
     }
     // A string alone is documentation.
     if text.starts_with(['"', '\'']) || text.starts_with("def ") {
@@ -104,7 +104,7 @@ fn keyword<'a>(text: &'a str, word: &str) -> Option<&'a str> {
 }
 
 /// `..pkg.mod import a as b, (c)`
-fn from_import(rest: &str, when: When) -> Option<RawImport> {
+fn from_import(rest: &str, when: When) -> Option<Vec<RawImport>> {
     let rest = rest.trim_start();
     let level = rest.chars().take_while(|c| *c == '.').count();
     let rest = rest[level..].trim_start();
@@ -124,18 +124,23 @@ fn from_import(rest: &str, when: When) -> Option<RawImport> {
     if level == 0 && !is_dotted(module) {
         return None;
     }
-    let names = names
-        .split([',', '(', ')'])
-        .filter_map(|name| name.split_whitespace().next())
-        .filter(|name| is_dotted(name))
-        .map(String::from)
-        .collect();
-    Some(RawImport::Py {
+    let import = |names: Vec<String>| RawImport::Py {
         module: module.to_string(),
         names,
         level,
         when,
-    })
+    };
+    // Each name is a module or something in one, so each is an import of its own.
+    let mut imports: Vec<RawImport> = names
+        .split([',', '(', ')'])
+        .filter_map(|name| name.split_whitespace().next())
+        .filter(|name| is_dotted(name))
+        .map(|name| import(vec![name.to_string()]))
+        .collect();
+    if imports.is_empty() {
+        imports.push(import(Vec::new()));
+    }
+    Some(imports)
 }
 
 fn is_dotted(module: &str) -> bool {
@@ -160,7 +165,7 @@ mod tests {
                     level,
                     when,
                 } => (module, names, level, when),
-                other => (other.written().to_string(), Vec::new(), 99, When::Load),
+                other => (other.written(), Vec::new(), 99, When::Load),
             })
             .collect()
     }
@@ -184,12 +189,15 @@ mod tests {
             [
                 py("os", &[], 0, load),
                 py("json", &[], 0, load),
-                py("util", &["slug", "Thing"], 1, load),
-                py("core", &["a", "b"], 2, load),
+                py("util", &["slug"], 1, load),
+                py("util", &["Thing"], 1, load),
+                py("core", &["a"], 2, load),
+                py("core", &["b"], 2, load),
                 py("pkg.mod", &[], 0, load),
                 py("", &["x"], 1, load),
                 py("y", &[], 0, load),
-                py("a", &["b", "c"], 0, load),
+                py("a", &["b"], 0, load),
+                py("a", &["c"], 0, load),
                 py("c", &["d"], 1, load),
             ]
         );

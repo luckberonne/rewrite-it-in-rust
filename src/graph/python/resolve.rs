@@ -60,46 +60,30 @@ impl<'a> Resolver<'a> {
             .or_else(|| self.index.unit(Lang::Python, &join(path, "__init__")))
     }
 
-    /// `from base import names`: each name is a submodule, or something `base` defines.
+    /// `from base import name`: a submodule, or something that `base` defines.
     fn names(&self, base: &str, names: &[String]) -> Target {
-        let whole = self.at(base);
-        let submodules: Vec<Option<usize>> = names
-            .iter()
-            // A name that `base.py` defines may also be the name of a file.
-            .map(|name| self.at(&join(base, name)))
-            .collect();
-        let mut units: Vec<usize> = submodules.iter().flatten().copied().collect();
-        if names.is_empty() || submodules.contains(&None) {
-            match whole {
-                Some(unit) => units.push(unit),
-                None => {
-                    let missing = names
-                        .iter()
-                        .zip(&submodules)
-                        .find(|(_, unit)| unit.is_none())
-                        .map(|(name, _)| join(base, name));
-                    return self.missing(base, missing.as_deref());
-                }
+        for name in names {
+            let submodule = join(base, name);
+            if let Some(unit) = self.at(&submodule) {
+                return Target::Units(vec![unit]);
+            }
+            if self.exists(&submodule) {
+                return left_out(&submodule);
             }
         }
-        Target::Units(units)
-    }
-
-    /// A module of this project that is no unit: a compiled extension, a generated file, a test…
-    fn missing(&self, base: &str, submodule: Option<&str>) -> Target {
-        let exists = |path: &str| {
-            [".py", "/__init__.py", ".pyx"]
-                .iter()
-                .any(|end| self.project.exists(&format!("{path}{end}")))
-        };
-        match [submodule, Some(base)]
-            .into_iter()
-            .flatten()
-            .find(|p| exists(p))
-        {
-            Some(path) => left_out(path),
+        match self.at(base) {
+            Some(unit) => Target::Units(vec![unit]),
+            None if self.exists(base) => left_out(base),
+            // A compiled extension, or a file that the build writes.
             None => Target::Unknown(NO_FILE),
         }
+    }
+
+    /// Is there a module that is no unit: a test, an example, one that a tool writes?
+    fn exists(&self, path: &str) -> bool {
+        [".py", "/__init__.py", ".pyx"]
+            .iter()
+            .any(|end| self.project.exists(&format!("{path}{end}")))
     }
 
     fn absolute(&self, from: &str, module: &str, names: &[String]) -> Target {
@@ -108,7 +92,7 @@ impl<'a> Resolver<'a> {
             // The package is here, so the rest of the path should be too.
             return match self.root_of(from, top, &[]) {
                 Some(root) if self.packages.contains(join(&root, top).as_str()) => {
-                    self.missing(&join(&root, &module.replace('.', "/")), None)
+                    self.names(&join(&root, &module.replace('.', "/")), &[])
                 }
                 _ => Target::External,
             };

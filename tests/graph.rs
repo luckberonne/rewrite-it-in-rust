@@ -409,19 +409,24 @@ fn python_imports_count_by_when_they_run() {
                 "import importlib\ndef f(n):\n    return importlib.import_module(n)\n",
             ),
             ("pkg/f.py", "X = 2\n"),
+            ("pkg/uses.py", "from pkg import f, test_data\n"),
+            ("pkg/test_data.py", "X = 3\n"),
         ],
     );
     let r = p.scan();
     assert_eq!(deps(&r, "pkg/a"), ["pkg/b"]);
     assert_eq!(unit(&r, "pkg/a").types_from, ["pkg/c"]);
-    assert_eq!(unresolved(&r, "pkg/lazy"), ["b"]);
+    assert_eq!(unresolved(&r, "pkg/lazy"), [".b.X"]);
     assert_eq!(
         unit(&r, "pkg/lazy").reasons[0],
-        "loads alone, but its functions import `b`"
+        "loads alone, but its functions import `.b.X`"
     );
     assert_eq!(deps(&r, "pkg/both"), ["pkg/b"]);
     assert_eq!(unresolved(&r, "pkg/plugins"), ["import_module(n)"]);
     assert!(unit(&r, "pkg/f").certain);
+    // One name is a module of the plan and the other one is not.
+    assert_eq!(unit(&r, "pkg/uses").depends_on, ["pkg/f"]);
+    assert_eq!(unresolved(&r, "pkg/uses"), ["pkg.test_data"]);
 }
 
 #[test]
@@ -460,7 +465,7 @@ fn python_looks_for_modules_where_python_does() {
         ]
     );
     assert_eq!(deps(&r, "scripts/tool"), ["scripts/helper"]);
-    assert_eq!(unresolved(&r, "up"), ["x"]);
+    assert_eq!(unresolved(&r, "up"), ["...x"]);
 }
 
 #[test]
