@@ -20,6 +20,8 @@ Thanks for joining the Strike Force. 🦀 Small, focused PRs are easiest to revi
   cargo run -- crates --all --format markdown > skills/rust-crate-equivalents/references/crate-map.md
   ```
 
+  CI also rejects crates that [RustSec](https://rustsec.org) lists as unmaintained.
+
 - **Behaviour traps** — something that silently changed when you ported real code. Add it to the
   language skill with a minimal example of the difference.
 - **Language routes** — a better bridge or tool for a language in `other-languages-to-rust`.

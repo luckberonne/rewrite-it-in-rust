@@ -189,8 +189,8 @@ note = "regex has no backreferences/lookaround (linear time); fancy-regex adds t
 [[entry]]
 from = "python"
 names = ["datetime", "arrow", "pendulum", "python-dateutil", "dateutil", "pytz", "zoneinfo"]
-crates = ["jiff", "chrono", "time"]
-note = "jiff has first-class time zones; chrono is the most widespread"
+crates = ["jiff", "time"]
+note = "jiff has first-class time zones; time where a library asks for it (sqlx, diesel); chrono is unmaintained"
 
 [[entry]]
 from = "python"
@@ -531,8 +531,8 @@ note = ""
 [[entry]]
 from = "python"
 names = ["humanize"]
-crates = ["humansize", "humantime"]
-note = ""
+crates = ["humansize", "jiff"]
+note = "humansize for file sizes; jiff prints and parses durations such as 2h 30m"
 
 [[entry]]
 from = "python"
@@ -641,7 +641,7 @@ note = "most helpers are iterator adapters already"
 [[entry]]
 from = "npm"
 names = ["moment", "dayjs", "date-fns", "luxon", "moment-timezone"]
-crates = ["jiff", "chrono", "time"]
+crates = ["jiff", "time"]
 note = ""
 
 [[entry]]
@@ -929,7 +929,7 @@ note = ""
 [[entry]]
 from = "npm"
 names = ["immutable", "immer"]
-crates = ["im", "rpds"]
+crates = ["imbl", "rpds"]
 note = "ownership often removes the need for immutable collections"
 
 [[entry]]
@@ -1243,7 +1243,7 @@ note = "both are linear-time RE2-style engines"
 [[entry]]
 from = "go"
 names = ["time"]
-crates = ["std::time", "jiff", "chrono"]
+crates = ["std::time", "jiff", "time"]
 note = ""
 
 [[entry]]
@@ -1425,7 +1425,7 @@ note = ""
 [[entry]]
 from = "maven"
 names = ["joda-time", "threetenbp", "kotlinx-datetime"]
-crates = ["jiff", "chrono"]
+crates = ["jiff", "time"]
 note = ""
 
 [[entry]]
@@ -1967,7 +1967,7 @@ note = ""
 [[entry]]
 from = "c"
 names = ["freetype", "freetype2", "ft2build", "harfbuzz", "hb", "fontconfig"]
-crates = ["swash", "rustybuzz", "fontdb", "cosmic-text"]
+crates = ["swash", "harfrust", "fontdb", "cosmic-text"]
 note = ""
 
 [[entry]]
