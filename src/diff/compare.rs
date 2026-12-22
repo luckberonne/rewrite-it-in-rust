@@ -1,0 +1,280 @@
+//! Whether two outputs are the same, under the rules of the contract.
+
+use super::exec::{CaseRun, RunOutput, broken, exit_name};
+use super::{DiffOptions, FirstDiff};
+use regex::bytes::{Match, Regex};
+use std::sync::LazyLock;
+
+/// Lines as raw bytes: lossy UTF-8 decoding would make different invalid bytes look equal.
+pub(super) fn normalize(bytes: &[u8], trim: bool) -> Vec<Vec<u8>> {
+    let mut lines: Vec<Vec<u8>> = bytes
+        .split(|b| *b == b'\n')
+        .map(|l| {
+            if trim {
+                l.trim_ascii_end().to_vec()
+            } else {
+                l.to_vec()
+            }
+        })
+        .collect();
+    if trim {
+        while lines.last().is_some_and(Vec::is_empty) {
+            lines.pop();
+        }
+    }
+    lines
+}
+
+pub(super) fn show_line(line: Option<&Vec<u8>>) -> String {
+    match line {
+        None => "<end of output>".to_string(),
+        Some(l) => match std::str::from_utf8(l) {
+            Ok(s) => clip(s),
+            Err(_) => clip(&l.escape_ascii().to_string()),
+        },
+    }
+}
+
+/// Nothing in the streams that get compared.
+pub(super) fn prints_nothing(r: &RunOutput, opts: &DiffOptions) -> bool {
+    r.stdout.trim_ascii().is_empty() && !(opts.compare_stderr && !r.stderr.trim_ascii().is_empty())
+}
+
+/// Both programs failed and left nothing to compare. Returns what to report if no other case
+/// has any evidence: one case like this is a case (a missing file), a whole run of them is not.
+pub(super) fn silent_failure(
+    old: &RunOutput,
+    new: &RunOutput,
+    opts: &DiffOptions,
+) -> Option<Vec<String>> {
+    let quiet = |r: &RunOutput| r.code.is_some_and(|c| c != 0) && prints_nothing(r, opts);
+    if !quiet(old) || !quiet(new) {
+        return None;
+    }
+    let mut problems = vec![format!(
+        "nothing compared: both exit {} and print nothing to stdout",
+        exit_name(old)
+    )];
+    for (who, r) in [("old", old), ("new", new)] {
+        // The last line: a traceback ends with the error.
+        let last = r
+            .stderr
+            .split(|b| *b == b'\n')
+            .map(<[u8]>::trim_ascii)
+            .rfind(|l| !l.is_empty());
+        if let Some(line) = last {
+            problems.push(format!("{who} stderr: {}", show_line(Some(&line.to_vec()))));
+        }
+    }
+    Some(problems)
+}
+
+/// How run number `run` of a program differs from its first one on the same case.
+pub(super) fn changed_between_runs(
+    who: &str,
+    first: &RunOutput,
+    again: &RunOutput,
+    run: usize,
+    opts: &DiffOptions,
+) -> Option<String> {
+    // The first run was fine, so whatever is broken now is news.
+    if let Some(problem) = broken(who, again, opts.timeout) {
+        return Some(format!("{problem} on run {run}, but not on run 1"));
+    }
+    if (first.code, first.signal) != (again.code, again.signal) {
+        return Some(format!(
+            "{who} changes between runs: exit {} on run 1, {} on run {run}",
+            exit_name(first),
+            exit_name(again)
+        ));
+    }
+    let mut streams = vec![("stdout", &first.stdout, &again.stdout)];
+    if opts.compare_stderr {
+        streams.push(("stderr", &first.stderr, &again.stderr));
+    }
+    streams.into_iter().find_map(|(stream, a, b)| {
+        if a == b {
+            return None;
+        }
+        let d = first_diff(
+            stream,
+            &prepare(a, opts),
+            &prepare(b, opts),
+            opts.float_tolerance,
+        )?;
+        Some(format!(
+            "{who} changes between runs: {stream} line {} is `{}` on run 1, `{}` on run {run}",
+            d.line, d.old, d.new
+        ))
+    })
+}
+
+pub(super) fn clip(s: &str) -> String {
+    const MAX: usize = 160;
+    if s.chars().count() > MAX {
+        format!("{}…", s.chars().take(MAX).collect::<String>())
+    } else {
+        s.to_string()
+    }
+}
+
+/// Output lines after the contract's replacements and whitespace rules.
+pub(crate) fn prepare(bytes: &[u8], opts: &DiffOptions) -> Vec<Vec<u8>> {
+    let mut bytes = bytes.to_vec();
+    for (pattern, with) in &opts.replace {
+        bytes = pattern.replace_all(&bytes, with.as_bytes()).into_owned();
+    }
+    normalize(&bytes, opts.ignore_trailing_whitespace)
+}
+
+pub(super) static NUMBER: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?").unwrap());
+
+/// The text around the numbers of a line, and the numbers.
+pub(super) fn split_numbers(line: &[u8]) -> (Vec<&[u8]>, Vec<Match<'_>>) {
+    let mut gaps = Vec::new();
+    let mut numbers = Vec::new();
+    let mut last = 0;
+    for m in NUMBER.find_iter(line) {
+        gaps.push(&line[last..m.start()]);
+        last = m.end();
+        numbers.push(m);
+    }
+    gaps.push(&line[last..]);
+    (gaps, numbers)
+}
+
+/// The text around the numbers matches. Whitespace counts, with one exception: in a fixed-width
+/// column (every number keeps its first or its last position), the padding next to a number that
+/// changed may absorb the change (`  0.1` and `0.101`).
+pub(super) fn same_text(a: (&[&[u8]], &[Match<'_>]), b: (&[&[u8]], &[Match<'_>])) -> bool {
+    let ((gaps_a, nums_a), (gaps_b, nums_b)) = (a, b);
+    if gaps_a == gaps_b {
+        return true;
+    }
+    let in_columns = nums_a
+        .iter()
+        .zip(nums_b)
+        .all(|(x, y)| x.start() == y.start() || x.end() == y.end());
+    let changed = |i: usize| nums_a[i].as_bytes() != nums_b[i].as_bytes();
+    let blank = |b: &u8| matches!(b, b' ' | b'\t');
+    let trim = |gap: &[u8], left: bool, right: bool| -> Vec<u8> {
+        let from = if left {
+            gap.iter().take_while(|b| blank(b)).count()
+        } else {
+            0
+        };
+        let rest = &gap[from..];
+        let cut = if right {
+            rest.iter().rev().take_while(|b| blank(b)).count()
+        } else {
+            0
+        };
+        rest[..rest.len() - cut].to_vec()
+    };
+    in_columns
+        && gaps_a.iter().zip(gaps_b).enumerate().all(|(i, (x, y))| {
+            let left = i > 0 && changed(i - 1);
+            let right = i < nums_a.len() && changed(i);
+            trim(x, left, right) == trim(y, left, right)
+        })
+}
+
+/// Digits and a sign: a count, an id, a year. Rounding never explains a difference between two.
+pub(super) fn is_integer(m: &Match<'_>) -> bool {
+    m.as_bytes()
+        .iter()
+        .all(|b| b.is_ascii_digit() || matches!(b, b'+' | b'-'))
+}
+
+/// Equal lines, or lines whose numbers are within the tolerance and whose text matches. Integers
+/// must be equal; an integer against a decimal (`3` and `3.0`) is a comparison of decimals.
+pub(super) fn same_line(a: &[u8], b: &[u8], tolerance: Option<f64>) -> bool {
+    if a == b {
+        return true;
+    }
+    let Some(tolerance) = tolerance else {
+        return false;
+    };
+    let ((gaps_a, nums_a), (gaps_b, nums_b)) = (split_numbers(a), split_numbers(b));
+    let value = |m: &Match<'_>| -> f64 {
+        std::str::from_utf8(m.as_bytes())
+            .ok()
+            .and_then(|text| text.parse().ok())
+            .unwrap_or(f64::NAN)
+    };
+    nums_a.len() == nums_b.len()
+        && same_text((&gaps_a, &nums_a), (&gaps_b, &nums_b))
+        && nums_a.iter().zip(&nums_b).all(|(x, y)| {
+            if is_integer(x) && is_integer(y) {
+                return x.as_bytes() == y.as_bytes();
+            }
+            let (x, y) = (value(x), value(y));
+            (x.is_nan() && y.is_nan()) || (x - y).abs() <= tolerance * x.abs().max(y.abs()).max(1.0)
+        })
+}
+
+pub(crate) fn first_diff(
+    stream: &str,
+    old: &[Vec<u8>],
+    new: &[Vec<u8>],
+    tolerance: Option<f64>,
+) -> Option<FirstDiff> {
+    let n = old.len().max(new.len());
+    (0..n).find_map(|i| {
+        let (a, b) = (old.get(i), new.get(i));
+        let same = match (a, b) {
+            (Some(a), Some(b)) => same_line(a, b, tolerance),
+            _ => false,
+        };
+        (!same).then(|| FirstDiff {
+            stream: stream.to_string(),
+            line: i + 1,
+            old: show_line(a),
+            new: show_line(b),
+        })
+    })
+}
+
+/// Why a case fails, and the first line that differs. No problems: the case matches.
+pub(super) fn problems(run: &CaseRun, opts: &DiffOptions) -> (Vec<String>, Option<FirstDiff>) {
+    let (old, new) = (&run.old, &run.new);
+    let mut problems = Vec::new();
+    let mut diff = None;
+    for (who, r) in [("old", old), ("new", new)] {
+        problems.extend(broken(who, r, opts.timeout));
+    }
+    if problems.is_empty() {
+        if old.signal.is_some() && new.signal.is_some() {
+            problems.push("both programs crashed".to_string());
+        }
+        if (old.code, old.signal) != (new.code, new.signal) {
+            problems.push(format!(
+                "exit status differs: old {}, new {}",
+                exit_name(old),
+                exit_name(new)
+            ));
+        }
+        for (stream, a, b) in compared(run, opts) {
+            let (a, b) = (prepare(a, opts), prepare(b, opts));
+            if let Some(d) = first_diff(stream, &a, &b, opts.float_tolerance) {
+                problems.push(format!("{stream} differs at line {}", d.line));
+                diff.get_or_insert(d);
+            }
+        }
+    }
+    problems.extend(run.changes.iter().cloned());
+    (problems, diff)
+}
+
+/// The outputs under comparison: name, old, new. Stdout first.
+pub(super) fn compared<'a>(
+    run: &'a CaseRun,
+    opts: &DiffOptions,
+) -> Vec<(&'static str, &'a [u8], &'a [u8])> {
+    let mut streams = vec![("stdout", &run.old.stdout[..], &run.new.stdout[..])];
+    if opts.compare_stderr {
+        streams.push(("stderr", &run.old.stderr[..], &run.new.stderr[..]));
+    }
+    streams
+}
