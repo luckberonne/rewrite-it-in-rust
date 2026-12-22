@@ -66,9 +66,11 @@ pub fn shrink(data: &[u8], limits: Limits, still_fails: &mut dyn FnMut(&[u8]) ->
         s.remove(lines);
         s.flatten(&FLATTEN);
         s.simplify_structure();
+        s.replace_copies(words, &[b""]);
         s.remove(words);
         s.remove(chars);
-        s.rewrite_repeated();
+        s.replace_copies(words, &[b"a", b"0"]);
+        s.replace_copies(chars, &[b"", b"a", b"0"]);
         s.make_plain();
         if s.stopped.is_some() || s.best == before {
             break;
@@ -263,28 +265,26 @@ impl Shrinker<'_> {
         }
     }
 
-    /// Take out, or make plain, every copy of a word or a character at once. In `foo = 1; bar(foo)`
-    /// or `"x"` neither can change alone.
-    fn rewrite_repeated(&mut self) {
-        for split in [words, chars] {
-            let data = self.best.clone();
-            let mut count: BTreeMap<&[u8], usize> = BTreeMap::new();
-            for span in split(&data) {
-                *count.entry(span.of(&data)).or_default() += 1;
-            }
-            let mut repeated: Vec<_> = count.into_iter().filter(|(_, n)| *n > 1).collect();
-            repeated.sort_by_key(|(piece, n)| std::cmp::Reverse(piece.len() * n));
-            for (piece, _) in repeated.into_iter().take(REPEATED) {
-                for with in [b"" as &[u8], b"a", b"0"] {
-                    let now = self.best.clone();
-                    let mut candidate = Vec::with_capacity(now.len());
-                    for span in split(&now) {
-                        let text = span.of(&now);
-                        candidate.extend_from_slice(if text == piece { with } else { text });
-                    }
-                    if self.accept(candidate) {
-                        break;
-                    }
+    /// Replace every copy of a word or a character at once. In `foo = 1; bar(foo)` neither `foo` can
+    /// go alone, and counts that have to stay equal only do if both sides change.
+    fn replace_copies(&mut self, split: fn(&[u8]) -> Vec<Span>, with: &[&[u8]]) {
+        let data = self.best.clone();
+        let mut count: BTreeMap<&[u8], usize> = BTreeMap::new();
+        for span in split(&data) {
+            *count.entry(span.of(&data)).or_default() += 1;
+        }
+        let mut repeated: Vec<_> = count.into_iter().filter(|(_, n)| *n > 1).collect();
+        repeated.sort_by_key(|(piece, n)| std::cmp::Reverse(piece.len() * n));
+        for (piece, _) in repeated.into_iter().take(REPEATED) {
+            for with in with {
+                let now = self.best.clone();
+                let mut candidate = Vec::with_capacity(now.len());
+                for span in split(&now) {
+                    let text = span.of(&now);
+                    candidate.extend_from_slice(if text == piece { with } else { text });
+                }
+                if self.accept(candidate) {
+                    break;
                 }
             }
         }

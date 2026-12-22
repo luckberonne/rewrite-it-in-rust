@@ -107,8 +107,13 @@ command (`tool {} out.json && cat out.json`).
 - `cargo riir diff --fuzz 200` also runs 200 inputs made by mutating the corpus (bit flips, unicode
   and invalid UTF-8, dropped/duplicated/swapped lines, CRLF, edge numbers, splices, repeats, the empty
   input). They run once each and don't count toward the speed. A port fitted to the corpus, down to
-  one that replays memorized outputs, fails here. Failing inputs are saved in `.riir/findings/`:
-  fix the port, then move each one into the corpus. Accepted cases are not mutated, since most of
+  one that replays memorized outputs, fails here. For each kind of failure (same exit codes, same error,
+  outputs that start to differ in the same way) an example is shrunk to the few bytes that matter and
+  saved in `.riir/findings/`: fix the port, then move it into the corpus and run again, since one bug can
+  hide another. A smaller input counts only if it fails the same way, and a program that changes its
+  answer is reported, not shrunk. Shrinking runs both commands more times, up to 500 per input and a
+  minute in all; the report says when a limit stopped it. `--no-shrink` saves every failing input as
+  it was generated instead. Accepted cases are not mutated, since most of
   their mutants would repeat the accepted difference. The report prints the seed; `--seed N` replays
   the same inputs. A pass covers the inputs that ran, not every input, so keep the corpus and the
   mutants check too.
@@ -216,7 +221,7 @@ library or called over the network.
 
 ## When a diff shows up
 
-1. Minimise the input. 2. Decide who is "right" — but default to the original's behaviour.
+1. Minimise the input (`--fuzz` shrinks its own). 2. Decide who is "right" — but default to the original's behaviour.
 3. If the original has a bug, keep it in the port (`// PARITY: matches legacy bug #123`) and file
    an issue to fix both later. 4. Add the input to the corpus.
 

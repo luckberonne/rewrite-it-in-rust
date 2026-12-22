@@ -17,8 +17,9 @@ evidence says otherwise. Follow the `rust-parity-testing` skill.
    - programs: `cargo riir diff` with the project's `riir.toml`, or
      `cargo riir diff --old '<old cmd> {}' --new '<new cmd> {}' --inputs tests/parity/`
      (add `--compare-stderr` if stderr is part of the contract). Propose a `riir.toml` when there is none.
-     Then add `--fuzz 200`: inputs mutated from the corpus catch a port fitted to it. Report the
-     seed, and move each saved input from `.riir/findings/` into the corpus once it is fixed;
+     Then add `--fuzz 200`: inputs mutated from the corpus catch a port fitted to it. It shrinks an
+     example of each kind of failure into `.riir/findings/`. Report the seed and the shrunk inputs, move
+     each one into the corpus once it is fixed, and run again: one failure can hide another;
    - libraries: a differential property test (proptest / hypothesis / fast-check) calling both;
    - parsers: a `cargo fuzz` differential target, seeded with the corpus, for a bounded time.
 4. For each divergence: minimise the input, show old vs new output, and classify it as

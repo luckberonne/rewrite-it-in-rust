@@ -230,7 +230,16 @@ one-character changes in the outputs, in memory, to check that your masks still 
 Each input runs three times and the answers must agree, which catches many ports that are right only sometimes (a race, `HashMap` order).
 `--fuzz 200` adds 200 inputs mutated from the corpus (unicode, invalid UTF-8, CRLF, edge numbers,
 shuffled lines…): a port that only memorized the corpus outputs passes the corpus and fails these.
-Failing inputs land in `.riir/findings/`, and the printed seed replays them.
+Each kind of failure is shrunk to the few bytes that matter, still failing for the same reason, and saved in
+`.riir/findings/`. The printed seed replays everything. The naive port of [`examples/wordfreq`](examples/wordfreq):
+
+```
+✗ fuzz:1:72
+   shrunk from 1,724 to 4 bytes (78 runs)
+   input: "aéa"
+     old:       1 aéa
+     new:       2 a
+```
 
 In CI, `--junit riir-junit.xml` writes a report any JUnit viewer shows, and the action installs
 the prebuilt binary (checksum verified). [`examples/github-actions/riir.yml`](examples/github-actions/riir.yml)

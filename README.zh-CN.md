@@ -112,8 +112,8 @@ $ cargo riir audit --fail-under 75    # "螃蟹纯度"评分
 正则、浮点容差，以及有意保留的差异（每条都要写明原因）。这样 CI、PR 和每台机器运行的都是同一个
 `cargo riir diff`。`--markdown` 生成 PR 摘要，`--record` 记录每次运行，`cargo riir status` 显示一致性随时间
 的变化以及在哪个提交被破坏。`--fuzz 200` 会再加入 200 个由语料变异而来的输入（Unicode、非法 UTF-8、CRLF、
-边界数字、打乱的行……）：只记住了语料输出的移植能通过语料，却会在这里失败。失败的输入保存在
-`.riir/findings/`，打印出的种子可以重现它们。
+边界数字、打乱的行……）：只记住了语料输出的移植能通过语料，却会在这里失败。每类失败会挑一个例子，
+缩减到真正起作用的几个字节，保存在 `.riir/findings/`；打印出的种子可以重现全部结果。
 
 在 CI 中，`--junit riir-junit.xml` 会生成任何 JUnit 查看器都能显示的报告；这个 action 会安装预编译的二进制
 （并校验 checksum）。[`examples/github-actions/riir.yml`](examples/github-actions/riir.yml) 是一个现成的

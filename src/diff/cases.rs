@@ -5,6 +5,7 @@ use super::{Accept, CaseSpec, DiffOptions};
 use anyhow::{Context, Result, bail};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// Every regular file under the given paths, sorted, hidden files skipped.
 pub fn collect_inputs(paths: &[PathBuf]) -> Result<Vec<PathBuf>> {
@@ -182,8 +183,12 @@ pub(super) fn fuzz_cases(opts: &DiffOptions, corpus: &[CaseSpec]) -> Result<Fuzz
             }
         );
     }
-    let scratch =
-        Scratch(std::env::temp_dir().join(format!("riir-fuzz-{}-{seed}", std::process::id())));
+    // Numbered, because one process can run several diffs at once with the same seed.
+    static RUN: AtomicUsize = AtomicUsize::new(0);
+    let run = RUN.fetch_add(1, Ordering::Relaxed);
+    let scratch = Scratch(
+        std::env::temp_dir().join(format!("riir-fuzz-{}-{run}-{seed}", std::process::id())),
+    );
     let _ = std::fs::remove_dir_all(&scratch.0);
     std::fs::create_dir_all(&scratch.0)
         .with_context(|| format!("cannot create {}", scratch.0.display()))?;
