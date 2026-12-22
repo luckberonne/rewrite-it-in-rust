@@ -4,7 +4,9 @@
 //! on a laptop and differ in CI. A contract can set variables for every case (`[diff.env]`) and
 //! leave out what each machine brings (`clean_env`).
 
+use super::files::OUT;
 use super::{CaseSpec, DiffOptions};
+use std::path::Path;
 use std::process::Command;
 
 /// What `clean_env` keeps: where the programs, their libraries, the home and the temporary files are.
@@ -40,8 +42,13 @@ const FIXED: [(&str, &str); 4] = [
 ];
 
 /// Set the environment of one case: the machine's or a clean one, then the contract's variables,
-/// then the case's own.
-pub(super) fn apply(command: &mut Command, case: &CaseSpec, opts: &DiffOptions) {
+/// then the case's own. In both, `{out}` is the directory `out`.
+pub(super) fn apply(
+    command: &mut Command,
+    case: &CaseSpec,
+    opts: &DiffOptions,
+    out: Option<&Path>,
+) {
     if opts.clean_env {
         command.env_clear();
         command.envs(
@@ -51,11 +58,19 @@ pub(super) fn apply(command: &mut Command, case: &CaseSpec, opts: &DiffOptions) 
         command.envs(FIXED);
     }
     for (name, value) in opts.env.iter().chain(&case.env) {
-        command.env(name, value);
+        match out {
+            Some(out) if value.contains(OUT) => {
+                command.env(name, value.replace(OUT, &out.to_string_lossy()))
+            }
+            _ => command.env(name, value),
+        };
     }
-    // The path travels in a variable, so a hostile file name is never parsed by the shell. It goes
+    // Paths travel in variables, so a hostile file name is never parsed by the shell. They go
     // last: no contract can make a case run on another file than the one in the report.
     if let Some(input) = &case.input {
         command.env("RIIR_INPUT", input);
+    }
+    if let Some(out) = out {
+        command.env("RIIR_OUT", out);
     }
 }
