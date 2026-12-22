@@ -74,7 +74,7 @@ fn a_port_that_breaks_is_never_accepted() {
             "the port crashes (signal 11)",
         ),
         ("sleep 5", "new timed out"),
-        ("date +%N", "new changes between runs"),
+        ("echo $$", "new changes between runs"),
         ("head -c 17000000 /dev/zero", "new printed more than 16 MiB"),
     ] {
         contract(&dir, "echo 3", new, "");
