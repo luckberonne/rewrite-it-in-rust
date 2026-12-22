@@ -1063,7 +1063,7 @@ fn print_audit(r: &AuditReport, top: usize) {
         println!(
             "  {}",
             dim(&format!(
-                "({} files under tests/benches/examples skipped)",
+                "({} files that only build for tests, benches or examples skipped)",
                 r.test_files_skipped
             ))
         );
