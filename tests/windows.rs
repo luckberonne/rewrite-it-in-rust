@@ -83,3 +83,36 @@ name = "environment"
     assert_eq!(report["matched"], 1, "{report}");
     assert_eq!(report["only_exit_codes"], false, "{report}");
 }
+
+/// Windows has no signals: a program that crashes ends with a code from `0xC0000000` on.
+#[test]
+fn a_crash_is_not_an_exit_code_like_any_other() {
+    let exe = env!("CARGO_BIN_EXE_cargo-riir");
+    let dir = std::env::temp_dir().join(format!("riir-crash-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    // An access violation, 0xC0000005.
+    let crash = "echo same& exit -1073741819";
+    let diff = |old: &str| -> serde_json::Value {
+        let contract = format!(
+            "[diff]\nold = '{old}'\nnew = '{crash}'\nruns = 1\n[[diff.case]]\nname = 'x'\n[[diff.accept]]\ncase = 'x'\nreason = 'known'\n"
+        );
+        std::fs::write(dir.join("riir.toml"), contract).unwrap();
+        let out = Command::new(exe)
+            .args(["diff", "--json"])
+            .current_dir(&dir)
+            .output()
+            .unwrap();
+        serde_json::from_slice(&out.stdout)
+            .unwrap_or_else(|e| panic!("{e}: {}", String::from_utf8_lossy(&out.stderr)))
+    };
+    // Two programs that crash the same way do not match, and no entry covers a port that does.
+    for (old, problem) in [
+        (crash, "both programs crashed"),
+        ("echo same", "the port crashes (0xC0000005)"),
+    ] {
+        let report = diff(old);
+        assert_eq!(report["failed"], 1, "{report}");
+        assert!(report.to_string().contains(problem), "{report}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}

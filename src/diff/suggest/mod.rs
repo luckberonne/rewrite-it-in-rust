@@ -342,13 +342,9 @@ mod tests {
     fn ran(stdout: &str) -> RunOutput {
         RunOutput {
             stdout: stdout.into(),
-            stderr: Vec::new(),
             code: Some(0),
-            signal: None,
-            truncated: false,
-            timed_out: None,
-            elapsed: std::time::Duration::ZERO,
             spawn_error: None,
+            ..RunOutput::failed(String::new())
         }
     }
 

@@ -81,9 +81,14 @@ stdin = "tests/parity/big.csv"
 env = { LANG = "C" }
 timeout = 60                           # seconds, for this case only
 
+[diff.files]                           # files written where the commands run; see below
+compare = ["report.html"]
+ignore = ["*.log"]
+
 [[diff.accept]]                        # a difference kept on purpose
 case = "tests/parity/legacy-bug.txt"
 reason = "the original counts hyphens twice (issue #12); the port fixes it"
+difference = "f93e76970bf70eac"        # optional: only this difference, see below
 ```
 
 Time zone, language and terminal width change what programs print, so a contract that inherits them can pass
@@ -100,6 +105,12 @@ where the port took at least twice as long in every run. A faster total hides th
 An accepted difference needs a reason, no longer fails the run, and is reported (with the reason)
 on every run; once it stops differing, `cargo riir diff` asks you to remove the entry. Accept
 sparingly: each entry is a behaviour change that someone downstream may notice.
+
+An entry without `difference` accepts whatever that case does later, as long as both programs run to the end. So pin
+it: the report shows what differs today next to the reason, with the `difference = "…"` line to paste. When the case
+differs in another way, the run fails and prints the new line; look at the difference before you paste it. Masked text and
+numbers within the tolerance do not change it. No entry covers a port that panics, crashes, times out, is not found
+or changes its answer. A crash of the original can be accepted only with `difference`.
 
 Unless stderr is compared (`stderr = "strict"`, the same as `compare_stderr = true` or `--compare-stderr`),
 the report says in how many cases it differs and shows the first line. That fails nothing: decide whether
@@ -126,8 +137,38 @@ its size and the first byte that differs, in hexadecimal.
 If both programs fail with nothing on stdout on *every* case, the run fails with "nothing compared":
 that is what a wrong path or flag looks like. Fix the command, add an input that succeeds, or set
 `compare_stderr` when the error text is the contract. If no matching case prints anything, it
-passes with a warning: only exit codes were compared. When the programs write files, print them from the
-command (`tool {} out.json && cat out.json`).
+passes with a warning: only exit codes were compared. With some output, the report still counts apart the matches
+that compare only an exit code, with an example of what each program wrote to stderr: a missing file belongs there,
+`not yet implemented` or a usage message does not. If they are most of the matches, the run does not end in "Parity
+holds"; for `--fuzz` it says how many inputs both programs reject.
+
+### Programs that write files
+
+A port can print the right summary and write the wrong file. Tell `diff` where the files go:
+
+- **The command takes the path**: write `{out}` in both commands, as in `tool {} {out}/report.json`. Each
+  run gets a new, empty directory, and everything in it is compared. `{out}` also works in `[diff.env]`, and in the `args` and
+  `env` of a case. Don't quote it; quote the rest if needed (`{out}/"my file.json"`).
+- **The program writes where it runs**: list the files or directories in `[diff.files] compare`. They must not
+  be there before the run, and are moved away after each one, so no program sees what another left.
+
+Missing files, extra files, kinds (file, directory, link), contents, link targets and permissions
+have to match; dates and owners are not compared. Text files follow `replace`, `float_tolerance` and
+`ignore_trailing_whitespace`, and the report shows the file and the line. Binary files, and any over 16 MiB,
+are compared byte for byte. Links are never followed, and a file that can't be read is a failure.
+
+- `ignore` takes `.gitignore` patterns, and `ignore_permissions = true` does what it says. The report counts the
+  matches that needed each of them, as with the other rules.
+- Both programs get the same path for `{out}`, and reports and `replace` patterns see it as `{out}`. On
+  Windows its other forms (`\\?\C:\…`, `/` for `\`) read the same, and the report says when a match needed that.
+- If no case writes to `{out}`, or to a path in `compare`, the run fails: it is a typo, or a missing input.
+- "Not compared: `out.json` changed while the programs ran" means they wrote something the contract doesn't
+  name, next to the inputs or at the top of the directory where they run. Writes anywhere else go unnoticed.
+- A program that edits its input in place (a formatter, `sed -i`) needs nothing special: the original is put back
+  after each run, and the edited file is compared like the rest, as `{}`. Inputs over 64 MiB can't be put back,
+  and changing one fails the case. Don't interrupt such a run without checking `git status` afterwards.
+- Two programs that share a path (`tool {} out.json && cat out.json`) prove nothing: if one of them writes
+  nothing, it shows what the other left. Use `{out}`.
 
 While you fix the port, run less: `--case 'tests/parity/gen-*'` (repeatable; `*` is any text, `?` one character),
 `--failed` (what failed last time, from `.riir/failed.json`) and `--fail-fast` (stop at the first difference).

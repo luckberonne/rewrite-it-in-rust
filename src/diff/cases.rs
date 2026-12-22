@@ -1,6 +1,8 @@
 //! The cases to run: corpus files, the entries of the contract and generated inputs.
 
 use super::exec::{at, quoted_placeholder};
+use super::files::fresh_temp_dir;
+use super::tree::Scratch;
 use super::{Accept, CaseSpec, DiffOptions};
 use anyhow::{Context, Result, bail};
 use std::collections::HashSet;
@@ -114,8 +116,11 @@ pub(super) fn build_cases(opts: &DiffOptions) -> Result<Vec<CaseSpec>> {
                 case.name
             );
         }
-        if quoted_placeholder(&case.args) {
-            bail!("case `{}`: don't put quotes around {{}}", case.name);
+        if let Some(placeholder) = quoted_placeholder(&case.args) {
+            bail!(
+                "case `{}`: don't put quotes around {placeholder}",
+                case.name
+            );
         }
         if case.input.is_none() && case.args.contains("{}") {
             bail!("case `{}` uses {{}} but has no input", case.name);
@@ -132,19 +137,11 @@ pub(super) fn build_cases(opts: &DiffOptions) -> Result<Vec<CaseSpec>> {
 /// Where failing generated inputs are kept, inside the project.
 pub const FINDINGS: &str = ".riir/findings";
 
-/// Generated inputs live in a scratch directory that goes away with the run.
-pub(super) struct Scratch(PathBuf);
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-
 pub(super) struct Fuzzed {
     pub(super) seed: u64,
     pub(super) seeds: usize,
     pub(super) accepted_skipped: usize,
+    /// The generated inputs, which go away with the run.
     pub(super) _scratch: Scratch,
     /// The case to run, the seed case's name, the mutations and the bytes.
     pub(super) cases: Vec<(CaseSpec, String, Vec<String>, Vec<u8>)>,
@@ -188,11 +185,7 @@ pub(super) fn fuzz_cases(opts: &DiffOptions, corpus: &[CaseSpec]) -> Result<Fuzz
             }
         );
     }
-    let scratch =
-        Scratch(std::env::temp_dir().join(format!("riir-fuzz-{}-{seed}", std::process::id())));
-    let _ = std::fs::remove_dir_all(&scratch.0);
-    std::fs::create_dir_all(&scratch.0)
-        .with_context(|| format!("cannot create {}", scratch.0.display()))?;
+    let scratch = fresh_temp_dir()?;
     let mut cases = Vec::new();
     for (i, m) in crate::fuzz::generate(&contents, opts.fuzz, seed)
         .into_iter()

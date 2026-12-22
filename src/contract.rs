@@ -14,6 +14,10 @@
 //! [diff.env]                         # variables for every case
 //! TZ = "America/Argentina/Buenos_Aires"
 //!
+//! [diff.files]                       # besides what they write in {out}
+//! compare = ["report.html"]          # written where the commands run
+//! ignore = ["*.log"]                 # .gitignore patterns
+//!
 //! [[diff.case]]                      # cases with their own arguments, stdin or environment
 //! name = "usage"
 //! args = "--help"
@@ -22,9 +26,10 @@
 //! [[diff.accept]]                    # differences kept on purpose, always shown
 //! case = "tests/parity/legacy-bug.txt"
 //! reason = "the original double-counts hyphens; fixed on purpose"
+//! difference = "0b5c1f2e9a7d4c33"   # optional: only this difference, as the report prints it
 //! ```
 
-use crate::diff::{Accept, CaseSpec, DiffOptions, Selection};
+use crate::diff::{Accept, CaseSpec, DiffOptions, FileRules, Ignore, Selection, is_fingerprint};
 use anyhow::{Context, Result, bail};
 use regex::bytes::Regex;
 use serde::Deserialize;
@@ -64,6 +69,8 @@ struct Section {
     float_tolerance: Option<f64>,
     #[serde(default)]
     replace: Vec<Replace>,
+    #[serde(default)]
+    files: Files,
     #[serde(default, rename = "case")]
     cases: Vec<Case>,
     #[serde(default)]
@@ -89,6 +96,17 @@ struct Replace {
     with: String,
 }
 
+#[derive(Deserialize, Default)]
+#[serde(deny_unknown_fields)]
+struct Files {
+    #[serde(default)]
+    compare: Vec<PathBuf>,
+    #[serde(default)]
+    ignore: Vec<String>,
+    #[serde(default)]
+    ignore_permissions: bool,
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Case {
@@ -107,6 +125,7 @@ struct Case {
 struct AcceptEntry {
     case: String,
     reason: String,
+    difference: Option<String>,
 }
 
 /// Read a contract. Commands run, and relative paths start, in the file's directory.
@@ -141,6 +160,16 @@ pub fn parse(text: &str, dir: PathBuf) -> Result<DiffOptions> {
         ignore_trailing_whitespace: d.ignore_trailing_whitespace,
         ignore_crlf: d.ignore_crlf,
         dir: Some(dir),
+        files: FileRules {
+            compare: d.files.compare,
+            ignore: d
+                .files
+                .ignore
+                .iter()
+                .map(|p| Ignore::new(p).context("[diff.files]"))
+                .collect::<Result<_>>()?,
+            ignore_permissions: d.files.ignore_permissions,
+        },
         ..DiffOptions::default()
     };
     if let Some(t) = d.timeout {
@@ -185,9 +214,16 @@ pub fn parse(text: &str, dir: PathBuf) -> Result<DiffOptions> {
         if a.reason.trim().is_empty() {
             bail!("accept `{}` needs a reason", a.case);
         }
+        if a.difference.as_deref().is_some_and(|d| !is_fingerprint(d)) {
+            bail!(
+                "accept `{}`: `difference` takes the 16 characters the report prints for that case",
+                a.case
+            );
+        }
         opts.accept.push(Accept {
             case: a.case,
             reason: a.reason,
+            difference: a.difference,
         });
     }
     Ok(opts)
@@ -284,6 +320,11 @@ clean_env = true
 [diff.env]
 TZ = "UTC"
 
+[diff.files]
+compare = ["out.json"]
+ignore = ["*.log"]
+ignore_permissions = true
+
 [[diff.case]]
 name = "usage"
 args = "--help"
@@ -303,6 +344,8 @@ reason = "new help text"
         assert_eq!(opts.cases[0].env, [("LANG".to_string(), "C".to_string())]);
         assert_eq!(opts.accept[0].reason, "new help text");
         assert_eq!(opts.dir, Some(PathBuf::from("/p")));
+        assert_eq!(opts.files.compare, [PathBuf::from("out.json")]);
+        assert!(opts.files.ignore.len() == 1 && opts.files.ignore_permissions);
     }
 
     #[test]
@@ -332,5 +375,7 @@ reason = "new help text"
         assert!(parse("[diff]\ntimeout = 0\n", p()).is_err());
         assert!(parse("[diff]\nstderr = 'loud'\n", p()).is_err());
         assert!(parse("[diff]\nfloat_tolerance = -1\n", p()).is_err());
+        assert!(parse("[diff]\nfiles = { comapre = ['a'] }\n", p()).is_err());
+        assert!(parse("[diff]\nfiles = { ignore = ['!a'] }\n", p()).is_err());
     }
 }
