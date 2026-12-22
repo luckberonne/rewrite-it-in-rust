@@ -385,10 +385,14 @@ pub fn audit_with(root: &Path, options: &Options) -> Result<AuditReport> {
         ));
     }
     if !runtimes.is_empty() {
-        let names: Vec<String> = runtimes
-            .iter()
+        const SHOWN: usize = 5;
+        let shown = runtimes.iter().take(SHOWN);
+        let mut names: Vec<String> = shown
             .map(|r| format!("{} ({}, {})", r.name, r.manifest, r.runs))
             .collect();
+        if runtimes.len() > SHOWN {
+            names.push(format!("{} more", runtimes.len() - SHOWN));
+        }
         advice.push(format!(
             "{} dependencies can run code that is not Rust: {}. In a port, check that none runs the original. `--max-runtimes` gates it.",
             runtimes.len(),
