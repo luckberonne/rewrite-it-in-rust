@@ -31,6 +31,11 @@ impl Project {
         }
     }
 
+    /// The manifests that `add_manifest` has a use for, by file name.
+    pub fn reads(name: &str) -> bool {
+        matches!(name, "go.mod" | "package.json")
+    }
+
     /// Takes what the import graph needs from a manifest.
     pub fn add_manifest(&mut self, rel: &str, content: &str) {
         let dir = dir_of(rel);

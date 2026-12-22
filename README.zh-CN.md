@@ -31,7 +31,7 @@ JavaScript/TypeScript、Go、Java/Kotlin、C#、Ruby、PHP、Elixir、Shell 脚�
 
 外表是梗，内核是一本迁移手册。
 
-**它的用途：判断一个代码库*是否*值得迁移到 Rust，以及*怎么*迁移。** `cargo riir scan` 能识别 35 种语言及其
+**它的用途：判断一个代码库*是否*值得迁移到 Rust，以及*怎么*迁移。** `cargo riir scan` 能识别 36 种语言及其
 依赖清单，把 1,200 多个库名映射到 crate，找出应该先迁移的叶子模块，并给出做或不做的结论；`/riir:should-i`
 和 `/riir:convince-my-boss` 把它变成一个决定和一份商业论证。之后，一致性工具（`riir.toml` 契约、生成的输入、
 变异测试）用你提供的输入验证每一步，并且只说它验证过的东西。
@@ -74,7 +74,7 @@ cargo binstall cargo-riir           # 同一个二进制，通过 cargo-binstall
 cargo install --locked --git https://github.com/luckberonne/rewrite-it-in-rust cargo-riir   # 从源码编译
 ```
 
-也可以从 [Releases](https://github.com/luckberonne/rewrite-it-in-rust/releases/latest) 下载 Linux、macOS、Windows 的预编译版本。Linux 版本需要 glibc 2.34 或更高（Ubuntu 22.04+、Debian 12+）；更旧的发行版请使用 `cargo install`。
+也可以从 [Releases](https://github.com/luckberonne/rewrite-it-in-rust/releases/latest) 下载 Linux、macOS、Windows 的预编译版本。在 Linux 上，npm 和 GitHub Action 安装的是静态版本（`-musl`），可在任何发行版上运行，包括 Alpine；在 `-gnu` 版本无法运行的系统上，cargo-binstall 也会选用它。`-gnu` 版本扫描稍快，但需要 glibc 2.34 或更高（Ubuntu 22.04+、Debian 12+）。v0.5.3 及更早的版本只有 `-gnu`。
 
 **MCP 服务器**（适合更喜欢调用工具而不是 shell 命令的 Agent）
 
