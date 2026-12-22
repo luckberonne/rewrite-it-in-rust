@@ -52,7 +52,7 @@ fn saved(dir: &Path) -> Vec<(String, Vec<u8>)> {
 #[test]
 fn a_big_input_ends_as_the_bytes_that_matter() {
     let dir = project("shrink-big", "a naïve line\n");
-    let opts = options(&dir, "cat {}", "sed s/ï/i/ {}", 12);
+    let opts = options(&dir, "cat {}", "LC_ALL=C sed s/ï/i/ {}", 12);
     let r = run(&opts).unwrap();
     let f = r.fuzz.as_ref().unwrap();
     assert!(f.failed >= 8 && f.kinds < f.failed, "{f:?}");
@@ -127,7 +127,7 @@ fn never_shrinks_into_another_failure() {
 #[test]
 fn no_shrink_saves_every_input_as_it_was() {
     let dir = project("shrink-off", "é\n");
-    let mut opts = options(&dir, "cat {}", "sed s/é/e/ {}", 8);
+    let mut opts = options(&dir, "cat {}", "LC_ALL=C sed s/é/e/ {}", 8);
     opts.shrink = false;
     let r = run(&opts).unwrap();
     let failing = fuzzed(&r);
