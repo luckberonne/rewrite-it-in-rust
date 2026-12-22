@@ -50,6 +50,9 @@
 - `diff` recognises a crash behind a shell (exit codes such as 139), and crashes on Windows.
 - `scan` and `plan` follow `tsconfig.json` paths and the packages of a monorepo, ignore imports that only
   bring types, and mark the modules whose imports could not all be followed instead of calling them leaves.
+- `scan` and `plan` find what Python, Ruby, Kotlin, Scala, Java, Go, C and C++ modules really depend on:
+  Python imports by when they run and where Python looks, Ruby constants and requires across gems, Kotlin
+  top-level functions, Scala import groups, nested Go modules and headers included with `<…>`.
 - `float_tolerance` applies to decimals only: two integers must be equal, so ids, counts and years
   no longer pass for being close.
 - `diff` on Windows: programs got the `{}` path with literal quotes in it, and `riir.toml` commands
