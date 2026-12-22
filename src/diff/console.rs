@@ -2,8 +2,8 @@
 
 use super::notes::SUGGESTED;
 use super::report::{
-    ALL_BLIND, MOSTLY_EXIT_CODES, NOTHING_COMPARED, ONLY_EXIT_CODES, UNSTABLE, fuzz_tally,
-    partial_match, quiet_fuzz, quiet_lines, skipped_seeds,
+    NOTHING_COMPARED, UNSTABLE, file_notes, files_text, fuzz_tally, partial_match, quiet_fuzz,
+    quiet_lines, skipped_seeds, warning,
 };
 use super::{DiffReport, Speed, current_difference, pin_hint, slower_text, unused_text};
 use crate::ui::{bold, dim, green, orange, red, yellow};
@@ -76,6 +76,9 @@ pub fn print(r: &DiffReport, show: usize) {
         if let Some(planted) = r.comparison.planted_text() {
             println!("  {} {planted}", yellow("≈"));
         }
+    }
+    if let Some(files) = files_text(r) {
+        println!("  {} files: {files}", dim("·"));
     }
     if let Some(deviation) = r.comparison.deviation_text() {
         println!("  {} {deviation}", yellow("≈"));
@@ -214,19 +217,19 @@ pub fn print(r: &DiffReport, show: usize) {
         );
     }
     println!();
-    if r.failed == 0 && r.comparison.all_blind() {
-        println!("  {}", yellow(ALL_BLIND));
-    } else if let (0, Some(p)) = (r.failed, &r.partial) {
+    let warning = warning(r);
+    for note in file_notes(r, warning.as_ref()) {
+        println!("  {} {note}\n", yellow("!"));
+    }
+    if let (0, Some(p)) = (r.failed, &r.partial) {
         if r.nothing_compared {
             println!("  {}", yellow(NOTHING_COMPARED));
-        } else if r.only_exit_codes {
-            println!("  {}", yellow(ONLY_EXIT_CODES));
+        } else if let Some(warning) = warning {
+            println!("  {}", yellow(&warning));
         }
         println!("  {}", yellow(&partial_match(p)));
-    } else if r.only_exit_codes {
-        println!("  {}", yellow(ONLY_EXIT_CODES));
-    } else if r.failed == 0 && r.mostly_exit_codes() {
-        println!("  {}", yellow(MOSTLY_EXIT_CODES));
+    } else if let Some(warning) = warning {
+        println!("  {}", yellow(&warning));
     } else if r.failed == 0 && r.accepted > 0 {
         println!(
             "  {}",

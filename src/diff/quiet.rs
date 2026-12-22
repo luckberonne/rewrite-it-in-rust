@@ -3,7 +3,7 @@
 //! Two programs that reject the same input without printing anything do agree. So do a mistyped
 //! flag and a port that is still `todo!()`, so these matches are counted apart.
 
-use super::compare::{prints_nothing, show_line};
+use super::compare::{leaves_nothing, show_line};
 use super::exec::RunOutput;
 use super::{CaseResult, DiffOptions};
 use serde::Serialize;
@@ -109,7 +109,7 @@ pub(super) fn look(
     new: &RunOutput,
     opts: &DiffOptions,
 ) -> Option<QuietMatch> {
-    let quiet = prints_nothing(old, opts) && prints_nothing(new, opts);
+    let quiet = leaves_nothing(old, opts) && leaves_nothing(new, opts);
     Some(QuietMatch {
         input: input.to_string(),
         exit: old.code.filter(|_| quiet)?,

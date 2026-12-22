@@ -1,9 +1,13 @@
 //! Running the two programs: shell, input, timeout, captured output.
 
 use super::compare::changed_between_runs;
+use super::files::{Files, OUT, Place};
+use super::input::Original;
 use super::suggest::{self, Mask};
 use super::time::{Limit, Limits};
+use super::tree::Tree;
 use super::{CaseSpec, DiffOptions, env};
+use std::collections::BTreeSet;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
@@ -24,25 +28,78 @@ pub(super) struct RunOutput {
     pub(super) timed_out: Option<Limit>,
     pub(super) elapsed: Duration,
     pub(super) spawn_error: Option<String>,
+    /// It left a process behind that was still running at the timeout.
+    pub(super) lingers: Option<Limit>,
+    /// What it wrote in the places under comparison.
+    pub(super) files: Tree,
+    /// The forms in which its outputs wrote the path of `{out}`.
+    pub(super) spelled: BTreeSet<usize>,
 }
 
-/// True if a `{}` sits inside shell quotes. The substitution is already quoted, so quoting it again
-/// would either pass the literal text or split the path into words.
-pub(super) fn quoted_placeholder(template: &str) -> bool {
+impl RunOutput {
+    /// The program never ran.
+    pub(super) fn failed(error: String) -> Self {
+        RunOutput {
+            stdout: Vec::new(),
+            stderr: Vec::new(),
+            code: None,
+            signal: None,
+            truncated: false,
+            timed_out: None,
+            elapsed: Duration::ZERO,
+            spawn_error: Some(error),
+            lingers: None,
+            files: Tree::default(),
+            spelled: BTreeSet::new(),
+        }
+    }
+
+    /// Write `{out}` in the outputs instead of its path.
+    pub(super) fn spell(&mut self, opts: &DiffOptions) {
+        let mut seen = BTreeSet::new();
+        self.stdout = self
+            .files
+            .spelling
+            .apply(&self.stdout, &mut seen)
+            .into_owned();
+        // Stderr shows up in the report even when it is not compared.
+        let mut in_stderr = BTreeSet::new();
+        self.stderr = self
+            .files
+            .spelling
+            .apply(&self.stderr, &mut in_stderr)
+            .into_owned();
+        if opts.compare_stderr {
+            seen.extend(in_stderr);
+        }
+        self.spelled = seen;
+    }
+}
+
+/// The placeholder that sits inside shell quotes, if one does. The substitution is already quoted,
+/// so quoting it again would either pass the literal text or split the path into words.
+pub(super) fn quoted_placeholder(template: &str) -> Option<&'static str> {
     let mut quote = None;
-    let mut chars = template.chars().peekable();
-    while let Some(c) = chars.next() {
+    let mut chars = template.char_indices();
+    while let Some((i, c)) = chars.next() {
         match (quote, c) {
             (None, '\\') | (Some('"'), '\\') => {
                 chars.next();
             }
             (None, '\'' | '"') => quote = Some(c),
             (Some(q), c) if c == q => quote = None,
-            (Some(_), '{') if chars.peek() == Some(&'}') => return true,
+            (Some(_), '{') => {
+                let found = ["{}", OUT]
+                    .into_iter()
+                    .find(|p| template[i..].starts_with(p));
+                if found.is_some() {
+                    return found;
+                }
+            }
             _ => {}
         }
     }
-    false
+    None
 }
 
 /// `path` as seen from where the commands run.
@@ -67,7 +124,10 @@ pub(super) fn command_line(template: &str, case: &CaseSpec) -> String {
 #[cfg(not(windows))]
 pub(super) fn shell(line: &str) -> Command {
     let mut command = Command::new("sh");
-    command.args(["-c", &line.replace("{}", "\"$RIIR_INPUT\"")]);
+    let line = line
+        .replace("{}", "\"$RIIR_INPUT\"")
+        .replace(OUT, "\"$RIIR_OUT\"");
+    command.args(["-c", &line]);
     command
 }
 
@@ -75,15 +135,19 @@ pub(super) fn shell(line: &str) -> Command {
 /// get a path with quotes in it. `/S` makes cmd drop the outer pair and keep the rest as written.
 #[cfg(windows)]
 pub(super) fn shell(line: &str) -> Command {
-    let line = line.replace("{}", "\"%RIIR_INPUT%\"");
+    // `{out}/a.txt` works in the contract of every system, but cmd reads `/a` as an option.
+    let line = line
+        .replace("{}", "\"%RIIR_INPUT%\"")
+        .replace("{out}/", "{out}\\")
+        .replace(OUT, "\"%RIIR_OUT%\"");
     let mut command = Command::new("cmd");
     std::os::windows::process::CommandExt::raw_arg(&mut command, format!("/D /S /C \"{line}\""));
     command
 }
 
-pub(super) fn shell_command(line: &str, case: &CaseSpec, opts: &DiffOptions) -> Command {
+fn shell_command(line: &str, case: &CaseSpec, opts: &DiffOptions, place: &Place) -> Command {
     let mut command = shell(line);
-    env::apply(&mut command, case, opts);
+    env::apply(&mut command, case, opts, place.out.as_deref());
     if let Some(dir) = &opts.dir {
         command.current_dir(dir);
     }
@@ -110,6 +174,42 @@ pub(super) fn kill_tree(child: &mut Child) {
         .stderr(Stdio::null())
         .status();
     let _ = child.kill();
+}
+
+/// Whether a command left processes behind. They are in the group it started.
+#[cfg(unix)]
+fn group_is_alive(pid: u32) -> bool {
+    let signalled = Command::new("kill")
+        .args(["-0", "--", &format!("-{pid}")])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
+    signalled.is_ok_and(|s| s.success()) && !only_zombies(pid)
+}
+
+/// Windows has no process groups. A process that still writes keeps its files open, and moving
+/// them fails.
+#[cfg(not(unix))]
+fn group_is_alive(_: u32) -> bool {
+    false
+}
+
+/// In a container whose first process doesn't collect orphans, a finished one still gets signals.
+#[cfg(unix)]
+fn only_zombies(group: u32) -> bool {
+    let Ok(processes) = std::fs::read_dir("/proc") else {
+        return false;
+    };
+    let mut states = processes.flatten().filter_map(|p| {
+        // `pid (name) state parent group …`, and the name can hold anything, `)` included.
+        let stat = std::fs::read_to_string(p.path().join("stat")).ok()?;
+        let mut fields = stat[stat.rfind(')')? + 1..].split_whitespace();
+        let state = fields.next()?.to_string();
+        (fields.nth(1)?.parse() == Ok(group)).then_some(state)
+    });
+    // Without a readable list of processes, trust the signal.
+    states.next().is_some_and(|first| first == "Z") && states.all(|s| s == "Z")
 }
 
 /// Drain a pipe on its own thread, keeping at most `MAX_OUTPUT` bytes.
@@ -163,6 +263,7 @@ pub(super) fn run_one(
     case: &CaseSpec,
     limit: Limit,
     opts: &DiffOptions,
+    place: &Place,
 ) -> RunOutput {
     let dir = opts.dir.as_deref();
     let line = command_line(template, case);
@@ -174,25 +275,15 @@ pub(super) fn run_one(
         }
     });
     let start = Instant::now();
-    let failed = |e: String| RunOutput {
-        stdout: Vec::new(),
-        stderr: Vec::new(),
-        code: None,
-        signal: None,
-        truncated: false,
-        timed_out: None,
-        elapsed: start.elapsed(),
-        spawn_error: Some(e),
-    };
     // Read it first: an unreadable input piped as nothing would make both sides agree on nothing.
     let stdin_data = match &stdin_from {
         Some(path) => match std::fs::read(at(dir, path)) {
             Ok(data) => Some(data),
-            Err(e) => return failed(format!("cannot read {}: {e}", path.display())),
+            Err(e) => return RunOutput::failed(format!("cannot read {}: {e}", path.display())),
         },
         None => None,
     };
-    let mut command = shell_command(&line, case, opts);
+    let mut command = shell_command(&line, case, opts, place);
     command
         .stdin(if stdin_data.is_some() {
             Stdio::piped()
@@ -205,7 +296,7 @@ pub(super) fn run_one(
     let timeout = limit.time;
     let mut child = match command.spawn() {
         Ok(c) => c,
-        Err(e) => return failed(e.to_string()),
+        Err(e) => return RunOutput::failed(e.to_string()),
     };
     if let (Some(data), Some(mut stdin)) = (stdin_data, child.stdin.take()) {
         thread::spawn(move || {
@@ -241,6 +332,17 @@ pub(super) fn run_one(
     };
     let (stdout, out_cut) = collect(out_rx);
     let (stderr, err_cut) = collect(err_rx);
+    // Its files are final when nobody is left to write them.
+    let mut lingers = None;
+    if place.collects && timed_out.is_none() {
+        while group_is_alive(child.id()) && start.elapsed() < timeout {
+            thread::sleep(Duration::from_millis(5));
+        }
+        if group_is_alive(child.id()) {
+            kill_tree(&mut child);
+            lingers = Some(limit);
+        }
+    }
     let (code, signal) = status.map_or((None, None), exit);
     RunOutput {
         stdout,
@@ -251,6 +353,9 @@ pub(super) fn run_one(
         timed_out,
         elapsed,
         spawn_error: None,
+        lingers,
+        files: Tree::default(),
+        spelled: BTreeSet::new(),
     }
 }
 
@@ -269,6 +374,10 @@ pub(super) fn broken(who: &str, r: &RunOutput) -> Option<String> {
         Some(format!("{who} failed to start: {e}"))
     } else if let Some(limit) = r.timed_out {
         Some(format!("{who} timed out after {limit}"))
+    } else if let Some(limit) = r.lingers {
+        Some(format!(
+            "{who} left a process running {limit} after it started, so its files may not be final"
+        ))
     } else if matches!(r.code, Some(126 | 127 | 9009)) {
         Some(format!(
             "{who} command not found or not executable (exit {})",
@@ -299,17 +408,49 @@ pub(super) struct CaseRun {
 /// Run both programs on a case, `runs` times when the first one completes. `index` decides who
 /// goes first: whoever goes second finds warmer caches, so they take turns. With a `timeout_factor`
 /// the original starts, because its time sets the limit of the port.
-pub(super) fn run_case(case: &CaseSpec, index: usize, runs: usize, opts: &DiffOptions) -> CaseRun {
+pub(super) fn run_case(
+    case: &CaseSpec,
+    index: usize,
+    runs: usize,
+    opts: &DiffOptions,
+    files: &Files<'_>,
+) -> CaseRun {
+    // An input that can't be read is reported by the program, or by `run_one`.
+    let original = case
+        .input
+        .as_ref()
+        .and_then(|input| Original::read(input, at(opts.dir.as_deref(), input)).ok());
+    let original = original.as_ref();
     let mut limits = Limits::new(case, opts);
-    let new_starts = index % 2 == 1 && limits.factor.is_none();
-    let mut pair = |new_first: bool| {
-        let early = new_first.then(|| run_one(&opts.new, case, limits.port(), opts));
-        let old = run_one(&opts.old, case, limits.original(), opts);
+    let mut pair = |round: usize| {
+        let old = |limit| {
+            files.run(
+                &format!("old-{round}"),
+                &opts.old,
+                case,
+                index,
+                limit,
+                original,
+            )
+        };
+        let new = |limit| {
+            files.run(
+                &format!("new-{round}"),
+                &opts.new,
+                case,
+                index,
+                limit,
+                original,
+            )
+        };
+        let new_first = (index + round) % 2 == 1 && (round > 0 || limits.factor.is_none());
+        let early = new_first.then(|| new(limits.port()));
+        let old = old(limits.original());
         limits.original_took(old.elapsed);
-        let new = early.unwrap_or_else(|| run_one(&opts.new, case, limits.port(), opts));
+        let new = early.unwrap_or_else(|| new(limits.port()));
         (old, new)
     };
-    let (old, new) = pair(new_starts);
+    let (old, new) = pair(0);
     let complete = [("old", &old), ("new", &new)]
         .iter()
         .all(|(who, r)| broken(who, r).is_none() && r.signal.is_none());
@@ -319,7 +460,7 @@ pub(super) fn run_case(case: &CaseSpec, index: usize, runs: usize, opts: &DiffOp
     let mut masks = Vec::new();
     if complete {
         for round in 1..runs {
-            let (o, n) = pair((index + round) % 2 == 1);
+            let (o, n) = pair(round);
             for (change, (who, first, again)) in changes
                 .iter_mut()
                 .zip([("old", &old, &o), ("new", &new, &n)])
@@ -335,7 +476,8 @@ pub(super) fn run_case(case: &CaseSpec, index: usize, runs: usize, opts: &DiffOp
                     }
                 }
             }
-            if o.timed_out.is_some() || n.timed_out.is_some() {
+            let ended = |r: &RunOutput| r.timed_out.is_none() && r.lingers.is_none();
+            if !ended(&o) || !ended(&n) {
                 break;
             }
             times.push((o.elapsed, n.elapsed));
