@@ -72,6 +72,11 @@
   reads files in parallel: about twice as fast on a large project.
 - `scan` names the languages it does not know and the files it could not read, reads Tcl, `.perl` and
   files of up to 64 MB, and leaves out code from Bison, flex, SWIG and others, naming the grammar to port.
+- Skills: corrected the FFI template (crate names, `cbindgen.toml`, `panic = "abort"`), the `c2rust` and
+  napi-rs commands and the corrosion bridge call. The JNI export uses `jni` 0.22, and `autocxx` is no
+  longer recommended by default.
+- Skills: new behaviour traps for `debug_assert!`, JS `||` and whole numbers, napi-rs `Either`, bindgen
+  enums, Go libraries on musl, the MSVC debug runtime and Python type stubs.
 - Static Linux binaries for x86_64 and ARM64: npm and the GitHub action install them, so `cargo-riir`
   runs on Alpine and on distributions with a glibc older than 2.34. The glibc archives are still there.
 - The GitHub action fails when the binary it installed does not start.
