@@ -240,8 +240,8 @@ Decide explicitly, write it down, normalise in the comparison — never "eyeball
 
 A Rust program that starts `python3 legacy.py` matches on every input, fuzzed ones included. `cargo riir audit`
 lists the places that start a process, and `--max-spawns 0` fails on them. Read the ones a port legitimately
-needs. It is a text search: it does not see a `Command` imported under another name, nor an original loaded as a
-library or called over the network.
+needs. It is a text search over the code that ships (tests are left out). It follows a renamed `Command`, but it
+does not see an original loaded as a library or called over the network.
 
 ## When a diff shows up
 
