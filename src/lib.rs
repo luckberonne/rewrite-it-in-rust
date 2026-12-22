@@ -31,6 +31,7 @@ pub mod lang;
 pub mod mcp;
 pub mod plan;
 pub mod scan;
+pub mod shrink;
 pub mod status;
 pub mod ui;
 pub mod verdict;

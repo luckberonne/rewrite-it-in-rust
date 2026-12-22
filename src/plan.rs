@@ -16,7 +16,7 @@ pub struct PlanOptions<'a> {
 }
 
 /// A Markdown code span that survives backticks and line breaks in a file name.
-fn code(text: &str) -> String {
+pub(crate) fn code(text: &str) -> String {
     let text = text.replace(['\r', '\n'], " ");
     let mut fence = "`".to_string();
     while text.contains(&fence) {
@@ -61,6 +61,39 @@ fn files_cell(u: &Unit) -> String {
         .map(|f| cell(f))
         .collect::<Vec<_>>()
         .join("<br>")
+}
+
+/// Every import that could not be followed, for a person to look at.
+fn unresolved_section(md: &mut String, r: &ScanReport, opts: &PlanOptions) {
+    const SHOWN: usize = 20;
+    if r.unresolved.imports == 0 {
+        return;
+    }
+    let limit = if opts.per_wave == 0 {
+        usize::MAX
+    } else {
+        SHOWN
+    };
+    let _ = writeln!(md, "### Imports missing from the graph\n");
+    let _ = writeln!(md, "| File | Import | Why |\n|---|---|---|");
+    for i in r.units.iter().flat_map(|u| &u.unresolved).take(limit) {
+        let _ = writeln!(
+            md,
+            "| {} | {} | {} |",
+            cell(&i.file),
+            cell(&i.import),
+            i.reason
+        );
+    }
+    if r.unresolved.imports > limit {
+        let _ = writeln!(
+            md,
+            "\n…and {} more. Run {} to list everything.",
+            r.unresolved.imports - limit,
+            code(&list_all_command(opts))
+        );
+    }
+    md.push('\n');
 }
 
 pub fn render(r: &ScanReport, opts: &PlanOptions) -> String {
@@ -193,9 +226,17 @@ self-contained modules that parse or transform data, finish with entry points an
     } else {
         let _ = writeln!(
             md,
-            "Wave 0 modules depend on nothing internal: port them first. Each later wave only depends \
+            "Wave 0 modules need no other module of this project to run: port them first. Each later wave only depends \
 on earlier waves. Within a wave, rows are sorted by how good a first target they are.\n"
         );
+        if let Some(warning) = r.unresolved_warning() {
+            let _ = writeln!(
+                md,
+                "⚠️ {warning} They are marked and go last in their wave: check them by hand, because \
+they and the modules above them may belong to a later one. [The list](#imports-missing-from-the-graph) \
+is below.\n"
+            );
+        }
         let mut waves: BTreeMap<usize, Vec<&Unit>> = BTreeMap::new();
         for u in &r.units {
             waves.entry(u.wave).or_default().push(u);
@@ -258,6 +299,7 @@ on earlier waves. Within a wave, rows are sorted by how good a first target they
 so each side can be ported on its own.\n"
             );
         }
+        unresolved_section(&mut md, r, opts);
     }
     if !r.not_analyzed.is_empty() {
         let list: Vec<String> = r
