@@ -93,8 +93,12 @@ needs, run after run, can go; "any one of several" means that two rules cover ea
 If both programs fail with nothing on stdout on *every* case, the run fails with "nothing compared":
 that is what a wrong path or flag looks like. Fix the command, add an input that succeeds, or set
 `compare_stderr` when the error text is the contract. If no matching case prints anything, it
-passes with a warning: only exit codes were compared. When the programs write files, print them from the
-command (`tool {} out.json && cat out.json`).
+passes with a warning: only exit codes were compared. With some output, the report still counts apart the matches
+that compare only an exit code, with an example of what each program wrote to stderr: a missing file belongs there,
+`not yet implemented` or a usage message does not. If they are most of the matches, the run does not end in "Parity
+holds"; for `--fuzz` it says how many inputs both programs reject. When the programs write files, print them from the
+command (`rm -f out.json; tool {} out.json && cat out.json`). The `rm` matters: both programs share the file, and
+without it a port that writes nothing shows what the original left there.
 
 - `cargo riir diff --markdown` prints a summary to paste into the PR; `--junit FILE.xml` writes a
   JUnit report for CI (accepted differences are skipped tests, generated inputs a suite of their

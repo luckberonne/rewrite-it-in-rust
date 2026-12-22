@@ -398,8 +398,8 @@ The rules the skills enforce:
   stderr on the inputs it runs: the corpus, the contract's cases and the generated ones. That is
   evidence, not a proof. Formal equivalence and replaying production traffic are out of scope.
 - **What matters isn't in the output.** Files written, HTTP calls, database writes and GUIs are not
-  compared. Make the side effect show up in the output (dump the file, log the request) or test it
-  another way.
+  compared. Make the side effect show up in the output (log the request, or print the file:
+  `rm -f out.json; tool {} out.json && cat out.json`) or test it another way.
 - **It's slow because of the algorithm or the I/O.** Profile first. A Rust port of a quadratic loop
   is a fast quadratic loop, and a service waiting on its database waits just as long in Rust.
 - **Nobody will maintain the Rust.** A port nobody on the team can change is a liability. The

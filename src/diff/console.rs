@@ -1,6 +1,9 @@
 //! The report of `cargo riir diff` on the terminal.
 
-use super::report::{ALL_BLIND, NOTHING_COMPARED, ONLY_EXIT_CODES, UNSTABLE, skipped_seeds};
+use super::report::{
+    ALL_BLIND, MOSTLY_EXIT_CODES, NOTHING_COMPARED, ONLY_EXIT_CODES, UNSTABLE, quiet_fuzz,
+    quiet_lines, skipped_seeds,
+};
 use super::{DiffReport, Speed};
 use crate::ui::{bold, dim, green, orange, red, yellow};
 
@@ -34,6 +37,9 @@ pub fn print(r: &DiffReport, show: usize) {
             red("✗"),
             r.failed
         );
+    }
+    for line in quiet_lines(r) {
+        println!("  {} {line}", yellow("≈"));
     }
     for c in r.cases.iter().filter(|c| c.accepted.is_some()) {
         println!(
@@ -135,8 +141,8 @@ pub fn print(r: &DiffReport, show: usize) {
                 red(&tally)
             }
         );
-        if let Some(skipped) = skipped_seeds(f) {
-            println!("  {}", dim(&skipped));
+        for line in quiet_fuzz(f).into_iter().chain(skipped_seeds(f)) {
+            println!("  {}", dim(&line));
         }
         if let Some(dir) = &f.findings {
             println!(
@@ -172,6 +178,8 @@ pub fn print(r: &DiffReport, show: usize) {
         println!("  {}", yellow(ALL_BLIND));
     } else if r.only_exit_codes {
         println!("  {}", yellow(ONLY_EXIT_CODES));
+    } else if r.failed == 0 && r.mostly_exit_codes() {
+        println!("  {}", yellow(MOSTLY_EXIT_CODES));
     } else if r.failed == 0 && r.accepted > 0 {
         println!(
             "  {}",
