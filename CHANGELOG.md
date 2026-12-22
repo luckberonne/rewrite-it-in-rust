@@ -53,6 +53,9 @@
   `examples` or `tests`.
 - `audit` lists the processes started through a renamed `Command` or a renamed `process` module, and no
   longer lists `clap::Command`.
+- `diff --fuzz` shrinks failing inputs to the few bytes that matter, still failing for the same reason,
+  and saves one example of each kind of failure, the first as soon as it appears. `--no-shrink` saves
+  them all as they were.
 - `float_tolerance` applies to decimals only: two integers must be equal, so ids, counts and years
   no longer pass for being close.
 - `diff` on Windows: programs got the `{}` path with literal quotes in it, and `riir.toml` commands
