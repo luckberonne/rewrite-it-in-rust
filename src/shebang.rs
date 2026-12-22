@@ -74,6 +74,7 @@ fn interpreter(program: &str) -> Option<Lang> {
         "deno" | "bun" | "tsx" | "ts-node" => Lang::TypeScript,
         "ruby" | "jruby" => Lang::Ruby,
         "perl" => Lang::Perl,
+        "tclsh" | "wish" | "expect" => Lang::Tcl,
         "php" => Lang::Php,
         "lua" | "luajit" => Lang::Lua,
         "rscript" => Lang::R,
@@ -115,6 +116,7 @@ mod tests {
             ("#!/usr/bin/env -S deno run --allow-net", Lang::TypeScript),
             ("#!/usr/bin/lua5.4", Lang::Lua),
             ("#!/usr/bin/env ruby3.3", Lang::Ruby),
+            ("#!/usr/bin/env tclsh8.6", Lang::Tcl),
             ("#!/usr/bin/env Rscript", Lang::R),
             ("#!/usr/bin/env rust-script", Lang::Rust),
         ] {

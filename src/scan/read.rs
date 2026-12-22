@@ -1,6 +1,7 @@
 //! Read the files of a project, each on its own, so that it can be done in parallel.
 
 use super::count::count_code;
+use super::left_out::{self, Skipped};
 use super::{ScanOptions, classify, rust_side};
 use crate::deps::{self, DepHit, OwnPackage};
 use crate::graph::{self, RawImport, dir_of};
@@ -28,6 +29,7 @@ pub(super) struct FileRec {
     pub cpp_header: bool,
     pub rel: String,
     pub lang: Lang,
+    pub bytes: u64,
     pub code: usize,
     pub is_test: bool,
     pub imports: Vec<RawImport>,
@@ -52,12 +54,17 @@ pub(super) struct Seen {
     pub build_system: Option<&'static str>,
     pub cargo_toml: bool,
     pub ui: bool,
-    pub generated: bool,
     /// The licence its first lines name.
     pub license_header: Option<String>,
+    /// The path of a file that a generator wrote.
+    pub generated: Option<String>,
     /// What a generated Go file imports: the rest of its package needs it too.
     pub generated_imports: Option<(String, Vec<RawImport>)>,
     pub source: Option<FileRec>,
+    pub skipped: Option<Skipped>,
+    /// The extension of a file that may be code in a language nobody here knows, its path and
+    /// its size.
+    pub unknown: Option<(String, PathBuf, u64)>,
     pub manifest: Option<Manifest>,
 }
 
@@ -142,55 +149,78 @@ fn read_one(path: &Path, rel: String, opts: &ScanOptions) -> Seen {
         build_system: deps::build_system(name),
         ..Seen::default()
     };
-    if path.metadata().map_or(0, |m| m.len()) > classify::MAX_FILE_BYTES {
-        return seen;
-    }
     seen.cargo_toml = name == "Cargo.toml";
     let extension = path.extension().and_then(|e| e.to_str());
     seen.ui = extension.is_some_and(|e| UI_EXTS.contains(&e));
 
     let is_manifest = deps::is_manifest(&rel);
+    let maybe_tcl = extension == Some("test");
     let lang = Lang::from_path(path).or_else(|| {
         // A script often has no extension, but nothing here needs one to be a manifest.
         (extension.is_none() && !is_manifest).then(|| shebang::sniff(path))?
     });
-    if lang.is_none() && !is_manifest {
+    let size = path.metadata().map_or(0, |m| m.len());
+    let unknown = || left_out::unknown_extension(path).map(|ext| (ext, path.to_path_buf(), size));
+    if lang.is_none() && !is_manifest && !maybe_tcl {
+        seen.unknown = unknown();
         return seen;
     }
-    let Ok(bytes) = std::fs::read(path) else {
-        return seen;
+    let bytes = match read_text(path, size) {
+        Ok(bytes) => bytes,
+        Err(reason) => {
+            seen.skipped = Some(Skipped { file: rel, reason });
+            return seen;
+        }
     };
-    if bytes.iter().take(8000).any(|&b| b == 0) {
-        return seen;
-    }
     let content = String::from_utf8_lossy(&bytes);
     let content = content.strip_prefix('\u{feff}').unwrap_or(&content);
 
     if is_manifest {
         seen.manifest = Some(read_manifest(&rel, name, content));
     }
-    if let Some(lang) = lang {
-        seen.license_header = super::license::header(content);
-        if !opts.all_dirs && classify::is_generated(&rel, content) {
-            seen.generated = true;
-            if lang == Lang::Go && !lang::is_test_path(&rel) {
-                let imports = graph::extract_imports(lang, &rel, content);
-                seen.generated_imports = Some((rel, imports));
+    let lang = match lang {
+        Some(lang) => classify::actual_language(lang, content),
+        None if maybe_tcl && classify::is_tcl(content) => Some(Lang::Tcl),
+        None => {
+            if !is_manifest {
+                seen.unknown = unknown();
             }
-        } else if !classify::is_other_format(lang, content) {
-            seen.source = Some(FileRec {
-                cpp_header: lang == Lang::C
-                    && rel.ends_with(".h")
-                    && classify::CPP_ONLY.is_match(content),
-                code: count_code(lang, content),
-                is_test: lang::is_test_path(&rel),
-                imports: graph::extract_imports(lang, &rel, content),
-                rel,
-                lang,
-            });
+            None
         }
+    };
+    let Some(lang) = lang else { return seen };
+    seen.license_header = super::license::header(content);
+    if !opts.all_dirs && classify::is_generated(&rel, content) {
+        if lang == Lang::Go && !lang::is_test_path(&rel) {
+            let imports = graph::extract_imports(lang, &rel, content);
+            seen.generated_imports = Some((rel.clone(), imports));
+        }
+        seen.generated = Some(rel);
+        return seen;
     }
+    seen.source = Some(FileRec {
+        cpp_header: lang == Lang::C && rel.ends_with(".h") && classify::CPP_ONLY.is_match(content),
+        bytes: size,
+        code: count_code(lang, content),
+        is_test: maybe_tcl || lang::is_test_path(&rel),
+        imports: graph::extract_imports(lang, &rel, content),
+        rel,
+        lang,
+    });
     seen
+}
+
+/// The bytes of a text file, or why it cannot be counted.
+fn read_text(path: &Path, size: u64) -> Result<Vec<u8>, String> {
+    if size > classify::MAX_FILE_BYTES {
+        let limit = classify::MAX_FILE_BYTES / 1_000_000;
+        return Err(format!("larger than {limit} MB"));
+    }
+    let bytes = std::fs::read(path).map_err(|e| format!("could not be read: {}", e.kind()))?;
+    if bytes.iter().take(8000).any(|&b| b == 0) {
+        return Err("not text, or text in UTF-16".to_string());
+    }
+    Ok(bytes)
 }
 
 fn read_manifest(rel: &str, name: &str, content: &str) -> Manifest {

@@ -2,6 +2,7 @@
 
 mod classify;
 mod count;
+mod left_out;
 mod license;
 mod read;
 mod rust_side;
@@ -16,12 +17,14 @@ use crate::lang::Lang;
 use crate::verdict::{self, Verdict};
 use anyhow::{Context, Result};
 use ignore::DirEntry;
+use left_out::Unknown;
 use read::{FileRec, Manifest, Project};
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
 
 pub use count::count_code;
+pub use left_out::{Skipped, Uncounted, describe as describe_uncounted};
 pub use license::License;
 pub use rust_side::RustSide;
 
@@ -95,6 +98,13 @@ pub struct NotAnalyzed {
     pub code: usize,
 }
 
+/// A source file so big that it can outweigh the rest of the project.
+#[derive(Debug, Clone, Serialize)]
+pub struct LargeFile {
+    pub file: String,
+    pub code: usize,
+}
+
 #[derive(Debug, Clone, Serialize, Default)]
 pub struct Signals {
     pub gui_dependencies: Vec<String>,
@@ -120,6 +130,15 @@ pub struct ScanReport {
     pub not_analyzed: Vec<NotAnalyzed>,
     /// Generated source files left out of every count.
     pub generated_files: usize,
+    /// The grammars next to them (`parser.y`): what there is to port instead.
+    pub generated_from: Vec<String>,
+    /// Text files in languages this tool does not know, by extension, when there are enough of
+    /// them to matter.
+    pub not_counted: Vec<Uncounted>,
+    /// Files that should be source code and could not be read as such.
+    pub skipped: Vec<Skipped>,
+    /// Counted like any other file, and worth a look: often a whole library in one file.
+    pub large_files: Vec<LargeFile>,
     /// Scripts, build files and tests that only serve the crates of a port in progress, left
     /// out of every count.
     pub rust_side: RustSide,
@@ -258,15 +277,21 @@ pub fn scan(root: &Path, opts: &ScanOptions) -> Result<ScanReport> {
     let mut files: Vec<FileRec> = Vec::new();
     let mut manifests: Vec<Manifest> = Vec::new();
     let mut build_systems: BTreeSet<&str> = BTreeSet::new();
-    let mut generated_files = 0usize;
+    let mut generated: Vec<String> = Vec::new();
+    let mut skipped: Vec<Skipped> = Vec::new();
+    let mut unknown = Unknown::default();
     let mut generated_imports = Vec::new();
     let mut ui_files = 0usize;
     let mut has_cargo_toml = false;
     let mut license_headers = BTreeSet::new();
     for one in seen {
         build_systems.extend(one.build_system);
-        generated_files += usize::from(one.generated);
+        generated.extend(one.generated);
         generated_imports.extend(one.generated_imports);
+        skipped.extend(one.skipped);
+        if let Some((extension, path, bytes)) = one.unknown {
+            unknown.add(extension, path, bytes);
+        }
         ui_files += usize::from(one.ui);
         has_cargo_toml |= one.cargo_toml;
         license_headers.extend(one.license_header);
@@ -274,6 +299,8 @@ pub fn scan(root: &Path, opts: &ScanOptions) -> Result<ScanReport> {
         manifests.extend(one.manifest);
     }
     files.sort_by(|a, b| a.rel.cmp(&b.rel));
+    let not_counted = unknown.report(files.iter().map(|f| f.bytes).sum());
+    let generated_from = grammars_of(&generated, &root, &paths);
 
     // What only serves the crates of a port that has started. Seen on its own, nothing sets it
     // apart, so `--all-dirs` counts it like everything else.
@@ -470,7 +497,15 @@ pub fn scan(root: &Path, opts: &ScanOptions) -> Result<ScanReport> {
         .filter(|d| d.declared && !d.dev)
         .collect();
     let lang_code: Vec<(Lang, usize)> = languages.iter().map(|l| (l.lang, l.code)).collect();
-    let verdict = verdict::evaluate(&verdict::Inputs {
+    let large_files = files
+        .iter()
+        .filter(|f| f.bytes >= classify::LARGE_FILE_BYTES)
+        .map(|f| LargeFile {
+            file: f.rel.to_string(),
+            code: f.code,
+        })
+        .collect();
+    let mut verdict = verdict::evaluate(&verdict::Inputs {
         languages: &lang_code,
         total_code,
         test_code,
@@ -481,6 +516,11 @@ pub fn scan(root: &Path, opts: &ScanOptions) -> Result<ScanReport> {
         units: units.len(),
         tangled_units: units.iter().filter(|u| u.tangled).count(),
     });
+
+    let left_out = !(generated.is_empty() && skipped.is_empty() && not_counted.is_empty());
+    if files.is_empty() && left_out {
+        verdict.summary = "Nothing to count here: see what was left out.".to_string();
+    }
 
     let license = license::detect(&root, license_headers);
 
@@ -498,7 +538,11 @@ pub fn scan(root: &Path, opts: &ScanOptions) -> Result<ScanReport> {
         cycles,
         unresolved,
         not_analyzed,
-        generated_files,
+        generated_files: generated.len(),
+        generated_from,
+        not_counted,
+        skipped,
+        large_files,
         license,
         rust_side,
         signals: Signals {
@@ -509,6 +553,30 @@ pub fn scan(root: &Path, opts: &ScanOptions) -> Result<ScanReport> {
         },
         verdict,
     })
+}
+
+/// `src/parser.y` for a generated `src/parser.c` or `src/parser.tab.h`.
+fn grammars_of(generated: &[String], root: &Path, paths: &[PathBuf]) -> Vec<String> {
+    let base = |rel: &str| {
+        let file = rel.rsplit('/').next().unwrap_or(rel);
+        let stem = file.split('.').next().unwrap_or(file);
+        rel[..rel.len() - file.len() + stem.len()].to_string()
+    };
+    let written: HashSet<String> = generated.iter().map(|rel| base(rel)).collect();
+    let mut out: Vec<String> = paths
+        .iter()
+        .filter(|p| {
+            !written.is_empty()
+                && p.extension()
+                    .and_then(|e| e.to_str())
+                    .is_some_and(classify::is_grammar)
+        })
+        .filter_map(|p| p.strip_prefix(root).ok())
+        .map(|rel| rel.to_string_lossy().replace('\\', "/"))
+        .filter(|rel| written.contains(&base(rel)))
+        .collect();
+    out.sort();
+    out
 }
 
 /// Dependencies guessed from imports and includes, kept only when the crate map knows them.

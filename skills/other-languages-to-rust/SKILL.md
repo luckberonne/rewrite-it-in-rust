@@ -30,6 +30,7 @@ follow its current docs rather than copying old snippets.
 | **Fortran** | `bind(c)` + `iso_c_binding` on the Fortran side, plain `extern "C"` in Rust | Column-major arrays and 1-based indexing; pass dimensions explicitly; `ndarray` with Fortran layout |
 | **Zig** | C ABI both ways (`export fn` / `extern fn`) | Zig can also compile the C parts while you migrate |
 | **Perl** | `FFI::Platypus` over a C ABI `cdylib` | Or a process boundary |
+| **Tcl** | Process boundary, or a C ABI `cdylib` that Tcl loads with `load` | Often the test suite of a C program: keep it as the oracle and run it against the port |
 | **Haskell / OCaml** | C ABI (`foreign import ccall` / `ctypes`); `ocaml-rs` for OCaml | Pure functional code ports cleanly to Rust enums + iterators |
 | **Delphi / Pascal / VB6** | C ABI `cdylib` (`extern "system"`: stdcall on 32-bit Windows, C elsewhere) | Keep the UI, move logic first |
 | **Shell scripts** | — (rewrite as a CLI) | `clap`, `std::process::Command`, `xshell`/`duct`, `walkdir`, `glob`, `anyhow` |

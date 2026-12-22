@@ -1,6 +1,6 @@
 //! `cargo riir plan`: turn a scan into a leaf-first migration plan (Markdown).
 
-use crate::scan::{License, ScanReport, Unit};
+use crate::scan::{License, ScanReport, Unit, describe_uncounted};
 use crate::ui::{pct, thousands};
 use crate::verdict::Tier;
 use std::collections::BTreeMap;
@@ -61,6 +61,48 @@ fn files_cell(u: &Unit) -> String {
         .map(|f| cell(f))
         .collect::<Vec<_>>()
         .join("<br>")
+}
+
+/// What the inventory and the waves do not cover.
+fn left_out(md: &mut String, r: &ScanReport) {
+    let mut notes = Vec::new();
+    if !r.not_counted.is_empty() {
+        let kinds = describe_uncounted(&r.not_counted);
+        notes.push(format!("Not counted, language unknown: {kinds}."));
+    }
+    for s in &r.skipped {
+        notes.push(format!("Skipped `{}`: {}.", s.file, s.reason));
+    }
+    if r.generated_files > 0 {
+        notes.push(format!(
+            "{} files written by a generator.",
+            r.generated_files
+        ));
+    }
+    for grammar in &r.generated_from {
+        notes.push(format!(
+            "Port the grammar `{grammar}`, not the code made from it."
+        ));
+    }
+    if r.rust_side.files > 0 {
+        notes.push(format!(
+            "{} files that only serve the Rust code in `{}`.",
+            r.rust_side.files,
+            r.rust_side.dirs.join("`, `")
+        ));
+    }
+    if notes.is_empty() {
+        return;
+    }
+    const SHOWN: usize = 12;
+    md.push_str("Left out of this plan:\n\n");
+    for note in notes.iter().take(SHOWN) {
+        let _ = writeln!(md, "- {note}");
+    }
+    if notes.len() > SHOWN {
+        let _ = writeln!(md, "- …and {} more", notes.len() - SHOWN);
+    }
+    md.push('\n');
 }
 
 /// Every import that could not be followed, for a person to look at.
@@ -141,6 +183,7 @@ Keep this file in the repo and tick the boxes as you go.\n",
         );
     }
     md.push('\n');
+    left_out(&mut md, r);
     if !r.build_systems.is_empty() {
         let _ = writeln!(md, "Build systems: {}\n", r.build_systems.join(", "));
     }
