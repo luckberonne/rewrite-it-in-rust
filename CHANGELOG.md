@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.6.0 — 2026-12-22
 
 - `diff` fails when both programs end in an error with nothing on stdout on every case. It used to
   report parity, so a wrong path or flag in the contract passed CI. The report shows both error

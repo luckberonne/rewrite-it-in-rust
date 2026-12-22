@@ -791,7 +791,7 @@ pub static EN: Page = Page {
             "TypeScript was rewritten after all: in Go. The court has no jurisdiction over Go.",
             "Six defendants had already confessed, fish and Bun among them. ansuz/RIIR itself could not be tried: there is nothing to oxidize.",
         ],
-        outro: r##"Scanned on 2026-12-18. Reproduce any verdict: <code>git clone --depth 1 https://github.com/git/git &amp;&amp; cargo riir scan git</code>. Know another defendant? Send a PR."##,
+        outro: r##"Scanned on 2026-12-18 with cargo-riir 0.5.3; 0.6.0 counts differently, so some figures change. Reproduce any verdict: <code>git clone --depth 1 https://github.com/git/git &amp;&amp; cargo riir scan git</code>. Know another defendant? Send a PR."##,
     },
     method: Method {
         title: "The method",
@@ -1136,7 +1136,7 @@ pub static ES: Page = Page {
             "TypeScript sí se reescribió: en Go. El tribunal no tiene jurisdicción sobre Go.",
             "Seis acusados ya se habían confesado, entre ellos fish y Bun. ansuz/RIIR no pudo ser juzgado: no hay nada que oxidar.",
         ],
-        outro: r##"Escaneado el 2026-12-18. Reproducí cualquier veredicto: <code>git clone --depth 1 https://github.com/git/git &amp;&amp; cargo riir scan git</code>. ¿Conocés otro acusado? Mandá un PR."##,
+        outro: r##"Escaneado el 2026-12-18 con cargo-riir 0.5.3; la 0.6.0 cuenta distinto, así que algunas cifras cambian. Reproducí cualquier veredicto: <code>git clone --depth 1 https://github.com/git/git &amp;&amp; cargo riir scan git</code>. ¿Conocés otro acusado? Mandá un PR."##,
     },
     method: Method {
         title: "El método",
@@ -1481,7 +1481,7 @@ pub static ZH: Page = Page {
             "TypeScript 确实被重写了：用的是 Go。本庭对 Go 没有管辖权。",
             "六名被告早已认罪，其中包括 fish 和 Bun。ansuz/RIIR 本身无法受审：没有任何东西可以氧化。",
         ],
-        outro: r##"扫描于 2026-12-18。任何判决都可以复现：<code>git clone --depth 1 https://github.com/git/git &amp;&amp; cargo riir scan git</code>。还知道别的被告？发个 PR。"##,
+        outro: r##"扫描于 2026-12-18（cargo-riir 0.5.3；0.6.0 的统计方式不同，部分数字会有变化）。任何判决都可以复现：<code>git clone --depth 1 https://github.com/git/git &amp;&amp; cargo riir scan git</code>。还知道别的被告？发个 PR。"##,
     },
     method: Method {
         title: "方法",
