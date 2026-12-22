@@ -1,5 +1,6 @@
 //! What a run left on disk: listing it without following links, moving it away, removing it.
 
+use super::input::After;
 use super::spelling::Spelling;
 use std::collections::BTreeMap;
 use std::ffi::OsString;
@@ -47,6 +48,8 @@ pub(super) enum Name {
     Out(PathBuf),
     /// Relative to where the commands run.
     Listed(PathBuf),
+    /// The input of the case, edited in place.
+    Input(PathBuf),
 }
 
 /// The name of the directory that `{out}` stands for.
@@ -57,6 +60,7 @@ impl Name {
         match self {
             Name::Out(path) => Name::Out(path.join(name)),
             Name::Listed(path) => Name::Listed(path.join(name)),
+            Name::Input(path) => Name::Input(path.join(name)),
         }
     }
 
@@ -74,13 +78,14 @@ impl Name {
     pub(super) fn inner(&self) -> Option<&Path> {
         let path = match self {
             Name::Out(path) => path.strip_prefix(OUT_DIR).unwrap_or(path),
-            Name::Listed(path) => path,
+            Name::Listed(path) | Name::Input(path) => path,
         };
         (!path.as_os_str().is_empty()).then_some(path)
     }
 
     pub(super) fn show(&self) -> String {
         match self {
+            Name::Input(_) => "{}".to_string(),
             Name::Listed(path) => show_path(path),
             Name::Out(path) => {
                 let shown = show_path(path);
@@ -128,6 +133,8 @@ pub(super) struct Tree {
     pub(super) entries: BTreeMap<Name, Entry>,
     /// What could not be listed. A place nobody could read was not compared.
     pub(super) errors: Vec<(Name, String)>,
+    /// The input, which is an output when the program edited it.
+    pub(super) input: Option<After>,
     /// How this run's own paths can be written in its outputs.
     pub(super) spelling: Spelling,
     /// Deleted with the tree.
@@ -135,6 +142,18 @@ pub(super) struct Tree {
 }
 
 impl Tree {
+    /// What there is under a name, the input included.
+    pub(super) fn get(&self, name: &Name) -> Option<&Entry> {
+        match &self.input {
+            Some(after) if after.name == *name => after.entry.as_ref(),
+            _ => self.entries.get(name),
+        }
+    }
+
+    pub(super) fn edits_input(&self) -> bool {
+        self.input.as_ref().is_some_and(|after| after.edited)
+    }
+
     /// List `at` and everything below it, under `name`. Nothing there: nothing to add.
     pub(super) fn add(&mut self, name: Name, at: PathBuf) {
         // Not recursive: a program can nest directories deeper than the stack goes.
@@ -164,7 +183,7 @@ impl Tree {
 }
 
 /// What is at `at`, if anything is.
-fn entry(at: &Path) -> io::Result<Option<Entry>> {
+pub(super) fn entry(at: &Path) -> io::Result<Option<Entry>> {
     let meta = match std::fs::symlink_metadata(at) {
         Ok(meta) => meta,
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
@@ -249,15 +268,24 @@ fn is_missing(e: &io::Error) -> bool {
     e.kind() == io::ErrorKind::NotFound
 }
 
-/// Delete a tree, also when the program left read-only files or directories in it.
+/// Delete a file or a tree, also when the program left read-only files or directories in it.
 pub(super) fn remove(path: &Path) -> io::Result<()> {
-    match std::fs::remove_dir_all(path) {
-        Err(e) if !is_missing(&e) => {
-            unlock(path);
+    let is_dir = match std::fs::symlink_metadata(path) {
+        Ok(meta) => meta.is_dir(),
+        Err(e) if is_missing(&e) => return Ok(()),
+        Err(e) => return Err(e),
+    };
+    let delete = || {
+        if is_dir {
             std::fs::remove_dir_all(path)
+        } else {
+            std::fs::remove_file(path)
         }
-        _ => Ok(()),
-    }
+    };
+    delete().or_else(|_| {
+        unlock(path);
+        delete()
+    })
 }
 
 /// Make everything under `path` deletable: on Unix that depends on the directory, on Windows on
@@ -285,14 +313,14 @@ fn unlock(path: &Path) {
 }
 
 #[cfg(unix)]
-fn writable(meta: &Metadata) -> std::fs::Permissions {
+pub(super) fn writable(meta: &Metadata) -> std::fs::Permissions {
     std::os::unix::fs::PermissionsExt::from_mode(mode(meta) | 0o700)
 }
 
 /// Off Unix, read-only is one flag, and clearing it opens the file to nobody else.
 #[cfg(not(unix))]
 #[expect(clippy::permissions_set_readonly_false)]
-fn writable(meta: &Metadata) -> std::fs::Permissions {
+pub(super) fn writable(meta: &Metadata) -> std::fs::Permissions {
     let mut permissions = meta.permissions();
     permissions.set_readonly(false);
     permissions

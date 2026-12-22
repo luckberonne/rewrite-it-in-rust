@@ -1,4 +1,5 @@
 mod files;
+mod inputs;
 
 use super::compare::{normalize, same_line};
 use super::*;

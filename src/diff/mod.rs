@@ -9,6 +9,7 @@ mod compare;
 mod console;
 mod exec;
 mod files;
+mod input;
 mod report;
 mod spelling;
 #[cfg(test)]
@@ -185,6 +186,8 @@ pub struct FilesSummary {
     pub cases: usize,
     /// Left out by the contract.
     pub ignored: usize,
+    /// Cases whose input a program edited. Every run starts from the original.
+    pub edited_inputs: usize,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -204,12 +207,12 @@ pub struct DiffReport {
     pub only_exit_codes: bool,
     /// What a match means under this contract's rules.
     pub comparison: Comparison,
-    /// Set when the contract compares files.
+    /// Set when the contract compares files, or the programs edit their inputs.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub files: Option<FilesSummary>,
     /// New or changed files where the commands ran, or next to their inputs, that nobody compared.
     pub uncompared_files: Vec<String>,
-    /// Inputs that the programs edited in place, so one of them read what the other left.
+    /// Inputs of other cases, or files for stdin, that a program changed: they are not put back.
     pub changed_inputs: Vec<String>,
     /// Accept entries that no longer match a difference.
     pub stale_accepts: Vec<String>,
@@ -331,6 +334,8 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
         summary.compared += written.compared;
         summary.cases += usize::from(written.compared > 0);
         summary.ignored += written.ignored;
+        let edited = old.files.edits_input() || new.files.edits_input();
+        summary.edited_inputs += usize::from(edited);
         unwritten.retain(|output| !files.wrote(&ran, output));
         let (problems, first_diff) = compare::problems(&ran, &written, opts);
         let ok = problems.is_empty();
@@ -339,8 +344,7 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
                 .into_iter()
                 .map(|(_, old, new)| (old, new))
                 .collect();
-            let files = files.compares().then_some(&written);
-            evidence.matched(&case.name, &streams, files, generated);
+            evidence.matched(&case.name, &streams, Some(&written), generated);
         }
         // An accepted difference says nothing about the cases that match.
         printed |= ok && !(leaves_nothing(old, opts) && leaves_nothing(new, opts));
@@ -453,7 +457,7 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
         nothing_compared,
         only_exit_codes: matched > 0 && matched + accepted == cases.len() && !printed,
         comparison: evidence.finish(),
-        files: files.compares().then_some(summary),
+        files: (files.compares() || summary.edited_inputs > 0).then_some(summary),
         uncompared_files: changes.files,
         changed_inputs: changes.inputs,
         stale_accepts,

@@ -230,6 +230,10 @@ impl<'a> Collector<'a> {
         files: Option<&Written<'_>>,
         generated: bool,
     ) {
+        if files.is_some_and(|f| f.compared > 0) && !self.report.streams.contains(&"files") {
+            // The programs edited their input, which nobody has to announce.
+            self.report.streams.push("files");
+        }
         let exact = files.is_none_or(Written::exact);
         if !exact || streams.iter().any(|(old, new)| old != new) {
             self.report.inexact += 1;
@@ -241,8 +245,9 @@ impl<'a> Collector<'a> {
         if let (Some(planted), Some((old, new))) = (&mut self.report.planted, streams.first()) {
             planted.plant(name.to_string(), old, new, self.opts);
         }
-        if let (Some(planted), Some(files)) = (&mut self.report.planted_files, files) {
+        if let (Some(_), Some(files)) = (&self.report.planted, files) {
             for (path, old, new) in files.sample_texts(FILES_CHECKED, MAX_CHECKED as u64) {
+                let planted = self.report.planted_files.get_or_insert_default();
                 planted.plant(format!("{name} (`{path}`)"), &old, &new, self.opts);
             }
         }

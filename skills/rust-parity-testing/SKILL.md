@@ -121,8 +121,11 @@ are compared byte for byte. Links are never followed, and a file that can't be r
 - If no case writes to `{out}`, or to a path in `compare`, the run fails: it is a typo, or a missing input.
 - "Not compared: `out.json` changed while the programs ran" means they wrote something the contract doesn't
   name, next to the inputs or at the top of the directory where they run. Writes anywhere else go unnoticed.
-- A program that edits its input in place gives the next one a different input. Work on a copy:
-  `cp {} {out}/copy && tool {out}/copy`.
+- A program that edits its input in place (a formatter, `sed -i`) needs nothing special: the original is put back
+  after each run, and the edited file is compared like the rest, as `{}`. Inputs over 64 MiB can't be put back,
+  and changing one fails the case. Don't interrupt such a run without checking `git status` afterwards.
+- Two programs that share a path (`tool {} out.json && cat out.json`) prove nothing: if one of them writes
+  nothing, it shows what the other left. Use `{out}`.
 
 - `cargo riir diff --markdown` prints a summary to paste into the PR; `--junit FILE.xml` writes a
   JUnit report for CI (accepted differences are skipped tests, generated inputs a suite of their

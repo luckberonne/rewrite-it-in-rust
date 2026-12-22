@@ -33,7 +33,7 @@ pub enum FileProblem {
 
 #[derive(Debug, Clone, Serialize)]
 pub struct FileDiff {
-    /// `{out}/…`, or a path from where the commands run.
+    /// `{out}/…`, a path from where the commands run, or `{}` for the input edited in place.
     pub path: String,
     pub problem: FileProblem,
     /// The difference in words.
@@ -91,6 +91,11 @@ pub(super) fn compare<'a>(
             pairs.entry(name).or_default()[side] = Some(entry);
         }
     }
+    if let (Some(a), Some(b)) = (&old.input, &new.input)
+        && (a.edited || b.edited)
+    {
+        pairs.insert(&a.name, [a.entry.as_ref(), b.entry.as_ref()]);
+    }
     let judge = Judge {
         old,
         new,
@@ -134,6 +139,10 @@ pub(super) fn compare<'a>(
 }
 
 fn diff(name: &Name, problem: FileProblem, text: String) -> FileDiff {
+    let text = match name {
+        Name::Input(_) => format!("(the input, edited in place) {text}"),
+        _ => text,
+    };
     FileDiff {
         path: name.show(),
         problem,
@@ -322,7 +331,7 @@ impl<'a> Written<'a> {
             .copied()
             .filter(|name| {
                 let size = |tree: &Tree| {
-                    let at = &tree.entries.get(name)?.at;
+                    let at = &tree.get(name)?.at;
                     Some(std::fs::metadata(at).ok()?.len())
                 };
                 size(self.old).is_some_and(|n| n > 0 && n <= max)
@@ -337,7 +346,7 @@ impl<'a> Written<'a> {
 
     fn texts(&self, name: &Name) -> Option<(String, Vec<u8>, Vec<u8>)> {
         let read = |tree: &Tree| {
-            let data = std::fs::read(&tree.entries.get(name)?.at).ok()?;
+            let data = std::fs::read(&tree.get(name)?.at).ok()?;
             is_text(&data).then(|| {
                 tree.spelling
                     .apply(&data, &mut BTreeSet::new())
@@ -431,14 +440,20 @@ fn hex(data: &[u8], offset: u64) -> String {
 /// Nothing a reader could compare: no files, or only blank ones. A shell redirection creates its
 /// file even when the program fails, so an empty file proves as much as an empty stdout.
 pub(super) fn is_blank(tree: &Tree, rules: &FileRules) -> bool {
-    tree.entries
-        .iter()
-        .filter(|(name, entry)| rules.ignored(name, entry.kind == Kind::Dir).is_none())
-        .all(|(_, entry)| match entry.kind {
-            Kind::Dir => true,
-            Kind::File => blank_file(&entry.at).unwrap_or(false),
-            Kind::Link(_) | Kind::Special(_) => false,
-        })
+    let edited = tree
+        .input
+        .as_ref()
+        .is_some_and(|after| after.edited && rules.ignored(&after.name, false).is_none());
+    !edited
+        && tree
+            .entries
+            .iter()
+            .filter(|(name, entry)| rules.ignored(name, entry.kind == Kind::Dir).is_none())
+            .all(|(_, entry)| match entry.kind {
+                Kind::Dir => true,
+                Kind::File => blank_file(&entry.at).unwrap_or(false),
+                Kind::Link(_) | Kind::Special(_) => false,
+            })
 }
 
 fn blank_file(path: &Path) -> io::Result<bool> {

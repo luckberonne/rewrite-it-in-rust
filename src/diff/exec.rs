@@ -2,6 +2,7 @@
 
 use super::compare::changed_between_runs;
 use super::files::{Files, OUT, Place};
+use super::input::Original;
 use super::tree::Tree;
 use super::{CaseSpec, DiffOptions};
 use std::collections::BTreeSet;
@@ -405,9 +406,15 @@ pub(super) fn run_case(
     opts: &DiffOptions,
     files: &Files<'_>,
 ) -> CaseRun {
+    // An input that can't be read is reported by the program, or by `run_one`.
+    let original = case
+        .input
+        .as_ref()
+        .and_then(|input| Original::read(input, at(opts.dir.as_deref(), input)).ok());
+    let original = original.as_ref();
     let pair = |round: usize| {
-        let old = || files.run(&format!("old-{round}"), &opts.old, case, index);
-        let new = || files.run(&format!("new-{round}"), &opts.new, case, index);
+        let old = || files.run(&format!("old-{round}"), &opts.old, case, index, original);
+        let new = || files.run(&format!("new-{round}"), &opts.new, case, index, original);
         if (index + round) % 2 == 1 {
             let new = new();
             (old(), new)

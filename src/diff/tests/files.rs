@@ -7,13 +7,13 @@ use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// A project with one input, and commands that see it as `{}`.
-struct Project {
-    dir: PathBuf,
-    opts: DiffOptions,
+pub(super) struct Project {
+    pub(super) dir: PathBuf,
+    pub(super) opts: DiffOptions,
 }
 
 impl Project {
-    fn new(name: &str, old: &str, new: &str) -> Self {
+    pub(super) fn new(name: &str, old: &str, new: &str) -> Self {
         // Tests run at the same time, and some make many projects.
         static NEXT: AtomicUsize = AtomicUsize::new(0);
         let n = NEXT.fetch_add(1, Ordering::Relaxed);
@@ -37,12 +37,12 @@ impl Project {
         self
     }
 
-    fn ignore(mut self, patterns: &[&str]) -> Self {
+    pub(super) fn ignore(mut self, patterns: &[&str]) -> Self {
         self.opts.files.ignore = patterns.iter().map(|p| Ignore::new(p).unwrap()).collect();
         self
     }
 
-    fn report(&self) -> DiffReport {
+    pub(super) fn report(&self) -> DiffReport {
         run(&self.opts).unwrap()
     }
 
@@ -590,30 +590,4 @@ fn a_case_can_send_its_files_to_out() {
         "{:?}",
         r.cases
     );
-}
-
-#[test]
-fn says_when_the_programs_edit_their_inputs() {
-    let cmd = "sed -i s/one/1/ {}; cat {}";
-    let r = Project::new("inplace", cmd, cmd).report();
-    assert_eq!(
-        (r.failed, &r.changed_inputs[..]),
-        (0, &["corpus/a.txt".to_string()][..])
-    );
-    let md = markdown(&r, 5);
-    assert!(
-        md.contains("⚠️") && md.contains("changed their own inputs"),
-        "{md}"
-    );
-    // The same directory under another name.
-    let mut p = Project::new("inplace-abs", cmd, cmd);
-    p.opts.inputs = vec![p.dir.join("corpus/a.txt"), "./corpus".into()];
-    let r = p.report();
-    assert!(
-        r.changed_inputs.len() == 1 && r.uncompared_files.is_empty(),
-        "{r:?}"
-    );
-    let cmd = "cp {} {out}/copy && sed -i s/one/1/ {out}/copy";
-    let r = Project::new("copy", cmd, cmd).report();
-    assert!(r.failed == 0 && r.changed_inputs.is_empty(), "{r:?}");
 }

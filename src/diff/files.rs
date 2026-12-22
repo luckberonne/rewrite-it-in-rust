@@ -6,6 +6,7 @@
 //! programs get the same paths, so an output that mentions one doesn't differ because of that.
 
 use super::exec::{CaseRun, RunOutput, at, broken, run_one};
+use super::input::Original;
 use super::spelling::Spelling;
 use super::tree::{Kind, Name, OUT_DIR, Scratch, Tree, show_path, take};
 use super::written::{self, Written};
@@ -49,6 +50,11 @@ impl Ignore {
     }
 
     pub(super) fn matches(&self, path: &Path, is_dir: bool) -> bool {
+        // Patterns start at a directory of the contract. For a path from elsewhere, its name.
+        let path = match path.file_name() {
+            Some(name) if path.has_root() => Path::new(name),
+            _ => path,
+        };
         self.matcher
             .matched_path_or_any_parents(path, is_dir)
             .is_ignore()
@@ -157,7 +163,7 @@ impl<'a> Files<'a> {
             Some(fresh_dir(&at(dir, Path::new(HOME)), "run")?)
         };
         let outs = if uses_out {
-            Some(fresh_dir(&temp_dir(), "riir-files")?)
+            Some(fresh_temp_dir()?)
         } else {
             None
         };
@@ -169,13 +175,14 @@ impl<'a> Files<'a> {
         self.outs.is_some() || self.kept.is_some()
     }
 
-    /// Run a program on a case, and collect what it wrote.
+    /// Run a program on a case, collect what it wrote, and put its input back.
     pub(super) fn run(
         &self,
         label: &str,
         template: &str,
         case: &CaseSpec,
         index: usize,
+        original: Option<&Original>,
     ) -> RunOutput {
         let place = match self.prepare(template, case, index) {
             Ok(place) => place,
@@ -185,6 +192,9 @@ impl<'a> Files<'a> {
         if place.collects {
             ran.files = self.collect(label, index, &place);
             ran.spell(self.opts);
+        }
+        if let Some(original) = original {
+            original.check(&mut ran.files);
         }
         ran
     }
@@ -248,7 +258,8 @@ impl<'a> Files<'a> {
     pub(super) fn judge<'r>(&self, ran: &'r CaseRun) -> Written<'r> {
         let (old, new) = (&ran.old, &ran.new);
         let finished = |r: &RunOutput| broken("", r, self.opts.timeout).is_none();
-        if !self.compares() || !finished(old) || !finished(new) {
+        let edited = old.files.edits_input() || new.files.edits_input();
+        if !(self.compares() || edited) || !finished(old) || !finished(new) {
             return Written::nothing(&old.files, &new.files);
         }
         let mut written = written::compare(&old.files, &new.files, ["old", "new"], self.opts);
@@ -395,6 +406,11 @@ fn temp_dir() -> PathBuf {
         Some(_) => dir,
         None => real,
     }
+}
+
+/// A new directory for temporary files.
+pub(super) fn fresh_temp_dir() -> Result<Scratch> {
+    fresh_dir(&temp_dir(), "riir-files")
 }
 
 /// A new directory in `parent`, for this user only: outputs can be private.

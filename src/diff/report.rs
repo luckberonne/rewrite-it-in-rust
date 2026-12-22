@@ -62,9 +62,9 @@ fn some_of(files: &[String]) -> String {
 fn changed_inputs(r: &DiffReport) -> Option<String> {
     (!r.changed_inputs.is_empty()).then(|| {
         format!(
-            "The programs changed their own inputs: {}. One of them read what the other left, so a \
-             match there proves nothing. Restore them and let the commands work on a copy \
-             (`cp {{}} {{out}}/copy && tool {{out}}/copy`).",
+            "A program changed files that other runs read: {}. What a run reads depends on the one \
+             before it, so a match there proves nothing. Restore them, and let the commands work on a \
+             copy in {{out}}.",
             some_of(&r.changed_inputs)
         )
     })
@@ -74,7 +74,8 @@ fn changed_inputs(r: &DiffReport) -> Option<String> {
 fn uncompared(r: &DiffReport) -> Option<String> {
     let first = r.uncompared_files.first()?;
     Some(format!(
-        "Not compared: {} changed while the programs ran. If they write it, delete it and add \
+        "Not compared: {} changed while the programs ran, and a run can see what the one before it \
+         left. If they write it, delete it and add \
          `files = {{ compare = [\"{first}\"] }}` under [diff] in riir.toml, or let them write to \
          {{out}}. If it doesn't matter, say so with `ignore`.",
         some_of(&r.uncompared_files)
@@ -89,8 +90,16 @@ pub(super) fn files_text(r: &DiffReport) -> Option<String> {
     } else {
         String::new()
     };
+    let edited = if f.edited_inputs > 0 {
+        format!(
+            "; in {} the programs edit the input, which is put back after each run",
+            f.edited_inputs
+        )
+    } else {
+        String::new()
+    };
     Some(format!(
-        "{} compared, in {} of {} cases{ignored}",
+        "{} compared, in {} of {} cases{ignored}{edited}",
         f.compared, f.cases, r.total
     ))
 }
