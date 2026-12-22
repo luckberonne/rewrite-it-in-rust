@@ -8,6 +8,7 @@ mod cases;
 mod compare;
 mod console;
 mod exec;
+mod masked;
 mod report;
 #[cfg(test)]
 mod tests;
@@ -15,6 +16,7 @@ mod tests;
 pub use cases::{FINDINGS, collect_inputs};
 pub(crate) use compare::{first_diff, prepare};
 pub use console::print;
+pub(crate) use masked::fully_masked;
 pub use report::{
     ALL_BLIND, NOTHING_COMPARED, ONLY_EXIT_CODES, UNSTABLE, junit, markdown, skipped_seeds,
     speed_text,

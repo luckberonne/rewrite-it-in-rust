@@ -87,8 +87,9 @@ sparingly: each entry is a behaviour change that someone downstream may notice.
 
 When the contract has `replace` or `float_tolerance`, the report counts the matches that needed each rule,
 and plants one-character changes in the old outputs, in memory, to see whether the comparison notices them.
-"None in N case(s)" means the rules hide those outputs completely: narrow the patterns. A rule that no match
-needs, run after run, can go; "any one of several" means that two rules cover each other.
+"The rules hide everything in N case(s)" means that nothing in those outputs is compared: a mask such as `^error.*`
+covers all of it and accepts any text. Narrow the patterns. With `compare_stderr`, stdout and stderr are checked
+apart. A rule that no match needs, run after run, can go; "any one of several" means that two rules cover each other.
 
 If both programs fail with nothing on stdout on *every* case, the run fails with "nothing compared":
 that is what a wrong path or flag looks like. Fix the command, add an input that succeeds, or set
@@ -203,7 +204,7 @@ Decide explicitly, write it down, normalise in the comparison — never "eyeball
   someone parses).
 - Trailing whitespace / CRLF → `cargo riir diff --ignore-trailing-whitespace` if not part of the contract.
 - In `riir.toml`: `[[diff.replace]]` masks, `float_tolerance` compares decimals
-  (integers must be equal, and whitespace still counts, except the padding of a fixed-width column
+  (integers and numbers beyond `f64`, such as `1e309`, must be equal, and whitespace still counts, except the padding of a fixed-width column
   whose number changed), and `[[diff.accept]]`
   records each difference you keep, with its reason. Never mask what the contract covers.
 
