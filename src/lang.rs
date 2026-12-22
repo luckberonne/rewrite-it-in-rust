@@ -322,7 +322,7 @@ impl Lang {
             },
             Lang::Cpp => Interop {
                 strategy: "In-process FFI through a typed bridge: port leaf classes behind a cxx bridge (or a thin C ABI).",
-                tools: &["cxx", "autocxx", "corrosion (CMake)", "cxx-qt (Qt apps)"],
+                tools: &["cxx", "corrosion (CMake)", "cxx-qt (Qt apps)"],
                 skill: "cpp-to-rust",
             },
             Lang::ObjectiveC => Interop {
