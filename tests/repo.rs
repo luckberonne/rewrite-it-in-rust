@@ -174,6 +174,65 @@ fn mcp_registry_entry_matches_the_npm_package() {
     }
 }
 
+fn workflows() -> Vec<(String, String)> {
+    let mut found: Vec<(String, String)> = fs::read_dir(root().join(".github/workflows"))
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .map(|p| (p.display().to_string(), fs::read_to_string(&p).unwrap()))
+        .collect();
+    found.sort();
+    assert!(!found.is_empty());
+    found
+}
+
+/// A tag can be moved to other code, a commit can't. The version stays in a comment, for people
+/// and for Dependabot.
+#[test]
+fn workflows_pin_actions_to_commits() {
+    for (path, text) in workflows() {
+        for line in text.lines() {
+            let line = line.trim_start().trim_start_matches("- ");
+            let Some(action) = line.strip_prefix("uses: ").filter(|a| !a.starts_with("./")) else {
+                continue;
+            };
+            let pinned = action
+                .split_once('@')
+                .and_then(|(_, reference)| reference.split_once(" # v"))
+                .is_some_and(|(sha, version)| {
+                    sha.len() == 40
+                        && sha.chars().all(|c| c.is_ascii_hexdigit())
+                        && version.starts_with(|c: char| c.is_ascii_digit())
+                });
+            assert!(
+                pinned,
+                "{path}: {action}: write `owner/action@<commit> # vX.Y.Z`"
+            );
+        }
+    }
+}
+
+/// Whoever controls a step has what its job may do: a job that needs more than reading asks for it.
+#[test]
+fn workflows_start_with_a_read_only_token() {
+    for (path, text) in workflows() {
+        let mut lines = text.lines().skip_while(|l| !l.starts_with("permissions:"));
+        let first = lines
+            .next()
+            .unwrap_or_else(|| panic!("{path}: no top-level permissions"));
+        assert!(
+            ["permissions:", "permissions: {}"].contains(&first),
+            "{path}: {first}"
+        );
+        for line in lines.take_while(|l| l.starts_with(' ')) {
+            assert!(
+                line.ends_with(": read"),
+                "{path}: `{}` belongs in the job that needs it",
+                line.trim()
+            );
+        }
+    }
+}
+
 #[test]
 fn crate_map_reference_is_up_to_date() {
     let on_disk =

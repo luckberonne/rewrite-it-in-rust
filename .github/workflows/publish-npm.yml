@@ -18,6 +18,8 @@ on:
         description: "Release tag to publish (vX.Y.Z)"
         required: true
 
+permissions: {}
+
 concurrency:
   group: publish-npm
   cancel-in-progress: false
@@ -26,7 +28,8 @@ jobs:
   npm:
     if: >
       vars.NPM_PUBLISH == 'true' &&
-      (github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success')
+      (github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'))
     runs-on: ubuntu-latest
     permissions:
       contents: read
