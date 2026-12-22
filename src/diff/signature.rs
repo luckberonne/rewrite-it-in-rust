@@ -212,10 +212,18 @@ impl Change {
                 .unwrap_or(0);
         }
         let (a, b) = (char_at(old, at), char_at(new, at));
-        let numeric = |line: &[u8], other: &[u8]| {
-            in_number(line, at) && (in_number(other, at) || after_digit(other, at))
+        // Numbers line up on the right: `10` and ` 9` part at a digit and a blank.
+        let blanks = |line: &[u8]| {
+            let rest = line[at..].iter();
+            rest.take_while(|b| b.is_ascii_whitespace()).count()
         };
-        if numeric(old, new) || numeric(new, old) {
+        let (gap_a, gap_b) = (blanks(old), blanks(new));
+        let (x, y) = (at + gap_a, at + gap_b);
+        let (number_a, number_b) = (number(old, x), number(new, y));
+        // Or a number goes on in one line and has ended in the other.
+        let ended = at > 0 && old[..at].last().is_some_and(u8::is_ascii_digit);
+        let both = (ended || !number_a.is_empty()) && (ended || !number_b.is_empty());
+        if number_a != number_b && both {
             return Change::Number;
         }
         if let (Some(Ok(a)), Some(Ok(b))) = (a, b)
@@ -223,12 +231,7 @@ impl Change {
         {
             return Change::LetterCase;
         }
-        let blank = |line: &[u8]| {
-            let rest = line[at..].iter();
-            at + rest.take_while(|b| b.is_ascii_whitespace()).count()
-        };
-        let (after_a, after_b) = (blank(old), blank(new));
-        if (after_a, after_b) != (at, at) && old.get(after_a) == new.get(after_b) {
+        if gap_a + gap_b > 0 && old.get(x) == new.get(y) {
             return Change::Spacing;
         }
         Change::Text(Text::of(a), Text::of(b))
@@ -258,12 +261,15 @@ fn digit(line: &[u8], at: usize) -> bool {
     line.get(at).is_some_and(u8::is_ascii_digit)
 }
 
-fn in_number(line: &[u8], at: usize) -> bool {
-    digit(line, at) || (line.get(at).is_some_and(|b| b"+-.".contains(b)) && digit(line, at + 1))
-}
-
-fn after_digit(line: &[u8], at: usize) -> bool {
-    at > 0 && digit(line, at - 1)
+/// The number that starts at `at`, or that goes on from there. Empty if there is none.
+fn number(line: &[u8], at: usize) -> &[u8] {
+    let sign = line.get(at).is_some_and(|b| b"+-.".contains(b)) && digit(line, at + 1);
+    let from = at + usize::from(sign);
+    let digits = line[from..]
+        .iter()
+        .take_while(|b| b.is_ascii_digit() || **b == b'.')
+        .count();
+    &line[at..from + digits]
 }
 
 impl Text {
@@ -358,7 +364,7 @@ mod tests {
     #[test]
     fn tells_how_outputs_differ() {
         use Text::*;
-        let cases: [(&[u8], &[u8], Change); 24] = [
+        let cases: [(&[u8], &[u8], Change); 28] = [
             (b"a\nb\n", b"a\n", Change::NewStops),
             (b"a\n", b"", Change::NewStops),
             (b"", b"a\n", Change::NewGoesOn),
@@ -370,6 +376,10 @@ mod tests {
             (b"3\n", b"3.0\n", Change::Number),
             (b"-1\n", b"1\n", Change::Number),
             (b"10 x\n", b"1 x\n", Change::Number),
+            (b"  10 x\n", b"   9 x\n", Change::Number),
+            (b"  90 b\n", b"   9 a\n", Change::Number),
+            (b"   9 b\n", b" 9 b\n", Change::Spacing),
+            (b"5 b\n", b"b\n", Change::Text(Word, Word)),
             (b"5a\n", b"5b\n", Change::Text(Word, Word)),
             (b"Abc\n", b"abc\n", Change::LetterCase),
             ("É\n".as_bytes(), "é\n".as_bytes(), Change::LetterCase),

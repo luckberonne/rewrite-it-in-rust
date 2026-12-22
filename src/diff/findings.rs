@@ -16,8 +16,8 @@ use serde::Serialize;
 use std::io::{IsTerminal, Write};
 use std::time::{Duration, Instant};
 
-/// Candidates tried per input. Most need about a hundred.
-const MAX_RUNS: usize = 1000;
+/// Candidates tried per input. Most need one or two hundred.
+const MAX_RUNS: usize = 500;
 
 /// For all the shrinking of a run. Results don't depend on it unless programs are slow.
 const MAX_TIME: Duration = Duration::from_secs(60);

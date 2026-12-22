@@ -13,11 +13,10 @@
 
 mod pieces;
 
-use pieces::{Group, chars, children, groups, items, lines, words};
+use pieces::{Group, Span, chars, children, groups, items, lines, words};
 use std::collections::hash_map::DefaultHasher;
 use std::collections::{BTreeMap, HashSet};
 use std::hash::{Hash, Hasher};
-use std::ops::Range;
 use std::time::Instant;
 
 /// When to stop looking for something smaller.
@@ -96,15 +95,16 @@ fn roughness(b: u8) -> usize {
         b'1' => 2,
         b' ' => 3,
         b'\n' => 4,
-        b'b'..=b'z' => 5,
-        b'2'..=b'9' => 6,
-        b'A'..=b'Z' => 7,
-        b'!'..=b'~' => 8,
-        0..=0x7f => 9,
-        0xff => 10,
+        b'b' => 5,
+        b'c'..=b'z' => 6,
+        b'2'..=b'9' => 7,
+        b'A'..=b'Z' => 8,
+        b'!'..=b'~' => 9,
+        0..=0x7f => 10,
+        0xff => 11,
         // The two bytes of `é`.
-        0xc3 | 0xa9 => 11,
-        _ => 12,
+        0xc3 | 0xa9 => 12,
+        _ => 13,
     }
 }
 
@@ -135,6 +135,7 @@ const PLAIN: [Plain; 6] = [
     digits,
     |c| {
         c.map(|c| match c {
+            c if c.is_alphabetic() => 'b',
             c if c.is_numeric() => '1',
             c if c.is_whitespace() || c.is_control() => ' ',
             c => c,
@@ -198,37 +199,31 @@ impl Shrinker<'_> {
 
     /// Remove pieces: half of them at a time, then a quarter, down to one by one. From the end,
     /// because programs read from the start and the rest of the input is often not even reached.
-    fn remove(&mut self, split: fn(&[u8]) -> Vec<Range<usize>>) {
+    fn remove(&mut self, split: fn(&[u8]) -> Vec<Span>) {
         let data = self.best.clone();
-        self.remove_from(&data, 0..data.len(), split(&data), b"");
+        self.remove_from(&data, Span::all(&data), split(&data), b"");
     }
 
     /// Remove `pieces` of `data[whole]`, joining the ones that stay with `glue`. `data` is the best
     /// input so far.
-    fn remove_from(
-        &mut self,
-        data: &[u8],
-        whole: Range<usize>,
-        mut pieces: Vec<Range<usize>>,
-        glue: &[u8],
-    ) {
+    fn remove_from(&mut self, data: &[u8], whole: Span, mut pieces: Vec<Span>, glue: &[u8]) {
         let mut chunk = pieces.len().div_ceil(2);
         while chunk > 0 && self.stopped.is_none() {
             let mut end = pieces.len();
             // The bytes of the chunk after this one, when it had to stay: taking out one of two
             // equal neighbours gives the same input as taking out the other.
-            let mut stayed: Option<Range<usize>> = None;
+            let mut stayed: Option<Span> = None;
             while end > 0 && self.stopped.is_none() {
                 let start = end.saturating_sub(chunk);
-                let span = pieces[start].start..pieces[end - 1].end;
-                let same = stayed.is_some_and(|s| data[s] == data[span.clone()]);
+                let span = Span::new(pieces[start].start, pieces[end - 1].end);
+                let same = stayed.is_some_and(|s| s.of(data) == span.of(data));
                 if !same {
                     let mut candidate = data[..whole.start].to_vec();
                     for (i, p) in pieces[..start].iter().chain(&pieces[end..]).enumerate() {
                         if i > 0 {
                             candidate.extend_from_slice(glue);
                         }
-                        candidate.extend_from_slice(&data[p.clone()]);
+                        candidate.extend_from_slice(p.of(data));
                     }
                     candidate.extend_from_slice(&data[whole.end..]);
                     if self.accept(candidate) {
@@ -246,13 +241,13 @@ impl Shrinker<'_> {
     }
 
     /// `best` with the characters in `at` (indexes into its characters) made plain.
-    fn rewritten(&self, spans: &[Range<usize>], plain: Plain) -> Vec<u8> {
+    fn rewritten(&self, spans: &[Span], plain: Plain) -> Vec<u8> {
         let mut out = Vec::with_capacity(self.best.len());
         let mut last = 0;
         for span in spans {
             out.extend_from_slice(&self.best[last..span.start]);
             let mut buf = [0; 4];
-            out.extend_from_slice(plained(&self.best[span.clone()], plain, &mut buf));
+            out.extend_from_slice(plained(span.of(&self.best), plain, &mut buf));
             last = span.end;
         }
         out.extend_from_slice(&self.best[last..]);
@@ -275,7 +270,7 @@ impl Shrinker<'_> {
             let data = self.best.clone();
             let mut count: BTreeMap<&[u8], usize> = BTreeMap::new();
             for span in split(&data) {
-                *count.entry(&data[span]).or_default() += 1;
+                *count.entry(span.of(&data)).or_default() += 1;
             }
             let mut repeated: Vec<_> = count.into_iter().filter(|(_, n)| *n > 1).collect();
             repeated.sort_by_key(|(piece, n)| std::cmp::Reverse(piece.len() * n));
@@ -284,8 +279,8 @@ impl Shrinker<'_> {
                     let now = self.best.clone();
                     let mut candidate = Vec::with_capacity(now.len());
                     for span in split(&now) {
-                        let is_piece = now[span.clone()] == *piece;
-                        candidate.extend_from_slice(if is_piece { with } else { &now[span] });
+                        let text = span.of(&now);
+                        candidate.extend_from_slice(if text == piece { with } else { text });
                     }
                     if self.accept(candidate) {
                         break;
@@ -318,10 +313,10 @@ impl Shrinker<'_> {
     }
 
     fn make_plain_with(&mut self, plain: Plain) {
-        let rough = |data: &[u8]| -> Vec<Range<usize>> {
+        let rough = |data: &[u8]| -> Vec<Span> {
             let mut all = chars(data);
             all.retain(|c| {
-                let old = &data[c.clone()];
+                let old = c.of(data);
                 simpler(plained(old, plain, &mut [0; 4]), old)
             });
             all
@@ -334,7 +329,9 @@ impl Shrinker<'_> {
             let mut stayed: Option<Vec<u8>> = None;
             while end > 0 && self.stopped.is_none() {
                 let start = end.saturating_sub(chunk);
-                let text = self.best[spans[start].start..spans[end - 1].end].to_vec();
+                let text = Span::new(spans[start].start, spans[end - 1].end)
+                    .of(&self.best)
+                    .to_vec();
                 if stayed.as_ref() != Some(&text) {
                     let candidate = self.rewritten(&spans[start..end], plain);
                     stayed = (!self.accept(candidate)).then_some(text);
@@ -362,8 +359,8 @@ impl Shrinker<'_> {
             // The lines of the input itself have had their turn.
             if levels == 1 && (i > 0 || !multiline) {
                 let data = self.best.clone();
-                let (pieces, glue) = items(&data, group.inside.clone());
-                self.remove_from(&data, group.inside.clone(), pieces, glue);
+                let (pieces, glue) = items(&data, group.inside);
+                self.remove_from(&data, group.inside, pieces, glue);
                 if self.best.len() < data.len() {
                     all = groups(&self.best);
                 }
@@ -394,13 +391,10 @@ impl Shrinker<'_> {
             from = largest;
         }
         let data = self.best.clone();
-        let contents = (levels == 1).then(|| outer.inside.clone());
-        for keep in children(all, from)
-            .map(|c| all[c].whole.clone())
-            .chain(contents)
-        {
+        let contents = (levels == 1).then_some(outer.inside);
+        for keep in children(all, from).map(|c| all[c].whole).chain(contents) {
             let mut candidate = data[..outer.whole.start].to_vec();
-            candidate.extend_from_slice(&data[keep]);
+            candidate.extend_from_slice(keep.of(&data));
             candidate.extend_from_slice(&data[outer.whole.end..]);
             if self.accept(candidate) {
                 return true;

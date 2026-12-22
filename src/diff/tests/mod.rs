@@ -1,5 +1,8 @@
 use super::compare::{normalize, same_line};
 use super::*;
+
+#[cfg(unix)]
+mod findings;
 #[cfg(unix)]
 use std::time::Instant;
 

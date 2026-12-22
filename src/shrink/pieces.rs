@@ -1,13 +1,36 @@
 //! Ways to cut an input into pieces that make sense to remove.
 
-use std::ops::Range;
+/// A part of an input. Like a `Range`, but it can be copied.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct Span {
+    pub(super) start: usize,
+    pub(super) end: usize,
+}
+
+impl Span {
+    pub(super) fn new(start: usize, end: usize) -> Self {
+        Span { start, end }
+    }
+
+    pub(super) fn all(data: &[u8]) -> Self {
+        Span::new(0, data.len())
+    }
+
+    pub(super) fn of(self, data: &[u8]) -> &[u8] {
+        &data[self.start..self.end]
+    }
+
+    pub(super) fn len(self) -> usize {
+        self.end - self.start
+    }
+}
 
 /// Lines, each with its newline.
-pub(super) fn lines(data: &[u8]) -> Vec<Range<usize>> {
+pub(super) fn lines(data: &[u8]) -> Vec<Span> {
     let mut start = 0;
     data.split_inclusive(|b| *b == b'\n')
         .map(|line| {
-            let span = start..start + line.len();
+            let span = Span::new(start, start + line.len());
             start = span.end;
             span
         })
@@ -15,16 +38,16 @@ pub(super) fn lines(data: &[u8]) -> Vec<Range<usize>> {
 }
 
 /// Characters. A byte that is not valid UTF-8 is a piece of its own.
-pub(super) fn chars(data: &[u8]) -> Vec<Range<usize>> {
+pub(super) fn chars(data: &[u8]) -> Vec<Span> {
     let mut out = Vec::new();
     let mut at = 0;
     for chunk in data.utf8_chunks() {
         for c in chunk.valid().chars() {
-            out.push(at..at + c.len_utf8());
+            out.push(Span::new(at, at + c.len_utf8()));
             at += c.len_utf8();
         }
         for _ in chunk.invalid() {
-            out.push(at..at + 1);
+            out.push(Span::new(at, at + 1));
             at += 1;
         }
     }
@@ -32,25 +55,25 @@ pub(super) fn chars(data: &[u8]) -> Vec<Range<usize>> {
 }
 
 /// Words, numbers and runs of blanks; any other character is alone.
-pub(super) fn words(data: &[u8]) -> Vec<Range<usize>> {
+pub(super) fn words(data: &[u8]) -> Vec<Span> {
     #[derive(PartialEq, Clone, Copy)]
     enum Kind {
         Word,
         Blank,
         Other,
     }
-    let kind = |span: &Range<usize>| {
-        let text = std::str::from_utf8(&data[span.clone()]).unwrap_or_default();
+    let kind = |span: Span| {
+        let text = std::str::from_utf8(span.of(data)).unwrap_or_default();
         match text.chars().next() {
             Some(c) if c.is_alphanumeric() || c == '_' => Kind::Word,
             Some(' ' | '\t') => Kind::Blank,
             _ => Kind::Other,
         }
     };
-    let mut out: Vec<Range<usize>> = Vec::new();
+    let mut out: Vec<Span> = Vec::new();
     let mut last = Kind::Other;
     for span in chars(data) {
-        let this = kind(&span);
+        let this = kind(span);
         match out.last_mut() {
             Some(word) if this == last && this != Kind::Other => word.end = span.end,
             _ => out.push(span),
@@ -61,11 +84,11 @@ pub(super) fn words(data: &[u8]) -> Vec<Range<usize>> {
 }
 
 /// Something between brackets, between double quotes, or between an XML tag and its closing one.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct Group {
     /// Brackets included.
-    pub(super) whole: Range<usize>,
-    pub(super) inside: Range<usize>,
+    pub(super) whole: Span,
+    pub(super) inside: Span,
     pub(super) depth: usize,
 }
 
@@ -122,8 +145,8 @@ pub(super) fn groups(data: &[u8]) -> Vec<Group> {
             .map(|n| from + n)
     };
     let mut out = vec![Group {
-        whole: 0..data.len(),
-        inside: 0..data.len(),
+        whole: Span::all(data),
+        inside: Span::all(data),
         depth: 0,
     }];
     let mut open: Vec<(Open<'_>, usize, usize)> = Vec::new();
@@ -136,8 +159,8 @@ pub(super) fn groups(data: &[u8]) -> Vec<Group> {
                 if let Some(end) = string_end(data, i) {
                     next = end;
                     out.push(Group {
-                        whole: i..end,
-                        inside: i + 1..end - 1,
+                        whole: Span::new(i, end),
+                        inside: Span::new(i + 1, end - 1),
                         depth: 0,
                     });
                 }
@@ -164,8 +187,8 @@ pub(super) fn groups(data: &[u8]) -> Vec<Group> {
             let (_, start, inside) = open[depth];
             open.truncate(depth);
             out.push(Group {
-                whole: start..next,
-                inside: inside..i,
+                whole: Span::new(start, next),
+                inside: Span::new(inside, i),
                 depth: 0,
             });
         }
@@ -194,20 +217,23 @@ pub(super) fn children(groups: &[Group], i: usize) -> impl Iterator<Item = usize
 
 /// The items of a group and what separates them: commas if there are any at that level, else
 /// semicolons, else the lines, groups and words themselves.
-pub(super) fn items(data: &[u8], inside: Range<usize>) -> (Vec<Range<usize>>, &'static [u8]) {
+pub(super) fn items(data: &[u8], inside: Span) -> (Vec<Span>, &'static [u8]) {
     for (separator, glue) in [(b',', b"," as &[u8]), (b';', b";")] {
-        let cuts = top_level(data, inside.clone(), separator);
+        let cuts = top_level(data, inside, separator);
         if !cuts.is_empty() {
             let starts = std::iter::once(inside.start).chain(cuts.iter().map(|c| c + 1));
             let ends = cuts.iter().copied().chain([inside.end]);
-            return (starts.zip(ends).map(|(a, b)| a..b).collect(), glue);
+            return (
+                starts.zip(ends).map(|(a, b)| Span::new(a, b)).collect(),
+                glue,
+            );
         }
     }
     (loose_items(data, inside), b"")
 }
 
 /// Where `separator` is in a group, outside the strings and groups inside it.
-fn top_level(data: &[u8], inside: Range<usize>, separator: u8) -> Vec<usize> {
+fn top_level(data: &[u8], inside: Span, separator: u8) -> Vec<usize> {
     let mut out = Vec::new();
     let mut depth = 0usize;
     let mut i = inside.start;
@@ -227,21 +253,25 @@ fn top_level(data: &[u8], inside: Range<usize>, separator: u8) -> Vec<usize> {
     out
 }
 
+fn shifted(span: Span, by: usize) -> Span {
+    Span::new(span.start + by, span.end + by)
+}
+
 /// Whole groups (the ones directly inside) and the words between them.
-fn loose_items(data: &[u8], inside: Range<usize>) -> Vec<Range<usize>> {
-    let part = &data[inside.clone()];
+fn loose_items(data: &[u8], inside: Span) -> Vec<Span> {
+    let part = inside.of(data);
     let mut out = Vec::new();
     let mut at = 0;
-    let text = |out: &mut Vec<Range<usize>>, from: usize, to: usize| {
+    let text = |out: &mut Vec<Span>, from: usize, to: usize| {
         out.extend(
             words(&part[from..to])
                 .into_iter()
-                .map(|w| inside.start + from + w.start..inside.start + from + w.end),
+                .map(|w| shifted(w, inside.start + from)),
         );
     };
     for g in groups(part).iter().filter(|g| g.depth == 1) {
         text(&mut out, at, g.whole.start);
-        out.push(inside.start + g.whole.start..inside.start + g.whole.end);
+        out.push(shifted(g.whole, inside.start));
         at = g.whole.end;
     }
     text(&mut out, at, part.len());
@@ -252,8 +282,8 @@ fn loose_items(data: &[u8], inside: Range<usize>) -> Vec<Range<usize>> {
 mod tests {
     use super::*;
 
-    fn cut<'a>(data: &'a str, pieces: &[Range<usize>]) -> Vec<&'a str> {
-        pieces.iter().map(|p| &data[p.clone()]).collect()
+    fn cut<'a>(data: &'a str, pieces: &[Span]) -> Vec<&'a str> {
+        pieces.iter().map(|p| &data[p.start..p.end]).collect()
     }
 
     #[test]
@@ -288,7 +318,7 @@ mod tests {
         let shown = |data: &str| -> Vec<(usize, String)> {
             groups(data.as_bytes())
                 .iter()
-                .map(|g| (g.depth, data[g.inside.clone()].to_string()))
+                .map(|g| (g.depth, data[g.inside.start..g.inside.end].to_string()))
                 .collect()
         };
         let own = |v: &[(usize, &str)]| -> Vec<(usize, String)> {
@@ -319,7 +349,7 @@ mod tests {
     #[test]
     fn items_ignore_separators_of_inner_groups() {
         let of = |data: &str| {
-            let (pieces, glue) = items(data.as_bytes(), 0..data.len());
+            let (pieces, glue) = items(data.as_bytes(), Span::all(data.as_bytes()));
             let pieces: Vec<String> = cut(data, &pieces).iter().map(|s| s.to_string()).collect();
             (pieces, glue)
         };
