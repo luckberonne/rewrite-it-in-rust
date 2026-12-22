@@ -201,6 +201,9 @@ failure. One that no longer fails has to come off (exit status 4), so nobody bre
 with `--allow-new`; limit that with `--case NAME` when a fix turns one failure into the next. The report counts known failures
 apart and never says "Parity holds" while the list has entries.
 
+The id stands for the kind of change, not for the output. A second bug in a case that is already listed, one that looks
+like the first, passes: a list of known failures does not guard the cases on it. Take them off as soon as you can.
+
 - It is not `[[diff.accept]]`, which is for a difference you keep. Don't list a regression: fix it.
 - Another place for the list: `known = "tests/known.toml"` under `[diff]`, or `--known FILE`.
 - Cases that change their answer between runs go under `[intermittent]`. Nothing watches them, and only you can remove them.
@@ -231,6 +234,9 @@ are compared byte for byte. Links are never followed, and a file that can't be r
 - If no case writes to `{out}`, or to a path in `compare`, the run fails: it is a typo, or a missing input.
 - "Not compared: `out.json` changed while the programs ran" means they wrote something the contract doesn't
   name, next to the inputs or at the top of the directory where they run. Writes anywhere else go unnoticed.
+  It does not fail the run: the exit status is still 0, and `--record` counts it as a match, although a port that
+  writes another file, or none, looks like this. Name the file, or use `{out}`, before you trust the run. The files
+  stay where they were written: delete them, or the next run takes those next to the corpus as inputs.
 - A program that edits its input in place (a formatter, `sed -i`) needs nothing special: the original is put back
   after each run, and the edited file is compared like the rest, as `{}`. Inputs over 64 MiB can't be put back,
   and changing one fails the case. Don't interrupt such a run without checking `git status` afterwards.
@@ -304,7 +310,8 @@ git bisect run sh -c 'cargo build --release || exit 125
   it was generated instead. Accepted cases are not mutated, since most of
   their mutants would repeat the accepted difference. The report prints the seed; `--seed N` replays
   the same inputs. A pass covers the inputs that ran, not every input, so keep the corpus and the
-  mutants check too.
+  mutants check too. It mutates corpus files and the `stdin` files of cases, never `args`: give every
+  option of the program a case of its own.
 
 ## Library-level differential property test (Rust calling both)
 
