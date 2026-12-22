@@ -281,11 +281,17 @@ impl Judge<'_> {
         let (mut seen_old, mut seen_new) = (BTreeSet::new(), BTreeSet::new());
         let old = self.old.spelling.apply(&old, &mut seen_old);
         let new = self.new.spelling.apply(&new, &mut seen_new);
+        let spelling = &self.old.spelling;
+        let same_form = spelling.same_form(&self.new.spelling, [&seen_old, &seen_new]);
+        // The runs were in different directories, and that is all.
+        if same_form && old == new {
+            return Ok(Contents::Same);
+        }
         let output = file_output(&name.show());
         if let Some(d) = difference(&output, &old, &new, self.opts) {
             return Ok(Contents::Different(d.differs(), Some(d)));
         }
-        if seen_old != seen_new {
+        if !same_form {
             needs.insert(self.opts.files.spelling_rule());
         }
         Ok(Contents::Loose)
@@ -461,7 +467,7 @@ fn fill(from: &mut impl Read, buf: &mut [u8]) -> io::Result<usize> {
 
 /// Text in any encoding that keeps ASCII: no control characters besides the ones text uses.
 /// The rules of the contract are for text; anything else has to be identical.
-fn is_text(data: &[u8]) -> bool {
+pub(super) fn is_text(data: &[u8]) -> bool {
     data.iter()
         .all(|b| !matches!(b, 0..=6 | 0x0e..=0x1a | 0x1c..=0x1f | 0x7f))
 }

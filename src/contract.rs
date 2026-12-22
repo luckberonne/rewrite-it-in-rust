@@ -4,8 +4,12 @@
 //! [diff]
 //! old = "python3 legacy/tool.py {}"
 //! new = "./target/release/tool {}"
+//! old_recorded = "tests/original.jsonl"  # optional: compare with what `old` answered when
+//!                                    # `cargo riir diff --save-old` recorded it, and don't run it
+//! old_sources = ["legacy"]           # optional: a recording made before these changed is an error
 //! inputs = ["tests/parity"]          # one case per file
 //! clean_env = true                   # optional: the same environment on every machine
+//! known = "riir-known.toml"          # optional: cases that fail for now (this is the default)
 //! timeout_factor = 10                # optional: the port gets 10 times the original's time
 //! stderr = "strict"                  # "warn" (default) reports a difference, "ignore" allows it
 //! float_tolerance = 1e-9             # optional
@@ -38,7 +42,8 @@
 //! ```
 
 use crate::diff::{
-    Accept, CaseSpec, CompareAs, DiffOptions, FileRules, Format, Ignore, Selection, is_fingerprint,
+    Accept, CaseSpec, CompareAs, DiffOptions, FileRules, Format, Ignore, Known, KnownList,
+    Selection, Update, is_fingerprint,
 };
 use anyhow::{Context, Result, bail};
 use regex::bytes::Regex;
@@ -60,6 +65,9 @@ struct File {
 struct Section {
     old: Option<String>,
     new: Option<String>,
+    old_recorded: Option<PathBuf>,
+    #[serde(default)]
+    old_sources: Vec<PathBuf>,
     #[serde(default)]
     inputs: Vec<PathBuf>,
     #[serde(default)]
@@ -87,6 +95,7 @@ struct Section {
     cases: Vec<Case>,
     #[serde(default)]
     accept: Vec<AcceptEntry>,
+    known: Option<PathBuf>,
 }
 
 /// What to do when stderr differs. `Strict` is `compare_stderr = true` by another name.
@@ -200,6 +209,8 @@ pub fn parse(text: &str, dir: PathBuf) -> Result<DiffOptions> {
     let mut opts = DiffOptions {
         old: d.old.unwrap_or_default(),
         new: d.new.unwrap_or_default(),
+        old_recorded: d.old_recorded,
+        old_sources: d.old_sources,
         inputs: d.inputs,
         env: d.env.into_iter().collect(),
         clean_env: d.clean_env,
@@ -207,6 +218,10 @@ pub fn parse(text: &str, dir: PathBuf) -> Result<DiffOptions> {
         ignore_stderr: d.stderr == Some(Stderr::Ignore),
         ignore_trailing_whitespace: d.ignore_trailing_whitespace,
         ignore_crlf: d.ignore_crlf,
+        known: Known {
+            file: d.known.map(|k| dir.join(k)),
+            ..Known::default()
+        },
         dir: Some(dir),
         files: FileRules {
             compare: d.files.compare,
@@ -289,6 +304,12 @@ fn tolerance(t: f64) -> Result<f64> {
 pub struct Overrides {
     pub old: Option<String>,
     pub new: Option<String>,
+    /// Compare with this recording (`--old-recorded`). A relative path starts at the current directory.
+    pub old_recorded: Option<PathBuf>,
+    /// Run the original even if the contract has a recording of it (`--run-old`).
+    pub run_old: bool,
+    /// Only the original will run (`--save-old`): the port may not exist yet.
+    pub save_old: bool,
     /// Replace the contract's inputs. Relative paths start at the current directory.
     pub inputs: Vec<PathBuf>,
     /// The contract to read. Default: ./riir.toml, when `old` or `new` is missing.
@@ -305,6 +326,9 @@ pub struct Overrides {
     pub no_shrink: bool,
     /// The part of the contract to run (`--case`, `--failed`, `--fail-fast`).
     pub select: Selection,
+    /// The list of cases that fail for now. Default: the contract's.
+    pub known: Option<PathBuf>,
+    pub update_known: Option<Update>,
 }
 
 /// The options a diff runs with: the contract, if any, with the overrides on top.
@@ -318,18 +342,30 @@ pub fn resolve(o: Overrides) -> Result<DiffOptions> {
         Some(path) => load(path)?,
         None => DiffOptions::default(),
     };
+    // The contract's paths start at its directory; the command line's at ours.
+    let absolute = |p: &PathBuf| std::path::absolute(p).unwrap_or_else(|_| p.clone());
+    if let Some(path) = &o.old_recorded {
+        opts.old_recorded = Some(absolute(path));
+    } else if o.run_old || o.save_old || o.old.is_some() {
+        // Whoever gives a command wants it to run.
+        opts.old_recorded = None;
+    }
     opts.old = o.old.unwrap_or(opts.old);
     opts.new = o.new.unwrap_or(opts.new);
-    if opts.old.is_empty() || opts.new.is_empty() {
+    if opts.old.is_empty() && opts.old_recorded.is_none() && (o.save_old || o.run_old) {
+        bail!("there is no original to run: give --old, or put it in a {FILE}");
+    }
+    let has_old = !opts.old.is_empty() || opts.old_recorded.is_some();
+    if !has_old || (opts.new.is_empty() && !o.save_old) {
         bail!("give --old and --new (and --inputs), or put them in a {FILE}");
     }
     if !o.inputs.is_empty() {
-        // The contract's paths start at its directory; the command line's at ours.
-        opts.inputs = o
-            .inputs
-            .iter()
-            .map(|p| std::path::absolute(p).unwrap_or_else(|_| p.clone()))
-            .collect();
+        opts.inputs = o.inputs.iter().map(absolute).collect();
+    }
+    if opts.dir.is_none() && (o.save_old || opts.old_recorded.is_some()) {
+        // So that cases are called `tests/a.txt` in a recording, and not after a directory that
+        // only this machine has.
+        opts.dir = Some(std::env::current_dir().context("cannot tell the current directory")?);
     }
     opts.compare_stderr |= o.compare_stderr;
     opts.ignore_trailing_whitespace |= o.ignore_trailing_whitespace;
@@ -347,7 +383,47 @@ pub fn resolve(o: Overrides) -> Result<DiffOptions> {
         bail!("--failed runs cases that failed before, and --fuzz makes new ones: use one of them");
     }
     opts.select = o.select;
+    opts.known.update = o.update_known;
+    opts.known.other_inputs = !o.inputs.is_empty();
+    find_known(&mut opts.known, o.known, config.as_deref())?;
     Ok(opts)
+}
+
+/// Read the list of known failures: the one of `--known`, the one the contract names, or the file
+/// next to the contract, `riir-known.toml` for `riir.toml`, if it is there.
+fn find_known(known: &mut Known, flag: Option<PathBuf>, config: Option<&Path>) -> Result<()> {
+    let named = match flag {
+        Some(path) => Some(std::path::absolute(&path).unwrap_or(path)),
+        None => known.file.take(),
+    };
+    let default = || {
+        let config = config?;
+        let mut name = config.file_stem()?.to_os_string();
+        name.push("-known.toml");
+        let path = config.with_file_name(name);
+        Some(std::path::absolute(&path).unwrap_or(path))
+    };
+    let must_exist = named.is_some();
+    let Some(path) = named.or_else(default) else {
+        if known.update.is_some() {
+            bail!(
+                "say where the list of known failures goes: --known FILE (without a {FILE} there is no default)"
+            );
+        }
+        return Ok(());
+    };
+    known.list = KnownList::read(&path)?;
+    // A name with a typo would turn every known failure into a new one, or hide that there are any.
+    if known.list.is_none()
+        && (known.update == Some(Update::Shrink) || must_exist && known.update.is_none())
+    {
+        bail!(
+            "there is no {}: write it with --update-known --allow-new",
+            path.display()
+        );
+    }
+    known.file = Some(path);
+    Ok(())
 }
 
 pub fn positive_seconds(seconds: f64) -> Result<Duration> {
@@ -368,6 +444,8 @@ mod tests {
 [diff]
 old = "old {}"
 new = "new {}"
+old_recorded = "tests/original.jsonl"
+old_sources = ["legacy"]
 inputs = ["tests/parity"]
 timeout = 2.5
 runs = 1
@@ -396,6 +474,9 @@ reason = "new help text"
         )
         .unwrap();
         assert_eq!(opts.timeout, Duration::from_millis(2500));
+        let recorded = Some(PathBuf::from("tests/original.jsonl"));
+        assert_eq!(opts.old_recorded, recorded);
+        assert_eq!(opts.old_sources, [PathBuf::from("legacy")]);
         assert_eq!((opts.runs, opts.float_tolerance), (1, Some(1e-6)));
         assert_eq!(opts.env, [("TZ".to_string(), "UTC".to_string())]);
         assert!(opts.clean_env);

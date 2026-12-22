@@ -381,7 +381,8 @@ fn run_alone(
     opts: &DiffOptions,
 ) -> Result<(CaseRun, Option<Signature>, Differences), Unshrunk> {
     let files = Files::new(opts, std::slice::from_ref(case)).map_err(|_| Unshrunk::Setup)?;
-    let ran = run_case(case, 0, runs, opts, &files);
+    // A recording has no generated inputs, so `--fuzz` never comes with one.
+    let ran = run_case(case, 0, runs, opts, &files, None);
     let written = files.judge(&ran, opts);
     let how = Signature::of(&ran, &written, opts);
     let differences = compare::problems(&ran, &written, opts);

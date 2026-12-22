@@ -65,6 +65,21 @@
 - `scan` and `plan` find what Python, Ruby, Kotlin, Scala, Java, Go, C and C++ modules really depend on:
   Python imports by when they run and where Python looks, Ruby constants and requires across gems, Kotlin
   top-level functions, Scala import groups, nested Go modules and headers included with `<…>`.
+- `cargo riir diff` groups the failing cases by how they fail, with the shortest example first and an
+  id that lasts: "35 differ, in 4 ways". In every report; `groups` in the JSON.
+- Without a `riir.toml`, `cargo riir diff` names the cases from the current directory again, not by
+  their absolute path.
+- `cargo riir diff --save-old FILE` records what the original answers, and `old_recorded` in
+  `riir.toml` (or `--old-recorded FILE`) compares the port with it where the original can't run. A
+  recording that no longer fits the contract is an error. `--run-old` runs the original anyway.
+- `old_sources` in `riir.toml` makes a recording out of date when the original changes, and `cargo riir
+  status --check-old` runs the original to tell whether it still answers what its recording says.
+- `cargo riir diff --update-known --allow-new` lists the cases that fail for now, and how, in
+  `riir-known.toml`. After that only new failures fail the run, a fixed case has to come off the list
+  (exit status 4), and `--update-known` only shrinks it. Also `--known FILE` and `known` in
+  `riir.toml`.
+- `[[diff.compare]]` in `riir.toml` compares outputs as JSON or as lines in any order, with paths to
+  ignore and lists without an order. The report counts what each match needed.
 - `float_tolerance` applies to decimals only: two integers must be equal, so ids, counts and years
   no longer pass for being close.
 - `diff` on Windows: programs got the `{}` path with literal quotes in it, and `riir.toml` commands

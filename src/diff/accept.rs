@@ -17,7 +17,7 @@ use std::io::{BufReader, Write};
 const PANIC: i32 = 101;
 
 /// What a shell exits with when something killed the program: most often, the system ran out of memory.
-const KILLED: i32 = 128 + 9;
+pub(super) const KILLED: i32 = 128 + 9;
 
 /// What the contract says about a case that differs.
 #[derive(Default)]
@@ -120,7 +120,7 @@ fn fingerprint(run: &CaseRun, files: &Written<'_>, opts: &DiffOptions) -> String
     if !files.diffs.is_empty() {
         add_files(&mut hash, files, opts);
     }
-    format!("{:016x}", hash.0)
+    hash.text()
 }
 
 fn add_files(hash: &mut Hash, files: &Written<'_>, opts: &DiffOptions) {
@@ -164,6 +164,17 @@ fn mark(entry: &Entry, problem: FileProblem) -> String {
 pub(super) struct Hash(u64);
 
 impl Hash {
+    /// 16 characters for one text.
+    pub(super) fn of(text: &str) -> String {
+        let mut hash = Hash::new();
+        hash.add(Some(text.as_bytes()));
+        hash.text()
+    }
+
+    pub(super) fn text(&self) -> String {
+        format!("{:016x}", self.0)
+    }
+
     pub(super) fn new() -> Self {
         Hash(0xcbf2_9ce4_8422_2325)
     }

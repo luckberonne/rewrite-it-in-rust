@@ -43,12 +43,26 @@ cargo riir diff \
 ```
 
 It compares exit codes, stdout (and stderr with `--compare-stderr`), shows the first differing
-line per input, reports old vs new wall time (median of `--runs`, "inconclusive" when within the
+line per case, reports old vs new wall time (median of `--runs`, "inconclusive" when within the
 noise), and exits 1 on any mismatch, so it can gate CI. A program that answers differently from one run
 to the next fails too: races, `HashMap` order, unmasked timestamps. Use `--runs 1` only if the commands
 keep state between runs, since it turns this check off. Generated inputs (`--fuzz`) run once.
 Without the CLI, a shell loop over inputs can approximate it, but it must compare exit codes (and
 stderr) as well as stdout.
+
+Hundreds of failing cases are usually a few problems. The report puts together the ones that fail alike (same exit
+codes, same error, outputs that start to differ in the same way) and shows the shortest example of each first:
+
+```
+  ✓ 9 match   ✗ 35 differ, in 4 ways
+
+  ✗ tests/parity/gen-29-fr.txt
+     22 cases like this · d79e2069 · stdout: a number
+```
+
+Fix one, run again, and see how many are left. `d79e2069` stands for that way of failing on every machine and after
+every run, also when the port gets new code around it. It is a guess at the cause: two bugs that show alike share
+one. Values don't count, only the kind of change. The Markdown, JUnit and JSON reports (`groups`) carry the same.
 
 ### Write the contract down: `riir.toml`
 
@@ -62,6 +76,8 @@ paths start, in the file's directory. Unknown keys are an error, so a typo can't
 old = "python3 legacy/tool.py {}"
 new = "./target/release/tool {}"
 inputs = ["tests/parity"]
+# old_recorded = "tests/original.jsonl"  compare with a recording instead of running `old`, see below
+# old_sources = ["legacy"]             # a recording made before these files changed is an error
 stderr = "strict"                      # compare it too. "warn" (default) reports a difference, "ignore" allows it
 clean_env = true                       # the same environment on every machine, see below
 # ignore_trailing_whitespace = true    timeout = 10    runs = 3    timeout_factor = 10
@@ -170,6 +186,29 @@ float_tolerance = 1e-9                 # optional: instead of the one in [diff]
 
 Don't use it if someone reads the output byte by byte: a checksum, a snapshot, a `grep`.
 
+### Gate CI before the port is finished
+
+A port fails most of its cases on the first day. Write down which, and gate on the rest:
+
+```bash
+cargo riir diff --update-known --allow-new   # writes riir-known.toml: read it, then commit it
+cargo riir diff                              # from now on, in CI: fails on anything that is not on the list
+cargo riir diff --update-known               # after a fix: takes out what no longer fails, and adds nothing
+```
+
+The list says which cases fail and in which way, by the id of the failure. A listed case that fails in another way is a new
+failure. One that no longer fails has to come off (exit status 4), so nobody breaks it again unnoticed. The list only grows
+with `--allow-new`; limit that with `--case NAME` when a fix turns one failure into the next. The report counts known failures
+apart and never says "Parity holds" while the list has entries.
+
+- It is not `[[diff.accept]]`, which is for a difference you keep. Don't list a regression: fix it.
+- Another place for the list: `known = "tests/known.toml"` under `[diff]`, or `--known FILE`.
+- Cases that change their answer between runs go under `[intermittent]`. Nothing watches them, and only you can remove them.
+- A command that can't run, or a run that compares nothing, is never listed.
+- Generated inputs are listed by a hash of the input. A new file in the corpus makes `--fuzz` generate others, and their
+  failures are new: while the list has entries, run `--fuzz` in a job of its own.
+- `--case`, `--failed`, `--fail-fast` and `--inputs` leave the entries of the cases that did not run alone.
+
 ### Programs that write files
 
 A port can print the right summary and write the wrong file. Tell `diff` where the files go:
@@ -198,11 +237,45 @@ are compared byte for byte. Links are never followed, and a file that can't be r
 - Two programs that share a path (`tool {} out.json && cat out.json`) prove nothing: if one of them writes
   nothing, it shows what the other left. Use `{out}`.
 
+### When the original can't run where you compare
+
+It needs a licence, a database or an old runtime that CI doesn't have, or it is about to be switched off. Record it
+once, where it runs, and commit the file:
+
+```bash
+cargo riir diff --save-old tests/original.jsonl      # runs only the original; the port may not exist yet
+cargo riir diff --old-recorded tests/original.jsonl  # compares the port with it; the original doesn't run
+```
+
+With `old_recorded = "tests/original.jsonl"` under `[diff]`, plain `cargo riir diff` does the same on every machine, and
+`--run-old` runs the original anyway. Record before you retire it: add the inputs first, because nobody can ask it later.
+
+- Each case runs at least twice, in another second and with another `{out}`. If the original changes its answer, crashes,
+  times out or is not found in one case, nothing is recorded, and the report says which. A crash is recorded only when the contract
+  accepts that difference with its `difference`.
+- The file has the exact bytes the original printed and wrote, one JSON line per line of output, so a git diff shows what
+  changed. Masks and tolerances apply when comparing: you can change them without the original. That also means that the file holds what
+  the masks hide, so **check it for secrets and personal data before you commit it**.
+- It stands only for the contract it was made with. Another `old`, input, argument or variable, a case that is missing
+  or gone, a file cut short or edited by hand: the comparison stops with exit status 2, says what changed, and compares
+  nothing. Nothing is ever recorded again on its own. Mark the corpus `-text` in `.gitattributes`, or git on Windows
+  changes the inputs.
+- The original may still get fixes while you port it. List its files, `old_sources = ["legacy"]`, and a recording made
+  before they changed is an error too. Where the original runs, `cargo riir status --check-old` runs it again and shows
+  the cases where it answers something else than its recording (exit status 1). Then record again and read the git diff.
+- Nothing sees what else the original depends on, such as a database or the version of its runtime. Run
+  `--check-old` now and then.
+- Set `clean_env = true`, or the port runs with another time zone and language than the original did. Two systems still
+  differ in line endings, path separators and permissions: the report names both when they are not the same.
+- There is no speed, since times from another machine prove nothing, and `--fuzz` is refused: a recording has no answer
+  for new inputs. Run `cargo riir diff --run-old --fuzz 200` where the original runs, move what it finds into the corpus, and
+  record again.
+
 While you fix the port, run less: `--case 'tests/parity/gen-*'` (repeatable; `*` is any text, `?` one character),
 `--failed` (what failed last time, from `.riir/failed.json`) and `--fail-fast` (stop at the first difference).
 None of them is a verdict. The report says `12 of 340 inputs` and never "Parity holds", `--record` refuses them,
 and the exit status is 3, not 0, when nothing that ran differs. Status 0 means that every case ran and none differs,
-1 that a case differs, 2 that the comparison could not run. Finish with a full run, and quote that one.
+1 that a case differs, 2 that the comparison could not run, 4 that a known failure has to come off its list. Finish with a full run, and quote that one.
 To find the commit that broke one case:
 
 ```bash
@@ -353,6 +426,8 @@ of very short files, no `Cargo.toml` under the path, or something that could not
 It is a text search over the code that ships (tests are left out), and it says what it could not read, such as binary
 files. It does **not** see an original that was compressed, encoded or had its names changed, one read from disk or
 called over the network, or answers looked up by a hash of the input. Fuzzing (`diff --fuzz`) catches the last one.
+A port that reads the original from disk or calls it fails when you compare it with a recording on a machine that has
+neither.
 
 ## When a diff shows up
 

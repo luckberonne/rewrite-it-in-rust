@@ -31,7 +31,7 @@ pub(crate) fn code(text: &str) -> String {
 }
 
 /// [`code`] inside a table, where a `|` would end the cell.
-fn cell(text: &str) -> String {
+pub(crate) fn cell(text: &str) -> String {
     code(text).replace('|', "\\|")
 }
 

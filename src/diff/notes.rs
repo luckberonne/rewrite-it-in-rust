@@ -1,7 +1,7 @@
 //! What a report adds to its verdict: what was left out of the comparison, and what to do about it.
 //! The terminal, Markdown and JUnit reports print the same words.
 
-use super::{CompareNotes, DiffReport};
+use super::{CompareNotes, DiffReport, SuggestedReplace};
 
 impl DiffReport {
     /// stderr differs, and nobody compares it.
@@ -39,34 +39,37 @@ impl DiffReport {
     }
 
     /// What "every input" leaves out of the claim.
-    pub(super) fn aside(&self) -> &'static str {
-        if self.stderr_differs > 0 && !self.stderr_ignored {
-            ", stderr aside"
-        } else {
-            ""
+    pub(super) fn aside(&self) -> String {
+        let mut aside = String::new();
+        if let Some(old) = &self.old_recorded {
+            aside.push_str(&format!(", against the original as {}", old.text()));
         }
+        if self.stderr_differs > 0 && !self.stderr_ignored {
+            aside.push_str(", stderr aside");
+        }
+        aside
     }
 
     /// Entries for `riir.toml` that would mask what changed between runs, as TOML.
     pub fn suggested_toml(&self) -> Option<String> {
-        if self.suggested_replace.is_empty() {
-            return None;
-        }
-        let entries: Vec<String> = self
-            .suggested_replace
-            .iter()
-            .map(|s| {
-                format!(
-                    "# {}: `{}` on one run, `{}` on another\n{}",
-                    s.case.replace(char::is_control, " "),
-                    s.first,
-                    s.later,
-                    s.toml()
-                )
-            })
-            .collect();
-        Some(entries.join("\n"))
+        suggested_toml(&self.suggested_replace)
     }
+}
+
+pub(super) fn suggested_toml(suggested: &[SuggestedReplace]) -> Option<String> {
+    let entries: Vec<String> = suggested
+        .iter()
+        .map(|s| {
+            format!(
+                "# {}: `{}` on one run, `{}` on another\n{}",
+                s.case.replace(char::is_control, " "),
+                s.first,
+                s.later,
+                s.toml()
+            )
+        })
+        .collect();
+    (!entries.is_empty()).then(|| entries.join("\n"))
 }
 
 /// Introduces [`DiffReport::suggested_toml`].
