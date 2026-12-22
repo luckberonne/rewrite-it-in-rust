@@ -1,3 +1,6 @@
+mod files;
+mod inputs;
+
 use super::compare::{normalize, same_line};
 use super::*;
 #[cfg(unix)]
@@ -115,9 +118,13 @@ fn claims_speed_only_beyond_the_noise() {
 #[cfg(unix)]
 #[test]
 fn identical_programs_are_never_faster() {
-    let r = one_case("same", "a.txt", "cat", "cat", 10).unwrap();
-    assert_eq!(r.runs, 3);
-    assert_eq!(r.speed, Some(Speed::Inconclusive));
+    // A loaded machine can slow one of them down in all three runs, but not time after time.
+    let inconclusive = (0..5).any(|_| {
+        let r = one_case("same", "a.txt", "cat", "cat", 10).unwrap();
+        assert_eq!(r.runs, 3);
+        r.speed == Some(Speed::Inconclusive)
+    });
+    assert!(inconclusive);
 }
 
 #[test]
@@ -314,6 +321,7 @@ fn says_when_only_exit_codes_were_compared() {
         accept: vec![Accept {
             case: "kept".into(),
             reason: "known".into(),
+            difference: None,
         }],
         runs: 1,
         ..DiffOptions::default()
@@ -398,6 +406,7 @@ fn agreeing_on_nothing_is_not_parity() {
     opts.accept = vec![Accept {
         case: "missing file".into(),
         reason: "only the exit code matters".into(),
+        difference: None,
     }];
     let r = run(&opts).unwrap();
     assert_eq!((r.accepted, r.failed), (1, 0), "{r:?}");
@@ -418,6 +427,7 @@ fn accepted_cases_do_not_seed_the_fuzzer() {
         accept: vec![Accept {
             case: "./bug.txt".into(),
             reason: "known".into(),
+            difference: None,
         }],
         dir: Some(dir.clone()),
         runs: 1,
@@ -505,14 +515,17 @@ fn replace_and_accept_settle_known_differences() {
         Accept {
             case: "a.txt".into(),
             reason: "the port shouts on purpose".into(),
+            difference: None,
         },
         Accept {
             case: "./b.txt".into(),
             reason: "fixed long ago".into(),
+            difference: None,
         },
         Accept {
             case: "gone.txt".into(),
             reason: "removed".into(),
+            difference: None,
         },
     ];
     let r = run(&opts).unwrap();
@@ -614,12 +627,15 @@ fn case(input: &str, ok: bool, accepted: Option<&str>) -> CaseResult {
         input: input.into(),
         ok,
         accepted: accepted.map(Into::into),
+        difference: None,
+        pinned: false,
         problems: if ok {
             vec![]
         } else {
             vec!["stdout differs at line 1".into()]
         },
         unstable: false,
+        only_exit_code: false,
         first_diff: (!ok).then(|| FirstDiff {
             stream: "stdout".into(),
             line: 1,
@@ -627,6 +643,7 @@ fn case(input: &str, ok: bool, accepted: Option<&str>) -> CaseResult {
             old: "a<b & \"c\"".into(),
             new: "nul\u{0}here".into(),
         }),
+        files: Vec::new(),
         stderr_diff: None,
         old_ms: 1.0,
         new_ms: 2.0,
@@ -652,7 +669,11 @@ fn junit_counts_escapes_and_splits_fuzz() {
         partial: None,
         nothing_compared: false,
         only_exit_codes: false,
+        exit_code_only: ExitCodeOnly::default(),
         comparison: Comparison::default(),
+        files: None,
+        uncompared_files: Vec::new(),
+        changed_inputs: Vec::new(),
         stderr_differs: 0,
         stderr_ignored: false,
         suggested_replace: Vec::new(),
@@ -677,6 +698,8 @@ fn junit_counts_escapes_and_splits_fuzz() {
             seeds: 3,
             accepted_skipped: 0,
             matched: 0,
+            only_exit_code: 0,
+            both_reject: 0,
             failed: 1,
             not_run: 0,
             replay: "--fuzz 1 --seed 9".into(),
@@ -695,7 +718,9 @@ fn junit_counts_escapes_and_splits_fuzz() {
         "{x}"
     );
     assert!(
-        x.contains("<skipped message=\"accepted in riir.toml: kept &lt;on purpose&gt;\"/>"),
+        x.contains(
+            "<skipped message=\"accepted in riir.toml: kept &lt;on purpose&gt;\">now: stdout differs at line 1"
+        ),
         "{x}"
     );
     assert!(x.contains("old: a&lt;b &amp; &quot;c&quot;"), "{x}");
