@@ -42,11 +42,12 @@ follow its current docs rather than copying old snippets.
 - **C#:** `decimal` (128-bit decimal) → `rust_decimal`; `string` is UTF-16; LINQ deferred execution;
   `DateTime.Kind`; `async void`; struct vs class copy semantics; `IDisposable` → `Drop`.
 - **Ruby:** everything is an object and open to monkeypatching — find runtime-defined methods first;
-  `Integer` is arbitrary precision; blocks/procs → closures; symbols → enums or `&'static str`;
+  `Integer` is arbitrary precision and its `/` and `%` floor (`-7 / 2 == -4`); blocks/procs → closures; symbols → enums or `&'static str`;
   Rails conventions (callbacks, implicit queries) hide behaviour — port with request-level tests.
 - **PHP:** loose comparisons (`==`, `"1e3" == "1000"`), arrays that are both lists and ordered maps
   (→ `Vec` or `IndexMap`), `/` (an int when the division is exact, a float otherwise) vs `intdiv`, integer
-  overflow to float, `json_encode` escaping `/` and non-ASCII characters by default.
+  overflow to float, `json_encode` escaping `/` and non-ASCII characters, and printing `42.0`
+  as `42`, by default.
 - **Elixir/Erlang:** processes/supervisors → keep them; move CPU-bound or parsing code to NIFs.
   Pattern matching on binaries → `nom`/`winnow`; immutable data → owned values, clone-on-write.
 - **Swift:** value-type semantics for structs/arrays (copy-on-write), ARC → ownership/`Arc`;

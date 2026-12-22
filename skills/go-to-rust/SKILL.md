@@ -49,6 +49,11 @@ import "C"
 Rules: Go memory passed to Rust must not be retained after the call (cgo pointer rules); Rust
 allocations are freed by a Rust `*_free` function; no Rust panic may cross (see `rust-ffi-boundary`).
 
+**Not the other way round on Alpine:** a Rust or C program that links Go code (`-buildmode=c-archive` or `c-shared`)
+crashes with musl while the Go runtime starts, which expects the program's arguments the way glibc passes them. Keep
+the Go part as a separate process, or ship on glibc. A Go program that links a Rust `staticlib` built for
+`x86_64-unknown-linux-musl` works.
+
 ## Concept map
 
 | Go | Rust |
@@ -83,6 +88,8 @@ allocations are freed by a Rust `*_free` function; no Rust panic may cross (see 
   keys**; serde_json does neither (use `BTreeMap` for sorted keys and a custom formatter for escaping).
   `omitempty` drops zero values (0, "", false, empty slices/maps) — `skip_serializing_if` per field.
   Unknown fields are ignored by default in both.
+- **More `encoding/json` output:** a nil slice or map is `null` (an empty one is `[]` or `{}`), `[]byte` is a base64
+  string, and `float64(42)` is `42` where serde_json writes `42.0`.
 - **Decoding matches field names case-insensitively** in `encoding/json`; serde is exact (add
   `#[serde(alias = "…")]` for the spellings real inputs use).
 - **`encoding/json/v2` has different defaults.** Check which package the code imports before copying behaviour.
