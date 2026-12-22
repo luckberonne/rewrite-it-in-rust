@@ -39,7 +39,7 @@ Contents: [Python (PyPI)](#python-pypi) · [JavaScript / TypeScript (npm)](#java
 | asyncio, trio, anyio, uvloop, gevent | `tokio` | tokio is the default async runtime |
 | multiprocessing, concurrent, concurrent-futures, threading, joblib | `rayon`, `crossbeam`, `tokio` | rayon for data parallelism (no GIL!); std::thread for plain threads |
 | re, regex | `regex`, `fancy-regex` | regex has no backreferences/lookaround (linear time); fancy-regex adds them |
-| datetime, arrow, pendulum, python-dateutil, dateutil, pytz, zoneinfo | `jiff`, `chrono`, `time` | jiff has first-class time zones; chrono is the most widespread |
+| datetime, arrow, pendulum, python-dateutil, dateutil, pytz, zoneinfo | `jiff`, `time` | jiff has first-class time zones; time where a library asks for it (sqlx, diesel); chrono is unmaintained |
 | subprocess, sh, plumbum | `std::process`, `duct` |  |
 | pathlib, os-path, shutil, glob | `std::path`, `std::fs`, `walkdir`, `glob` |  |
 | pytest, unittest, nose, nose2 | `built-in #[test]`, `rstest`, `insta` | rstest = fixtures/parametrize, insta = snapshot tests |
@@ -96,7 +96,7 @@ Contents: [Python (PyPI)](#python-pypi) · [JavaScript / TypeScript (npm)](#java
 | tenacity, retrying, backoff | `backon`, `tokio-retry` |  |
 | psutil, py-cpuinfo | `sysinfo`, `raw-cpuid` |  |
 | tabulate, prettytable, texttable | `comfy-table`, `tabled` |  |
-| humanize | `humansize`, `humantime` |  |
+| humanize | `humansize`, `jiff` | humansize for file sizes; jiff prints and parses durations such as 2h 30m |
 | filelock, portalocker | `fs4`, `fd-lock` |  |
 | platformdirs, appdirs | `directories`, `dirs` |  |
 | pexpect | `rexpect` |  |
@@ -119,7 +119,7 @@ Contents: [Python (PyPI)](#python-pypi) · [JavaScript / TypeScript (npm)](#java
 | axios, node-fetch, got, superagent, undici, ky, request | `reqwest`, `ureq` |  |
 | left-pad, pad-left, pad-start, is-odd, is-even, is-number, isarray, repeat-string, object-assign, array-flatten, array-uniq, string.prototype.trim, is-positive-integer, is-plain-object | `std` | no crate needed: the standard library or the type system already does this |
 | lodash, underscore, ramda, lodash-es | `itertools`, `std::iter` | most helpers are iterator adapters already |
-| moment, dayjs, date-fns, luxon, moment-timezone | `jiff`, `chrono`, `time` |  |
+| moment, dayjs, date-fns, luxon, moment-timezone | `jiff`, `time` |  |
 | zod, yup, joi, class-validator, io-ts, valibot, superstruct | `serde`, `validator`, `garde` | parse, don't validate: types + #[derive(Deserialize)] |
 | ajv, jsonschema | `jsonschema` |  |
 | typeorm, prisma, @prisma/client, sequelize, knex, drizzle-orm, mikro-orm, kysely, objection | `sqlx`, `diesel`, `sea-orm` |  |
@@ -167,7 +167,7 @@ Contents: [Python (PyPI)](#python-pypi) · [JavaScript / TypeScript (npm)](#java
 | aws-sdk, @aws-sdk/* | `aws-sdk-s3`, `aws-config` | one aws-sdk-<service> crate per service |
 | stripe | `async-stripe` | community-maintained |
 | three, babylonjs, pixi.js | `wgpu`, `bevy`, `three-d` |  |
-| immutable, immer | `im`, `rpds` | ownership often removes the need for immutable collections |
+| immutable, immer | `imbl`, `rpds` | ownership often removes the need for immutable collections |
 | lru-cache, node-cache, keyv | `moka`, `lru` |  |
 | p-limit, p-queue, async, bluebird | `tokio`, `futures` | tokio::sync::Semaphore, futures::stream::buffer_unordered |
 | big.js, decimal.js, bignumber.js, bn.js | `rust_decimal`, `num-bigint` |  |
@@ -224,7 +224,7 @@ Contents: [Python (PyPI)](#python-pypi) · [JavaScript / TypeScript (npm)](#java
 | golang.org/x/time/rate | `governor` |  |
 | github.com/shopspring/decimal | `rust_decimal` |  |
 | regexp | `regex` | both are linear-time RE2-style engines |
-| time | `std::time`, `jiff`, `chrono` |  |
+| time | `std::time`, `jiff`, `time` |  |
 | os/exec | `std::process`, `duct` |  |
 | html/template, text/template | `askama`, `minijinja`, `tera` |  |
 | github.com/spf13/pflag | `clap` |  |
@@ -259,7 +259,7 @@ Contents: [Python (PyPI)](#python-pypi) · [JavaScript / TypeScript (npm)](#java
 | poi, poi-ooxml | `calamine`, `rust_xlsxwriter` |  |
 | pdfbox, itextpdf, itext7-core | `lopdf`, `printpdf` |  |
 | bcprov-jdk18on, bcprov-jdk15on | `rustls`, `ring`, `aes-gcm` |  |
-| joda-time, threetenbp, kotlinx-datetime | `jiff`, `chrono` |  |
+| joda-time, threetenbp, kotlinx-datetime | `jiff`, `time` |  |
 | jedis, lettuce-core, redisson | `redis`, `fred` |  |
 | elasticsearch-java, elasticsearch-rest-high-level-client | `elasticsearch` |  |
 | resilience4j-core, resilience4j-retry, failsafe | `tower`, `backon` | tower middleware: retry, timeout, rate limit |
@@ -368,7 +368,7 @@ Contents: [Python (PyPI)](#python-pypi) · [JavaScript / TypeScript (npm)](#java
 | uuid, libuuid | `uuid` |  |
 | uthash, khash, klib, glib-hash, sys/queue | `std::collections` | HashMap, BTreeMap, Vec, VecDeque; intrusive lists become Vec/indices |
 | cairo, skia, agg | `tiny-skia`, `vello`, `cairo-rs` |  |
-| freetype, freetype2, ft2build, harfbuzz, hb, fontconfig | `swash`, `rustybuzz`, `fontdb`, `cosmic-text` |  |
+| freetype, freetype2, ft2build, harfbuzz, hb, fontconfig | `swash`, `harfrust`, `fontdb`, `cosmic-text` |  |
 | portaudio, alsa, pulseaudio, jack, openal, miniaudio | `cpal`, `rodio` |  |
 | zeromq, zmq, nanomsg, nng | `zeromq`, `zmq` |  |
 | mosquitto, paho-mqtt | `rumqttc` |  |

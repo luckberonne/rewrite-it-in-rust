@@ -146,6 +146,16 @@ replace = [
     let md = String::from_utf8(riir(&dir, &["--markdown"]).stdout).unwrap();
     assert!(md.contains(r"`\d+ msec` matched nothing"), "{md}");
 
+    // Part of the contract can't tell: the text may be in a case that did not run.
+    std::fs::write(
+        dir.join("riir.toml"),
+        printing(r"5 ms total\n", r"7 ms total\n", rules) + "[[diff.case]]\nname = 'y'\n",
+    )
+    .unwrap();
+    let r = json(&dir, &["--case", "x"]);
+    assert_eq!(r["partial"]["not_run"], 1, "{r}");
+    assert_eq!(r["unused_replace"], serde_json::json!([]), "{r}");
+
     // It matches in a case that differs: not a typo.
     std::fs::write(
         dir.join("riir.toml"),

@@ -572,6 +572,7 @@ fn junit_counts_escapes_and_splits_fuzz() {
         matched: 1,
         accepted: 1,
         failed: 2,
+        partial: None,
         nothing_compared: false,
         only_exit_codes: false,
         comparison: Comparison::default(),
@@ -596,6 +597,8 @@ fn junit_counts_escapes_and_splits_fuzz() {
             accepted_skipped: 0,
             matched: 0,
             failed: 1,
+            not_run: 0,
+            replay: "--fuzz 1 --seed 9".into(),
             findings: Some(FINDINGS.into()),
         }),
     };

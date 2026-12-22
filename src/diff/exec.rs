@@ -1,7 +1,7 @@
 //! Running the two programs: shell, input, timeout, captured output.
 
 use super::compare::changed_between_runs;
-use super::{CaseSpec, DiffOptions};
+use super::{CaseSpec, DiffOptions, env};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
@@ -78,14 +78,10 @@ pub(super) fn shell(line: &str) -> Command {
     command
 }
 
-/// The path travels in an environment variable, so a hostile file name is never parsed by the shell.
-pub(super) fn shell_command(line: &str, case: &CaseSpec, dir: Option<&Path>) -> Command {
+pub(super) fn shell_command(line: &str, case: &CaseSpec, opts: &DiffOptions) -> Command {
     let mut command = shell(line);
-    if let Some(input) = &case.input {
-        command.env("RIIR_INPUT", input);
-    }
-    command.envs(case.env.iter().map(|(k, v)| (k, v)));
-    if let Some(dir) = dir {
+    env::apply(&mut command, case, opts);
+    if let Some(dir) = &opts.dir {
         command.current_dir(dir);
     }
     // A group of its own, so a timeout can kill grandchildren too.
@@ -174,7 +170,7 @@ pub(super) fn run_one(template: &str, case: &CaseSpec, opts: &DiffOptions) -> Ru
         },
         None => None,
     };
-    let mut command = shell_command(&line, case, dir);
+    let mut command = shell_command(&line, case, opts);
     command
         .stdin(if stdin_data.is_some() {
             Stdio::piped()
