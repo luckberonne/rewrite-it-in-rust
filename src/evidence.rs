@@ -5,7 +5,9 @@
 //! which matches needed each rule, and small changes are planted in the outputs, in memory, to see
 //! whether the comparison would notice a wrong port at all.
 
-use crate::diff::{Deviation, DiffOptions, first_diff, fully_masked, largest_deviation, prepare};
+use crate::diff::{
+    Deviation, DiffOptions, Written, first_diff, fully_masked, largest_deviation, prepare,
+};
 use serde::Serialize;
 
 /// Changes planted per case, spread over the output.
@@ -13,6 +15,9 @@ const PLANTED: usize = 16;
 
 /// Larger outputs are not checked: each planted change compares the whole output again.
 const MAX_CHECKED: usize = 1 << 20;
+
+/// Files checked per case.
+const FILES_CHECKED: usize = 8;
 
 /// Something in the contract that lets different outputs match.
 #[derive(Debug, Clone, Serialize)]
@@ -60,6 +65,10 @@ pub struct Comparison {
     pub overlapping: usize,
     /// `None` when no rule could hide a change.
     pub planted: Option<Planted>,
+    /// The same for the files the programs wrote. Here `cases` counts files, and `blind` says
+    /// which file of which case.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub planted_files: Option<Planted>,
     /// The two numbers furthest apart that `float_tolerance` accepted.
     pub largest_deviation: Option<Deviation>,
 }
@@ -67,9 +76,10 @@ pub struct Comparison {
 impl Comparison {
     /// One line on what a match means here.
     pub fn text(&self) -> String {
-        let what = match self.streams[..] {
-            [first, second] => format!("exit code, {first} and {second}"),
-            _ => format!("exit code and {}", self.streams.join(", ")),
+        let what = match self.streams.split_last() {
+            Some((last, [])) => format!("exit code and {last}"),
+            Some((last, rest)) => format!("exit code, {} and {last}", rest.join(", ")),
+            None => "exit code".to_string(),
         };
         if self.rules.is_empty() {
             return format!("{what}, byte for byte");
@@ -91,43 +101,18 @@ impl Comparison {
 
     /// What the planted changes showed, when there is something to say.
     pub fn planted_text(&self) -> Option<String> {
-        let p = self
+        let outputs = self
             .planted
             .as_ref()
-            .filter(|p| p.tried + p.too_large > 0)?;
-        let mut text = format!(
-            "{} of {} one-character changes planted in the outputs were noticed",
-            p.noticed, p.tried
-        );
-        if p.streams.len() > 1 {
-            let each: Vec<String> = p
-                .streams
-                .iter()
-                .map(|s| format!("{} {} of {}", s.stream, s.noticed, s.tried))
-                .collect();
-            text.push_str(&format!(" ({})", each.join(", ")));
+            .and_then(|p| p.text("output", "case(s)"));
+        let files = self
+            .planted_files
+            .as_ref()
+            .and_then(|p| p.text("file", "file(s)"));
+        match (outputs, files) {
+            (Some(outputs), Some(files)) => Some(format!("{outputs}. {files}")),
+            (outputs, files) => outputs.or(files),
         }
-        if p.too_large > 0 {
-            text.push_str(&format!(
-                "; {} output(s) over 1 MiB not checked",
-                p.too_large
-            ));
-        }
-        if !p.blind.is_empty() {
-            const SHOWN: usize = 3;
-            let more = p.blind.len().saturating_sub(SHOWN);
-            text.push_str(&format!(
-                ". The rules hide everything in {} case(s), so nothing there is really compared: {}{}",
-                p.blind.len(),
-                p.blind[..p.blind.len().min(SHOWN)].join(", "),
-                if more > 0 {
-                    format!(" and {more} more")
-                } else {
-                    String::new()
-                }
-            ));
-        }
-        Some(text)
     }
 
     /// How much of the tolerance is in use, when something needed it.
@@ -139,12 +124,93 @@ impl Comparison {
         ))
     }
 
-    /// The rules hide all of an output that the contract compares, in every case that has it.
+    /// The rules hide all of an output that the contract compares, in every case that has it, or
+    /// every file.
     pub fn all_blind(&self) -> bool {
-        self.planted
-            .iter()
-            .flat_map(|p| &p.streams)
-            .any(|s| s.cases > 0 && s.hidden == s.cases)
+        let streams = self.planted.iter().flat_map(|p| &p.streams);
+        let files = self.planted_files.as_ref();
+        streams
+            .map(|s| (s.cases, s.hidden))
+            .chain(files.map(|p| (p.cases, p.blind.len())))
+            .any(|(cases, hidden)| cases > 0 && hidden == cases)
+    }
+}
+
+impl Planted {
+    /// `what` was changed, and `unit` is what `cases` counts.
+    fn text(&self, what: &str, unit: &str) -> Option<String> {
+        if self.tried + self.too_large == 0 {
+            return None;
+        }
+        let mut text = format!(
+            "{} of {} one-character changes planted in the {what}s were noticed",
+            self.noticed, self.tried
+        );
+        if self.streams.len() > 1 {
+            let each: Vec<String> = self
+                .streams
+                .iter()
+                .map(|s| format!("{} {} of {}", s.stream, s.noticed, s.tried))
+                .collect();
+            text.push_str(&format!(" ({})", each.join(", ")));
+        }
+        if self.too_large > 0 {
+            text.push_str(&format!(
+                "; {} {what}(s) over 1 MiB not checked",
+                self.too_large
+            ));
+        }
+        if !self.blind.is_empty() {
+            const SHOWN: usize = 3;
+            let more = self.blind.len().saturating_sub(SHOWN);
+            text.push_str(&format!(
+                ". The rules hide everything in {} {unit}, so nothing there is really compared: {}{}",
+                self.blind.len(),
+                self.blind[..self.blind.len().min(SHOWN)].join(", "),
+                if more > 0 {
+                    format!(" and {more} more")
+                } else {
+                    String::new()
+                }
+            ));
+        }
+        Some(text)
+    }
+}
+
+/// What the changes planted in one output showed.
+struct Probe {
+    tried: usize,
+    noticed: usize,
+    /// The rules leave nothing of it to compare.
+    hidden: bool,
+}
+
+impl Probe {
+    /// Change an output that matched, one character at a time, and compare again. `None`: there is
+    /// no letter or digit to change.
+    fn new(old: &[u8], new: &[u8], opts: &DiffOptions) -> Option<Self> {
+        let spots = spots(old);
+        if spots.is_empty() {
+            return None;
+        }
+        let (mut noticed, mut letters_missed) = (0, false);
+        for (at, len, with) in &spots {
+            let mut changed = old.to_vec();
+            changed.splice(*at..at + len, [*with]);
+            if same(&changed, new, opts) {
+                letters_missed |= !with.is_ascii_digit();
+            } else {
+                noticed += 1;
+            }
+        }
+        Some(Probe {
+            tried: spots.len(),
+            noticed,
+            // `^error.*` notices a change in `error`, and accepts any text after it. `took \d+ ms`
+            // covers all of its line too, but only a number fits there.
+            hidden: noticed == 0 || (letters_missed && fully_masked(old, opts)),
+        })
     }
 }
 
@@ -153,11 +219,16 @@ pub(crate) struct Collector<'a> {
     opts: &'a DiffOptions,
     /// The options without one of the rules, in the order of `report.rules`.
     without: Vec<DiffOptions>,
+    /// Matches that needed each of the rules for files, in the order of [`FileRules::names`].
+    ///
+    /// [`FileRules::names`]: crate::diff::FileRules::names
+    files_needed: Vec<usize>,
     report: Comparison,
 }
 
 impl<'a> Collector<'a> {
-    pub(crate) fn new(opts: &'a DiffOptions) -> Self {
+    /// `files`: whether the programs write files that get compared.
+    pub(crate) fn new(opts: &'a DiffOptions, files: bool) -> Self {
         let mut rules = Vec::new();
         let mut without = Vec::new();
         let mut add = |rule: String, opts: DiffOptions| {
@@ -212,40 +283,77 @@ impl<'a> Collector<'a> {
                 .collect(),
             ..Planted::default()
         });
+        if files {
+            streams.push("files");
+        }
         Collector {
             opts,
             without,
+            files_needed: vec![0; opts.files.names().len()],
             report: Comparison {
                 streams,
                 rules,
                 inexact: 0,
                 overlapping: 0,
                 planted,
+                planted_files: (can_hide && files).then(Planted::default),
                 largest_deviation: None,
             },
         }
     }
 
-    /// A case that matched. `streams` are the (old, new) pairs compared, stdout first.
-    pub(crate) fn matched(&mut self, name: &str, streams: &[(&[u8], &[u8])], generated: bool) {
-        if streams.iter().any(|(old, new)| old != new) {
+    /// A case that matched. `streams` are the (old, new) pairs compared, stdout first; `files`, what
+    /// the programs wrote, when the contract compares that.
+    pub(crate) fn matched(
+        &mut self,
+        name: &str,
+        streams: &[(&[u8], &[u8])],
+        files: Option<&Written<'_>>,
+        generated: bool,
+    ) {
+        let exact = files.is_none_or(Written::exact);
+        if !exact || streams.iter().any(|(old, new)| old != new) {
             self.report.inexact += 1;
-            self.measure(name, streams);
-            let mut overlap = true;
-            for (rule, opts) in self.report.rules.iter_mut().zip(&self.without) {
-                if streams.iter().any(|(old, new)| !same(old, new, opts)) {
-                    rule.needed_by += 1;
-                    overlap = false;
-                }
-            }
-            self.report.overlapping += usize::from(overlap);
+            self.measure(name, streams, files);
+            self.count_rules(streams, files);
         }
         if !generated {
             self.plant(name, streams);
+            self.plant_in_files(name, files);
         }
     }
 
-    /// Change each output of a case, one character at a time, and compare again.
+    /// The programs edited their input, which the contract does not have to announce.
+    pub(crate) fn compares_files(&mut self) {
+        if !self.report.streams.contains(&"files") {
+            self.report.streams.push("files");
+        }
+    }
+
+    /// Which rules this match needed.
+    fn count_rules(&mut self, streams: &[(&[u8], &[u8])], files: Option<&Written<'_>>) {
+        let mut needed: Vec<bool> = self
+            .without
+            .iter()
+            .map(|opts| streams.iter().any(|(old, new)| !same(old, new, opts)))
+            .collect();
+        // One file at a time: they can be large.
+        for (_, old, new) in files.iter().flat_map(|f| f.loose_texts()) {
+            for (needed, opts) in needed.iter_mut().zip(&self.without) {
+                *needed = *needed || !same(&old, &new, opts);
+            }
+        }
+        let for_files = files.is_some_and(|f| !f.needs.is_empty());
+        let overlap = !for_files && !needed.contains(&true);
+        self.report.overlapping += usize::from(overlap);
+        for (rule, needed) in self.report.rules.iter_mut().zip(needed) {
+            rule.needed_by += usize::from(needed);
+        }
+        for (i, count) in self.files_needed.iter_mut().enumerate() {
+            *count += usize::from(files.is_some_and(|f| f.needs.contains(&i)));
+        }
+    }
+
     fn plant(&mut self, name: &str, outputs: &[(&[u8], &[u8])]) {
         let Some(planted) = &mut self.report.planted else {
             return;
@@ -257,31 +365,17 @@ impl<'a> Collector<'a> {
                 planted.too_large += 1;
                 continue;
             }
-            let spots = spots(old);
-            if spots.is_empty() {
+            let Some(probe) = Probe::new(old, new, self.opts) else {
                 continue;
-            }
-            let (mut noticed, mut letters_missed) = (0, false);
-            for (at, len, with) in &spots {
-                let mut changed = old.to_vec();
-                changed.splice(*at..at + len, [*with]);
-                if same(&changed, new, self.opts) {
-                    letters_missed |= !with.is_ascii_digit();
-                } else {
-                    noticed += 1;
-                }
-            }
-            // `^error.*` notices a change in `error`, and accepts any text after it. `took \d+ ms`
-            // covers all of its line too, but only a number fits there.
-            let hides_all = noticed == 0 || (letters_missed && fully_masked(old, self.opts));
+            };
             checked = true;
             stream.cases += 1;
-            stream.hidden += usize::from(hides_all);
-            planted.tried += spots.len();
-            planted.noticed += noticed;
-            stream.tried += spots.len();
-            stream.noticed += noticed;
-            if hides_all {
+            stream.hidden += usize::from(probe.hidden);
+            planted.tried += probe.tried;
+            planted.noticed += probe.noticed;
+            stream.tried += probe.tried;
+            stream.noticed += probe.noticed;
+            if probe.hidden {
                 hidden.push(stream.stream);
             }
         }
@@ -295,14 +389,41 @@ impl<'a> Collector<'a> {
         }
     }
 
+    /// The same for some of the files the programs wrote.
+    fn plant_in_files(&mut self, name: &str, files: Option<&Written<'_>>) {
+        let (Some(_), Some(files)) = (&self.report.planted, files) else {
+            return;
+        };
+        for (path, old, new) in files.sample_texts(FILES_CHECKED, MAX_CHECKED as u64) {
+            let planted = self.report.planted_files.get_or_insert_default();
+            let Some(probe) = Probe::new(&old, &new, self.opts) else {
+                continue;
+            };
+            planted.cases += 1;
+            planted.tried += probe.tried;
+            planted.noticed += probe.noticed;
+            if probe.hidden {
+                planted.blind.push(format!("{name} (`{path}`)"));
+            }
+        }
+    }
+
     /// Keep the largest difference between numbers that the tolerance accepted.
-    fn measure(&mut self, name: &str, streams: &[(&[u8], &[u8])]) {
+    fn measure(&mut self, name: &str, streams: &[(&[u8], &[u8])], files: Option<&Written<'_>>) {
         if self.opts.float_tolerance.is_none() {
             return;
         }
-        for (stream, (old, new)) in self.report.streams.iter().zip(streams) {
-            let (old, new) = (prepare(old, self.opts), prepare(new, self.opts));
-            let found = largest_deviation(name, stream, &old, &new);
+        let prepared = |old: &[u8], new: &[u8]| (prepare(old, self.opts), prepare(new, self.opts));
+        let names = ["stdout", "stderr"].into_iter().map(str::to_string);
+        let streams = names
+            .zip(streams)
+            .map(|(name, (old, new))| (name, prepared(old, new)));
+        let files = files
+            .iter()
+            .flat_map(|f| f.loose_texts())
+            .map(|(path, old, new)| (format!("`{path}`"), prepared(&old, &new)));
+        for (stream, (old, new)) in streams.chain(files) {
+            let found = largest_deviation(name, &stream, &old, &new);
             let so_far = self.report.largest_deviation.as_ref();
             if found.as_ref().map_or(0.0, |d| d.deviation) > so_far.map_or(0.0, |d| d.deviation) {
                 self.report.largest_deviation = found;
@@ -311,7 +432,20 @@ impl<'a> Collector<'a> {
     }
 
     pub(crate) fn finish(self) -> Comparison {
-        self.report
+        let mut report = self.report;
+        let files = self.opts.files.names().into_iter().zip(self.files_needed);
+        // What the contract asks for is always listed; the rest, when it hid something.
+        let asked = |i: usize| {
+            i < self.opts.files.ignore.len()
+                || (i == self.opts.files.ignore.len() && self.opts.files.ignore_permissions)
+        };
+        report.rules.extend(
+            files
+                .enumerate()
+                .filter(|(i, (_, needed_by))| asked(*i) || *needed_by > 0)
+                .map(|(_, (rule, needed_by))| Rule { rule, needed_by }),
+        );
+        report
     }
 }
 
@@ -364,12 +498,13 @@ mod tests {
     }
 
     fn compare(opts: &DiffOptions, cases: &[(&str, &str)]) -> Comparison {
-        let mut c = Collector::new(opts);
+        let mut c = Collector::new(opts, false);
         for (i, (old, new)) in cases.iter().enumerate() {
             assert!(same(old.as_bytes(), new.as_bytes(), opts), "{old} {new}");
             c.matched(
                 &format!("case {i}"),
                 &[(old.as_bytes(), new.as_bytes())],
+                None,
                 false,
             );
         }
@@ -485,11 +620,11 @@ mod tests {
             ..options(&["(?m)^(bad|pan).*$"], None)
         };
         let compare = |cases: &[(&str, &str)]| {
-            let mut c = Collector::new(&opts);
+            let mut c = Collector::new(&opts, false);
             for (i, (stdout, stderr)) in cases.iter().enumerate() {
                 let stdout = stdout.as_bytes();
                 let streams = [(stdout, stdout), (stderr.as_bytes(), &b"panicked"[..])];
-                c.matched(&format!("case {i}"), &streams, false);
+                c.matched(&format!("case {i}"), &streams, None, false);
             }
             c.finish()
         };
@@ -509,8 +644,8 @@ mod tests {
         );
         // A mask that only takes a number still compares the words around it.
         let took = options(&[r"took \d+ ms"], None);
-        let mut c = Collector::new(&took);
-        c.matched("case", &[(b"took 5 ms", b"took 7 ms")], false);
+        let mut c = Collector::new(&took, false);
+        c.matched("case", &[(b"took 5 ms", b"took 7 ms")], None, false);
         assert!(!c.finish().all_blind());
         // One case where something of stderr is left is not all of them.
         let c = compare(&[("ab", "bad line 3"), ("cd", "panicked\nline 3")]);

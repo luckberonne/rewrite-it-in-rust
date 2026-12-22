@@ -21,6 +21,11 @@ impl<'a> Unused<'a> {
         }
     }
 
+    /// Some pattern has not matched yet.
+    pub(super) fn any_left(&self) -> bool {
+        !self.pending.is_empty()
+    }
+
     /// Look at an output that gets compared, whether its case matches or not.
     pub(super) fn saw(&mut self, output: &[u8]) {
         self.printed |= !output.is_empty();
