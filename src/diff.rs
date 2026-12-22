@@ -49,7 +49,8 @@ pub struct DiffOptions {
     pub compare_stderr: bool,
     pub ignore_trailing_whitespace: bool,
     pub timeout: Duration,
-    /// Times each side runs on each case when measuring speed. Outputs come from the first.
+    /// Times each side runs on each case, to measure speed and to check that it always answers the
+    /// same. The old/new comparison uses the first run.
     pub runs: usize,
     /// Applied to both outputs before comparing (a timestamp, a temp path…).
     pub replace: Vec<(Regex, String)>,
@@ -111,6 +112,8 @@ pub struct CaseResult {
     /// Why the difference is accepted, when it is.
     pub accepted: Option<String>,
     pub problems: Vec<String>,
+    /// A program answered differently when it ran again on this same case.
+    pub unstable: bool,
     pub first_diff: Option<FirstDiff>,
     pub old_ms: f64,
     pub new_ms: f64,
@@ -158,6 +161,8 @@ pub struct DiffReport {
     /// Both programs failed without output on every case that would have matched, so those cases
     /// count as failed: a wrong path or flag makes any two programs agree on nothing.
     pub nothing_compared: bool,
+    /// Every case matches, but no program printed anything: only exit codes were compared.
+    pub only_exit_codes: bool,
     /// Accept entries that no longer match a difference.
     pub stale_accepts: Vec<String>,
     pub old_total_ms: f64,
@@ -169,6 +174,15 @@ pub struct DiffReport {
     pub cases: Vec<CaseResult>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub fuzz: Option<FuzzSummary>,
+}
+
+impl DiffReport {
+    /// A failing case where a program changed its answer.
+    pub fn has_unstable(&self) -> bool {
+        self.cases
+            .iter()
+            .any(|c| c.unstable && c.accepted.is_none())
+    }
 }
 
 /// Captured bytes per stream. Anything longer fails the case instead of exhausting memory.
@@ -516,14 +530,15 @@ fn broken(who: &str, r: &RunOutput, timeout: Duration) -> Option<String> {
     }
 }
 
+/// Nothing in the streams that get compared.
+fn prints_nothing(r: &RunOutput, opts: &DiffOptions) -> bool {
+    r.stdout.trim_ascii().is_empty() && !(opts.compare_stderr && !r.stderr.trim_ascii().is_empty())
+}
+
 /// Both programs failed and left nothing to compare. Returns what to report if no other case
 /// has any evidence: one case like this is a case (a missing file), a whole run of them is not.
 fn silent_failure(old: &RunOutput, new: &RunOutput, opts: &DiffOptions) -> Option<Vec<String>> {
-    let quiet = |r: &RunOutput| {
-        r.code.is_some_and(|c| c != 0)
-            && r.stdout.trim_ascii().is_empty()
-            && !(opts.compare_stderr && !r.stderr.trim_ascii().is_empty())
-    };
+    let quiet = |r: &RunOutput| r.code.is_some_and(|c| c != 0) && prints_nothing(r, opts);
     if !quiet(old) || !quiet(new) {
         return None;
     }
@@ -543,6 +558,46 @@ fn silent_failure(old: &RunOutput, new: &RunOutput, opts: &DiffOptions) -> Optio
         }
     }
     Some(problems)
+}
+
+/// How run number `run` of a program differs from its first one on the same case.
+fn changed_between_runs(
+    who: &str,
+    first: &RunOutput,
+    again: &RunOutput,
+    run: usize,
+    opts: &DiffOptions,
+) -> Option<String> {
+    // The first run was fine, so whatever is broken now is news.
+    if let Some(problem) = broken(who, again, opts.timeout) {
+        return Some(format!("{problem} on run {run}, but not on run 1"));
+    }
+    if (first.code, first.signal) != (again.code, again.signal) {
+        return Some(format!(
+            "{who} changes between runs: exit {} on run 1, {} on run {run}",
+            exit_name(first),
+            exit_name(again)
+        ));
+    }
+    let mut streams = vec![("stdout", &first.stdout, &again.stdout)];
+    if opts.compare_stderr {
+        streams.push(("stderr", &first.stderr, &again.stderr));
+    }
+    streams.into_iter().find_map(|(stream, a, b)| {
+        if a == b {
+            return None;
+        }
+        let d = first_diff(
+            stream,
+            &prepare(a, opts),
+            &prepare(b, opts),
+            opts.float_tolerance,
+        )?;
+        Some(format!(
+            "{who} changes between runs: {stream} line {} is `{}` on run 1, `{}` on run {run}",
+            d.line, d.old, d.new
+        ))
+    })
 }
 
 fn clip(s: &str) -> String {
@@ -616,7 +671,15 @@ fn same_text(a: (&[&[u8]], &[Match<'_>]), b: (&[&[u8]], &[Match<'_>])) -> bool {
         })
 }
 
-/// Equal lines, or lines whose numbers are within the tolerance and whose text matches.
+/// Digits and a sign: a count, an id, a year. Rounding never explains a difference between two.
+fn is_integer(m: &Match<'_>) -> bool {
+    m.as_bytes()
+        .iter()
+        .all(|b| b.is_ascii_digit() || matches!(b, b'+' | b'-'))
+}
+
+/// Equal lines, or lines whose numbers are within the tolerance and whose text matches. Integers
+/// must be equal; an integer against a decimal (`3` and `3.0`) is a comparison of decimals.
 fn same_line(a: &[u8], b: &[u8], tolerance: Option<f64>) -> bool {
     if a == b {
         return true;
@@ -634,6 +697,9 @@ fn same_line(a: &[u8], b: &[u8], tolerance: Option<f64>) -> bool {
     nums_a.len() == nums_b.len()
         && same_text((&gaps_a, &nums_a), (&gaps_b, &nums_b))
         && nums_a.iter().zip(&nums_b).all(|(x, y)| {
+            if is_integer(x) && is_integer(y) {
+                return x.as_bytes() == y.as_bytes();
+            }
             let (x, y) = (value(x), value(y));
             (x.is_nan() && y.is_nan()) || (x - y).abs() <= tolerance * x.abs().max(y.abs()).max(1.0)
         })
@@ -887,6 +953,7 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
     let mut cases: Vec<CaseResult> = Vec::with_capacity(specs.len());
     // Per case: what to report if it turns out that no case compared anything.
     let mut silent: Vec<Option<Vec<String>>> = Vec::with_capacity(specs.len());
+    let mut printed = false;
     let (mut old_total, mut new_total) = (Duration::ZERO, Duration::ZERO);
     let runs = opts.runs.max(1);
     let mut rounds = vec![(Duration::ZERO, Duration::ZERO); runs];
@@ -912,10 +979,21 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
             && [("old", &old), ("new", &new)]
                 .iter()
                 .all(|(who, r)| broken(who, r, opts.timeout).is_none() && r.signal.is_none());
+        printed |= !prints_nothing(&old, opts) || !prints_nothing(&new, opts);
         let mut times = vec![(old.elapsed, new.elapsed)];
+        // At most one entry per program: the first run that disagrees with run 1.
+        let mut changes: [Option<String>; 2] = [None, None];
         if complete {
             for round in 1..runs {
                 let (o, n) = pair((index + round) % 2 == 1);
+                for (change, (who, first, again)) in changes
+                    .iter_mut()
+                    .zip([("old", &old, &o), ("new", &new, &n)])
+                {
+                    if change.is_none() {
+                        *change = changed_between_runs(who, first, again, round + 1, opts);
+                    }
+                }
                 if o.timed_out || n.timed_out {
                     break;
                 }
@@ -964,6 +1042,8 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
                 }
             }
         }
+        let unstable = changes.iter().any(Option::is_some);
+        problems.extend(changes.into_iter().flatten());
         let ok = problems.is_empty();
         silent.push(if ok {
             silent_failure(&old, &new, opts)
@@ -992,6 +1072,7 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
                 accept_for(opts, &case.name).map(|a| a.reason.clone())
             },
             problems,
+            unstable,
             first_diff: diff,
             old_ms: old_time.as_secs_f64() * 1000.0,
             new_ms: new_time.as_secs_f64() * 1000.0,
@@ -1065,6 +1146,7 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
         accepted,
         failed: cases.len() - matched - accepted,
         nothing_compared,
+        only_exit_codes: matched == cases.len() && !printed,
         stale_accepts,
         old_total_ms: old_total.as_secs_f64() * 1000.0,
         new_total_ms: new_ms,
@@ -1091,6 +1173,14 @@ pub fn speed_text(speedup: Option<f64>, speed: Option<Speed>) -> Option<String> 
 pub const NOTHING_COMPARED: &str = "Nothing was compared: both programs fail without output on every input. \
 Check the commands and paths, add an input that succeeds, or use --compare-stderr if the error text is the contract.";
 
+/// What a match without any output means.
+pub const ONLY_EXIT_CODES: &str = "Only exit codes were compared: neither program printed anything. \
+If they write files, make the commands print them (`tool {} out.json && cat out.json`).";
+
+/// What to do about programs that change their answer.
+pub const UNSTABLE: &str = "A program gave different answers to the same input. Fix it, mask the part that \
+changes with [[diff.replace]], or use --runs 1 if the command keeps state between runs.";
+
 /// Why a corpus case is not a seed, for the reports.
 pub fn skipped_seeds(f: &FuzzSummary) -> Option<String> {
     (f.accepted_skipped > 0).then(|| {
@@ -1104,7 +1194,11 @@ pub fn skipped_seeds(f: &FuzzSummary) -> Option<String> {
 /// A summary to paste into a pull request.
 pub fn markdown(r: &DiffReport, show: usize) -> String {
     let mut md = String::new();
-    let icon = if r.failed == 0 { "✅" } else { "❌" };
+    let icon = match r.failed {
+        0 if r.only_exit_codes => "⚠️",
+        0 => "✅",
+        _ => "❌",
+    };
     let _ = writeln!(
         md,
         "### {icon} Parity: {}/{} match · {} accepted · {} differ\n",
@@ -1132,6 +1226,12 @@ pub fn markdown(r: &DiffReport, show: usize) -> String {
     }
     if r.nothing_compared && r.failed > 0 {
         let _ = writeln!(md, "\n**{NOTHING_COMPARED}**");
+    }
+    if r.only_exit_codes {
+        let _ = writeln!(md, "\n**{ONLY_EXIT_CODES}**");
+    }
+    if r.has_unstable() {
+        let _ = writeln!(md, "\n**{UNSTABLE}**");
     }
     let accepted: Vec<_> = r.cases.iter().filter(|c| c.accepted.is_some()).collect();
     if !accepted.is_empty() {
@@ -1296,12 +1396,13 @@ pub fn junit(r: &DiffReport) -> String {
         for c in cases {
             junit_case(&mut md, class, c);
         }
-        if class == "riir.parity" && !r.stale_accepts.is_empty() {
-            let lines: Vec<String> = r
-                .stale_accepts
-                .iter()
-                .map(|s| format!("out-of-date accept entry {s}"))
-                .collect();
+        let lines: Vec<String> = r
+            .stale_accepts
+            .iter()
+            .map(|s| format!("out-of-date accept entry {s}"))
+            .chain(r.only_exit_codes.then(|| ONLY_EXIT_CODES.to_string()))
+            .collect();
+        if class == "riir.parity" && !lines.is_empty() {
             let _ = writeln!(
                 md,
                 "    <system-out>{}</system-out>",
@@ -1463,6 +1564,83 @@ mod tests {
         assert!(same("0.1     | b", "0.10001 | b"));
         assert!(same("x=0.1 y=2", "x=0.10001 y=2"));
         assert!(!same("x=0.1  y=2", "x=0.10001 y=3"));
+    }
+
+    #[test]
+    fn float_tolerance_is_for_decimals() {
+        let same = |a: &str, b: &str| same_line(a.as_bytes(), b.as_bytes(), Some(1e-6));
+        assert!(!same("id=1000000001", "id=1000000002"));
+        // Equal once parsed as f64.
+        assert!(!same("9007199254740993", "9007199254740992"));
+        assert!(!same("2024-01-02 0.5", "2024-01-03 0.5"));
+        assert!(same("total 3", "total 3.0"));
+        assert!(same("1e+16", "10000000000000000"));
+        assert!(same("7 0.1", "7 0.10000001"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_port_that_is_right_only_sometimes_is_not_parity() {
+        let dir = scratch("unstable");
+        std::fs::write(dir.join("a.txt"), "x\n").unwrap();
+        // Right the first time, wrong from then on.
+        let flaky =
+            |then: &str| format!("if [ -e seen ]; then {then}; else touch seen; cat {{}}; fi");
+        let run_with = |new: String, runs: usize, replace: &[(&str, &str)]| {
+            let _ = std::fs::remove_file(dir.join("seen"));
+            run(&DiffOptions {
+                old: "cat {}".into(),
+                new,
+                inputs: vec!["a.txt".into()],
+                dir: Some(dir.clone()),
+                runs,
+                timeout: Duration::from_secs(1),
+                replace: replace
+                    .iter()
+                    .map(|(p, w)| (Regex::new(p).unwrap(), (*w).to_string()))
+                    .collect(),
+                ..DiffOptions::default()
+            })
+            .unwrap()
+        };
+        let r = run_with(flaky("echo y"), 3, &[]);
+        assert_eq!((r.matched, r.failed), (0, 1), "{r:?}");
+        assert!(r.cases[0].unstable && r.has_unstable());
+        assert_eq!(
+            r.cases[0].problems,
+            ["new changes between runs: stdout line 1 is `x` on run 1, `y` on run 2"]
+        );
+        assert!(markdown(&r, 5).contains(UNSTABLE));
+
+        let r = run_with(flaky("cat {}; exit 3"), 2, &[]);
+        assert!(
+            r.cases[0].problems[0].contains("exit 0 on run 1, 3 on run 2"),
+            "{r:?}"
+        );
+        let r = run_with(flaky("sleep 5"), 2, &[]);
+        assert!(r.cases[0].problems[0].contains("timed out"), "{r:?}");
+        assert!(r.cases[0].problems[0].contains("not on run 1"), "{r:?}");
+
+        // Masked, or run once because the command keeps state: nothing to report.
+        assert_eq!(run_with(flaky("echo y"), 3, &[("[xy]", "_")]).matched, 1);
+        assert_eq!(run_with(flaky("echo y"), 1, &[]).matched, 1);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn says_when_only_exit_codes_were_compared() {
+        let r = one_case("quiet", "a.txt", "cat {} > /dev/null", "true", 10).unwrap();
+        assert_eq!((r.matched, r.failed), (1, 0), "{r:?}");
+        assert!(r.only_exit_codes);
+        let md = markdown(&r, 5);
+        assert!(md.contains("⚠️") && md.contains(ONLY_EXIT_CODES), "{md}");
+        assert!(junit(&r).contains("Only exit codes were compared"));
+
+        let r = one_case("loud", "a.txt", "cat", "cat", 10).unwrap();
+        assert!(!r.only_exit_codes);
+        let r = one_case("quiet-diff", "a.txt", "true", "false", 10).unwrap();
+        assert!(!r.only_exit_codes && r.failed == 1);
     }
 
     #[cfg(unix)]
@@ -1726,6 +1904,7 @@ mod tests {
             } else {
                 vec!["stdout differs at line 1".into()]
             },
+            unstable: false,
             first_diff: (!ok).then(|| FirstDiff {
                 stream: "stdout".into(),
                 line: 1,
@@ -1754,6 +1933,7 @@ mod tests {
             accepted: 1,
             failed: 2,
             nothing_compared: false,
+            only_exit_codes: false,
             stale_accepts: vec!["`gone`: no case has this name".into()],
             old_total_ms: 0.0,
             new_total_ms: 0.0,

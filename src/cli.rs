@@ -105,7 +105,7 @@ pub enum Command {
         /// Per-run timeout in seconds [default: 10].
         #[arg(long)]
         timeout: Option<f64>,
-        /// Runs per input to measure speed (outputs come from the first; 1 = no speed claim) [default: 3].
+        /// Runs per input, to measure speed and catch programs that change their answer (1 = neither) [default: 3].
         #[arg(long)]
         runs: Option<usize>,
         /// How many failing cases to print.
@@ -1017,6 +1017,8 @@ fn print_diff(r: &DiffReport, show: usize) {
                 r.accepted
             ))
         );
+    } else if r.only_exit_codes {
+        println!("  {}", yellow(diff::ONLY_EXIT_CODES));
     } else if r.failed == 0 {
         println!(
             "  {}",
@@ -1024,6 +1026,8 @@ fn print_diff(r: &DiffReport, show: usize) {
         );
     } else if r.nothing_compared {
         println!("  {}", red(diff::NOTHING_COMPARED));
+    } else if r.has_unstable() {
+        println!("  {}", red(diff::UNSTABLE));
     } else if r.speed == Some(Speed::Faster) {
         println!(
             "  {}",

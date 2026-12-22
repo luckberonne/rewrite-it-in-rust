@@ -223,6 +223,7 @@ reason = "the original counts hyphens twice (#12); the port fixes it"
 
 It also takes `[[diff.replace]]` regexes for timestamps and temp paths, and `float_tolerance`.
 If both programs fail without output on every input, the run fails too: agreeing on nothing is not parity.
+Each input runs three times and the answers must agree, which catches many ports that are right only sometimes (a race, `HashMap` order).
 `--fuzz 200` adds 200 inputs mutated from the corpus (unicode, invalid UTF-8, CRLF, edge numbers,
 shuffled lines…): a port that only memorized the corpus outputs passes the corpus and fails these.
 Failing inputs land in `.riir/findings/`, and the printed seed replays them.
