@@ -1,6 +1,6 @@
 ---
 name: other-languages-to-rust
-description: Migrate code from C#/.NET, Ruby, PHP, Elixir/Erlang, Swift/Objective-C, Dart/Flutter, Lua, R, Fortran, Zig, Perl, shell scripts, COBOL and other languages to Rust - the binding tool for each runtime (csbindgen, magnus/rb-sys, ext-php-rs, rustler, UniFFI/swift-bridge, flutter_rust_bridge, mlua, extendr, iso_c_binding), when to use a process boundary instead, and language-specific behaviour traps. Use when the source language is not C, C++, Python, JS/TS, Go, Java or Kotlin, or when cargo riir recommends the other-languages-to-rust skill.
+description: Migrate code from C#/.NET, Ruby, PHP, Elixir/Erlang, Swift/Objective-C, Dart/Flutter, Lua, R, Fortran, Zig, Perl, shell scripts, COBOL and other languages to Rust - the binding tool for each runtime (csbindgen, magnus/rb-sys, ext-php-rs, rustler, UniFFI/swift-bridge, flutter_rust_bridge, mlua, extendr, iso_c_binding), when to use a process boundary instead, and language-specific behaviour traps. Use when the source language is not C, C++, Python, JS/TS, Go, Java, Kotlin or Scala, or when cargo riir recommends the other-languages-to-rust skill.
 license: MIT
 metadata:
   version: "0.5.3"
@@ -19,7 +19,7 @@ follow its current docs rather than copying old snippets.
 
 | Language | In-process bridge | Notes |
 |---|---|---|
-| **C# / .NET** | Rust `cdylib` + C ABI; `csbindgen` generates the C# `DllImport` declarations from `build.rs` | Keep the managed API as a facade; marshal spans/byte arrays, not object graphs. Unity uses the same approach |
+| **C#, F#, VB.NET** | Rust `cdylib` + C ABI; `csbindgen` generates the C# `DllImport` declarations from `build.rs` | Keep the managed API as a facade; marshal spans/byte arrays, not object graphs. Unity uses the same approach |
 | **Ruby** | `magnus` + `rb-sys` (`bundle gem --ext=rust my_gem` scaffolds it) | Release the GVL for long work; ship precompiled gems with `rb-sys-dock`/`oxidize-rb` actions |
 | **PHP** | `ext-php-rs` (build a PHP extension in Rust) | Alternatively PHP FFI (`FFI::cdef`) over a C ABI `cdylib` for simple functions |
 | **Elixir / Erlang** | `rustler` NIFs (`mix rustler.new`) | NIFs must return quickly (≈1 ms); mark long work `#[rustler::nif(schedule = "DirtyCpu")]` or use a Port. Rustler turns panics into Elixir exceptions, but a segfault or abort in a NIF kills the whole VM; return `Result` for expected errors |
@@ -29,6 +29,8 @@ follow its current docs rather than copying old snippets.
 | **R** | `extendr` (`rextendr` package scaffolds it) | CRAN has specific rules for Rust packages (vendored crates, offline builds) |
 | **Fortran** | `bind(c)` + `iso_c_binding` on the Fortran side, plain `extern "C"` in Rust | Column-major arrays and 1-based indexing; pass dimensions explicitly; `ndarray` with Fortran layout |
 | **Zig** | C ABI both ways (`export fn` / `extern fn`) | Zig can also compile the C parts while you migrate |
+| **Clojure / Groovy** | JNI or Java's FFM API, as in `java-kotlin-to-rust` | Or a service boundary |
+| **Julia / Nim / Crystal** | C ABI `cdylib`: `ccall` (Julia), `importc` (Nim), `lib` (Crystal) | Kernels and parsers first |
 | **Perl** | `FFI::Platypus` over a C ABI `cdylib` | Or a process boundary |
 | **Haskell / OCaml** | C ABI (`foreign import ccall` / `ctypes`); `ocaml-rs` for OCaml | Pure functional code ports cleanly to Rust enums + iterators |
 | **Delphi / Pascal / VB6** | C ABI `cdylib` (`extern "system"`: stdcall on 32-bit Windows, C elsewhere) | Keep the UI, move logic first |
@@ -43,8 +45,8 @@ follow its current docs rather than copying old snippets.
   `Integer` is arbitrary precision; blocks/procs → closures; symbols → enums or `&'static str`;
   Rails conventions (callbacks, implicit queries) hide behaviour — port with request-level tests.
 - **PHP:** loose comparisons (`==`, `"1e3" == "1000"`), arrays that are both lists and ordered maps
-  (→ `Vec` or `IndexMap`), `intdiv` vs `/` returning floats, integer overflow to float, `json_encode`
-  escaping `/` by default.
+  (→ `Vec` or `IndexMap`), `/` (an int when the division is exact, a float otherwise) vs `intdiv`, integer
+  overflow to float, `json_encode` escaping `/` and non-ASCII characters by default.
 - **Elixir/Erlang:** processes/supervisors → keep them; move CPU-bound or parsing code to NIFs.
   Pattern matching on binaries → `nom`/`winnow`; immutable data → owned values, clone-on-write.
 - **Swift:** value-type semantics for structs/arrays (copy-on-write), ARC → ownership/`Arc`;
