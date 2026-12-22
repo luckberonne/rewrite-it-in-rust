@@ -89,13 +89,16 @@ pub(super) fn build_cases(opts: &DiffOptions) -> Result<Vec<CaseSpec>> {
     let mut cases = Vec::new();
     if !opts.inputs.is_empty() {
         let roots: Vec<PathBuf> = opts.inputs.iter().map(|p| at(dir, p)).collect();
+        let here = dir.map_or_else(|| std::env::current_dir().ok(), |d| Some(d.to_path_buf()));
         for file in collect_inputs(&roots)? {
             // Relative to where the commands run, so names and paths stay short and portable.
             let rel = dir
                 .and_then(|d| file.strip_prefix(d).ok())
                 .map_or_else(|| file.clone(), Path::to_path_buf);
+            // A name that starts at the root of the disk is another one on every machine.
+            let name = here.as_deref().and_then(|h| rel.strip_prefix(h).ok());
             cases.push(CaseSpec {
-                name: rel.display().to_string(),
+                name: name.unwrap_or(&rel).display().to_string(),
                 input: Some(rel),
                 ..CaseSpec::default()
             });

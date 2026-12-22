@@ -13,7 +13,7 @@ use crate::diff::watch::CACHES;
 use crate::diff::{CaseSpec, DiffOptions};
 use crate::sha256::sha256;
 use anyhow::{Context, Result, bail};
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt::Write as _;
 use std::path::Path;
 
@@ -64,19 +64,28 @@ pub(super) fn sources(opts: &DiffOptions) -> Result<Vec<Source>> {
             gone.display()
         );
     }
-    if opts.old_sources.is_empty() {
-        return Ok(Vec::new());
+    let mut found = BTreeSet::new();
+    for root in &opts.old_sources {
+        let root = at(dir, root);
+        let files = collect_inputs(std::slice::from_ref(&root)).context("old_sources")?;
+        let before = found.len();
+        // Running the original writes in the caches. One that the contract names is part of it.
+        found.extend(files.into_iter().filter(|file| {
+            let mut below = file.strip_prefix(&root).unwrap_or(file).iter();
+            !below.any(|part| CACHES.iter().any(|cache| part == *cache))
+        }));
+        if found.len() == before && !found.iter().any(|file| file.starts_with(&root)) {
+            bail!(
+                "old_sources: there are no files in `{}`, so a change in the original would go unnoticed",
+                root.strip_prefix(dir.unwrap_or(Path::new("")))
+                    .unwrap_or(&root)
+                    .display()
+            );
+        }
     }
-    let roots: Vec<_> = opts.old_sources.iter().map(|p| at(dir, p)).collect();
-    collect_inputs(&roots)
-        .context("old_sources")?
+    found
         .iter()
         .map(|file| dir.and_then(|d| file.strip_prefix(d).ok()).unwrap_or(file))
-        .filter(|file| {
-            // Running the original writes there.
-            let mut parts = file.iter();
-            !parts.any(|part| CACHES.iter().any(|cache| part == *cache))
-        })
         .map(|file| source(dir, file))
         .collect()
 }

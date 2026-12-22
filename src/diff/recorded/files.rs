@@ -66,6 +66,9 @@ impl Modes {
 
 const DELETED: &str = "deleted";
 
+/// A file that was there and is not in the recording. The contract ignored it then.
+const LEFT_OUT: &str = "left out";
+
 /// Everything a run left, ready to write. `input` is the one of the case, which is back as it was.
 /// The error is a problem of that case.
 pub(super) fn record(
@@ -79,12 +82,19 @@ pub(super) fn record(
     for (name, entry) in &tree.entries {
         let content = match content(tree, entry) {
             Ok(content) => content,
-            // Nobody compares it, and if the contract asks for it later it will be missing.
-            Err(_) if rules.ignored(name, false).is_some() => continue,
+            // Nobody compares it now, but the contract may ask for it later.
+            Err(_) if rules.ignored(name, false).is_some() => {
+                files.push(left_out(name)?);
+                continue;
+            }
             Err(e) => bail!("`{}` {e:#}", name.show()),
         };
         let mode = modes.write(&entry.kind, entry.mode);
         files.push((describe(path(name)?, entry, mode)?, content));
+    }
+    // The ones that count were refused already.
+    for (name, _) in &tree.errors {
+        files.push(left_out(name)?);
     }
     if let Some(after) = tree.input.as_ref().filter(|after| after.edited) {
         let path = path(&after.name)?;
@@ -109,6 +119,16 @@ pub(super) fn record(
         });
     }
     Ok(files)
+}
+
+fn left_out(name: &Name) -> Result<(FileEntry, Vec<u8>)> {
+    let entry = FileEntry {
+        path: path(name)?,
+        kind: LEFT_OUT.to_string(),
+        mode: None,
+        target: None,
+    };
+    Ok((entry, Vec::new()))
 }
 
 fn describe(path: String, entry: &Entry, mode: Option<String>) -> Result<FileEntry> {
@@ -220,6 +240,12 @@ pub(super) fn play(
             )
         };
         let name = name(&file.path, input).with_context(damaged)?;
+        if file.kind == LEFT_OUT {
+            // An error only if the contract no longer ignores it.
+            let why = "the contract ignored it when it was recorded: record again";
+            tree.errors.push((name, why.to_string()));
+            continue;
+        }
         let entry = if file.kind == DELETED {
             None
         } else {

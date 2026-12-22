@@ -16,7 +16,7 @@ use std::io::{BufReader, Write};
 const PANIC: i32 = 101;
 
 /// What a shell exits with when something killed the program: most often, the system ran out of memory.
-const KILLED: i32 = 128 + 9;
+pub(super) const KILLED: i32 = 128 + 9;
 
 /// What the contract says about a case that differs.
 #[derive(Default)]
@@ -160,9 +160,16 @@ fn mark(entry: &Entry, problem: FileProblem) -> String {
 
 /// 64-bit FNV-1a. The hashes of the standard library may change with the compiler, and these end
 /// up in contracts.
-struct Hash(u64);
+pub(super) struct Hash(u64);
 
 impl Hash {
+    /// 16 characters for one text.
+    pub(super) fn of(text: &str) -> String {
+        let mut hash = Hash::new();
+        hash.add(Some(text.as_bytes()));
+        format!("{:016x}", hash.0)
+    }
+
     fn new() -> Self {
         Hash(0xcbf2_9ce4_8422_2325)
     }
