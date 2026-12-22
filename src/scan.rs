@@ -338,9 +338,10 @@ impl ScanReport {
         };
         (imports > 0).then(|| {
             format!(
-                "{imports} import{} in {units} module{} could not be followed: {doubt}.",
+                "{imports} import{} in {units} module{} {verb} missing from the graph: {doubt}.",
                 plural(imports),
-                plural(units)
+                plural(units),
+                verb = if imports == 1 { "is" } else { "are" },
             )
         })
     }
@@ -638,6 +639,10 @@ pub fn scan(root: &Path, opts: &ScanOptions) -> Result<ScanReport> {
         if let Some(lang) = lang {
             if !opts.all_dirs && is_generated(&rel, content) {
                 generated_files += 1;
+                if lang == Lang::Go && !lang::is_test_path(&rel) {
+                    // Nothing to port, but the package it belongs to needs what it imports.
+                    modules.add_generated(&rel, graph::extract_imports(lang, &rel, content));
+                }
                 continue;
             }
             // `.fs` is also what people call fragment shaders.
@@ -776,6 +781,10 @@ pub fn scan(root: &Path, opts: &ScanOptions) -> Result<ScanReport> {
         .map(|d| d.name.clone())
         .collect();
     gui_dependencies.dedup();
+
+    for d in dependencies.iter().filter(|d| d.declared) {
+        modules.add_library(&d.ecosystem, &d.name);
+    }
 
     // Import graph over non-test sources of supported languages.
     let graph_files: Vec<GraphFile> = files
@@ -962,6 +971,13 @@ fn position(u: &graph::UnitNode, units: &[graph::UnitNode]) -> Option<String> {
     }
     if let Some(first) = u.unresolved.first() {
         let imports = a_few(u.unresolved.iter().map(|i| i.import.as_str()));
+        if u.unresolved.iter().all(|i| i.reason == graph::INSIDE) {
+            return Some(if u.wave == 0 {
+                format!("loads alone, but its functions import {imports}")
+            } else {
+                format!("its functions also import {imports}")
+            });
+        }
         let doubt = if u.wave == 0 {
             "not certain to be a leaf"
         } else {
@@ -981,6 +997,10 @@ fn position(u: &graph::UnitNode, units: &[graph::UnitNode]) -> Option<String> {
     let types = a_few(u.types.iter().map(|&t| units[t].id.as_str()));
     let vendored = a_few(u.vendored.iter().map(String::as_str));
     Some(match (u.types.is_empty(), u.vendored.is_empty()) {
+        // A Ruby mixin calls methods that nothing in its file says where to find.
+        (true, true) if u.lang == Lang::Ruby => {
+            "leaf: names nothing internal (methods from other files are not checked)".to_string()
+        }
         (true, true) => "leaf: depends on nothing internal".to_string(),
         (false, true) => format!("leaf at run time: only uses types of {types}"),
         (true, false) => format!("leaf, but it uses vendored code: {vendored}"),

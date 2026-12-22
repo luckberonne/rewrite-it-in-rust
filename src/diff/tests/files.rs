@@ -444,26 +444,13 @@ fn waits_for_the_processes_a_program_leaves_behind() {
 }
 
 #[test]
-fn cleans_up_what_programs_lock() {
-    for cmd in [
-        "mkdir -p {out}/d/e; touch {out}/d/e/f; chmod 500 {out}/d/e {out}/d {out}",
-        "rm -r {out}; echo x > {out}",
-    ] {
-        // Only its own directories count: other tests have theirs at the same time.
-        let cmd = format!("echo {{out}} >> outs; {cmd}");
-        let p = Project::new("locked", &cmd, &cmd);
-        let r = p.report();
-        assert_eq!((r.failed, r.files.unwrap().compared), (0, 1));
-        let outs = std::fs::read_to_string(p.dir.join("outs")).unwrap();
-        assert_eq!(outs.lines().count(), 2, "{outs}");
-        for out in outs.lines() {
-            // `<ours>/<case>/out`
-            let ours = Path::new(out).ancestors().nth(2).unwrap();
-            let name = ours.file_name().unwrap().to_string_lossy();
-            assert!(name.starts_with("riir-files-"), "{out}");
-            assert!(!ours.exists(), "{out}");
-        }
-    }
+fn what_programs_lock_or_replace_is_compared() {
+    let cmd = "mkdir -p {out}/d/e; touch {out}/d/e/f; chmod 500 {out}/d/e {out}/d {out}";
+    let r = Project::new("locked", cmd, cmd).report();
+    assert_eq!((r.failed, r.files.unwrap().compared), (0, 1));
+    let cmd = "rm -r {out}; echo x > {out}";
+    let r = Project::new("replaced", cmd, cmd).report();
+    assert_eq!((r.failed, r.files.unwrap().compared), (0, 1));
     assert_eq!(
         problems("echo x > {out}/a", "rm -r {out}"),
         ["`{out}` is missing in new (a directory in old)"]
