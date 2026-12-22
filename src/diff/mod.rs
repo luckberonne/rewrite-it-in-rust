@@ -45,7 +45,7 @@ pub use findings::Shrunk;
 pub use groups::{Failure, FailureGroup};
 pub(crate) use masked::fully_masked;
 pub use quiet::{ExitCodeOnly, QuietMatch};
-pub use recorded::{OldRecorded, Saved, save_old};
+pub use recorded::{Drift, DriftedCase, OldRecorded, Saved, drift, save_old};
 pub use report::{
     ALL_BLIND, MOSTLY_EXIT_CODES, NOTHING_COMPARED, ONLY_EXIT_CODES, UNSTABLE, junit, markdown,
     skipped_seeds, speed_text,
@@ -108,6 +108,8 @@ pub struct DiffOptions {
     pub new: String,
     /// What the original answered when it was recorded, to compare with that instead of running `old`.
     pub old_recorded: Option<PathBuf>,
+    /// The files the original is made of. A recording made with other ones is out of date.
+    pub old_sources: Vec<PathBuf>,
     /// Corpus files or directories: one case per file.
     pub inputs: Vec<PathBuf>,
     pub cases: Vec<CaseSpec>,
@@ -153,6 +155,7 @@ impl Default for DiffOptions {
             old: String::new(),
             new: String::new(),
             old_recorded: None,
+            old_sources: Vec::new(),
             inputs: Vec::new(),
             cases: Vec::new(),
             env: Vec::new(),

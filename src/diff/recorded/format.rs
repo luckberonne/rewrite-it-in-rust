@@ -2,6 +2,7 @@
 //!
 //! ```text
 //! {"recording":{"version":1,"date":"2026-12-22 16:20 UTC","platform":"linux x86_64",…,"old":"python3 legacy/tool.py {}"}}
+//! {"source":{"path":"legacy/tool.py","sha256":"…"}}
 //! {"case":{"name":"tests/parity/a.txt","input":{"path":"tests/parity/a.txt","sha256":"…"},"exit":0}}
 //! {"stdout":"the\t12\n"}
 //! {"stdout":"a\t3\n"}
@@ -44,7 +45,7 @@ pub(super) struct Header {
     pub(super) files: Vec<String>,
 }
 
-/// A file that a case reads.
+/// A file as it was: the input of a case, or part of the original.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Source {
@@ -99,6 +100,7 @@ struct End {
 #[serde(rename_all = "snake_case")]
 enum Line {
     Recording(Header),
+    Source(Source),
     Case(Case),
     Stdout(String),
     StdoutBytes(String),
@@ -123,6 +125,8 @@ pub(super) struct Recorded {
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct Contents {
     pub(super) header: Header,
+    /// The files of `old_sources`.
+    pub(super) sources: Vec<Source>,
     pub(super) cases: Vec<Recorded>,
 }
 
@@ -136,6 +140,9 @@ impl Contents {
         };
         let cases = self.cases.len();
         add(Line::Recording(self.header.clone()))?;
+        for source in &self.sources {
+            add(Line::Source(source.clone()))?;
+        }
         for case in &self.cases {
             add(Line::Case(case.case.clone()))?;
             for line in lines(&case.stdout) {
@@ -196,12 +203,15 @@ impl Contents {
 
     fn parse(lines: &[&str]) -> Result<Self> {
         let mut header = None;
+        let mut sources = Vec::new();
         let mut cases: Vec<Recorded> = Vec::new();
         for (i, text) in lines.iter().enumerate() {
             let line = serde_json::from_str(text).ok().and_then(|line| {
                 if let Line::Recording(found) = line {
                     // Only the first line, and `check_version` read it already.
                     (i == 0).then(|| header = Some(found))
+                } else if let Line::Source(source) = line {
+                    cases.is_empty().then(|| sources.push(source))
                 } else if let Line::Case(case) = line {
                     cases.push(Recorded {
                         case,
@@ -221,7 +231,11 @@ impl Contents {
             }
         }
         let header = header.context("is empty: record again")?;
-        Ok(Contents { header, cases })
+        Ok(Contents {
+            header,
+            sources,
+            cases,
+        })
     }
 }
 
@@ -240,7 +254,7 @@ impl Recorded {
             Line::File(file) => self.files.push((file, Vec::new())),
             Line::Content(text) => content(self, text.as_bytes())?,
             Line::ContentBytes(text) => content(self, &bytes(&text)?)?,
-            Line::Recording(_) | Line::Case(_) | Line::End(_) => return None,
+            Line::Recording(_) | Line::Source(_) | Line::Case(_) | Line::End(_) => return None,
         }
         Some(())
     }
@@ -306,6 +320,10 @@ mod tests {
                 old: "old {}".to_string(),
                 ..Header::default()
             },
+            sources: vec![Source {
+                path: "old.py".to_string(),
+                sha256: "00".to_string(),
+            }],
             cases: vec![
                 Recorded {
                     case: Case {
@@ -386,10 +404,10 @@ mod tests {
         let text = written();
         assert!(error(&text.replace("uno", "dos")).starts_with("was changed"));
         let mut lines: Vec<&str> = text.lines().collect();
-        lines.remove(2);
+        lines.remove(3);
         assert!(error(&lines.join("\n")).starts_with("was changed"));
-        lines.insert(2, "<<<<<<< HEAD");
-        assert!(error(&lines.join("\n")).starts_with("is damaged: line 3"));
+        lines.insert(3, "<<<<<<< HEAD");
+        assert!(error(&lines.join("\n")).starts_with("is damaged: line 4"));
     }
 
     #[test]

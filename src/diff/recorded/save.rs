@@ -4,20 +4,18 @@
 //! that every port gets compared with. So each case runs at least twice, in another directory and
 //! in another second, and one that can't be trusted leaves the file as it was.
 
-use super::check::{compared_files, describe};
+use super::check::{compared_files, describe, sources};
 use super::files::{Modes, record};
 use super::format::{Case, Contents, Header, Recorded, VERSION, check_version};
-use super::{platform, shown};
+use super::{original, platform, run_old, shown};
 use crate::diff::accept::KILLED;
 use crate::diff::cases::{accept_for, build_cases};
 use crate::diff::compare::{changed_between_runs, leaves_nothing, prepare};
 use crate::diff::exec::{RunOutput, at, broken, exit_name, quoted_placeholder};
 use crate::diff::files::{Files, OUT};
-use crate::diff::input::Original;
 use crate::diff::notes::{SUGGESTED, suggested_toml};
 use crate::diff::quiet::last_error;
 use crate::diff::report::uncompared;
-use crate::diff::time::Limits;
 use crate::diff::watch::Watch;
 use crate::diff::{CaseSpec, DiffOptions, suggest};
 use crate::status::{now, utc};
@@ -69,13 +67,17 @@ pub fn save_old(opts: &DiffOptions, to: &Path) -> Result<Saved> {
         .iter()
         .map(|case| describe(case, dir))
         .collect::<Result<_>>()?;
+    let sources = sources(opts)?;
     let watch = Watch::new(opts, &specs);
     let started = Instant::now();
     let files = Files::new(opts, &specs)?;
     let first: Vec<RunOutput> = specs
         .iter()
         .enumerate()
-        .map(|(index, case)| run(&files, "old-0", case, index, opts))
+        .map(|(index, case)| {
+            let original = original(case, opts);
+            run_old(&files, "old-0", case, index, opts, original.as_ref())
+        })
         .collect();
     check_answers(opts, &specs, &first, &files)?;
     let runs = opts.runs.max(2);
@@ -97,6 +99,7 @@ pub fn save_old(opts: &DiffOptions, to: &Path) -> Result<Saved> {
     notes.extend(uncompared(&changes.files));
     let contents = Contents {
         header: header(opts),
+        sources,
         cases: answers(opts, &specs, about, first)?,
     };
     let text = contents.write()?;
@@ -197,22 +200,6 @@ fn check_target(opts: &DiffOptions, to: &Path, name: &str) -> Result<()> {
     }
 }
 
-fn run(
-    files: &Files<'_>,
-    label: &str,
-    case: &CaseSpec,
-    index: usize,
-    opts: &DiffOptions,
-) -> RunOutput {
-    // An input that can't be read is reported by the program, or by `run_one`.
-    let original = case
-        .input
-        .as_ref()
-        .and_then(|input| Original::read(input, at(opts.dir.as_deref(), input)).ok());
-    let limit = Limits::new(case, opts).original();
-    files.run(label, &opts.old, case, index, limit, original.as_ref())
-}
-
 /// Whether the first answer to each case can be the truth.
 fn check_answers(
     opts: &DiffOptions,
@@ -284,7 +271,8 @@ fn check_again(
     let mut problems = Vec::new();
     let mut masks = Vec::new();
     for (index, (case, before)) in specs.iter().zip(first).enumerate() {
-        let again = run(&files, &label, case, index, opts);
+        let original = original(case, opts);
+        let again = run_old(&files, &label, case, index, opts, original.as_ref());
         let change = changed_between_runs("the original", before, &again, round + 1, opts);
         if let Some(change) = change {
             masks.extend(suggest::masks(&case.name, before, &again, opts));

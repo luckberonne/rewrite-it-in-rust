@@ -6,17 +6,21 @@
 //! (see `check`); and nothing but `--save-old` ever writes one (see `save`).
 
 mod check;
+mod drift;
 mod files;
 mod format;
 mod save;
 #[cfg(test)]
 mod tests;
 
+pub use drift::{Drift, DriftedCase, drift};
 pub use save::{Saved, save_old};
 
 use super::cases::clean;
 use super::exec::{RunOutput, at};
+use super::files::Files;
 use super::input::Original;
+use super::time::Limits;
 use super::{CaseSpec, DiffOptions};
 use anyhow::{Context, Result, bail};
 use files::Modes;
@@ -96,6 +100,26 @@ pub(super) fn open(opts: &DiffOptions) -> Result<Option<Recording>> {
         contents,
         modes: Modes::of_this_machine()?,
     }))
+}
+
+/// The input of a case, to put it back after a run. One that can't be read is reported by the
+/// program, or by `run_one`.
+fn original(case: &CaseSpec, opts: &DiffOptions) -> Option<Original> {
+    let input = case.input.as_ref()?;
+    Original::read(input, at(opts.dir.as_deref(), input)).ok()
+}
+
+/// Run only the original on a case.
+fn run_old(
+    files: &Files<'_>,
+    label: &str,
+    case: &CaseSpec,
+    index: usize,
+    opts: &DiffOptions,
+    original: Option<&Original>,
+) -> RunOutput {
+    let limit = Limits::new(case, opts).original();
+    files.run(label, &opts.old, case, index, limit, original)
 }
 
 /// A path as reports show it: from where the commands run, when it is there.

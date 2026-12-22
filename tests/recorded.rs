@@ -4,8 +4,12 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 fn riir(dir: &Path, args: &[&str]) -> Output {
+    run(dir, &[&["diff"], args].concat())
+}
+
+fn run(dir: &Path, args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_cargo-riir"))
-        .args(["riir", "diff"])
+        .arg("riir")
         .args(args)
         .current_dir(dir)
         .env("NO_COLOR", "1")
@@ -386,6 +390,33 @@ stdin = "words.txt"
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// A list that watches nothing would say that the original never changes.
+    #[test]
+    fn sources_named_in_a_cache_count_and_an_empty_list_of_them_is_an_error() {
+        let contract = format!(
+            "[diff]\nold = 'sh target/release/old {{}}'\nnew = 'cat {{}}'\ninputs = ['corpus']\n\
+             old_recorded = '{FILE}'\nclean_env = true\nold_sources = ['target/release']\n"
+        );
+        let dir = project("cache", &contract);
+        std::fs::create_dir_all(dir.join("target/release")).unwrap();
+        write(&dir, "target/release/old", "cat \"$1\"\n");
+        save(&dir);
+        assert_eq!(riir(&dir, &[]).status.code(), Some(0));
+        write(&dir, "target/release/old", "cat \"$1\"; echo more\n");
+        let out = riir(&dir, &[]);
+        assert_eq!(out.status.code(), Some(2), "{}", text(&out));
+        assert!(text(&out).contains("changed after it was recorded"));
+        std::fs::remove_file(dir.join("target/release/old")).unwrap();
+        let out = riir(&dir, &[]);
+        assert_eq!(out.status.code(), Some(2), "{}", text(&out));
+        assert!(
+            text(&out).contains("old_sources: `target/release`: no input files"),
+            "{}",
+            text(&out)
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn only_a_recording_is_written_over() {
         let dir = project("target", "[diff]\nold = 'cat {}'\ninputs = ['corpus']\n");
@@ -496,6 +527,13 @@ case "$1" in *b.txt) kill -SEGV $$;; esac
             assert_eq!(live["accepted"], accepted, "{live}");
             assert_eq!(live, recorded);
         }
+
+        // The original against its own recording: also the crash is the same as then.
+        let named = format!("[diff]\nold_recorded = '{FILE}'\n");
+        let named = format!("{contract}{pinned}").replace("[diff]\n", &named);
+        write(&dir, "riir.toml", named);
+        let out = run(&dir, &["status", "--check-old"]);
+        assert_eq!(out.status.code(), Some(0), "{}", text(&out));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -517,5 +555,112 @@ case "$1" in *b.txt) kill -SEGV $$;; esac
         let report = json(&moved, &[&args[..], &inputs].concat());
         assert_eq!(report["matched"], 2, "{report}");
         let _ = std::fs::remove_dir_all(&moved);
+    }
+
+    /// The original gets a fix after it was recorded. The port still matches the recording.
+    #[test]
+    fn an_original_that_changed_is_noticed() {
+        let contract = CONTRACT
+            .replace(
+                "clean_env = true",
+                "clean_env = true\nold_sources = ['old']",
+            )
+            .replace("sh legacy.sh", "old/legacy.sh");
+        let dir = project("drift", &contract);
+        write(&dir, "words.txt", "a b\n");
+        std::fs::create_dir_all(dir.join("old/__pycache__")).unwrap();
+        // The second case has no input: it reads its stdin.
+        let script = "#!/bin/sh\n[ -f \"$1\" ] && exec tr a-z A-Z < \"$1\"\ntr a-z A-Z\n";
+        write(&dir, "old/legacy.sh", script);
+        write(&dir, "old/table.txt", "x\n");
+        let new = ["--new", "sh old/legacy.sh {}"];
+        let mode = |mode: u32| {
+            use std::os::unix::fs::PermissionsExt;
+            let script = dir.join("old/legacy.sh");
+            std::fs::set_permissions(script, std::fs::Permissions::from_mode(mode)).unwrap();
+        };
+        mode(0o755);
+        save(&dir);
+        let check = |status: i32, says: &[&str]| {
+            let out = run(&dir, &["status", "--check-old"]);
+            assert_eq!(out.status.code(), Some(status), "{}", text(&out));
+            for says in says {
+                assert!(text(&out).contains(says), "{says}: {}", text(&out));
+            }
+        };
+        let stale = |why: &str| {
+            let out = riir(&dir, &new);
+            assert_eq!(out.status.code(), Some(2), "{}", text(&out));
+            assert!(text(&out).contains(why), "{why}: {}", text(&out));
+            assert!(text(&out).contains("status --check-old"), "{}", text(&out));
+        };
+        assert_eq!(riir(&dir, &new).status.code(), Some(0));
+        // Left by running it.
+        write(&dir, "old/__pycache__/legacy.pyc", "x");
+        assert_eq!(riir(&dir, &new).status.code(), Some(0));
+        check(0, &["in all 3 cases", "up to date"]);
+
+        // Other source, same answers.
+        write(&dir, "old/table.txt", "y\n");
+        write(&dir, "old/more.txt", "");
+        stale("the original changed after it was recorded: `old/table.txt`");
+        stale("the original has a new file: `old/more.txt`");
+        check(
+            1,
+            &[
+                "in all 3 cases",
+                "`old/table.txt`",
+                "--save-old tests/original.jsonl",
+            ],
+        );
+        write(&dir, "old/table.txt", "x\r\n");
+        stale("only the line endings of the original file changed");
+        write(&dir, "old/table.txt", "x\n");
+        std::fs::rename(dir.join("old/more.txt"), dir.join("more.txt")).unwrap();
+
+        // Other answers.
+        write(
+            &dir,
+            "old/legacy.sh",
+            script.replace("a-z A-Z <", "a-n A-N <"),
+        );
+        check(
+            1,
+            &[
+                "something else now in 2 of 3 cases",
+                "`old/legacy.sh`",
+                "old: UNO",
+                "new: uNo",
+            ],
+        );
+        let out = run(&dir, &["status", "--check-old", "--json"]);
+        let drift: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+        assert_eq!(drift["holds"], false, "{drift}");
+        assert_eq!(drift["drifted"][1]["input"], "corpus/b.txt", "{drift}");
+        write(&dir, "old/legacy.sh", script);
+
+        // An original that can't run has not changed.
+        mode(0o644);
+        check(2, &["the original does not run here", "not executable"]);
+
+        // It is gone: whoever takes it out of the contract says so.
+        std::fs::remove_dir_all(dir.join("old")).unwrap();
+        let gone = ["--new", "tr a-z A-Z"];
+        let out = riir(&dir, &gone);
+        assert_eq!(out.status.code(), Some(2), "{}", text(&out));
+        assert!(
+            text(&out).contains("take `old_sources` out"),
+            "{}",
+            text(&out)
+        );
+        write(
+            &dir,
+            "riir.toml",
+            contract.replace("old_sources = ['old']", ""),
+        );
+        let out = riir(&dir, &gone);
+        // `extra` is an argument that `tr` doesn't take.
+        assert!(text(&out).contains("2 match"), "{}", text(&out));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

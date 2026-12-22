@@ -89,6 +89,8 @@
 - `cargo riir diff --save-old FILE` records what the original answers, and `old_recorded` in
   `riir.toml` (or `--old-recorded FILE`) compares the port with it where the original can't run. A
   recording that no longer fits the contract is an error. `--run-old` runs the original anyway.
+- `old_sources` in `riir.toml` makes a recording out of date when the original changes, and `cargo riir
+  status --check-old` runs the original to tell whether it still answers what its recording says.
 - `float_tolerance` applies to decimals only: two integers must be equal, so ids, counts and years
   no longer pass for being close.
 - `diff` on Windows: programs got the `{}` path with literal quotes in it, and `riir.toml` commands
