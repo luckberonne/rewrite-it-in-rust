@@ -620,6 +620,7 @@ fn case(input: &str, ok: bool, accepted: Option<&str>) -> CaseResult {
             vec!["stdout differs at line 1".into()]
         },
         unstable: false,
+        only_exit_code: false,
         first_diff: (!ok).then(|| FirstDiff {
             stream: "stdout".into(),
             line: 1,
@@ -652,6 +653,7 @@ fn junit_counts_escapes_and_splits_fuzz() {
         partial: None,
         nothing_compared: false,
         only_exit_codes: false,
+        exit_code_only: ExitCodeOnly::default(),
         comparison: Comparison::default(),
         stderr_differs: 0,
         stderr_ignored: false,
@@ -677,6 +679,8 @@ fn junit_counts_escapes_and_splits_fuzz() {
             seeds: 3,
             accepted_skipped: 0,
             matched: 0,
+            only_exit_code: 0,
+            both_reject: 0,
             failed: 1,
             not_run: 0,
             replay: "--fuzz 1 --seed 9".into(),

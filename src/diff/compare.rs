@@ -1,6 +1,7 @@
 //! Whether two outputs are the same, under the rules of the contract.
 
 use super::exec::{CaseRun, RunOutput, broken, exit_name};
+use super::quiet::last_error;
 use super::show::{clip, describe, visible};
 use super::{DiffOptions, FirstDiff};
 use regex::bytes::{Match, Regex};
@@ -55,14 +56,8 @@ pub(super) fn silent_failure(
         exit_name(old)
     )];
     for (who, r) in [("old", old), ("new", new)] {
-        // The last line: a traceback ends with the error.
-        let last = r
-            .stderr
-            .split(|b| *b == b'\n')
-            .map(<[u8]>::trim_ascii)
-            .rfind(|l| !l.is_empty());
-        if let Some(line) = last {
-            problems.push(format!("{who} stderr: {}", show_line(Some(&line.to_vec()))));
+        if let Some(line) = last_error(r) {
+            problems.push(format!("{who} stderr: {line}"));
         }
     }
     Some(problems)

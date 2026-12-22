@@ -11,6 +11,7 @@ mod env;
 mod exec;
 mod masked;
 mod notes;
+mod quiet;
 mod report;
 mod select;
 mod show;
@@ -25,9 +26,10 @@ pub use compare::Deviation;
 pub(crate) use compare::{first_diff, largest_deviation, prepare};
 pub use console::print;
 pub(crate) use masked::fully_masked;
+pub use quiet::{ExitCodeOnly, QuietMatch};
 pub use report::{
-    ALL_BLIND, NOTHING_COMPARED, ONLY_EXIT_CODES, UNSTABLE, junit, markdown, skipped_seeds,
-    speed_text,
+    ALL_BLIND, MOSTLY_EXIT_CODES, NOTHING_COMPARED, ONLY_EXIT_CODES, UNSTABLE, junit, markdown,
+    skipped_seeds, speed_text,
 };
 pub use select::{Partial, Selection, remember};
 pub use time::{SlowerCase, slower_text};
@@ -177,6 +179,8 @@ pub struct CaseResult {
     pub problems: Vec<String>,
     /// A program answered differently when it ran again on this same case.
     pub unstable: bool,
+    /// The case matches, and neither program printed anything that is compared.
+    pub only_exit_code: bool,
     pub first_diff: Option<FirstDiff>,
     /// Where stderr differs, when it is not compared. It never fails the case.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -209,6 +213,10 @@ pub struct FuzzSummary {
     /// Accepted cases left out of the seeds: their mutants would repeat the accepted difference.
     pub accepted_skipped: usize,
     pub matched: usize,
+    /// Matches where neither program printed anything: most often, both reject the input.
+    pub only_exit_code: usize,
+    /// Of those, the ones where both programs fail.
+    pub both_reject: usize,
     pub failed: usize,
     /// Left out by `--fail-fast`.
     pub not_run: usize,
@@ -237,6 +245,8 @@ pub struct DiffReport {
     pub nothing_compared: bool,
     /// Nothing failed, but no matching case printed anything: only exit codes were compared.
     pub only_exit_codes: bool,
+    /// The matches, of any number of them, where only the exit code was compared.
+    pub exit_code_only: ExitCodeOnly,
     /// What a match means under this contract's rules.
     pub comparison: Comparison,
     /// Cases whose stderr differs, when it is not compared.
@@ -267,6 +277,11 @@ impl DiffReport {
     /// The contract holds: every case ran, and none differs.
     pub fn passed(&self) -> bool {
         self.failed == 0 && self.partial.is_none()
+    }
+
+    /// Most matches have no output behind them, only an exit code.
+    pub fn mostly_exit_codes(&self) -> bool {
+        self.exit_code_only.mostly(self.matched)
     }
 
     /// A failing case where a program changed its answer.
@@ -324,6 +339,7 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
     let mut cases: Vec<CaseResult> = Vec::with_capacity(specs.len());
     // Per case: what to report if it turns out that no case compared anything.
     let mut silent: Vec<Option<Vec<String>>> = Vec::with_capacity(specs.len());
+    let mut quiet = Vec::with_capacity(specs.len());
     let mut printed = false;
     let mut masks = Vec::new();
     let mut evidence = Collector::new(opts);
@@ -381,6 +397,11 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
         } else {
             None
         });
+        quiet.push(if ok {
+            quiet::look(&case.name, old, new, opts)
+        } else {
+            None
+        });
         let fuzz = fuzzed.as_ref().filter(|_| generated).map(|f| {
             let i = index - corpus;
             let (spec, from, ops, data) = &f.cases[i];
@@ -409,6 +430,7 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
             accepted,
             problems,
             unstable: !ran.changes.is_empty(),
+            only_exit_code: quiet.last().is_some_and(Option::is_some),
             first_diff,
             stderr_diff,
             old_ms: old_time.as_secs_f64() * 1000.0,
@@ -438,6 +460,7 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
             let accepted = accept_for(opts, &c.input).map(|a| a.reason.clone());
             if let Some(problems) = quiet.filter(|_| partial.is_none() || accepted.is_some()) {
                 c.ok = false;
+                c.only_exit_code = false;
                 c.problems = problems;
                 c.accepted = accepted;
             }
@@ -468,6 +491,7 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
 
     let fuzz = fuzzed.as_ref().map(|f| {
         let generated = cases.get(corpus..).unwrap_or_default();
+        let rejected = ExitCodeOnly::count(generated, quiet.get(corpus..).unwrap_or_default());
         let failed: Vec<&CaseResult> = generated
             .iter()
             .filter(|c| !c.ok && c.accepted.is_none())
@@ -479,6 +503,8 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
             seeds: f.seeds,
             accepted_skipped: f.accepted_skipped,
             matched: generated.iter().filter(|c| c.ok).count(),
+            only_exit_code: rejected.matches,
+            both_reject: rejected.both_fail,
             failed: failed.len(),
             not_run: f.cases.len() - generated.len(),
             replay: select::replay(opts.fuzz, f.seed, &opts.select.cases),
@@ -510,6 +536,7 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
         partial,
         nothing_compared,
         only_exit_codes: matched > 0 && matched + accepted == ran && !printed && !nothing_compared,
+        exit_code_only: ExitCodeOnly::count(&cases, &quiet),
         comparison: evidence.finish(),
         stderr_differs: cases.iter().filter(|c| c.stderr_diff.is_some()).count(),
         stderr_ignored: opts.ignore_stderr && !opts.compare_stderr,

@@ -36,6 +36,10 @@
 - `float_tolerance` no longer matches a number too large for an `f64` with any other number.
 - `diff` checks that the contract leaves something of stderr to compare, not only of stdout, and
   recognises masks such as `^error.*` that accept any text.
+- `diff` counts apart the matches that compare only an exit code, with an example, and does not say
+  "Parity holds" when they are most of the matches.
+- The recommended way to compare written files removes the file first, so a port that writes nothing no
+  longer matches.
 - `float_tolerance` applies to decimals only: two integers must be equal, so ids, counts and years
   no longer pass for being close.
 - `diff` on Windows: programs got the `{}` path with literal quotes in it, and `riir.toml` commands
