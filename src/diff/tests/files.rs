@@ -322,6 +322,16 @@ fn files_that_nobody_writes_fail() {
     assert_eq!(r.uncompared_files, ["out.json"]);
     assert!(junit(&r).contains("failures=\"1\""));
 
+    // A run of some of the cases can't tell, and is never a full one.
+    let mut some = p.opts.clone();
+    some.cases = vec![CaseSpec {
+        name: "other".into(),
+        ..CaseSpec::default()
+    }];
+    some.select.cases = vec!["other".into()];
+    let r = run(&some).unwrap();
+    assert!(r.failed == 0 && !r.passed(), "{r:?}");
+
     // An empty file proves as much as an empty stdout.
     let r = Project::new("empty", "touch {out}/a", "touch {out}/a").report();
     assert!(r.only_exit_codes && r.failed == 0, "{r:?}");

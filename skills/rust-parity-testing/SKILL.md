@@ -138,13 +138,26 @@ are compared byte for byte. Links are never followed, and a file that can't be r
 - Two programs that share a path (`tool {} out.json && cat out.json`) prove nothing: if one of them writes
   nothing, it shows what the other left. Use `{out}`.
 
+While you fix the port, run less: `--case 'tests/parity/gen-*'` (repeatable; `*` is any text, `?` one character),
+`--failed` (what failed last time, from `.riir/failed.json`) and `--fail-fast` (stop at the first difference).
+None of them is a verdict. The report says `12 of 340 inputs` and never "Parity holds", `--record` refuses them,
+and the exit status is 3, not 0, when nothing that ran differs. Status 0 means that every case ran and none differs,
+1 that a case differs, 2 that the comparison could not run. Finish with a full run, and quote that one.
+To find the commit that broke one case:
+
+```bash
+git bisect start HEAD <a commit where it matched>
+git bisect run sh -c 'cargo build --release || exit 125
+  cargo riir diff --case NAME; case $? in 0|3) exit 0;; 1) exit 1;; *) exit 125;; esac'
+```
+
 - `cargo riir diff --markdown` prints a summary to paste into the PR; `--junit FILE.xml` writes a
   JUnit report for CI (accepted differences are skipped tests, generated inputs a suite of their
   own). `examples/github-actions/riir.yml` in this repository is a complete workflow, and
   `uses: luckberonne/rewrite-it-in-rust@<tag>` installs the CLI in a job.
 - `cargo riir diff --record` appends the result, with the git commit, to `.riir/history.jsonl`;
   `cargo riir status` shows parity over time and the commit where it broke (`--json` for scripts).
-  Commit the history to share it, or add `.riir/` to `.gitignore`. A CI runner starts without it:
+  Commit the history to share it (but not `.riir/failed.json`), or add `.riir/` to `.gitignore`. A CI runner starts without it:
   the example workflow keeps it in the Actions cache.
 - `cargo riir diff --fuzz 200` also runs 200 inputs made by mutating the corpus (bit flips, unicode
   and invalid UTF-8, dropped/duplicated/swapped lines, CRLF, edge numbers, splices, repeats, the empty

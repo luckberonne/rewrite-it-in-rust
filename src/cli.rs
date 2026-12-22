@@ -83,6 +83,9 @@ pub enum Command {
         format: Format,
     },
     /// Differential testing: run old and new on the same inputs and compare the outputs.
+    #[command(
+        after_help = "Exit status:\n  0  every case ran, and none differs (accepted differences aside)\n  1  a case differs\n  2  the comparison could not run\n  3  no case that ran differs, but --case or --failed left some out"
+    )]
     Diff {
         /// Original program. `{}` = input file path; without `{}` the file is piped to stdin.
         /// `{out}` = a new, empty directory: the files written there are compared too.
@@ -109,6 +112,15 @@ pub enum Command {
         /// Runs per input, to measure speed and catch programs that change their answer (1 = neither) [default: 3].
         #[arg(long)]
         runs: Option<usize>,
+        /// Run only the cases with this name; `*` is any text and `?` one character. Repeatable.
+        #[arg(long = "case", value_name = "GLOB")]
+        cases: Vec<String>,
+        /// Run only the cases that failed last time, or all of them if none did.
+        #[arg(long)]
+        failed: bool,
+        /// Stop at the first difference.
+        #[arg(long)]
+        fail_fast: bool,
         /// How many failing cases to print.
         #[arg(long, default_value_t = 5)]
         show: usize,
@@ -203,6 +215,10 @@ pub enum Format {
     Markdown,
     Json,
 }
+
+/// Exit status of a `diff` that found no difference but left cases out: a CI job with a forgotten
+/// `--case` must not pass.
+const PARTIAL: u8 = 3;
 
 /// Entry point used by main.rs. Accepts both `cargo riir <cmd>` and `cargo-riir <cmd>`.
 pub fn main() -> ExitCode {
@@ -318,6 +334,9 @@ pub fn run(cmd: Command) -> Result<ExitCode> {
             ignore_trailing_whitespace,
             timeout,
             runs,
+            cases,
+            failed,
+            fail_fast,
             show,
             json,
             markdown,
@@ -337,8 +356,20 @@ pub fn run(cmd: Command) -> Result<ExitCode> {
                 runs,
                 fuzz,
                 seed,
+                select: diff::Selection {
+                    cases,
+                    failed,
+                    fail_fast,
+                },
             })?;
+            if record {
+                status::check_recordable(&opts)?;
+            }
             let report = diff::run(&opts)?;
+            // Being unable to write the list for --failed does not change the verdict.
+            if let Err(e) = diff::remember(&opts, &report) {
+                eprintln!("{} {e:#}", yellow("warning:"));
+            }
             if json {
                 println!("{}", serde_json::to_string_pretty(&report)?);
             } else if markdown {
@@ -360,8 +391,14 @@ pub fn run(cmd: Command) -> Result<ExitCode> {
                     .unwrap_or(path);
                 eprintln!("{}", dim(&format!("recorded in {}", shown.display())));
             }
-            Ok(if report.failed == 0 {
+            Ok(if report.passed() {
                 ExitCode::SUCCESS
+            } else if report.failed == 0 {
+                // The other formats go to a file more often than not: say why the job stops.
+                if let Some(p) = report.partial.as_ref().filter(|_| json || markdown) {
+                    eprintln!("partial run: only {}", p.text());
+                }
+                ExitCode::from(PARTIAL)
             } else {
                 ExitCode::from(1)
             })
