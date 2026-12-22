@@ -5,7 +5,7 @@
 //! which matches needed each rule, and small changes are planted in the outputs, in memory, to see
 //! whether the comparison would notice a wrong port at all.
 
-use crate::diff::{DiffOptions, first_diff, prepare};
+use crate::diff::{DiffOptions, Written, first_diff, prepare};
 use serde::Serialize;
 
 /// Changes planted per case, spread over the output.
@@ -13,6 +13,9 @@ const PLANTED: usize = 16;
 
 /// Larger outputs are not checked: each planted change compares the whole output again.
 const MAX_CHECKED: usize = 1 << 20;
+
+/// Files checked per case.
+const FILES_CHECKED: usize = 8;
 
 /// Something in the contract that lets different outputs match.
 #[derive(Debug, Clone, Serialize)]
@@ -44,14 +47,19 @@ pub struct Comparison {
     pub overlapping: usize,
     /// `None` when no rule could hide a change.
     pub planted: Option<Planted>,
+    /// The same for the files the programs wrote. Here `cases` counts files, and `blind` says
+    /// which file of which case.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub planted_files: Option<Planted>,
 }
 
 impl Comparison {
     /// One line on what a match means here.
     pub fn text(&self) -> String {
-        let what = match self.streams[..] {
-            [first, second] => format!("exit code, {first} and {second}"),
-            _ => format!("exit code and {}", self.streams.join(", ")),
+        let what = match self.streams.split_last() {
+            Some((last, [])) => format!("exit code and {last}"),
+            Some((last, rest)) => format!("exit code, {} and {last}", rest.join(", ")),
+            None => "exit code".to_string(),
         };
         if self.rules.is_empty() {
             return format!("{what}, byte for byte");
@@ -73,18 +81,45 @@ impl Comparison {
 
     /// What the planted changes showed, when there is something to say.
     pub fn planted_text(&self) -> Option<String> {
-        let p = self.planted.as_ref().filter(|p| p.tried > 0)?;
+        let outputs = self
+            .planted
+            .as_ref()
+            .and_then(|p| p.text("outputs", "case(s)"));
+        let files = self
+            .planted_files
+            .as_ref()
+            .and_then(|p| p.text("files", "file(s)"));
+        match (outputs, files) {
+            (Some(outputs), Some(files)) => Some(format!("{outputs}. {files}")),
+            (outputs, files) => outputs.or(files),
+        }
+    }
+
+    /// The rules hide every output there was to compare, or every file.
+    pub fn all_blind(&self) -> bool {
+        [&self.planted, &self.planted_files]
+            .into_iter()
+            .flatten()
+            .any(|p| p.cases > 0 && p.blind.len() == p.cases)
+    }
+}
+
+impl Planted {
+    fn text(&self, what: &str, unit: &str) -> Option<String> {
+        if self.tried == 0 {
+            return None;
+        }
         let mut text = format!(
-            "{} of {} one-character changes planted in the outputs were noticed",
-            p.noticed, p.tried
+            "{} of {} one-character changes planted in the {what} were noticed",
+            self.noticed, self.tried
         );
-        if !p.blind.is_empty() {
+        if !self.blind.is_empty() {
             const SHOWN: usize = 3;
-            let more = p.blind.len().saturating_sub(SHOWN);
+            let more = self.blind.len().saturating_sub(SHOWN);
             text.push_str(&format!(
-                ". None in {} case(s), so nothing in them is really compared: {}{}",
-                p.blind.len(),
-                p.blind[..p.blind.len().min(SHOWN)].join(", "),
+                ". None in {} {unit}, so nothing in them is really compared: {}{}",
+                self.blind.len(),
+                self.blind[..self.blind.len().min(SHOWN)].join(", "),
                 if more > 0 {
                     format!(" and {more} more")
                 } else {
@@ -95,11 +130,26 @@ impl Comparison {
         Some(text)
     }
 
-    /// The rules hide every output there was to compare.
-    pub fn all_blind(&self) -> bool {
-        self.planted
-            .as_ref()
-            .is_some_and(|p| p.cases > 0 && p.blind.len() == p.cases)
+    /// Plant changes in one output that matched, and see whether the comparison notices.
+    fn plant(&mut self, name: String, old: &[u8], new: &[u8], opts: &DiffOptions) {
+        let spots = spots(old);
+        if old.len() > MAX_CHECKED || spots.is_empty() {
+            return;
+        }
+        let noticed = spots
+            .iter()
+            .filter(|(at, len, with)| {
+                let mut changed = old.to_vec();
+                changed.splice(*at..at + len, [*with]);
+                !same(&changed, new, opts)
+            })
+            .count();
+        self.cases += 1;
+        self.tried += spots.len();
+        self.noticed += noticed;
+        if noticed == 0 {
+            self.blind.push(name);
+        }
     }
 }
 
@@ -108,11 +158,16 @@ pub(crate) struct Collector<'a> {
     opts: &'a DiffOptions,
     /// The options without one of the rules, in the order of `report.rules`.
     without: Vec<DiffOptions>,
+    /// Matches that needed each of the rules for files, in the order of [`FileRules::names`].
+    ///
+    /// [`FileRules::names`]: crate::diff::FileRules::names
+    files_needed: Vec<usize>,
     report: Comparison,
 }
 
 impl<'a> Collector<'a> {
-    pub(crate) fn new(opts: &'a DiffOptions) -> Self {
+    /// `files`: whether the programs write files that get compared.
+    pub(crate) fn new(opts: &'a DiffOptions, files: bool) -> Self {
         let mut rules = Vec::new();
         let mut without = Vec::new();
         let mut add = |rule: String, opts: DiffOptions| {
@@ -146,64 +201,92 @@ impl<'a> Collector<'a> {
         if opts.compare_stderr {
             streams.push("stderr");
         }
+        if files {
+            streams.push("files");
+        }
         // Trailing whitespace can't hide a letter or a digit: nothing to plant.
         let can_hide = !opts.replace.is_empty() || opts.float_tolerance.is_some();
         Collector {
             opts,
             without,
+            files_needed: vec![0; opts.files.names().len()],
             report: Comparison {
                 streams,
                 rules,
                 inexact: 0,
                 overlapping: 0,
                 planted: can_hide.then(Planted::default),
+                planted_files: (can_hide && files).then(Planted::default),
             },
         }
     }
 
-    /// A case that matched. `streams` are the (old, new) pairs compared, stdout first.
-    pub(crate) fn matched(&mut self, name: &str, streams: &[(&[u8], &[u8])], generated: bool) {
-        if streams.iter().any(|(old, new)| old != new) {
+    /// A case that matched. `streams` are the (old, new) pairs compared, stdout first; `files`, what
+    /// the programs wrote, when the contract compares that.
+    pub(crate) fn matched(
+        &mut self,
+        name: &str,
+        streams: &[(&[u8], &[u8])],
+        files: Option<&Written<'_>>,
+        generated: bool,
+    ) {
+        let exact = files.is_none_or(Written::exact);
+        if !exact || streams.iter().any(|(old, new)| old != new) {
             self.report.inexact += 1;
-            let mut overlap = true;
-            for (rule, opts) in self.report.rules.iter_mut().zip(&self.without) {
-                if streams.iter().any(|(old, new)| !same(old, new, opts)) {
-                    rule.needed_by += 1;
-                    overlap = false;
-                }
+            self.count_rules(streams, files);
+        }
+        if generated {
+            return;
+        }
+        if let (Some(planted), Some((old, new))) = (&mut self.report.planted, streams.first()) {
+            planted.plant(name.to_string(), old, new, self.opts);
+        }
+        if let (Some(planted), Some(files)) = (&mut self.report.planted_files, files) {
+            for (path, old, new) in files.sample_texts(FILES_CHECKED, MAX_CHECKED as u64) {
+                planted.plant(format!("{name} (`{path}`)"), &old, &new, self.opts);
             }
-            self.report.overlapping += usize::from(overlap);
         }
-        let (Some(planted), Some((old, new)), false) =
-            (&mut self.report.planted, streams.first(), generated)
-        else {
-            return;
-        };
-        if old.len() > MAX_CHECKED {
-            return;
-        }
-        let spots = spots(old);
-        if spots.is_empty() {
-            return;
-        }
-        let noticed = spots
+    }
+
+    /// Which rules this match needed.
+    fn count_rules(&mut self, streams: &[(&[u8], &[u8])], files: Option<&Written<'_>>) {
+        let mut needed: Vec<bool> = self
+            .without
             .iter()
-            .filter(|(at, len, with)| {
-                let mut changed = old.to_vec();
-                changed.splice(*at..at + len, [*with]);
-                !same(&changed, new, self.opts)
-            })
-            .count();
-        planted.cases += 1;
-        planted.tried += spots.len();
-        planted.noticed += noticed;
-        if noticed == 0 {
-            planted.blind.push(name.to_string());
+            .map(|opts| streams.iter().any(|(old, new)| !same(old, new, opts)))
+            .collect();
+        // One file at a time: they can be large.
+        for (_, old, new) in files.iter().flat_map(|f| f.loose_texts()) {
+            for (needed, opts) in needed.iter_mut().zip(&self.without) {
+                *needed = *needed || !same(&old, &new, opts);
+            }
+        }
+        let for_files = files.is_some_and(|f| !f.needs.is_empty());
+        let overlap = !for_files && !needed.contains(&true);
+        self.report.overlapping += usize::from(overlap);
+        for (rule, needed) in self.report.rules.iter_mut().zip(needed) {
+            rule.needed_by += usize::from(needed);
+        }
+        for (i, count) in self.files_needed.iter_mut().enumerate() {
+            *count += usize::from(files.is_some_and(|f| f.needs.contains(&i)));
         }
     }
 
     pub(crate) fn finish(self) -> Comparison {
-        self.report
+        let mut report = self.report;
+        let files = self.opts.files.names().into_iter().zip(self.files_needed);
+        // What the contract asks for is always listed; the rest, when it hid something.
+        let asked = |i: usize| {
+            i < self.opts.files.ignore.len()
+                || (i == self.opts.files.ignore.len() && self.opts.files.ignore_permissions)
+        };
+        report.rules.extend(
+            files
+                .enumerate()
+                .filter(|(i, (_, needed_by))| asked(*i) || *needed_by > 0)
+                .map(|(_, (rule, needed_by))| Rule { rule, needed_by }),
+        );
+        report
     }
 }
 
@@ -256,12 +339,13 @@ mod tests {
     }
 
     fn compare(opts: &DiffOptions, cases: &[(&str, &str)]) -> Comparison {
-        let mut c = Collector::new(opts);
+        let mut c = Collector::new(opts, false);
         for (i, (old, new)) in cases.iter().enumerate() {
             assert!(same(old.as_bytes(), new.as_bytes(), opts), "{old} {new}");
             c.matched(
                 &format!("case {i}"),
                 &[(old.as_bytes(), new.as_bytes())],
+                None,
                 false,
             );
         }

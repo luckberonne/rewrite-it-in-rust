@@ -8,27 +8,37 @@ mod cases;
 mod compare;
 mod console;
 mod exec;
+mod files;
 mod report;
+mod spelling;
 #[cfg(test)]
 mod tests;
+mod tree;
+mod watch;
+mod written;
 
 pub use cases::{FINDINGS, collect_inputs};
 pub(crate) use compare::{first_diff, prepare};
 pub use console::print;
+pub use files::{FileRules, Ignore};
 pub use report::{
     ALL_BLIND, NOTHING_COMPARED, ONLY_EXIT_CODES, UNSTABLE, junit, markdown, skipped_seeds,
     speed_text,
 };
+pub(crate) use written::Written;
+pub use written::{FileDiff, FileProblem};
 
 use crate::evidence::{Collector, Comparison};
 use anyhow::{Result, bail};
 use cases::{accept_for, build_cases, clean, fuzz_cases, save_finding};
-use compare::{prints_nothing, silent_failure};
+use compare::{leaves_nothing, silent_failure};
 use exec::{quoted_placeholder, run_case};
+use files::Files;
 use regex::bytes::Regex;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use std::time::Duration;
+use watch::Watch;
 
 /// One comparison: the same input, arguments and environment for both programs.
 #[derive(Debug, Clone, Default)]
@@ -76,6 +86,8 @@ pub struct DiffOptions {
     pub fuzz: usize,
     /// Seed for the mutations; `None` picks one, and the report says which.
     pub seed: Option<u64>,
+    /// The files the programs write, besides those in `{out}`.
+    pub files: FileRules,
 }
 
 impl Default for DiffOptions {
@@ -95,6 +107,7 @@ impl Default for DiffOptions {
             dir: None,
             fuzz: 0,
             seed: None,
+            files: FileRules::default(),
         }
     }
 }
@@ -128,6 +141,9 @@ pub struct CaseResult {
     /// A program answered differently when it ran again on this same case.
     pub unstable: bool,
     pub first_diff: Option<FirstDiff>,
+    /// The files that differ, among those the programs wrote.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub files: Vec<FileDiff>,
     pub old_ms: f64,
     pub new_ms: f64,
     /// Set for generated cases: where they came from and where a failing one was saved.
@@ -161,6 +177,16 @@ pub struct FuzzSummary {
     pub findings: Option<String>,
 }
 
+/// The files the programs wrote, over all cases.
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct FilesSummary {
+    pub compared: usize,
+    /// Cases with at least one of them.
+    pub cases: usize,
+    /// Left out by the contract.
+    pub ignored: usize,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct DiffReport {
     pub old: String,
@@ -178,6 +204,13 @@ pub struct DiffReport {
     pub only_exit_codes: bool,
     /// What a match means under this contract's rules.
     pub comparison: Comparison,
+    /// Set when the contract compares files.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub files: Option<FilesSummary>,
+    /// New or changed files where the commands ran, or next to their inputs, that nobody compared.
+    pub uncompared_files: Vec<String>,
+    /// Inputs that the programs edited in place, so one of them read what the other left.
+    pub changed_inputs: Vec<String>,
     /// Accept entries that no longer match a difference.
     pub stale_accepts: Vec<String>,
     pub old_total_ms: f64,
@@ -230,9 +263,25 @@ fn judge(rounds: &[(Duration, Duration)], inputs: usize) -> Speed {
     }
 }
 
+/// A case that fails because the contract compares something that no case writes.
+fn never_written(output: &files::Output<'_>) -> CaseResult {
+    CaseResult {
+        input: "[diff.files]".to_string(),
+        ok: false,
+        accepted: None,
+        problems: vec![output.never_written()],
+        unstable: false,
+        first_diff: None,
+        files: Vec::new(),
+        old_ms: 0.0,
+        new_ms: 0.0,
+        fuzz: None,
+    }
+}
+
 pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
-    if quoted_placeholder(&opts.old) || quoted_placeholder(&opts.new) {
-        bail!("don't put quotes around {{}}: the input path is already passed safely quoted");
+    if let Some(it) = quoted_placeholder(&opts.old).or_else(|| quoted_placeholder(&opts.new)) {
+        bail!("don't put quotes around {it}: the path is already passed safely quoted");
     }
     let mut specs = build_cases(opts)?;
     let corpus = specs.len();
@@ -248,7 +297,12 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
     // Per case: what to report if it turns out that no case compared anything.
     let mut silent: Vec<Option<Vec<String>>> = Vec::with_capacity(specs.len());
     let mut printed = false;
-    let mut evidence = Collector::new(opts);
+    let files = Files::new(opts, &specs)?;
+    let watch = Watch::new(opts, &specs[..corpus]);
+    let mut summary = FilesSummary::default();
+    // What the contract compares and no case has written so far.
+    let mut unwritten = files.outputs();
+    let mut evidence = Collector::new(opts, files.compares());
     let (mut old_total, mut new_total) = (Duration::ZERO, Duration::ZERO);
     let runs = opts.runs.max(1);
     let mut rounds = vec![(Duration::ZERO, Duration::ZERO); runs];
@@ -258,7 +312,7 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
         // Generated cases run once: they are there to find differences, and would skew the speed
         // with odd inputs.
         let generated = index >= corpus;
-        let ran = run_case(case, index, if generated { 1 } else { runs }, opts);
+        let ran = run_case(case, index, if generated { 1 } else { runs }, opts, &files);
         let (old, new, times) = (&ran.old, &ran.new, &ran.times);
         let old_time = median(times.iter().map(|t| t.0).collect());
         let new_time = median(times.iter().map(|t| t.1).collect());
@@ -273,17 +327,23 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
             }
         }
 
-        let (problems, first_diff) = compare::problems(&ran, opts);
+        let written = files.judge(&ran);
+        summary.compared += written.compared;
+        summary.cases += usize::from(written.compared > 0);
+        summary.ignored += written.ignored;
+        unwritten.retain(|output| !files.wrote(&ran, output));
+        let (problems, first_diff) = compare::problems(&ran, &written, opts);
         let ok = problems.is_empty();
         if ok {
             let streams: Vec<_> = compare::compared(&ran, opts)
                 .into_iter()
                 .map(|(_, old, new)| (old, new))
                 .collect();
-            evidence.matched(&case.name, &streams, generated);
+            let files = files.compares().then_some(&written);
+            evidence.matched(&case.name, &streams, files, generated);
         }
         // An accepted difference says nothing about the cases that match.
-        printed |= ok && !(prints_nothing(old, opts) && prints_nothing(new, opts));
+        printed |= ok && !(leaves_nothing(old, opts) && leaves_nothing(new, opts));
         silent.push(if ok {
             silent_failure(old, new, opts)
         } else {
@@ -313,6 +373,7 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
             problems,
             unstable: !ran.changes.is_empty(),
             first_diff,
+            files: written.diffs,
             old_ms: old_time.as_secs_f64() * 1000.0,
             new_ms: new_time.as_secs_f64() * 1000.0,
             fuzz,
@@ -374,9 +435,14 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
                 .then(|| FINDINGS.to_string()),
         }
     });
+    // Next to the corpus: the reports count generated cases from the end.
+    if cases.iter().any(|c| c.ok || c.accepted.is_some()) {
+        cases.splice(corpus..corpus, unwritten.iter().map(never_written));
+    }
     let matched = cases.iter().filter(|c| c.ok).count();
     let accepted = cases.iter().filter(|c| c.accepted.is_some()).count();
     let new_ms = new_total.as_secs_f64() * 1000.0;
+    let changes = watch.changes();
     Ok(DiffReport {
         old: opts.old.clone(),
         new: opts.new.clone(),
@@ -387,6 +453,9 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
         nothing_compared,
         only_exit_codes: matched > 0 && matched + accepted == cases.len() && !printed,
         comparison: evidence.finish(),
+        files: files.compares().then_some(summary),
+        uncompared_files: changes.files,
+        changed_inputs: changes.inputs,
         stale_accepts,
         old_total_ms: old_total.as_secs_f64() * 1000.0,
         new_total_ms: new_ms,

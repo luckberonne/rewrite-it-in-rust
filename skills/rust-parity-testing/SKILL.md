@@ -76,6 +76,10 @@ args = "--verbose -"                   # appended to the command; no input, so n
 stdin = "tests/parity/big.csv"
 env = { LANG = "C" }
 
+[diff.files]                           # files written where the commands run; see below
+compare = ["report.html"]
+ignore = ["*.log"]
+
 [[diff.accept]]                        # a difference kept on purpose
 case = "tests/parity/legacy-bug.txt"
 reason = "the original counts hyphens twice (issue #12); the port fixes it"
@@ -93,8 +97,32 @@ needs, run after run, can go; "any one of several" means that two rules cover ea
 If both programs fail with nothing on stdout on *every* case, the run fails with "nothing compared":
 that is what a wrong path or flag looks like. Fix the command, add an input that succeeds, or set
 `compare_stderr` when the error text is the contract. If no matching case prints anything, it
-passes with a warning: only exit codes were compared. When the programs write files, print them from the
-command (`tool {} out.json && cat out.json`).
+passes with a warning: only exit codes were compared.
+
+### Programs that write files
+
+A port can print the right summary and write the wrong file. Tell `diff` where the files go:
+
+- **The command takes the path**: write `{out}` in both commands, as in `tool {} {out}/report.json`. Each
+  run gets a new, empty directory, and everything in it is compared. `{out}` also works in the `args` and
+  `env` of a case. Don't quote it; quote the rest if needed (`{out}/"my file.json"`).
+- **The program writes where it runs**: list the files or directories in `[diff.files] compare`. They must not
+  be there before the run, and are moved away after each one, so no program sees what another left.
+
+Missing files, extra files, kinds (file, directory, link), contents, link targets and permissions
+have to match; dates and owners are not compared. Text files follow `replace`, `float_tolerance` and
+`ignore_trailing_whitespace`, and the report shows the file and the line. Binary files, and any over 16 MiB,
+are compared byte for byte. Links are never followed, and a file that can't be read is a failure.
+
+- `ignore` takes `.gitignore` patterns, and `ignore_permissions = true` does what it says. The report counts the
+  matches that needed each of them, as with the other rules.
+- Both programs get the same path for `{out}`, and reports and `replace` patterns see it as `{out}`. On
+  Windows its other forms (`\\?\C:\…`, `/` for `\`) read the same, and the report says when a match needed that.
+- If no case writes to `{out}`, or to a path in `compare`, the run fails: it is a typo, or a missing input.
+- "Not compared: `out.json` changed while the programs ran" means they wrote something the contract doesn't
+  name, next to the inputs or at the top of the directory where they run. Writes anywhere else go unnoticed.
+- A program that edits its input in place gives the next one a different input. Work on a copy:
+  `cp {} {out}/copy && tool {out}/copy`.
 
 - `cargo riir diff --markdown` prints a summary to paste into the PR; `--junit FILE.xml` writes a
   JUnit report for CI (accepted differences are skipped tests, generated inputs a suite of their

@@ -1,3 +1,5 @@
+mod files;
+
 use super::compare::{normalize, same_line};
 use super::*;
 #[cfg(unix)]
@@ -550,6 +552,7 @@ fn case(input: &str, ok: bool, accepted: Option<&str>) -> CaseResult {
             old: "a<b & \"c\"".into(),
             new: "nul\u{0}here".into(),
         }),
+        files: Vec::new(),
         old_ms: 1.0,
         new_ms: 2.0,
         fuzz: None,
@@ -574,6 +577,9 @@ fn junit_counts_escapes_and_splits_fuzz() {
         nothing_compared: false,
         only_exit_codes: false,
         comparison: Comparison::default(),
+        files: None,
+        uncompared_files: Vec::new(),
+        changed_inputs: Vec::new(),
         stale_accepts: vec!["`gone`: no case has this name".into()],
         old_total_ms: 0.0,
         new_total_ms: 0.0,

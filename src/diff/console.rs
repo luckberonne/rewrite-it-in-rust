@@ -1,6 +1,6 @@
 //! The report of `cargo riir diff` on the terminal.
 
-use super::report::{ALL_BLIND, NOTHING_COMPARED, ONLY_EXIT_CODES, UNSTABLE, skipped_seeds};
+use super::report::{NOTHING_COMPARED, UNSTABLE, file_notes, files_text, skipped_seeds, warning};
 use super::{DiffReport, Speed};
 use crate::ui::{bold, dim, green, orange, red, yellow};
 
@@ -53,6 +53,9 @@ pub fn print(r: &DiffReport, show: usize) {
         if let Some(planted) = r.comparison.planted_text() {
             println!("  {} {planted}", yellow("≈"));
         }
+    }
+    if let Some(files) = files_text(r) {
+        println!("  {} files: {files}", dim("·"));
     }
     for c in r
         .cases
@@ -168,10 +171,12 @@ pub fn print(r: &DiffReport, show: usize) {
         );
     }
     println!();
-    if r.failed == 0 && r.comparison.all_blind() {
-        println!("  {}", yellow(ALL_BLIND));
-    } else if r.only_exit_codes {
-        println!("  {}", yellow(ONLY_EXIT_CODES));
+    let warning = warning(r);
+    for note in file_notes(r, warning.as_ref()) {
+        println!("  {} {note}\n", yellow("!"));
+    }
+    if let Some(warning) = warning {
+        println!("  {}", yellow(&warning));
     } else if r.failed == 0 && r.accepted > 0 {
         println!(
             "  {}",

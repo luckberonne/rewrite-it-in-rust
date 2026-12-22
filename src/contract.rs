@@ -8,6 +8,10 @@
 //! float_tolerance = 1e-9             # optional
 //! replace = [{ pattern = '\d+ ms', with = "<time>" }]
 //!
+//! [diff.files]                       # besides what they write in {out}
+//! compare = ["report.html"]          # written where the commands run
+//! ignore = ["*.log"]                 # .gitignore patterns
+//!
 //! [[diff.case]]                      # cases with their own arguments, stdin or environment
 //! name = "usage"
 //! args = "--help"
@@ -17,7 +21,7 @@
 //! reason = "the original double-counts hyphens; fixed on purpose"
 //! ```
 
-use crate::diff::{Accept, CaseSpec, DiffOptions};
+use crate::diff::{Accept, CaseSpec, DiffOptions, FileRules, Ignore};
 use anyhow::{Context, Result, bail};
 use regex::bytes::Regex;
 use serde::Deserialize;
@@ -49,6 +53,8 @@ struct Section {
     float_tolerance: Option<f64>,
     #[serde(default)]
     replace: Vec<Replace>,
+    #[serde(default)]
+    files: Files,
     #[serde(default, rename = "case")]
     cases: Vec<Case>,
     #[serde(default)]
@@ -60,6 +66,17 @@ struct Section {
 struct Replace {
     pattern: String,
     with: String,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(deny_unknown_fields)]
+struct Files {
+    #[serde(default)]
+    compare: Vec<PathBuf>,
+    #[serde(default)]
+    ignore: Vec<String>,
+    #[serde(default)]
+    ignore_permissions: bool,
 }
 
 #[derive(Deserialize)]
@@ -106,6 +123,16 @@ pub fn parse(text: &str, dir: PathBuf) -> Result<DiffOptions> {
         compare_stderr: d.compare_stderr,
         ignore_trailing_whitespace: d.ignore_trailing_whitespace,
         dir: Some(dir),
+        files: FileRules {
+            compare: d.files.compare,
+            ignore: d
+                .files
+                .ignore
+                .iter()
+                .map(|p| Ignore::new(p).context("[diff.files]"))
+                .collect::<Result<_>>()?,
+            ignore_permissions: d.files.ignore_permissions,
+        },
         ..DiffOptions::default()
     };
     if let Some(t) = d.timeout {
@@ -227,6 +254,11 @@ runs = 1
 float_tolerance = 1e-6
 replace = [{ pattern = '\d+ms', with = "<ms>" }]
 
+[diff.files]
+compare = ["out.json"]
+ignore = ["*.log"]
+ignore_permissions = true
+
 [[diff.case]]
 name = "usage"
 args = "--help"
@@ -244,6 +276,8 @@ reason = "new help text"
         assert_eq!(opts.cases[0].env, [("LANG".to_string(), "C".to_string())]);
         assert_eq!(opts.accept[0].reason, "new help text");
         assert_eq!(opts.dir, Some(PathBuf::from("/p")));
+        assert_eq!(opts.files.compare, [PathBuf::from("out.json")]);
+        assert!(opts.files.ignore.len() == 1 && opts.files.ignore_permissions);
     }
 
     #[test]
@@ -254,5 +288,7 @@ reason = "new help text"
         assert!(parse("[diff]\nreplace = [{ pattern = '(', with = '' }]\n", p()).is_err());
         assert!(parse("[diff]\ntimeout = 0\n", p()).is_err());
         assert!(parse("[diff]\nfloat_tolerance = -1\n", p()).is_err());
+        assert!(parse("[diff]\nfiles = { comapre = ['a'] }\n", p()).is_err());
+        assert!(parse("[diff]\nfiles = { ignore = ['!a'] }\n", p()).is_err());
     }
 }

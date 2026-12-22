@@ -879,7 +879,7 @@ pub static EN: Page = Page {
             ),
             (
                 "When should I not use it?",
-                "When you want a translator (for C, c2rust writes a first draft). When you need proof for every input: <code>diff</code> compares exit codes and output on the inputs it runs, generated ones included, and that is evidence, not a proof. When what matters is a side effect (files, HTTP, a database, a GUI) that never reaches the output. When the slowness is the algorithm or the I/O: profile first. When nobody will maintain the Rust. And when you want the crab score to decide for you: it is a heuristic that starts the conversation.",
+                "When you want a translator (for C, c2rust writes a first draft). When you need proof for every input: <code>diff</code> compares exit codes and output on the inputs it runs, generated ones included, and that is evidence, not a proof. When what matters is a side effect (HTTP, a database, a GUI) that never reaches the output. When the slowness is the algorithm or the I/O: profile first. When nobody will maintain the Rust. And when you want the crab score to decide for you: it is a heuristic that starts the conversation.",
             ),
             (
                 "Does <code>cargo riir</code> send my code anywhere?",
@@ -1224,7 +1224,7 @@ pub static ES: Page = Page {
             ),
             (
                 "¿Cuándo no conviene usarlo?",
-                "Cuando querés un traductor (para C, c2rust escribe un primer borrador). Cuando necesitás una prueba para toda entrada posible: <code>diff</code> compara códigos de salida y salidas en las entradas que corre, generadas incluidas, y eso es evidencia, no una demostración. Cuando lo que importa es un efecto (archivos, HTTP, una base de datos, una interfaz gráfica) que nunca llega a la salida. Cuando la lentitud es del algoritmo o de la E/S: perfilá primero. Cuando nadie va a mantener el Rust. Y cuando querés que el crab score decida por vos: es una heurística que abre la conversación.",
+                "Cuando querés un traductor (para C, c2rust escribe un primer borrador). Cuando necesitás una prueba para toda entrada posible: <code>diff</code> compara códigos de salida y salidas en las entradas que corre, generadas incluidas, y eso es evidencia, no una demostración. Cuando lo que importa es un efecto (HTTP, una base de datos, una interfaz gráfica) que nunca llega a la salida. Cuando la lentitud es del algoritmo o de la E/S: perfilá primero. Cuando nadie va a mantener el Rust. Y cuando querés que el crab score decida por vos: es una heurística que abre la conversación.",
             ),
             (
                 "¿<code>cargo riir</code> manda mi código a algún lado?",
@@ -1563,7 +1563,7 @@ pub static ZH: Page = Page {
             ),
             (
                 "什么时候不该用它？",
-                "当你想要一个翻译器时（C 项目可以先用 c2rust 生成初稿）。当你需要对所有输入的证明时：<code>diff</code> 只比较它运行过的输入（包括生成的输入）上的退出码和输出，这是证据，不是证明。当你关心的是到不了输出的副作用时（文件、HTTP、数据库、图形界面）。当慢是因为算法或 I/O 时：先做性能分析。当没人会维护这份 Rust 时。还有，当你想让螃蟹分数替你做决定时：它只是开启讨论的启发式判断。",
+                "当你想要一个翻译器时（C 项目可以先用 c2rust 生成初稿）。当你需要对所有输入的证明时：<code>diff</code> 只比较它运行过的输入（包括生成的输入）上的退出码和输出，这是证据，不是证明。当你关心的是到不了输出的副作用时（HTTP、数据库、图形界面）。当慢是因为算法或 I/O 时：先做性能分析。当没人会维护这份 Rust 时。还有，当你想让螃蟹分数替你做决定时：它只是开启讨论的启发式判断。",
             ),
             (
                 "<code>cargo riir</code> 会把我的代码发到哪里吗？",

@@ -85,6 +85,7 @@ pub enum Command {
     /// Differential testing: run old and new on the same inputs and compare the outputs.
     Diff {
         /// Original program. `{}` = input file path; without `{}` the file is piped to stdin.
+        /// `{out}` = a new, empty directory: the files written there are compared too.
         #[arg(long)]
         old: Option<String>,
         /// Rust port, same convention.
