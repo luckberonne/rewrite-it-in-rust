@@ -155,22 +155,26 @@ fn files_are_compared_on_windows() {
         report["cases"][0]["problems"][0],
         "`{out}/a.txt` differs at line 1"
     );
-    // Programs that take the path as an argument, and one of them asks for its real path.
-    let report = json(
-        &dir,
-        &[
-            "--old",
-            "mkdir {out}/sub & echo {out}",
-            "--new",
-            r"mkdir {out}/sub & echo \\?\{out}",
-        ],
-    );
-    assert_eq!(
-        report["cases"][0]["first_diff"],
-        serde_json::Value::Null,
+    // An output that mentions the path of `{out}` shows it by its name. `echo` prints the quotes.
+    let commands = |old: &'static str, new: &'static str| {
+        json(
+            &dir,
+            &[
+                "--inputs", "corpus", "--runs", "1", "--old", old, "--new", new,
+            ],
+        )
+    };
+    let at = "mkdir {out}/sub & echo at {out}";
+    let report = commands(at, at);
+    assert_eq!(report["matched"], 2, "{report}");
+    let report = commands(at, "echo in {out}");
+    let first = report["cases"][0]["first_diff"]["old"].as_str().unwrap();
+    assert!(first.starts_with("at \"{out}\""), "{report}");
+    let problems = report["cases"][0]["problems"].to_string();
+    assert!(
+        problems.contains("`{out}/sub` is missing in new"),
         "{report}"
     );
-
     std::fs::write(
         dir.join("riir.toml"),
         "[diff]\nold = 'type {} > Out.txt'\nnew = 'type {} > out.txt'\ninputs = ['corpus']\nfiles = { compare = ['out.txt'] }\n",
