@@ -1,0 +1,34 @@
+name: Crate advisories
+
+# The crates we recommend, checked against RustSec. Weekly, because crates stop being maintained
+# without any change here; and on pull requests that touch the recommendations.
+
+on:
+  schedule:
+    - cron: "17 5 * * 1"
+  pull_request:
+    paths:
+      - "data/crate-map.toml"
+      - "skills/**"
+      - "tests/repo.rs"
+      - ".github/workflows/crate-advisories.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  unmaintained:
+    name: no unmaintained crates recommended
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/checkout@v5
+        with:
+          repository: rustsec/advisory-db
+          path: advisory-db
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test --locked --test repo recommended_crates_are_maintained -- --ignored
+        env:
+          RUSTSEC_DB: ${{ github.workspace }}/advisory-db
