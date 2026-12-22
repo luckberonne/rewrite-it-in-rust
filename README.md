@@ -38,7 +38,7 @@ one module at a time, with proof that nothing broke. It ships as:
 It's a meme on the outside and a migration playbook on the inside.
 
 **What it's for: deciding *whether* to move a codebase to Rust, and *how*.** `cargo riir scan` reads
-35 languages and their manifests, maps more than 1,200 library names to crates, finds the leaf
+36 languages and their manifests, maps more than 1,200 library names to crates, finds the leaf
 modules to start with and gives a go/no-go verdict; `/riir:should-i` and `/riir:convince-my-boss` turn
 that into a decision and a business case. Then the parity tools (a `riir.toml` contract, generated
 inputs, mutation testing) check each step on the inputs you give them, and say exactly that much.
@@ -273,6 +273,7 @@ Finally, grade the result:
 ```console
 $ cargo riir audit --fail-under 75      # crab purity score, unsafe/unwrap/clone hotspots; exit 1 below 75
 $ cargo riir audit --max-spawns 0       # a port that runs the original passes every diff: list what it starts
+$ cargo riir audit --original ../legacy  # …and look for the original's code, or your test answers, inside the port
 ```
 
 From `🦀 CERTIFIED CRAB` to `☢️ C WITH EXTRA STEPS`. Yes, we ran it on ourselves: 95/100, zero `unsafe`.

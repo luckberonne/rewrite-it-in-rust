@@ -194,3 +194,41 @@ fn files_are_compared_on_windows() {
     assert_eq!(names(&dir), ["corpus", "riir.toml"]);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// Whatever the programs do to their files, nothing of ours stays behind: with a temporary directory
+/// of its own, other tests that run at the same time have no say in it.
+#[cfg(unix)]
+#[test]
+fn the_temporary_directory_ends_up_empty() {
+    let dir = project("temporary", "");
+    let ours = dir.join("tmp");
+    for (old, new, code) in [
+        // Read-only, all the way down.
+        (
+            "mkdir -p {out}/d/e; touch {out}/d/e/f; chmod 500 {out}/d/e {out}/d {out}",
+            "mkdir -p {out}/d/e; touch {out}/d/e/f; chmod 500 {out}/d/e {out}/d {out}",
+            0,
+        ),
+        (
+            "rm -r {out}; echo x > {out}",
+            "rm -r {out}; echo x > {out}",
+            0,
+        ),
+        ("echo x > {out}/a", "rm -r {out}", 1),
+        ("echo x >> {}", "echo y >> {}", 1),
+    ] {
+        std::fs::create_dir_all(&ours).unwrap();
+        let contract = format!("[diff]\nold = '{old}'\nnew = '{new}'\ninputs = ['corpus']\n");
+        std::fs::write(dir.join("riir.toml"), contract).unwrap();
+        // Generated inputs and their shrinking use it too.
+        let out = Command::new(env!("CARGO_BIN_EXE_cargo-riir"))
+            .args(["diff", "--runs", "2", "--fuzz", "3", "--seed", "1"])
+            .current_dir(&dir)
+            .env("TMPDIR", &ours)
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(code), "{old}: {}", text(&out));
+        assert_eq!(names(&ours), [""; 0], "{old}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
