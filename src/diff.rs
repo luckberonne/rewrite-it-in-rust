@@ -161,7 +161,7 @@ pub struct DiffReport {
     /// Both programs failed without output on every case that would have matched, so those cases
     /// count as failed: a wrong path or flag makes any two programs agree on nothing.
     pub nothing_compared: bool,
-    /// Every case matches, but no program printed anything: only exit codes were compared.
+    /// Nothing failed, but no matching case printed anything: only exit codes were compared.
     pub only_exit_codes: bool,
     /// Accept entries that no longer match a difference.
     pub stale_accepts: Vec<String>,
@@ -979,7 +979,6 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
             && [("old", &old), ("new", &new)]
                 .iter()
                 .all(|(who, r)| broken(who, r, opts.timeout).is_none() && r.signal.is_none());
-        printed |= !prints_nothing(&old, opts) || !prints_nothing(&new, opts);
         let mut times = vec![(old.elapsed, new.elapsed)];
         // At most one entry per program: the first run that disagrees with run 1.
         let mut changes: [Option<String>; 2] = [None, None];
@@ -1045,6 +1044,8 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
         let unstable = changes.iter().any(Option::is_some);
         problems.extend(changes.into_iter().flatten());
         let ok = problems.is_empty();
+        // An accepted difference says nothing about the cases that match.
+        printed |= ok && !(prints_nothing(&old, opts) && prints_nothing(&new, opts));
         silent.push(if ok {
             silent_failure(&old, &new, opts)
         } else {
@@ -1146,7 +1147,7 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
         accepted,
         failed: cases.len() - matched - accepted,
         nothing_compared,
-        only_exit_codes: matched == cases.len() && !printed,
+        only_exit_codes: matched > 0 && matched + accepted == cases.len() && !printed,
         stale_accepts,
         old_total_ms: old_total.as_secs_f64() * 1000.0,
         new_total_ms: new_ms,
@@ -1174,7 +1175,7 @@ pub const NOTHING_COMPARED: &str = "Nothing was compared: both programs fail wit
 Check the commands and paths, add an input that succeeds, or use --compare-stderr if the error text is the contract.";
 
 /// What a match without any output means.
-pub const ONLY_EXIT_CODES: &str = "Only exit codes were compared: neither program printed anything. \
+pub const ONLY_EXIT_CODES: &str = "Only exit codes were compared: no matching case printed anything. \
 If they write files, make the commands print them (`tool {} out.json && cat out.json`).";
 
 /// What to do about programs that change their answer.
@@ -1641,6 +1642,27 @@ mod tests {
         assert!(!r.only_exit_codes);
         let r = one_case("quiet-diff", "a.txt", "true", "false", 10).unwrap();
         assert!(!r.only_exit_codes && r.failed == 1);
+
+        // The output of an accepted difference is no evidence for the rest.
+        let case = |name: &str, args: &str| CaseSpec {
+            name: name.into(),
+            args: args.into(),
+            ..CaseSpec::default()
+        };
+        let r = run(&DiffOptions {
+            old: "true".into(),
+            new: "printf".into(),
+            cases: vec![case("quiet", "''"), case("kept", "x")],
+            accept: vec![Accept {
+                case: "kept".into(),
+                reason: "known".into(),
+            }],
+            runs: 1,
+            ..DiffOptions::default()
+        })
+        .unwrap();
+        assert_eq!((r.matched, r.accepted, r.failed), (1, 1, 0), "{r:?}");
+        assert!(r.only_exit_codes && markdown(&r, 5).contains(ONLY_EXIT_CODES));
     }
 
     #[cfg(unix)]

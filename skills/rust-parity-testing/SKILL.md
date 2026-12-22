@@ -87,7 +87,7 @@ sparingly: each entry is a behaviour change that someone downstream may notice.
 
 If both programs fail with nothing on stdout on *every* case, the run fails with "nothing compared":
 that is what a wrong path or flag looks like. Fix the command, add an input that succeeds, or set
-`compare_stderr` when the error text is the contract. If every case matches but nothing was printed, it
+`compare_stderr` when the error text is the contract. If no matching case prints anything, it
 passes with a warning: only exit codes were compared. When the programs write files, print them from the
 command (`tool {} out.json && cat out.json`).
 

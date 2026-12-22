@@ -1009,7 +1009,9 @@ fn print_diff(r: &DiffReport, show: usize) {
         );
     }
     println!();
-    if r.failed == 0 && r.accepted > 0 {
+    if r.only_exit_codes {
+        println!("  {}", yellow(diff::ONLY_EXIT_CODES));
+    } else if r.failed == 0 && r.accepted > 0 {
         println!(
             "  {}",
             green(&format!(
@@ -1017,8 +1019,6 @@ fn print_diff(r: &DiffReport, show: usize) {
                 r.accepted
             ))
         );
-    } else if r.only_exit_codes {
-        println!("  {}", yellow(diff::ONLY_EXIT_CODES));
     } else if r.failed == 0 {
         println!(
             "  {}",

@@ -8,7 +8,8 @@
 - `diff` compares each program with itself across `--runs`: one that changes its answer on the same
   input fails. Only the first run used to be looked at. Mask timestamps with `[[diff.replace]]`, or
   use `--runs 1` for commands that keep state.
-- `diff` says so when every case matches but no program printed anything, instead of "Parity holds".
+- `diff` says so when no matching case printed anything, so that only exit codes were compared,
+  instead of "Parity holds".
 - `float_tolerance` applies to decimals only: two integers must be equal, so ids, counts and years
   no longer pass for being close.
 - `diff` on Windows: programs got the `{}` path with literal quotes in it, and `riir.toml` commands
