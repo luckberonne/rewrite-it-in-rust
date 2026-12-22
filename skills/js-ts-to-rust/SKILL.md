@@ -21,8 +21,9 @@ The JS tooling ecosystem itself shows the pattern: SWC, Rspack, Rolldown, Biome,
 Lightning CSS are Rust cores exposed to JS.
 
 `cargo riir scan` follows `paths` and `baseUrl` of `tsconfig.json`, and `exports` and `imports` of the
-packages of a monorepo. It does not read the aliases of a bundler (`vite.config.ts`, webpack): those
-imports, `import(variable)` and the names Nuxt brings into scope leave a module "not certain".
+packages of a monorepo. It does not read the aliases of a bundler (`vite.config.ts`, webpack), and only
+guesses the usual `@/` and `~/`. An alias it does not know, `import(variable)` and the names Nuxt brings
+into scope leave a module "not certain".
 
 ## Route A — napi-rs addon
 
