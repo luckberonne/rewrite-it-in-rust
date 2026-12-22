@@ -56,6 +56,8 @@
 - `diff --fuzz` shrinks failing inputs to the few bytes that matter, still failing for the same reason,
   and saves one example of each kind of failure, the first as soon as it appears. `--no-shrink` saves
   them all as they were.
+- `scan` and `plan` follow `tsconfig.json` paths and the packages of a monorepo, ignore imports that only
+  bring types, and mark the modules whose imports could not all be followed instead of calling them leaves.
 - `float_tolerance` applies to decimals only: two integers must be equal, so ids, counts and years
   no longer pass for being close.
 - `diff` on Windows: programs got the `{}` path with literal quotes in it, and `riir.toml` commands
