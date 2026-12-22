@@ -74,12 +74,16 @@ pub(super) fn shown(c: &CaseResult) -> Shown<'_> {
                 Some(_) => ", stopped by the limit of runs",
                 None => "",
             };
-            about.push(format!(
-                "shrunk from {} to {} bytes ({} runs{more})",
-                thousands(s.from_bytes),
-                thousands(s.to_bytes),
-                s.runs
-            ));
+            about.push(if s.to_bytes == s.from_bytes {
+                format!("nothing smaller fails like this ({} runs{more})", s.runs)
+            } else {
+                format!(
+                    "shrunk from {} to {} bytes ({} runs{more})",
+                    thousands(s.from_bytes),
+                    thousands(s.to_bytes),
+                    s.runs
+                )
+            });
             about.extend(s.input.as_ref().map(|i| format!("input: {i}")));
         }
         about.extend(
@@ -100,7 +104,7 @@ pub(super) fn shown(c: &CaseResult) -> Shown<'_> {
 /// What to say about the failing cases that are not listed.
 pub(super) fn omitted(failing: &[&CaseResult], show: usize) -> Option<String> {
     let rest = failing.get(show..).filter(|rest| !rest.is_empty())?;
-    Some(if rest.iter().all(|c| c.repeats()) {
+    Some(if rest.iter().all(|c| c.novelty() == 2) {
         format!("{} more generated inputs that fail like others", rest.len())
     } else {
         format!("{} more failing inputs", rest.len())

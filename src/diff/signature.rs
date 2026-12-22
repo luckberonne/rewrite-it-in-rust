@@ -59,7 +59,8 @@ pub(super) enum Change {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(super) enum Text {
     LineEnd,
-    Ascii,
+    Word,
+    Symbol,
     Unicode,
     /// Bytes that are not UTF-8, or the character that replaces them.
     Broken,
@@ -270,7 +271,8 @@ impl Text {
         match c {
             None => Text::LineEnd,
             Some(Err(_) | Ok(char::REPLACEMENT_CHARACTER)) => Text::Broken,
-            Some(Ok(c)) if c.is_ascii() => Text::Ascii,
+            Some(Ok(c)) if c.is_ascii_alphanumeric() => Text::Word,
+            Some(Ok(c)) if c.is_ascii() => Text::Symbol,
             Some(Ok(_)) => Text::Unicode,
         }
     }
@@ -335,7 +337,8 @@ impl fmt::Display for Text {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
             Text::LineEnd => "the end of a line",
-            Text::Ascii => "text",
+            Text::Word => "text",
+            Text::Symbol => "a symbol",
             Text::Unicode => "non-ASCII text",
             Text::Broken => "undecodable text",
         })
@@ -367,14 +370,14 @@ mod tests {
             (b"3\n", b"3.0\n", Change::Number),
             (b"-1\n", b"1\n", Change::Number),
             (b"10 x\n", b"1 x\n", Change::Number),
-            (b"5a\n", b"5b\n", Change::Text(Ascii, Ascii)),
+            (b"5a\n", b"5b\n", Change::Text(Word, Word)),
             (b"Abc\n", b"abc\n", Change::LetterCase),
             ("É\n".as_bytes(), "é\n".as_bytes(), Change::LetterCase),
             (b"a b\n", b"a  b\n", Change::Spacing),
             (b"a b\n", b"ab\n", Change::Spacing),
             (b"a \n", b"a\n", Change::Spacing),
             (b"a\r\n", b"a\n", Change::Spacing),
-            (b"foo bar\n", b"foo\n", Change::Text(Ascii, LineEnd)),
+            (b"foo bar\n", b"foo\n", Change::Text(Symbol, LineEnd)),
             (
                 "caf\u{e9}\n".as_bytes(),
                 b"caf\n",
@@ -395,7 +398,7 @@ mod tests {
                 b"\xc3\n",
                 Change::Text(Unicode, Broken),
             ),
-            (b"a:1\n", b"a=1\n", Change::Text(Ascii, Ascii)),
+            (b"a:1\n", b"a=1\n", Change::Text(Symbol, Symbol)),
         ];
         for (old, new, want) in cases {
             let shown = (String::from_utf8_lossy(old), String::from_utf8_lossy(new));

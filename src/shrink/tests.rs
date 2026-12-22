@@ -109,13 +109,14 @@ fn keeps_xml_well_formed_when_it_matters() {
             match tag.strip_prefix('/') {
                 Some(name) if open.pop() != Some(name) => return false,
                 Some(_) => {}
+                None if tag.is_empty() => return false,
                 None => open.push(tag.split(' ').next().unwrap_or("")),
             }
         }
         s.starts_with('<') && s.ends_with('>') && open.is_empty()
     };
     let (out, runs) = text(&data, |s| well_formed(s) && s.contains("é<"));
-    assert_eq!(out, "<v>é</v>");
+    assert_eq!(out, "<a>é</a>");
     assert!(runs < 200, "{runs} runs");
 }
 
@@ -150,6 +151,27 @@ fn what_does_not_matter_is_plain() {
 }
 
 #[test]
+fn examples_of_one_bug_end_up_the_same() {
+    let not_ascii = |s: &str| !s.is_ascii();
+    for data in ["İ", "日本語\n", "naïve", "x\u{301}"] {
+        assert_eq!(text(data, not_ascii).0, "é", "{data}");
+    }
+    for data in [&b"ab\xc3"[..], b"\x80\n", b"\xff\xff"] {
+        let r = shrink(data, limits(100), &mut |d| std::str::from_utf8(d).is_err());
+        assert_eq!(r.data, b"\xff", "{data:?}");
+    }
+    // The same letter around the one that matters: they only change together.
+    for data in ["veéve", "nón", "xyzñxyz"] {
+        let (out, _) = text(data, |s| {
+            let mut parts = s.split(|c: char| !c.is_ascii());
+            let first = parts.next().unwrap_or("");
+            !first.is_empty() && parts.any(|p| p == first)
+        });
+        assert_eq!(out, "aéa", "{data}");
+    }
+}
+
+#[test]
 fn an_empty_input_only_if_it_fails_too() {
     assert_eq!(text("anything", |_| true), (String::new(), 1));
     assert_eq!(text("anything", |s| !s.is_empty()).0, "a");
@@ -165,7 +187,7 @@ fn invalid_bytes_stay_only_if_they_matter() {
     let r = shrink(&data, limits(1000), &mut |d| {
         std::str::from_utf8(d).is_err()
     });
-    assert_eq!(r.data.len(), 1);
+    assert_eq!(r.data, b"\xff");
     let r = shrink(&data, limits(1000), &mut |d| d.contains(&b'q'));
     assert_eq!(r.data, b"q");
 }

@@ -60,7 +60,7 @@ pub(super) fn words(data: &[u8]) -> Vec<Range<usize>> {
     out
 }
 
-/// Something between brackets, or between an XML tag and its closing one.
+/// Something between brackets, between double quotes, or between an XML tag and its closing one.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Group {
     /// Brackets included.
@@ -132,7 +132,16 @@ pub(super) fn groups(data: &[u8]) -> Vec<Group> {
         let mut next = i + 1;
         let mut closes = None;
         match data[i] {
-            b'"' => next = string_end(data, i).unwrap_or(next),
+            b'"' => {
+                if let Some(end) = string_end(data, i) {
+                    next = end;
+                    out.push(Group {
+                        whole: i..end,
+                        inside: i + 1..end - 1,
+                        depth: 0,
+                    });
+                }
+            }
             b'(' => open.push((Open::Bracket(b')'), i, next)),
             b'[' => open.push((Open::Bracket(b']'), i, next)),
             b'{' => open.push((Open::Bracket(b'}'), i, next)),
@@ -292,7 +301,7 @@ mod tests {
         // Strings hide brackets; a quote that never closes on its line is just a character.
         assert_eq!(
             shown(r#"["]\"["]"#),
-            own(&[(0, r#"["]\"["]"#), (1, r#""]\"[""#)])
+            own(&[(0, r#"["]\"["]"#), (1, r#""]\"[""#), (2, r#"]\"["#)])
         );
         assert_eq!(shown("[\" ]"), own(&[(0, "[\" ]"), (1, "\" ")]));
         // Brackets that don't match.

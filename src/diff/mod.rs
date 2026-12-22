@@ -145,11 +145,13 @@ pub struct CaseResult {
 }
 
 impl CaseResult {
-    /// A generated input that fails like another one and was not worth saving.
-    pub fn repeats(&self) -> bool {
-        self.fuzz
-            .as_ref()
-            .is_some_and(|f| f.same_as.is_some() && f.saved.is_none())
+    /// Sorts failing cases by how much they add: first the corpus and one generated input of each
+    /// kind, then more examples of a kind, then the ones that were not worth saving.
+    pub fn novelty(&self) -> u8 {
+        match &self.fuzz {
+            Some(f) if f.same_as.is_some() => 1 + u8::from(f.saved.is_none()),
+            _ => 0,
+        }
     }
 }
 
@@ -225,15 +227,14 @@ pub struct DiffReport {
 }
 
 impl DiffReport {
-    /// The cases that differ and are not accepted, the ones that say something new first: a
-    /// generated input that only fails like another one goes last.
+    /// The cases that differ and are not accepted, the ones that say something new first.
     pub fn failing(&self) -> Vec<&CaseResult> {
         let mut failing: Vec<&CaseResult> = self
             .cases
             .iter()
             .filter(|c| !c.ok && c.accepted.is_none())
             .collect();
-        failing.sort_by_key(|c| c.repeats());
+        failing.sort_by_key(|c| c.novelty());
         failing
     }
 

@@ -22,8 +22,12 @@ const MAX_RUNS: usize = 1000;
 /// For all the shrinking of a run. Results don't depend on it unless programs are slow.
 const MAX_TIME: Duration = Duration::from_secs(60);
 
-/// Different examples saved per kind of failure.
+/// Different examples saved per kind of failure, out of this many inputs shrunk.
 const EXAMPLES: usize = 3;
+const LOOKS: usize = 5;
+
+/// Candidates tried in all looking for second examples.
+const MORE_RUNS: usize = 500;
 
 /// Shortest timeout while shrinking. A candidate that hangs must not cost ten seconds.
 const MIN_TIMEOUT: Duration = Duration::from_millis(500);
@@ -81,22 +85,25 @@ pub(super) fn settle(
         opts,
         fuzzed,
         deadline: Instant::now() + MAX_TIME,
+        more_runs: MORE_RUNS,
         progress: Progress::new(),
     };
-    let mut found: Vec<Vec<Vec<u8>>> = vec![Vec::new(); kinds.len()];
-    let mut settled = vec![false; kinds.len()];
-    // One example of every kind first, then a second look at each.
-    for round in 0..EXAMPLES {
-        for (k, kind) in kinds.iter().enumerate() {
-            let Some(failure) = kind.get(round).filter(|_| !settled[k]) else {
-                continue;
-            };
-            if round == 0 {
-                found[k].push(lab.first_example(failure, cases));
-            } else if let Some(another) = lab.another_example(failure, &found[k], cases) {
-                found[k].push(another);
-            } else {
-                settled[k] = true;
+    // One example of every kind first.
+    let mut found: Vec<Vec<Vec<u8>>> = kinds
+        .iter()
+        .map(|kind| vec![lab.first_example(kind[0], cases)])
+        .collect();
+    // Then others of each kind, small and large: what they were made from may matter.
+    for look in 1..LOOKS {
+        for (kind, found) in kinds.iter().zip(&mut found) {
+            let at = look * (kind.len() - 1) / (LOOKS - 1);
+            let before = (look - 1) * (kind.len() - 1) / (LOOKS - 1);
+            if at > before
+                && found.len() < EXAMPLES
+                && lab.more_runs > 0
+                && let Some(another) = lab.another_example(kind[at], found, cases)
+            {
+                found.push(another);
             }
         }
     }
@@ -151,6 +158,8 @@ struct Lab<'a> {
     opts: &'a DiffOptions,
     fuzzed: &'a Fuzzed,
     deadline: Instant,
+    /// What is left of [`MORE_RUNS`].
+    more_runs: usize,
     progress: Progress,
 }
 
@@ -194,7 +203,10 @@ impl Lab<'_> {
         found: &[Vec<u8>],
         cases: &mut [CaseResult],
     ) -> Option<Vec<u8>> {
-        let (data, shrunk) = self.shrink(failure, false).ok()?;
+        let shrunk = self.shrink(failure, false).ok();
+        let runs = shrunk.as_ref().map_or(1, |(_, s)| s.runs);
+        self.more_runs = self.more_runs.saturating_sub(runs);
+        let (data, shrunk) = shrunk?;
         if shrunk.stopped.is_some() || found.contains(&data) {
             return None;
         }

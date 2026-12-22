@@ -14,8 +14,8 @@
 mod pieces;
 
 use pieces::{Group, chars, children, groups, items, lines, words};
-use std::collections::HashSet;
 use std::collections::hash_map::DefaultHasher;
+use std::collections::{BTreeMap, HashSet};
 use std::hash::{Hash, Hasher};
 use std::ops::Range;
 use std::time::Instant;
@@ -69,6 +69,7 @@ pub fn shrink(data: &[u8], limits: Limits, still_fails: &mut dyn FnMut(&[u8]) ->
         s.simplify_structure();
         s.remove(words);
         s.remove(chars);
+        s.rewrite_repeated();
         s.make_plain();
         if s.stopped.is_some() || s.best == before {
             break;
@@ -84,6 +85,9 @@ pub fn shrink(data: &[u8], limits: Limits, still_fails: &mut dyn FnMut(&[u8]) ->
 /// Candidates looked at per run allowed.
 const SEEN_PER_RUN: usize = 20;
 
+/// Repeated words, and repeated characters, looked at per round. The ones that take the most space.
+const REPEATED: usize = 50;
+
 /// How far a byte is from plain text. The order of the first ones is what results converge to.
 fn roughness(b: u8) -> usize {
     match b {
@@ -97,7 +101,10 @@ fn roughness(b: u8) -> usize {
         b'A'..=b'Z' => 7,
         b'!'..=b'~' => 8,
         0..=0x7f => 9,
-        _ => 10,
+        0xff => 10,
+        // The two bytes of `é`.
+        0xc3 | 0xa9 => 11,
+        _ => 12,
     }
 }
 
@@ -108,41 +115,42 @@ fn simpler(a: &[u8], b: &[u8]) -> bool {
     a.len() < b.len() || (a.len() == b.len() && rough(a) < rough(b))
 }
 
-/// A way to make characters plainer: what a character becomes.
-type Plain = fn(char) -> char;
+/// A way to make characters plainer: what a character becomes. `None` is a byte that is not text;
+/// as a result, it is the byte `0xff`.
+type Plain = fn(Option<char>) -> Option<char>;
 
 /// Tried on everything at once, the most drastic first.
 const FLATTEN: [Plain; 5] = [
-    |_| 'a',
-    |c| if c == '\n' { c } else { 'a' },
-    letters_and_digits,
-    |c| if c.is_alphabetic() { 'a' } else { c },
-    |c| if c.is_ascii_digit() { '0' } else { c },
+    |_| Some('a'),
+    |c| if c == Some('\n') { c } else { Some('a') },
+    |c| letters(digits(c)),
+    letters,
+    digits,
 ];
 
-/// Tried on what is left, piece by piece.
-const PLAIN: [Plain; 5] = [
-    |_| 'a',
-    |c| if c.is_numeric() { '0' } else { c },
-    |c| if c.is_numeric() { '1' } else { c },
+/// Tried on what is left, piece by piece. What can't be plain ASCII becomes the same few characters
+/// everywhere, so that two examples of one bug end up as the same input.
+const PLAIN: [Plain; 6] = [
+    |_| Some('a'),
+    digits,
     |c| {
-        if c.is_whitespace() || c.is_control() {
-            ' '
-        } else {
-            c
-        }
+        c.map(|c| match c {
+            c if c.is_numeric() => '1',
+            c if c.is_whitespace() || c.is_control() => ' ',
+            c => c,
+        })
     },
-    |c| c.to_ascii_lowercase(),
+    |c| c.map(|c| c.to_ascii_lowercase()),
+    |c| c.map(|c| if c.is_uppercase() { 'A' } else { c }),
+    |c| c.map(|c| if c.is_ascii() { c } else { 'é' }),
 ];
 
-fn letters_and_digits(c: char) -> char {
-    if c.is_numeric() {
-        '0'
-    } else if c.is_alphanumeric() {
-        'a'
-    } else {
-        c
-    }
+fn letters(c: Option<char>) -> Option<char> {
+    c.map(|c| if c.is_alphabetic() { 'a' } else { c })
+}
+
+fn digits(c: Option<char>) -> Option<char> {
+    c.map(|c| if c.is_numeric() { '0' } else { c })
 }
 
 struct Shrinker<'a> {
@@ -260,6 +268,33 @@ impl Shrinker<'_> {
         }
     }
 
+    /// Take out, or make plain, every copy of a word or a character at once. In `foo = 1; bar(foo)`
+    /// or `"x"` neither can change alone.
+    fn rewrite_repeated(&mut self) {
+        for split in [words, chars] {
+            let data = self.best.clone();
+            let mut count: BTreeMap<&[u8], usize> = BTreeMap::new();
+            for span in split(&data) {
+                *count.entry(&data[span]).or_default() += 1;
+            }
+            let mut repeated: Vec<_> = count.into_iter().filter(|(_, n)| *n > 1).collect();
+            repeated.sort_by_key(|(piece, n)| std::cmp::Reverse(piece.len() * n));
+            for (piece, _) in repeated.into_iter().take(REPEATED) {
+                for with in [b"" as &[u8], b"a", b"0"] {
+                    let now = self.best.clone();
+                    let mut candidate = Vec::with_capacity(now.len());
+                    for span in split(&now) {
+                        let is_piece = now[span.clone()] == *piece;
+                        candidate.extend_from_slice(if is_piece { with } else { &now[span] });
+                    }
+                    if self.accept(candidate) {
+                        break;
+                    }
+                }
+            }
+        }
+    }
+
     /// Make characters plain, as many at once as possible.
     fn make_plain(&mut self) {
         // A whole word is worth one character: `word` to `a`, `12345` to `0`. From the end, so that
@@ -345,7 +380,7 @@ impl Shrinker<'_> {
     }
 
     /// Replace the `i`th group by one that is `levels` inside it (always the largest one, or any
-    /// when it is the next level), or by its contents.
+    /// when it is the next level), by its contents, or by a `0` where a value has to be.
     fn lift(&mut self, all: &[Group], i: usize, levels: usize) -> bool {
         let Some(outer) = all.get(i) else {
             return false;
@@ -371,20 +406,24 @@ impl Shrinker<'_> {
                 return true;
             }
         }
-        false
+        if levels > 1 || i == 0 {
+            return false;
+        }
+        let mut candidate = data[..outer.whole.start].to_vec();
+        candidate.push(b'0');
+        candidate.extend_from_slice(&data[outer.whole.end..]);
+        self.accept(candidate)
     }
 }
 
-/// A character made plain. A byte that is not text counts as a character that is nothing in
-/// particular.
-fn plained<'a>(bytes: &'a [u8], plain: Plain, buf: &'a mut [u8; 4]) -> &'a [u8] {
+/// A character, or a byte that is not text, made plain.
+fn plained<'a>(bytes: &[u8], plain: Plain, buf: &'a mut [u8; 4]) -> &'a [u8] {
     let c = std::str::from_utf8(bytes)
         .ok()
-        .and_then(|s| s.chars().next())
-        .unwrap_or(char::REPLACEMENT_CHARACTER);
+        .and_then(|s| s.chars().next());
     match plain(c) {
-        same if same == c || same == char::REPLACEMENT_CHARACTER => bytes,
-        other => other.encode_utf8(buf).as_bytes(),
+        Some(c) => c.encode_utf8(buf).as_bytes(),
+        None => b"\xff",
     }
 }
 
