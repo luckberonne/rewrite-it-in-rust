@@ -230,6 +230,8 @@ paths, and `float_tolerance`.
 If both programs fail without output on every input, the run fails too: agreeing on nothing is not parity.
 The report says what a match means: `byte for byte`, or which rules the matches needed. It also plants
 one-character changes in the outputs, in memory, to check that your masks still let `diff` notice a wrong port.
+stderr that differs is reported even when you don't compare it (`--compare-stderr`), and when a timestamp or a pid
+changes between runs, the report prints the mask for it: you decide whether to use it.
 Each input runs three times and the answers must agree, which catches many ports that are right only sometimes (a race, `HashMap` order).
 `--fuzz 200` adds 200 inputs mutated from the corpus (unicode, invalid UTF-8, CRLF, edge numbers,
 shuffled lines…): a port that only memorized the corpus outputs passes the corpus and fails these.

@@ -1,5 +1,6 @@
 //! The report of `cargo riir diff` on the terminal.
 
+use super::notes::SUGGESTED;
 use super::report::{
     ALL_BLIND, NOTHING_COMPARED, ONLY_EXIT_CODES, UNSTABLE, fuzz_tally, partial_match,
     skipped_seeds,
@@ -73,6 +74,16 @@ pub fn print(r: &DiffReport, show: usize) {
             println!("  {} {planted}", yellow("≈"));
         }
     }
+    if let Some(deviation) = r.comparison.deviation_text() {
+        println!("  {} {deviation}", yellow("≈"));
+    }
+    if let Some(stderr) = r.stderr_text() {
+        if r.stderr_ignored {
+            println!("  {}", dim(&stderr));
+        } else {
+            println!("  {} {stderr}", yellow("!"));
+        }
+    }
     for c in r
         .cases
         .iter()
@@ -112,6 +123,12 @@ pub fn print(r: &DiffReport, show: usize) {
                 r.failed - show
             ))
         );
+    }
+    if let Some(entries) = r.suggested_toml() {
+        println!("\n  {} {SUGGESTED}\n", yellow("?"));
+        for line in entries.lines() {
+            println!("     {line}");
+        }
     }
     println!();
     if let (Some(s), Some(speed)) = (r.speedup, r.speed) {
@@ -209,14 +226,18 @@ pub fn print(r: &DiffReport, show: usize) {
         println!(
             "  {}",
             green(&format!(
-                "Parity holds, with {} accepted difference(s) on record. Ship the PR, keep the contract. 🦀",
+                "Parity holds{}, with {} accepted difference(s) on record. Ship the PR, keep the contract. 🦀",
+                r.aside(),
                 r.accepted
             ))
         );
     } else if r.failed == 0 {
         println!(
             "  {}",
-            green("Parity holds on every input. Ship the PR, keep the corpus. 🦀")
+            green(&format!(
+                "Parity holds on every input{}. Ship the PR, keep the corpus. 🦀",
+                r.aside()
+            ))
         );
     } else if r.nothing_compared {
         println!("  {}", red(NOTHING_COMPARED));

@@ -28,6 +28,11 @@
 - `diff` escapes what a terminal hides, starts long lines near the difference, and shows binary output
   in hexadecimal with its size and offset. In `--json`, `first_diff` holds the escaped text.
 - `diff` reports `replace` patterns that match nothing.
+- `diff` reports when stderr differs and is not compared, and `stderr = "ignore" | "warn" | "strict"`
+  in `riir.toml` says what to do about it.
+- When a program changes its answer between runs, `diff` prints the `[[diff.replace]]` entry that would
+  mask a timestamp, duration, pid, address, UUID or temporary path. It is never applied.
+- `diff` reports the largest difference that `float_tolerance` accepted.
 - `float_tolerance` applies to decimals only: two integers must be equal, so ids, counts and years
   no longer pass for being close.
 - `diff` on Windows: programs got the `{}` path with literal quotes in it, and `riir.toml` commands
