@@ -222,13 +222,19 @@ args = "does-not-exist.txt"
 [[diff.accept]]                # a difference you keep, and why
 case = "tests/parity/legacy-bug.txt"
 reason = "the original counts hyphens twice (#12); the port fixes it"
+difference = "f93e76970bf70eac"  # this difference and no other; the report prints it
 ```
 
 It also takes `[diff.env]` variables for every case, `[[diff.replace]]` regexes for timestamps and temp
 paths, and `float_tolerance`.
+Programs that write files: `{out}` in the commands is a new, empty directory for each run
+(`tool {} {out}/report.json`), and `files = { compare = ["out.json"] }` covers the ones written where the
+commands run. Missing, extra and different files fail like any other output, with the file and the line.
 If both programs fail without output on every input, the run fails too: agreeing on nothing is not parity.
 The report says what a match means: `byte for byte`, or which rules the matches needed. It also plants
 one-character changes in the outputs, in memory, to check that your masks still let `diff` notice a wrong port.
+stderr that differs is reported even when you don't compare it (`--compare-stderr`), and when a timestamp or a pid
+changes between runs, the report prints the mask for it: you decide whether to use it.
 Each input runs three times and the answers must agree, which catches many ports that are right only sometimes (a race, `HashMap` order).
 `--fuzz 200` adds 200 inputs mutated from the corpus (unicode, invalid UTF-8, CRLF, edge numbers,
 shuffled lines…): a port that only memorized the corpus outputs passes the corpus and fails these.
@@ -402,9 +408,9 @@ The rules the skills enforce:
 - **You need proof for every input.** `cargo riir diff` compares exit codes, stdout and (if asked)
   stderr on the inputs it runs: the corpus, the contract's cases and the generated ones. That is
   evidence, not a proof. Formal equivalence and replaying production traffic are out of scope.
-- **What matters isn't in the output.** Files written, HTTP calls, database writes and GUIs are not
-  compared. Make the side effect show up in the output (dump the file, log the request) or test it
-  another way.
+- **What matters isn't in the output.** HTTP calls, database writes and GUIs are not compared, nor
+  files written outside the places your contract names. Make the side effect show up in the output
+  (dump the table, log the request) or test it another way.
 - **It's slow because of the algorithm or the I/O.** Profile first. A Rust port of a quadratic loop
   is a fast quadratic loop, and a service waiting on its database waits just as long in Rust.
 - **Nobody will maintain the Rust.** A port nobody on the team can change is a liability. The
