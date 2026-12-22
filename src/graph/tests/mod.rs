@@ -2,14 +2,6 @@ use super::paths::file_name;
 use super::*;
 
 #[test]
-fn extracts_go_imports() {
-    let go = "package main\nimport (\n\t\"fmt\"\n\tm \"example.com/app/internal/math\"\n)\nimport \"os\"\n";
-    let imps = extract_imports(Lang::Go, "a.go", go);
-    assert!(imps.contains(&RawImport::Go("example.com/app/internal/math".into())));
-    assert!(imps.contains(&RawImport::Go("os".into())));
-}
-
-#[test]
 fn builds_waves_and_cycles() {
     let a = vec![RawImport::Include("b.h".into())];
     let b = vec![RawImport::Include("c.h".into())];

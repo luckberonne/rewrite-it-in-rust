@@ -560,7 +560,6 @@ fn kotlin_functions_have_a_file() {
                 "src/main/kotlin/org/acme/app/Util.kt",
                 "package org.acme.app\nfun pad(s: String) = s\nfun String.trimmed() = this\n",
             ),
-            // `trimmed` is a method of its own: no reason to think of `Util.kt`.
             (
                 "src/main/java/org/acme/app/Old.java",
                 "package org.acme.app;\nclass Old { String s = UtilKt.pad(\"\"); org.acme.app.Near n; }\n",
@@ -616,4 +615,72 @@ fn scala_groups_and_packages_are_read() {
     let dir = "m/src/main/scala";
     let want = ["Base", "Roles", "Tools", "User"].map(|n| format!("{dir}/{n}"));
     assert_eq!(deps(&p.scan(), "a/src/main/scala/A"), want);
+}
+
+#[test]
+fn go_finds_the_packages_of_every_module() {
+    let p = Project::new(
+        "go",
+        &[
+            ("go.mod", "module acme.dev/app // the app\n"),
+            (
+                "main.go",
+                "package main\nimport (\n\t\"fmt\" // (std)\n\t\"acme.dev/app/api/v1\"\n\t\"acme.dev/app/log\"\n\t\"github.com/x/log\"\n)\n",
+            ),
+            ("log/log.go", "package log\n"),
+            // A module inside the path of the other one, kept somewhere else.
+            ("staging/api/go.mod", "module acme.dev/app/api\n"),
+            ("staging/api/v1/types.go", "package v1\n"),
+            ("pb/a.pb.go", "package pb\n"),
+            (
+                "server/s.go",
+                "package server\nimport \"acme.dev/app/pb\"\n",
+            ),
+            (
+                "fast/f.go",
+                "package fast\n// #include \"f.h\"\nimport \"C\"\n",
+            ),
+            ("fast/f.c", "int f(void) { return 1; }\n"),
+        ],
+    );
+    let r = p.scan();
+    assert_eq!(deps(&r, "./*.go"), ["log/*.go", "staging/api/v1/*.go"]);
+    assert_eq!(unresolved(&r, "server/*.go"), ["acme.dev/app/pb"]);
+    assert_eq!(deps(&r, "fast/*.go"), ["fast/f"]);
+    // Before go.mod, the path came from where the project was in $GOPATH.
+    let old = Project::new(
+        "gopath",
+        &[
+            (
+                "main.go",
+                "package main\nimport \"github.com/acme/app/log\"\nimport \"golang.org/x/net\"\n",
+            ),
+            ("log/log.go", "package log\n"),
+        ],
+    );
+    assert_eq!(deps(&old.scan(), "./*.go"), ["log/*.go"]);
+}
+
+#[test]
+fn c_headers_that_are_missing_leave_a_doubt() {
+    let p = Project::new(
+        "c",
+        &[
+            (
+                "src/a.c",
+                "#include \"config.h\"\n#include \"limits.h\"\n#include \"zlib.h\"\n#include \"table.inc\"\n#include \"../inc/b.h\"\n",
+            ),
+            ("src/table.inc", "1, 2,\n"),
+            ("inc/b.h", "int b(void);\n"),
+            ("src/c.c", "#include \"release.h\"\n"),
+            ("src/d.c", "#include \"settings.h\"\n"),
+            ("src/settings.h.in", "#define X @X@\n"),
+            ("src/e.c", "#include \"../../../outside.h\"\n"),
+        ],
+    );
+    let r = p.scan();
+    assert_eq!(deps(&r, "src/a"), ["inc/b"]);
+    assert_eq!(unresolved(&r, "src/c"), ["release.h"]);
+    assert_eq!(deps(&r, "src/d"), [""; 0]);
+    assert_eq!(unresolved(&r, "src/e"), ["../../../outside.h"]);
 }

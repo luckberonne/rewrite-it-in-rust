@@ -33,12 +33,8 @@ impl Project {
         let dir = dir_of(rel);
         match super::paths::file_name(rel) {
             "go.mod" => {
-                let module = content
-                    .lines()
-                    .find_map(|l| l.trim().strip_prefix("module "));
-                self.go_modules.extend(
-                    module.map(|m| (m.trim().trim_matches('"').to_string(), dir.to_string())),
-                );
+                let module = super::go::module_path(content);
+                self.go_modules.extend(module.map(|m| (m, dir.to_string())));
             }
             "package.json" => self.packages.extend(Package::parse(dir, content)),
             _ => {}
@@ -60,6 +56,10 @@ impl Project {
     /// Is there a file, whether or not the scan reads it?
     pub(super) fn exists(&self, rel: &str) -> bool {
         self.root.as_ref().is_some_and(|r| r.join(rel).is_file())
+    }
+
+    pub(super) fn has_folder(&self, rel: &str) -> bool {
+        self.root.as_ref().is_some_and(|r| r.join(rel).is_dir())
     }
 
     pub(super) fn read(&self, rel: &str) -> Option<String> {

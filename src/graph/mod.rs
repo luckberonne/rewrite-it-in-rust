@@ -232,6 +232,7 @@ struct Resolver<'a> {
     python: python::Resolver<'a>,
     jvm: jvm::Resolver<'a>,
     ruby: ruby::Resolver<'a>,
+    go: go::Resolver<'a>,
 }
 
 impl<'a> Resolver<'a> {
@@ -240,6 +241,13 @@ impl<'a> Resolver<'a> {
             .iter()
             .filter(|f| family(f.lang) == Lang::JavaScript)
             .map(|f| f.rel);
+        let go_imports = files
+            .iter()
+            .flat_map(|f| f.imports)
+            .filter_map(|i| match i {
+                RawImport::Go(path) => Some(path.as_str()),
+                _ => None,
+            });
         Self {
             index,
             project,
@@ -251,13 +259,14 @@ impl<'a> Resolver<'a> {
             python: python::Resolver::new(index, project),
             jvm: jvm::Resolver::new(index, files),
             ruby: ruby::Resolver::new(index, project, files),
+            go: go::Resolver::new(index, project, go_imports),
         }
     }
 
     fn target(&self, from: &str, import: &RawImport) -> Target {
         let index = self.index;
         match import {
-            RawImport::Include(spec) => c::resolve(index, from, spec).into(),
+            RawImport::Include(spec) => c::resolve(index, self.project, from, spec),
             // `#include <project/header.h>` is how most C++ libraries include themselves.
             RawImport::SysInclude(spec) if spec.contains('/') => {
                 c::resolve_by_suffix(index, from, spec).into()
@@ -274,7 +283,7 @@ impl<'a> Resolver<'a> {
             // One script alone has nobody to share globals with.
             RawImport::ClassicScript if self.classic_scripts > 1 => Target::Unknown(GLOBALS),
             RawImport::ClassicScript => Target::External,
-            RawImport::Go(path) => go::resolve(index, &self.project.go_modules, path).into(),
+            RawImport::Go(path) => self.go.resolve(from, path),
             RawImport::Jvm(path) => self.jvm.import(from, path),
             RawImport::JvmScope(scope) => Target::Units(self.jvm.scope(from, scope)),
             RawImport::RubyRel(spec) => self.ruby.relative(from, spec),
