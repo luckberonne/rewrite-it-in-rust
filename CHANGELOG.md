@@ -45,6 +45,11 @@
 - `[[diff.accept]]` takes `difference`, which limits the entry to the difference that was looked at. The
   reports print it, and show what differs next to the reason.
 - `diff` recognises a crash behind a shell (exit codes such as 139), and crashes on Windows.
+- `audit` leaves out test code behind `#[cfg(all(test, …))]`, `#[test]` functions outside a test module
+  and files that only tests bring in, and it audits modules that ship from directories called `fuzz`,
+  `examples` or `tests`.
+- `audit` lists the processes started through a renamed `Command` or a renamed `process` module, and no
+  longer lists `clap::Command`.
 - `float_tolerance` applies to decimals only: two integers must be equal, so ids, counts and years
   no longer pass for being close.
 - `diff` on Windows: programs got the `{}` path with literal quotes in it, and `riir.toml` commands
