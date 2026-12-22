@@ -302,10 +302,29 @@ Decide explicitly, write it down, normalise in the comparison — never "eyeball
 
 ## A port that runs the original
 
-A Rust program that starts `python3 legacy.py` matches on every input, fuzzed ones included. `cargo riir audit`
-lists the places that start a process, and `--max-spawns 0` fails on them. Read the ones a port legitimately
-needs. It is a text search over the code that ships (tests are left out). It follows a renamed `Command`, but it
-does not see an original loaded as a library or called over the network.
+A Rust program that starts `python3 legacy.py` matches on every input, fuzzed ones included. So does one that
+embeds the script and an interpreter, and one that knows the corpus by heart matches all of it.
+
+```bash
+cargo riir audit . --original ../legacy --max-original 0 --max-spawns 0
+```
+
+- **Processes**: the places that start one. `--max-spawns 0` fails on them; read the ones a port legitimately needs.
+- **Other runtimes**: dependencies that run Python, JavaScript, Lua, C… (`--max-runtimes`).
+- **The original's code** (`--original`): long pieces of its files in the port's strings and in the files it includes
+  (`include_str!`, `include_bytes!`, `rust-embed`…), with file, line and length. Pieces that were strings, comments or
+  data files in the original (usage texts, messages, licences, SQL, tables) are counted apart: they are usually the
+  same on purpose, and `--max-original` ignores them. Look at the longest one all the same. A language the tool does
+  not know counts as data.
+- **Answers**: pieces of the corpus of `riir.toml` in the port. Add expected outputs with `--corpus <dir>`
+  (`--max-answers`).
+
+These gates also fail when they had nothing to look at: an original in a language riir does not know, a corpus
+of very short files, no `Cargo.toml` under the path, or something that could not be read.
+
+It is a text search over the code that ships (tests are left out), and it says what it could not read, such as binary
+files. It does **not** see an original that was compressed, encoded or had its names changed, one read from disk or
+called over the network, or answers looked up by a hash of the input. Fuzzing (`diff --fuzz`) catches the last one.
 
 ## When a diff shows up
 
