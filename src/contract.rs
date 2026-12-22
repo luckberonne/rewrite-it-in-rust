@@ -22,7 +22,7 @@
 //! difference = "0b5c1f2e9a7d4c33"   # optional: only this difference, as the report prints it
 //! ```
 
-use crate::diff::{Accept, CaseSpec, DiffOptions, is_fingerprint};
+use crate::diff::{Accept, CaseSpec, DiffOptions, Selection, is_fingerprint};
 use anyhow::{Context, Result, bail};
 use regex::bytes::Regex;
 use serde::Deserialize;
@@ -183,6 +183,8 @@ pub struct Overrides {
     /// Generated cases to add (`--fuzz`), and their seed.
     pub fuzz: usize,
     pub seed: Option<u64>,
+    /// The part of the contract to run (`--case`, `--failed`, `--fail-fast`).
+    pub select: Selection,
 }
 
 /// The options a diff runs with: the contract, if any, with the overrides on top.
@@ -219,6 +221,10 @@ pub fn resolve(o: Overrides) -> Result<DiffOptions> {
     }
     opts.fuzz = o.fuzz;
     opts.seed = o.seed;
+    if o.select.failed && o.fuzz > 0 {
+        bail!("--failed runs cases that failed before, and --fuzz makes new ones: use one of them");
+    }
+    opts.select = o.select;
     Ok(opts)
 }
 

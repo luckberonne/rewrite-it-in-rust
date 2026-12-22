@@ -66,8 +66,14 @@ pub fn collect_inputs(paths: &[PathBuf]) -> Result<Vec<PathBuf>> {
     Ok(walk.out)
 }
 
-pub(super) fn clean(name: &str) -> &str {
-    name.trim_start_matches("./")
+/// A name as it is compared: `./a/b`, `a/b` and, on Windows, `a\b` are the same case.
+pub(super) fn clean(name: &str) -> String {
+    let name = name.trim_start_matches("./");
+    if cfg!(windows) {
+        name.replace('\\', "/")
+    } else {
+        name.to_string()
+    }
 }
 
 /// The contract's accept entry for a case, if it has one.
@@ -102,7 +108,7 @@ pub(super) fn build_cases(opts: &DiffOptions) -> Result<Vec<CaseSpec>> {
 
     let mut seen = HashSet::new();
     for case in &cases {
-        if !seen.insert(clean(&case.name).to_string()) {
+        if !seen.insert(clean(&case.name)) {
             bail!(
                 "two cases are called `{}`: give each case its own name",
                 case.name
