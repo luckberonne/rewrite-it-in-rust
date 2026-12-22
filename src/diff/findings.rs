@@ -5,7 +5,7 @@
 //! inputs of the same kind are shrunk while there is time: ending in the same few bytes, they add
 //! nothing; ending somewhere else, they are saved too.
 
-use super::cases::{Fuzzed, save_finding};
+use super::cases::{Fuzzed, finding_path, save_finding};
 use super::compare;
 use super::exec::{CaseRun, at, run_case};
 use super::files::Files;
@@ -60,13 +60,46 @@ pub(super) struct Failure {
     pub(super) took: (Duration, Duration),
 }
 
-/// Shrink and save the failing inputs, and note in `cases` (the generated ones) what became of them.
-pub(super) fn settle(
-    opts: &DiffOptions,
-    fuzzed: &Fuzzed,
-    failures: &[Failure],
-    cases: &mut [CaseResult],
-) {
+/// The generated cases that failed so far.
+#[derive(Default)]
+pub(super) struct Failures {
+    all: Vec<Failure>,
+    /// The first of each kind, saved as soon as it failed: the rest of the inputs can take an hour,
+    /// and the user can stop waiting. Only the ones that were not on disk before.
+    early: Vec<usize>,
+}
+
+impl Failures {
+    pub(super) fn add(&mut self, opts: &DiffOptions, fuzzed: &Fuzzed, failure: Failure) {
+        let is_new = !self.all.iter().any(|f| same_kind(fuzzed, f, &failure));
+        // Without shrinking, every one is kept as it is.
+        if is_new || !opts.shrink {
+            let i = failure.i;
+            let path = finding_path(fuzzed.seed, i, &fuzzed.cases[i].0);
+            let known = at(opts.dir.as_deref(), &path).exists();
+            save(opts, fuzzed, i, &fuzzed.cases[i].3);
+            if !known {
+                self.early.push(i);
+            }
+        }
+        self.all.push(failure);
+    }
+
+    /// Shrink and save the failing inputs, and note in `cases` (the generated ones) what became of
+    /// them.
+    pub(super) fn settle(self, opts: &DiffOptions, fuzzed: &Fuzzed, cases: &mut [CaseResult]) {
+        settle(opts, fuzzed, &self.all, cases);
+        // A smaller input of the same kind took the place of these.
+        for i in self.early {
+            if cases[i].fuzz.as_ref().is_some_and(|f| f.saved.is_none()) {
+                let path = finding_path(fuzzed.seed, i, &fuzzed.cases[i].0);
+                let _ = std::fs::remove_file(at(opts.dir.as_deref(), &path));
+            }
+        }
+    }
+}
+
+fn settle(opts: &DiffOptions, fuzzed: &Fuzzed, failures: &[Failure], cases: &mut [CaseResult]) {
     let kinds = by_kind(fuzzed, failures);
     for kind in &kinds {
         for (n, failure) in kind.iter().enumerate() {
@@ -113,18 +146,21 @@ pub(super) fn settle(
     lab.progress.clear();
 }
 
-/// The failures of each kind, the smallest input first. A contract case with its own arguments is
-/// a kind apart: the same difference under another option is worth its own example.
-fn by_kind<'a>(fuzzed: &Fuzzed, failures: &'a [Failure]) -> Vec<Vec<&'a Failure>> {
+/// Two inputs fail alike. A contract case with its own arguments is a kind apart: the same
+/// difference under another option is worth its own example.
+fn same_kind(fuzzed: &Fuzzed, a: &Failure, b: &Failure) -> bool {
     let context = |f: &Failure| {
         let case = &fuzzed.cases[f.i].0;
         (&case.args, &case.env, case.input.is_some())
     };
+    a.signature == b.signature && context(a) == context(b)
+}
+
+/// The failures of each kind, the smallest input first.
+fn by_kind<'a>(fuzzed: &Fuzzed, failures: &'a [Failure]) -> Vec<Vec<&'a Failure>> {
     let mut kinds: Vec<Vec<&Failure>> = Vec::new();
     for failure in failures {
-        let same = kinds
-            .iter_mut()
-            .find(|k| k[0].signature == failure.signature && context(k[0]) == context(failure));
+        let same = kinds.iter_mut().find(|k| same_kind(fuzzed, k[0], failure));
         match same {
             Some(kind) => kind.push(failure),
             None => kinds.push(vec![failure]),

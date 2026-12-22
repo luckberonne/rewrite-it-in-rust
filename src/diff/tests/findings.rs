@@ -299,3 +299,33 @@ fn a_signature_exists_exactly_when_a_case_fails() {
     }
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// Interrupting a long run must not lose what it found. The port looks at what is saved each time
+/// it runs: from the first failing input on, there is something, and shrinking has not started.
+#[test]
+fn a_failing_input_is_saved_before_the_next_one_runs() {
+    for shrink in [true, false] {
+        let dir = project(&format!("shrink-early-{shrink}"), "");
+        std::fs::write(dir.join("corpus/big.txt"), "a line\nand another\n").unwrap();
+        let look = "ls .riir/findings 2> /dev/null | wc -l >> seen; echo wrong; cat {}";
+        let mut opts = options(&dir, "cat {}", look, 6);
+        opts.shrink = shrink;
+        let r = run(&opts).unwrap();
+        assert_eq!(r.fuzz.as_ref().unwrap().failed, 6, "{r:?}");
+        let seen = std::fs::read_to_string(dir.join("seen")).unwrap();
+        let seen: Vec<usize> = seen.lines().map(|n| n.trim().parse().unwrap()).collect();
+        // The corpus file, then the six generated ones.
+        assert_eq!(seen[..2], [0, 0]);
+        assert!(seen[2..7].iter().all(|n| *n > 0), "{seen:?}");
+        if !shrink {
+            assert_eq!(seen[1..7], [0, 1, 2, 3, 4, 5]);
+        }
+        // What is left is what the report names, and nothing else.
+        let named = fuzzed(&r)
+            .iter()
+            .filter(|c| c.fuzz.as_ref().unwrap().saved.is_some())
+            .count();
+        assert_eq!(saved(&dir).len(), named);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

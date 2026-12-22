@@ -59,7 +59,7 @@ use cases::{build_cases, clean, fuzz_cases};
 use compare::{leaves_nothing, silent_failure};
 use exec::{quoted_placeholder, run_case};
 use files::Files;
-use findings::{Failure, settle};
+use findings::{Failure, Failures};
 use regex::bytes::Regex;
 use serde::{Deserialize, Serialize};
 use signature::Signature;
@@ -480,7 +480,7 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
     let runs = opts.runs.max(1);
     let mut rounds = vec![(Duration::ZERO, Duration::ZERO); runs];
     let mut timed = 0;
-    let mut failures = Vec::new();
+    let mut failures = Failures::default();
     let mut slower_cases = Vec::new();
 
     for (index, case) in specs.iter().enumerate() {
@@ -561,15 +561,16 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
         } else {
             accept::judge(&case.name, &ran, &written, opts)
         };
-        if generated
+        if let Some(f) = fuzzed.as_ref().filter(|_| generated)
             && judged.accepted.is_none()
             && let Some(signature) = Signature::of(&ran, &written, opts)
         {
-            failures.push(Failure {
+            let failure = Failure {
                 i: index - corpus,
                 signature,
                 took: (old_time, new_time),
-            });
+            };
+            failures.add(opts, f, failure);
         }
         let stderr_diff = compare::stderr_left_out(&ran, opts);
         if judged.accepted.is_none() {
@@ -609,12 +610,7 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
     let partial = Partial::new(opts, ran, left_out, generated_left, ran < specs.len());
 
     if let Some(f) = &fuzzed {
-        settle(
-            opts,
-            f,
-            &failures,
-            cases.get_mut(corpus..).unwrap_or_default(),
-        );
+        failures.settle(opts, f, cases.get_mut(corpus..).unwrap_or_default());
     }
 
     // Nothing failed, and nothing was compared either: not one match has an output behind it.
@@ -679,7 +675,8 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
             failed: failed.len(),
             kinds: failed
                 .iter()
-                .filter(|c| c.fuzz.as_ref().is_some_and(|z| z.same_as.is_none()))
+                .filter_map(|c| c.fuzz.as_ref())
+                .filter(|z| z.signature.is_some() && z.same_as.is_none())
                 .count(),
             not_run: f.cases.len() - generated.len(),
             replay: select::replay(opts.fuzz, f.seed, &opts.select.cases),
