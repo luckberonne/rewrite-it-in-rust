@@ -58,7 +58,7 @@ type-checking/dev-only tool, or the concept disappears in Rust (e.g. `@types/*`,
 
 - `regex`: linear-time, no backreferences or lookaround; Unicode-aware `\w`, `\d` by default (Python's
   `re` is also Unicode for `str`; JS `\d`/`\w` are ASCII, even with `u`).
-- `serde_json`: rejects trailing commas/comments (use `json5`/`serde_jsonc` if inputs have them);
+- `serde_json`: rejects trailing commas/comments (use `json5` or `jsonc-parser` if inputs have them);
   map ordering follows the target type (`BTreeMap` sorted, `IndexMap` insertion, `HashMap` random).
   Go's `encoding/json` escapes `<`, `>`, `&` as `\u003c` etc.; serde_json doesn't.
 - `jiff` vs Python `datetime`/JS `Date`: naive vs aware times, month indexing, parsing leniency.
