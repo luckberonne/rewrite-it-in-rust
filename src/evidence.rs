@@ -176,6 +176,15 @@ impl<'a> Collector<'a> {
                 },
             );
         }
+        if opts.ignore_crlf {
+            add(
+                "ignore_crlf".to_string(),
+                DiffOptions {
+                    ignore_crlf: false,
+                    ..opts.clone()
+                },
+            );
+        }
         let mut streams = vec!["stdout"];
         if opts.compare_stderr {
             streams.push("stderr");
