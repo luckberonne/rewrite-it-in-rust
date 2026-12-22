@@ -134,46 +134,38 @@ pub fn strip_comments_and_strings(src: &str) -> String {
     out
 }
 
-/// End (exclusive) of the item starting at `from`: its closing brace, or the `;` if it has no body.
-fn item_end(code: &[u8], from: usize) -> usize {
+/// Words that start an item, whose generics and `where` clauses have commas of their own.
+static RE_ITEM: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"\b(?:fn|mod|impl|struct|enum|union|trait|type|use|const|static|extern|macro_rules|let)\b",
+    )
+    .unwrap()
+});
+
+/// End (exclusive) of what starts at `from`: its closing brace, or the `;` if it has no body. A
+/// field, a match arm or a parameter ends at its comma, or where the list around it does.
+pub(super) fn item_end(code: &str, from: usize) -> usize {
     let (mut nesting, mut braces) = (0usize, 0usize);
-    for (i, b) in code.iter().enumerate().skip(from) {
+    for (i, b) in code.bytes().enumerate().skip(from) {
+        let top = nesting == 0 && braces == 0;
         match b {
+            b')' | b']' | b'}' if top => return i,
             b'(' | b'[' => nesting += 1,
             b')' | b']' => nesting = nesting.saturating_sub(1),
             b'{' => braces += 1,
             b'}' => {
                 braces = braces.saturating_sub(1);
-                if braces == 0 {
+                // Braces inside parentheses belong to an argument: `#[case(Foo { a: 1 })]`.
+                if braces == 0 && nesting == 0 {
                     return i + 1;
                 }
             }
-            b';' if braces == 0 && nesting == 0 => return i + 1,
+            b';' if top => return i + 1,
+            b',' if top && !RE_ITEM.is_match(&code[from..i]) => return i + 1,
             _ => {}
         }
     }
     code.len()
-}
-
-/// Blank out every `#[cfg(test)]` item, keeping line numbers, so code after it is still audited.
-pub(super) fn blank_test_items(stripped: &str) -> String {
-    if stripped.contains("#![cfg(test)]") {
-        return String::new();
-    }
-    const ATTR: &str = "#[cfg(test)]";
-    let mut code = stripped.as_bytes().to_vec();
-    let mut from = 0;
-    while let Some(found) = stripped[from..].find(ATTR) {
-        let start = from + found;
-        let end = item_end(&code, start + ATTR.len());
-        for b in &mut code[start..end] {
-            if *b != b'\n' {
-                *b = b' ';
-            }
-        }
-        from = start + ATTR.len();
-    }
-    String::from_utf8_lossy(&code).into_owned()
 }
 
 /// End (exclusive) of the parameter list whose `(` is just before `from`.
@@ -209,7 +201,14 @@ pub(super) fn ffi_lines(code: &str) -> HashSet<usize> {
         let end = if c.get(1).is_some() {
             params_end(code.as_bytes(), m.end())
         } else {
-            item_end(code.as_bytes(), m.start())
+            // From after the attribute: its `]` closes nothing that `item_end` has seen open.
+            let attr = m.as_str() == "no_mangle";
+            let from = if attr {
+                code[m.end()..].find(']')
+            } else {
+                None
+            };
+            item_end(code, from.map_or(m.start(), |at| m.end() + at + 1))
         };
         lines.extend(line_of(m.start())..=line_of(end.saturating_sub(1)));
     }

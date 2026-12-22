@@ -9,10 +9,14 @@ use serde::Serialize;
 use std::path::Path;
 use std::sync::LazyLock;
 
+mod processes;
 mod source;
+mod test_code;
 
+use processes::Names;
+use source::ffi_lines;
 pub use source::strip_comments_and_strings;
-use source::{blank_test_items, ffi_lines};
+use test_code::{Source, only_for_tests};
 
 #[derive(Debug, Clone, Copy, Default, Serialize, PartialEq, Eq)]
 pub struct Counts {
@@ -103,15 +107,6 @@ static RE_CAST: LazyLock<Regex> = LazyLock::new(|| {
 });
 static RE_PANIC: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\b(?:panic|todo|unimplemented)!").unwrap());
-/// `Command` from `std::process`, `tokio::process`, `async_process`… or all of `process::*`.
-/// `clap::Command` starts nothing.
-static RE_PROCESS_COMMAND: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?:\b|_)process::(?:(?:\{[^}]*\b)?Command\b|\*)").unwrap());
-static RE_COMMAND_NEW: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"\bCommand::new\s*\(").unwrap());
-static RE_SPAWN: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"\bcmd!\s*\(|\blibc::(?:system|popen|posix_spawnp?|exec[lv]\w*)\b").unwrap()
-});
 static RE_RC_REFCELL: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\b(?:Rc|Arc)<\s*(?:RefCell|Mutex|RwLock)<").unwrap());
 /// A build script runs git or a compiler as a matter of course, and does not ship. It sits next to
@@ -121,15 +116,17 @@ fn is_build_script(path: &str) -> bool {
     parts.next() == Some("build.rs") && parts.all(|dir| dir != "src")
 }
 
-/// Audit one Rust source file. `#[cfg(test)]` items are skipped.
+/// Audit one Rust source file. Code that only builds for tests is skipped.
 pub fn audit_source(path: &str, src: &str) -> FileAudit {
-    let code = blank_test_items(&strip_comments_and_strings(src));
-    let ffi = ffi_lines(&code);
+    let file = Source::new(path.to_string(), src);
+    audit_code(&file, &Names::default())
+}
+
+fn audit_code(file: &Source, project: &Names) -> FileAudit {
+    let code = &file.code;
+    let ffi = ffi_lines(code);
     let (mut counts, mut at_boundary) = (Counts::default(), Counts::default());
     let mut code_lines = 0;
-    let mut spawns = Vec::new();
-    let ships = !is_build_script(path);
-    let has_command = RE_PROCESS_COMMAND.is_match(&code);
     for (number, line) in code.lines().enumerate() {
         if line.trim().is_empty() {
             continue;
@@ -153,16 +150,18 @@ pub fn audit_source(path: &str, src: &str) -> FileAudit {
             rc_refcell: n(&RE_RC_REFCELL),
         };
         counts.add(&found);
-        if ships && (RE_SPAWN.is_match(line) || has_command && RE_COMMAND_NEW.is_match(line)) {
-            spawns.push(number + 1);
-        }
         if ffi.contains(&number) {
             at_boundary.add(&found);
         }
     }
     let weight = penalty_points(&counts, &at_boundary);
+    let spawns = if is_build_script(&file.path) {
+        Vec::new()
+    } else {
+        processes::spawns(code, project)
+    };
     FileAudit {
-        path: path.to_string(),
+        path: file.path.clone(),
         code_lines,
         ffi_boundary: !ffi.is_empty(),
         unsafe_at_boundary: at_boundary.unsafe_kw,
@@ -188,11 +187,6 @@ fn penalty_points(c: &Counts, at_boundary: &Counts) -> f64 {
         + 0.5 * c.rc_refcell as f64
 }
 
-fn is_test_file(rel: &str) -> bool {
-    rel.split('/')
-        .any(|seg| matches!(seg, "tests" | "benches" | "examples" | "fuzz"))
-}
-
 pub fn grade(score: u8) -> &'static str {
     match score {
         90..=100 => "🦀 CERTIFIED CRAB",
@@ -216,8 +210,7 @@ pub fn audit(root: &Path) -> Result<AuditReport> {
         !build_output
     });
 
-    let mut files = Vec::new();
-    let mut skipped = 0;
+    let mut sources = Vec::new();
     for entry in builder.build().flatten() {
         let path = entry.path();
         if !entry.file_type().is_some_and(|t| t.is_file())
@@ -230,15 +223,17 @@ pub fn audit(root: &Path) -> Result<AuditReport> {
             .unwrap_or(path)
             .to_string_lossy()
             .replace('\\', "/");
-        if is_test_file(&rel) {
-            skipped += 1;
-            continue;
-        }
         let Ok(src) = std::fs::read_to_string(path) else {
             continue;
         };
-        files.push(audit_source(&rel, &src));
+        sources.push(Source::new(rel, &src));
     }
+    let read = sources.len();
+    let mut tests = only_for_tests(&sources).into_iter();
+    sources.retain(|_| !tests.next().unwrap_or(false));
+    let skipped = read - sources.len();
+    let project = Names::of_project(sources.iter().map(|s| s.code.as_str()));
+    let files: Vec<FileAudit> = sources.iter().map(|s| audit_code(s, &project)).collect();
 
     if files.is_empty() {
         bail!("no Rust files to audit under {}", root.display());
@@ -417,30 +412,6 @@ fn g() -> &'static str { "unsafe { transmute(x) } extern \"C\"" }
         assert_eq!(f.counts.unsafe_kw, 5);
         // Only the block in `register`: the types and the exported function are the boundary.
         assert_eq!(f.counts.unsafe_kw - f.unsafe_at_boundary, 1);
-    }
-
-    #[test]
-    fn finds_code_that_starts_processes() {
-        let lines = |path: &str, src: &str| audit_source(path, src).spawns;
-        let port = "use std::process::{self, Command};\nfn main() {\n    Command::new(\"python3\").arg(\"legacy.py\");\n}\n#[cfg(test)]\nmod t { fn a() { Command::new(\"x\"); } }\n";
-        assert_eq!(lines("src/main.rs", port), [3]);
-        assert_eq!(lines("build.rs", port), [0usize; 0]);
-        assert_eq!(lines("crates/a/build.rs", port), [0usize; 0]);
-        assert_eq!(lines("src/build.rs", port), [3]);
-        assert_eq!(
-            lines(
-                "src/a.rs",
-                "fn f() { tokio::process::Command::new(p); }\nfn g() { cmd!(sh, \"ls\"); }\nfn h() { unsafe { libc::execvp(a, b) }; }"
-            ),
-            [1, 2, 3]
-        );
-        for import in ["use std::process::*;", "use async_process::Command;"] {
-            let src = format!("{import}\nfn f() {{ Command::new(p); }}\n");
-            assert_eq!(lines("src/a.rs", &src), [2], "{import}");
-        }
-        // clap's builder, a comment and a string.
-        let clap = "use clap::Command;\nfn f() { Command::new(\"app\"); } // process::Command\nconst S: &str = \"process::Command\";\n";
-        assert_eq!(lines("src/cli.rs", clap), [0usize; 0]);
     }
 
     #[test]
