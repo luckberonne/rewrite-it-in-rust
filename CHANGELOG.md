@@ -15,6 +15,8 @@
   changes in the outputs, in memory, and names the cases where none was noticed.
 - `audit` lists the code that starts other processes, and `--max-spawns N` gates it: a port that runs
   the original matches on every input. The score does not change.
+- `riir.toml`: `clean_env = true` runs both programs in the same small environment on every machine
+  (UTC, `C` locale, 80 columns), and `[diff.env]` sets variables for every case.
 - `float_tolerance` applies to decimals only: two integers must be equal, so ids, counts and years
   no longer pass for being close.
 - `diff` on Windows: programs got the `{}` path with literal quotes in it, and `riir.toml` commands
