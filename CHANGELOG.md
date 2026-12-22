@@ -105,6 +105,10 @@
   and vanished modules are reported. New `--force` to start over.
 - Skills: the parity testing skill says what known failures, files reported as not compared and `--fuzz`
   leave out.
+- `status` no longer reports parity for a recorded run that did not compare everything: the records of
+  the history have a new `unverified` field that says what was left out.
+- `diff` says that files written into a folder of inputs become inputs, and names them from the
+  directory of the project.
 - `float_tolerance` applies to decimals only: two integers must be equal, so ids, counts and years
   no longer pass for being close.
 - `diff` on Windows: programs got the `{}` path with literal quotes in it, and `riir.toml` commands

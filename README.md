@@ -292,7 +292,8 @@ is a ready workflow: scan, parity with generated inputs, status, audit, and the 
 - run: cargo riir diff --fuzz 200 --seed 1 --junit riir-junit.xml --markdown >> "$GITHUB_STEP_SUMMARY"
 ```
 `--markdown` prints a summary for the PR. `--record` saves each run, and `cargo riir status` shows
-parity over time and the commit where it broke.
+parity over time and the commit where it broke. A run that left something
+uncompared is kept as such, and `status` does not call it parity.
 
 Parity only proves as much as the tests notice. [cargo-mutants](https://mutants.rs) plants small bugs
 in the port and checks that a test fails for each one; the example's parity test catches 9 of 9.
