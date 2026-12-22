@@ -59,8 +59,9 @@ fn save(out: &Path, text: &str) -> Result<()> {
     // Write to what a symlink points at, and keep the link.
     let target = std::fs::canonicalize(out).unwrap_or_else(|_| out.to_path_buf());
     let old = std::fs::metadata(&target).ok();
-    // `/dev/stdout` and pipes cannot be renamed over.
-    if old.as_ref().is_some_and(|m| !m.is_file()) {
+    let dangling = old.is_none() && out.is_symlink();
+    // `/dev/stdout` and pipes cannot be renamed over, and a link to a file to come has to stay one.
+    if dangling || old.as_ref().is_some_and(|m| !m.is_file()) {
         return std::fs::write(&target, text).with_context(failed);
     }
     let mut name = target.file_name().unwrap_or_default().to_os_string();

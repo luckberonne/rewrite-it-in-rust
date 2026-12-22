@@ -97,6 +97,25 @@ fn heading(line: &str) -> Option<&str> {
         .then(|| line.split(" — ").next().unwrap_or(line).trim_end())
 }
 
+/// What somebody wrote after a heading, which may have another count in the `new` plan.
+fn added_to_heading<'a>(line: &'a str, name: &str, new: &str) -> &'a str {
+    if let Some(added) = line.trim_end().strip_prefix(new) {
+        return added;
+    }
+    let rest = line.trim_end().strip_prefix(name).unwrap_or_default();
+    let count = rest.strip_prefix(" — ").and_then(|counted| {
+        let after = counted.trim_start_matches(|c: char| c.is_ascii_digit() || c == ',');
+        let after = after.strip_prefix(" module")?;
+        let after = after.strip_prefix('s').unwrap_or(after);
+        let cycles = after.strip_prefix(" (").and_then(|c| {
+            c.trim_start_matches(|c: char| c.is_ascii_digit())
+                .strip_prefix(" in cycles)")
+        });
+        Some(cycles.unwrap_or(after))
+    });
+    count.unwrap_or(rest)
+}
+
 fn is_unit_section(section: &str) -> bool {
     section.starts_with("### Wave ") || section == GONE
 }
@@ -159,7 +178,7 @@ pub fn stamp(fresh: &str, text: &str) -> String {
 pub fn is_plan(old: &str) -> bool {
     old.trim().is_empty()
         || old.contains(TRAILER)
-        || old.contains("RIIR plan")
+        || old.lines().any(|l| l.starts_with("# 🦀 RIIR plan: "))
         || old.contains("Plan generated with [rewrite-it-in-rust]")
 }
 
@@ -299,6 +318,11 @@ impl<'a> Merger<'a> {
 
     fn heading(&mut self, line: &'a str, name: &str) {
         if let Some(&i) = self.index.headings.get(name) {
+            let added = added_to_heading(line, name, self.lines[i]);
+            if !added.is_empty() && !self.is_known(line) {
+                self.replaced.insert(i, format!("{}{added}", self.lines[i]));
+                self.kept += 1;
+            }
             self.found(i);
         } else if name == KEPT || name == GONE || self.is_known(line) {
             // A section that is no longer there: what follows it has no place to go back to.

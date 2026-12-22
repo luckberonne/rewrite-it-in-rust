@@ -202,3 +202,45 @@ fn another_file_is_not_overwritten_without_force() {
     p.edit("| [ ] | `a", "| [x] | `a");
     assert!(row(&p.plan(&["--force"]), "a").starts_with("| [ ] |"));
 }
+
+#[test]
+fn a_note_on_a_heading_stays_there() {
+    let p = Project::new("heading");
+    p.plan(&[]);
+    p.edit("### Wave 0 — 2 modules", "### Wave 0 — 2 modules (Ana)");
+    p.edit(
+        "### Phase 0 — Before any Rust",
+        "### Phase 0 — Before any Rust, in May",
+    );
+    p.source("c.py", "def c():\n    return 3\n");
+    for _ in 0..2 {
+        let plan = p.plan(&[]);
+        assert!(plan.contains("\n### Wave 0 — 3 modules (Ana)\n"), "{plan}");
+        assert!(
+            plan.contains("\n### Phase 0 — Before any Rust, in May\n"),
+            "{plan}"
+        );
+        assert_eq!(plan.matches("### Wave 0").count(), 1, "{plan}");
+    }
+}
+
+#[test]
+fn a_document_that_only_mentions_a_plan_is_not_one() {
+    let p = Project::new("mention");
+    let mine = "# Notes\n\nThe RIIR plan is in another file.\n";
+    std::fs::write(p.file(), mine).unwrap();
+    let (ok, err) = p.run(&[]);
+    assert!(!ok && err.contains("does not look like a plan"), "{err}");
+    assert_eq!(read(&p.file()), mine);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_link_to_a_file_to_come_stays_a_link() {
+    let p = Project::new("dangling");
+    let real = p.0.join("real.md");
+    std::os::unix::fs::symlink(&real, p.file()).unwrap();
+    p.plan(&[]);
+    assert!(p.file().is_symlink());
+    assert!(read(&real).contains("RIIR plan"));
+}
