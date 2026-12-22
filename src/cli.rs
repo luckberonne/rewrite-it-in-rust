@@ -99,12 +99,15 @@ pub enum Command {
         /// Parity contract to read. Default: ./riir.toml, when --old or --new is missing.
         #[arg(long, value_name = "FILE")]
         config: Option<PathBuf>,
-        /// Also require identical stderr.
+        /// Also require identical stderr. Without this, a difference in stderr is only reported.
         #[arg(long)]
         compare_stderr: bool,
         /// Ignore trailing whitespace, CRLF and trailing blank lines.
         #[arg(long)]
         ignore_trailing_whitespace: bool,
+        /// Treat CRLF and LF as the same line ending, and nothing else.
+        #[arg(long)]
+        ignore_crlf: bool,
         /// Per-run timeout in seconds [default: 10].
         #[arg(long)]
         timeout: Option<f64>,
@@ -331,6 +334,7 @@ pub fn run(cmd: Command) -> Result<ExitCode> {
             config,
             compare_stderr,
             ignore_trailing_whitespace,
+            ignore_crlf,
             timeout,
             runs,
             cases,
@@ -351,6 +355,7 @@ pub fn run(cmd: Command) -> Result<ExitCode> {
                 config,
                 compare_stderr,
                 ignore_trailing_whitespace,
+                ignore_crlf,
                 timeout,
                 runs,
                 fuzz,
