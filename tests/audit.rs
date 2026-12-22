@@ -247,7 +247,9 @@ fn a_gate_never_passes_because_it_compared_nothing() {
         files.extend(more);
         project(name, &files)
     };
-    let table: [(&str, &[(&str, &str)], &[&str], &str); 9] = [
+    /// Name, files on top of the usual ones, arguments, and what the gate says.
+    type Row<'a> = (&'a str, &'a [(&'a str, &'a str)], &'a [&'a str], &'a str);
+    let table: [Row; 9] = [
         (
             "unknown",
             &[("odd/tool.zzz", code)],
