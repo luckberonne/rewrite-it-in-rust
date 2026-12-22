@@ -6,6 +6,7 @@
 //! new = "./target/release/tool {}"
 //! inputs = ["tests/parity"]          # one case per file
 //! clean_env = true                   # optional: the same environment on every machine
+//! timeout_factor = 10                # optional: the port gets 10 times the original's time
 //! float_tolerance = 1e-9             # optional
 //! replace = [{ pattern = '\d+ ms', with = "<time>" }]
 //!
@@ -15,6 +16,7 @@
 //! [[diff.case]]                      # cases with their own arguments, stdin or environment
 //! name = "usage"
 //! args = "--help"
+//! timeout = 60                       # optional: seconds, for this case only
 //!
 //! [[diff.accept]]                    # differences kept on purpose, always shown
 //! case = "tests/parity/legacy-bug.txt"
@@ -53,6 +55,7 @@ struct Section {
     #[serde(default)]
     ignore_trailing_whitespace: bool,
     timeout: Option<f64>,
+    timeout_factor: Option<f64>,
     runs: Option<usize>,
     float_tolerance: Option<f64>,
     #[serde(default)]
@@ -80,6 +83,7 @@ struct Case {
     stdin: Option<PathBuf>,
     #[serde(default)]
     env: BTreeMap<String, String>,
+    timeout: Option<f64>,
 }
 
 #[derive(Deserialize)]
@@ -121,6 +125,12 @@ pub fn parse(text: &str, dir: PathBuf) -> Result<DiffOptions> {
     if let Some(t) = d.timeout {
         opts.timeout = positive_seconds(t)?;
     }
+    if let Some(factor) = d.timeout_factor {
+        if !factor.is_finite() || factor < 1.0 {
+            bail!("timeout_factor must be a number ≥ 1: how many times the original's time");
+        }
+        opts.timeout_factor = Some(factor);
+    }
     if let Some(runs) = d.runs {
         opts.runs = runs;
     }
@@ -135,17 +145,21 @@ pub fn parse(text: &str, dir: PathBuf) -> Result<DiffOptions> {
             .with_context(|| format!("invalid replace pattern `{}`", r.pattern))?;
         opts.replace.push((pattern, r.with));
     }
-    opts.cases = d
-        .cases
-        .into_iter()
-        .map(|c| CaseSpec {
+    for c in d.cases {
+        let timeout = c
+            .timeout
+            .map(positive_seconds)
+            .transpose()
+            .with_context(|| format!("case `{}`", c.name))?;
+        opts.cases.push(CaseSpec {
             name: c.name,
             args: c.args,
             input: c.input,
             stdin: c.stdin,
             env: c.env.into_iter().collect(),
-        })
-        .collect();
+            timeout,
+        });
+    }
     for a in d.accept {
         if a.reason.trim().is_empty() {
             bail!("accept `{}` needs a reason", a.case);
