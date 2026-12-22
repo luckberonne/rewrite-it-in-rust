@@ -110,7 +110,7 @@ impl Ending {
     pub(super) fn of(run: &RunOutput) -> Self {
         if run.spawn_error.is_some() || matches!(run.code, Some(126 | 127 | 9009)) {
             Ending::NotStarted
-        } else if run.timed_out {
+        } else if run.timed_out.is_some() {
             Ending::TimedOut
         } else if run.truncated {
             Ending::TooMuchOutput

@@ -9,8 +9,9 @@ use super::cases::{Fuzzed, save_finding};
 use super::compare;
 use super::exec::{CaseRun, run_case, run_one};
 use super::signature::{Ending, Signature};
+use super::time::{self, Limit};
 use super::{CaseResult, CaseSpec, DiffOptions, FirstDiff, FuzzCase};
-use crate::shrink::{self, Limits, Stop};
+use crate::shrink::{self, Stop};
 use crate::ui::thousands;
 use serde::Serialize;
 use std::io::{IsTerminal, Write};
@@ -229,14 +230,15 @@ impl Lab<'_> {
         let now = Instant::now();
         // Half of what is left at most, so that one slow kind doesn't use up everybody's time.
         let deadline = now + self.deadline.saturating_duration_since(now) / 2;
-        let mut timeout = first_timeout(failure).min(self.opts.timeout);
+        let full = full_timeout(&self.fuzzed.cases[failure.i].0, self.opts);
+        let mut timeout = first_timeout(failure).min(full);
         loop {
             if self.deadline.saturating_duration_since(Instant::now()) < Duration::from_secs(1) {
                 return Err(Unshrunk::NoTime);
             }
             match self.shrink_within(failure, timeout, deadline, keep_best) {
-                Err(Unshrunk::Unstable(_, true)) if timeout < self.opts.timeout => {
-                    timeout = (timeout * 4).min(self.opts.timeout);
+                Err(Unshrunk::Unstable(_, true)) if timeout < full => {
+                    timeout = (timeout * 4).min(full);
                 }
                 result => return result,
             }
@@ -252,26 +254,31 @@ impl Lab<'_> {
     ) -> Result<(Vec<u8>, Shrunk), Unshrunk> {
         let (case, _, _, generated) = &self.fuzzed.cases[failure.i];
         let wanted = &failure.signature;
-        let hasty = DiffOptions {
-            timeout,
-            ..self.opts.clone()
-        };
+        let trusted = timeout == full_timeout(case, self.opts);
+        let (mut hasty, mut hasty_case) = (self.opts.clone(), case.clone());
+        if !trusted {
+            hasty.timeout = timeout;
+            hasty.timeout_factor = None;
+            hasty_case.timeout = None;
+        }
         put(self.opts, case, generated);
-        let again = run_case(case, 0, 2, &hasty);
+        let again = run_case(&hasty_case, 0, 2, &hasty);
         if !again.changes.is_empty() || Signature::of(&again, &hasty).as_ref() != Some(wanted) {
-            let slow = wanted.has_timeout() || again.old.timed_out || again.new.timed_out;
+            let slow = wanted.has_timeout()
+                || again.old.timed_out.is_some()
+                || again.new.timed_out.is_some();
             return Err(Unshrunk::Unstable(again.changes, slow));
         }
 
         // A hang found with a short timeout is not a hang yet.
-        let trusted = timeout == self.opts.timeout || !wanted.has_timeout();
-        let limits = Limits {
+        let trusted = trusted || !wanted.has_timeout();
+        let limits = shrink::Limits {
             runs: MAX_RUNS,
             deadline: Some(deadline),
         };
         self.progress.start(&case.name, generated.len());
         let result = shrink::shrink(generated, limits, &mut |candidate| {
-            let fails = put(self.opts, case, candidate) && fails_like(wanted, case, &hasty);
+            let fails = put(self.opts, case, candidate) && fails_like(wanted, &hasty_case, &hasty);
             if fails && keep_best && trusted {
                 save(self.opts, self.fuzzed, failure.i, candidate);
             }
@@ -301,6 +308,10 @@ impl Lab<'_> {
     }
 }
 
+fn full_timeout(case: &CaseSpec, opts: &DiffOptions) -> Duration {
+    case.timeout.unwrap_or(opts.timeout)
+}
+
 /// Ten times what the case takes when nothing hangs. A program that hangs shows it long before the
 /// user's timeout. The result is checked with that one: if the program was only slow, the search
 /// starts again with more patience.
@@ -323,20 +334,24 @@ fn put(opts: &DiffOptions, case: &CaseSpec, data: &[u8]) -> bool {
 }
 
 /// Both programs do what `wanted` says. The one more likely to give a quick no goes first: the port,
-/// unless it is the one that hangs.
+/// unless it is the one that hangs, or its limit depends on the time of the original.
 fn fails_like(wanted: &Signature, case: &CaseSpec, opts: &DiffOptions) -> bool {
-    let old = || {
-        let run = run_one(&opts.old, case, opts);
-        (Ending::of(&run) == *wanted.old_ending()).then_some(run)
+    let run = |command: &str, limit: Limit, ending: &Ending| {
+        let run = run_one(command, case, limit, opts);
+        (Ending::of(&run) == *ending).then_some(run)
     };
-    let new = || {
-        let run = run_one(&opts.new, case, opts);
-        (Ending::of(&run) == *wanted.new_ending()).then_some(run)
-    };
-    let both = if *wanted.new_ending() == Ending::TimedOut {
-        old().and_then(|old| Some((old, new()?)))
+    let mut limits = time::Limits::new(case, opts);
+    let old_first = *wanted.new_ending() == Ending::TimedOut || limits.factor.is_some();
+    let both = if old_first {
+        run(&opts.old, limits.original(), wanted.old_ending()).and_then(|old| {
+            limits.original_took(old.elapsed);
+            Some((old, run(&opts.new, limits.port(), wanted.new_ending())?))
+        })
     } else {
-        new().and_then(|new| Some((old()?, new)))
+        run(&opts.new, limits.port(), wanted.new_ending()).and_then(|new| {
+            let old = run(&opts.old, limits.original(), wanted.old_ending())?;
+            Some((old, new))
+        })
     };
     both.is_some_and(|(old, new)| {
         let run = CaseRun {
@@ -345,6 +360,7 @@ fn fails_like(wanted: &Signature, case: &CaseSpec, opts: &DiffOptions) -> bool {
             times: Vec::new(),
             complete: true,
             changes: Vec::new(),
+            masks: Vec::new(),
         };
         Signature::of(&run, opts).as_ref() == Some(wanted)
     })
