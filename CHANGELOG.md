@@ -15,6 +15,14 @@
   changes in the outputs, in memory, and names the cases where none was noticed.
 - `audit` lists the code that starts other processes, and `--max-spawns N` gates it: a port that runs
   the original matches on every input. The score does not change.
+- `riir.toml`: `clean_env = true` runs both programs in the same small environment on every machine
+  (UTC, `C` locale, 80 columns), and `[diff.env]` sets variables for every case.
+- `cargo riir diff --case GLOB`, `--failed` and `--fail-fast` run part of a contract. The reports say
+  how much was left out, `--record` refuses such runs, and they exit with status 3 when nothing that
+  ran differs.
+- On Windows, `[[diff.accept]]` entries match a case written with `/` or with `\`.
+- `riir.toml`: `timeout` per case, and `timeout_factor` to stop a port that takes many times what the
+  original does. The reports name the cases where the port is much slower, also when the total is faster.
 - `float_tolerance` applies to decimals only: two integers must be equal, so ids, counts and years
   no longer pass for being close.
 - `diff` on Windows: programs got the `{}` path with literal quotes in it, and `riir.toml` commands
@@ -28,6 +36,9 @@
 - `scan` ignores commented-out dependencies in CMake, Gradle, Meson, Conan, Makefiles and .NET
   projects, and reads `PackageReference` with its attributes in any order.
 - The example workflow keeps the parity history between runs, so `cargo riir status` has one.
+- The crate map and the skills no longer recommend crates that RustSec lists as unmaintained: `chrono`
+  and `chrono-tz` (now `jiff` or `time`), `humantime` (`jiff`), `im` (`imbl`) and `rustybuzz`
+  (`harfrust`). A weekly CI job checks them against the advisory database.
 - The crate map warns that npm `semver` does not map 1:1 to the `semver` crate (no `||`, hyphen ranges or `v` prefix; comparators need commas) and lists `nodejs-semver`.
 - `examples/js-to-rust-semver`: npm `semver` ported to Rust two ways, checked against node-semver's fixtures and 40,000 generated cases. The crate the map recommended disagrees on 10% of the yes/no questions; the hand port on none.
 - `examples/c-to-rust-jsmn`: a real C library (jsmn) ported to Rust behind its own header, with the upstream tests and a differential fuzz run in CI.

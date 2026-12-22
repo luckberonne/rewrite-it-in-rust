@@ -5,9 +5,13 @@
 //! old = "python3 legacy/tool.py {}"
 //! new = "./target/release/tool {}"
 //! inputs = ["tests/parity"]          # one case per file
+//! clean_env = true                   # optional: the same environment on every machine
 //! timeout_factor = 10                # optional: the port gets 10 times the original's time
 //! float_tolerance = 1e-9             # optional
 //! replace = [{ pattern = '\d+ ms', with = "<time>" }]
+//!
+//! [diff.env]                         # variables for every case
+//! TZ = "America/Argentina/Buenos_Aires"
 //!
 //! [[diff.case]]                      # cases with their own arguments, stdin or environment
 //! name = "usage"
@@ -19,7 +23,7 @@
 //! reason = "the original double-counts hyphens; fixed on purpose"
 //! ```
 
-use crate::diff::{Accept, CaseSpec, DiffOptions};
+use crate::diff::{Accept, CaseSpec, DiffOptions, Selection};
 use anyhow::{Context, Result, bail};
 use regex::bytes::Regex;
 use serde::Deserialize;
@@ -42,6 +46,10 @@ struct Section {
     new: Option<String>,
     #[serde(default)]
     inputs: Vec<PathBuf>,
+    #[serde(default)]
+    env: BTreeMap<String, String>,
+    #[serde(default)]
+    clean_env: bool,
     #[serde(default)]
     compare_stderr: bool,
     #[serde(default)]
@@ -107,6 +115,8 @@ pub fn parse(text: &str, dir: PathBuf) -> Result<DiffOptions> {
         old: d.old.unwrap_or_default(),
         new: d.new.unwrap_or_default(),
         inputs: d.inputs,
+        env: d.env.into_iter().collect(),
+        clean_env: d.clean_env,
         compare_stderr: d.compare_stderr,
         ignore_trailing_whitespace: d.ignore_trailing_whitespace,
         dir: Some(dir),
@@ -178,6 +188,8 @@ pub struct Overrides {
     /// Generated cases to add (`--fuzz`), and their seed.
     pub fuzz: usize,
     pub seed: Option<u64>,
+    /// The part of the contract to run (`--case`, `--failed`, `--fail-fast`).
+    pub select: Selection,
 }
 
 /// The options a diff runs with: the contract, if any, with the overrides on top.
@@ -214,6 +226,10 @@ pub fn resolve(o: Overrides) -> Result<DiffOptions> {
     }
     opts.fuzz = o.fuzz;
     opts.seed = o.seed;
+    if o.select.failed && o.fuzz > 0 {
+        bail!("--failed runs cases that failed before, and --fuzz makes new ones: use one of them");
+    }
+    opts.select = o.select;
     Ok(opts)
 }
 
@@ -240,6 +256,10 @@ timeout = 2.5
 runs = 1
 float_tolerance = 1e-6
 replace = [{ pattern = '\d+ms', with = "<ms>" }]
+clean_env = true
+
+[diff.env]
+TZ = "UTC"
 
 [[diff.case]]
 name = "usage"
@@ -255,6 +275,8 @@ reason = "new help text"
         .unwrap();
         assert_eq!(opts.timeout, Duration::from_millis(2500));
         assert_eq!((opts.runs, opts.float_tolerance), (1, Some(1e-6)));
+        assert_eq!(opts.env, [("TZ".to_string(), "UTC".to_string())]);
+        assert!(opts.clean_env);
         assert_eq!(opts.cases[0].env, [("LANG".to_string(), "C".to_string())]);
         assert_eq!(opts.accept[0].reason, "new help text");
         assert_eq!(opts.dir, Some(PathBuf::from("/p")));

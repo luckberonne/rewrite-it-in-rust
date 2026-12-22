@@ -63,8 +63,12 @@ old = "python3 legacy/tool.py {}"
 new = "./target/release/tool {}"
 inputs = ["tests/parity"]
 compare_stderr = true
+clean_env = true                       # the same environment on every machine, see below
 # ignore_trailing_whitespace = true    timeout = 10    runs = 3    timeout_factor = 10
 float_tolerance = 1e-9                 # relative; absolute below 1. Only if the algorithm changed
+
+[diff.env]                             # for every case; a case's own env wins
+TZ = "America/Argentina/Buenos_Aires"  # the zone production runs in
 
 [[diff.replace]]                       # regex applied to both outputs before comparing
 pattern = '\d{4}-\d{2}-\d{2}T[\d:.]+Z'
@@ -81,6 +85,13 @@ timeout = 60                           # seconds, for this case only
 case = "tests/parity/legacy-bug.txt"
 reason = "the original counts hyphens twice (issue #12); the port fixes it"
 ```
+
+Time zone, language and terminal width change what programs print, so a contract that inherits them can pass
+on a laptop and fail in CI. With `clean_env = true` the commands start from `TZ=UTC`, `LANG=C`, `COLUMNS=80`
+and `TERM=dumb`, plus the machine's `PATH`, `LD_LIBRARY_PATH`, `HOME` and `TMPDIR` (on Windows, the variables
+programs need to start), and nothing else. `[diff.env]` adds or changes variables. Text tools count bytes in the
+`C` locale: if production runs in UTF-8, set `LANG` to a UTF-8 locale that every machine has. Without
+`clean_env`, set `LC_ALL` instead: a machine's own `LC_ALL` wins over `LANG`.
 
 `timeout_factor = 10` gives the port 10 times what the original took on the same case, within `timeout` and never
 less than 2 seconds: a port that hangs or goes quadratic fails soon, and says why. The report also names the cases
@@ -101,13 +112,26 @@ that is what a wrong path or flag looks like. Fix the command, add an input that
 passes with a warning: only exit codes were compared. When the programs write files, print them from the
 command (`tool {} out.json && cat out.json`).
 
+While you fix the port, run less: `--case 'tests/parity/gen-*'` (repeatable; `*` is any text, `?` one character),
+`--failed` (what failed last time, from `.riir/failed.json`) and `--fail-fast` (stop at the first difference).
+None of them is a verdict. The report says `12 of 340 inputs` and never "Parity holds", `--record` refuses them,
+and the exit status is 3, not 0, when nothing that ran differs. Status 0 means that every case ran and none differs,
+1 that a case differs, 2 that the comparison could not run. Finish with a full run, and quote that one.
+To find the commit that broke one case:
+
+```bash
+git bisect start HEAD <a commit where it matched>
+git bisect run sh -c 'cargo build --release || exit 125
+  cargo riir diff --case NAME; case $? in 0|3) exit 0;; 1) exit 1;; *) exit 125;; esac'
+```
+
 - `cargo riir diff --markdown` prints a summary to paste into the PR; `--junit FILE.xml` writes a
   JUnit report for CI (accepted differences are skipped tests, generated inputs a suite of their
   own). `examples/github-actions/riir.yml` in this repository is a complete workflow, and
   `uses: luckberonne/rewrite-it-in-rust@<tag>` installs the CLI in a job.
 - `cargo riir diff --record` appends the result, with the git commit, to `.riir/history.jsonl`;
   `cargo riir status` shows parity over time and the commit where it broke (`--json` for scripts).
-  Commit the history to share it, or add `.riir/` to `.gitignore`. A CI runner starts without it:
+  Commit the history to share it (but not `.riir/failed.json`), or add `.riir/` to `.gitignore`. A CI runner starts without it:
   the example workflow keeps it in the Actions cache.
 - `cargo riir diff --fuzz 200` also runs 200 inputs made by mutating the corpus (bit flips, unicode
   and invalid UTF-8, dropped/duplicated/swapped lines, CRLF, edge numbers, splices, repeats, the empty
