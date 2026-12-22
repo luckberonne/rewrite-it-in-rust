@@ -188,7 +188,7 @@ fn module_files(file: &str, name: &str, path: Option<&str>) -> Vec<String> {
 }
 
 /// Test code by its name alone.
-fn named_as_test(path: &str) -> bool {
+pub(super) fn named_as_test(path: &str) -> bool {
     let mut segments: Vec<&str> = path.split('/').collect();
     let stem = segments.pop().unwrap_or("").trim_end_matches(".rs");
     segments

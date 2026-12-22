@@ -3,8 +3,10 @@
 use super::carried::{Port, read_text, relative};
 use super::pieces::{Index, Match, is_dense, longest_first};
 use super::regions::{code_bytes, language};
+use crate::lang::is_test_path;
 use anyhow::{Context, Result, bail};
 use serde::Serialize;
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 /// What a piece of text is in the original.
@@ -44,12 +46,14 @@ pub struct OriginalReport {
     pub code: usize,
     pub text: usize,
     pub data: usize,
-    /// The pieces, code first and then the longest first.
+    /// The pieces, code first and then the longest first. At most 200: the counts have them all.
     pub pieces: Vec<Piece>,
 }
 
 /// Shorter pieces are not reported.
 const MIN: usize = 80;
+/// Pieces listed. A port that ships the data files of the original shares thousands.
+const LISTED: usize = 200;
 /// Code that a piece needs to count as such: a usage text may end with the line after it.
 const MIN_CODE: usize = 40;
 
@@ -88,9 +92,6 @@ pub(super) fn compare(dir: &Path, port_root: &Path, port: &Port) -> Result<Origi
             "the original and the port are the same directory: give --original the old program's"
         );
     }
-    .ok()
-    .and_then(|m| m.parse().ok())
-    .unwrap_or(MIN);
     let index = Index::new(port.texts.iter().map(|t| &t.text), MIN);
     let mut report = OriginalReport {
         path: shown,
@@ -136,11 +137,12 @@ pub(super) fn compare(dir: &Path, port_root: &Path, port: &Port) -> Result<Origi
     let count = |kind| report.pieces.iter().filter(|p| p.kind == kind).count();
     (report.code, report.text, report.data) =
         (count(Kind::Code), count(Kind::Text), count(Kind::Data));
+    report.pieces.truncate(LISTED);
     Ok(report)
 }
 
-/// A file of the original that shares something with the port.
-struct Shared<'a> {
+/// A file that shares something with the port.
+pub(super) struct Shared<'a> {
     text: &'a [u8],
     /// Where each dense byte is in the file.
     places: Vec<usize>,
@@ -149,7 +151,7 @@ struct Shared<'a> {
 }
 
 impl<'a> Shared<'a> {
-    fn new(path: &Path, text: &'a [u8]) -> Self {
+    pub(super) fn new(path: &Path, text: &'a [u8]) -> Self {
         Shared {
             text,
             places: (0..text.len()).filter(|i| is_dense(text[*i])).collect(),
@@ -157,7 +159,7 @@ impl<'a> Shared<'a> {
         }
     }
 
-    fn piece(&self, m: &Match, file: &str, port: String) -> Piece {
+    pub(super) fn piece(&self, m: &Match, file: &str, port: String) -> Piece {
         let places = &self.places[m.other_at..m.other_at + m.len];
         let (first, last) = (places[0], places[m.len - 1]);
         let line = |at: usize| 1 + self.text[..at].iter().filter(|b| **b == b'\n').count();
@@ -179,6 +181,63 @@ impl<'a> Shared<'a> {
             start: start(&self.text[first..=last]),
         }
     }
+}
+
+impl Shared<'_> {
+    /// The letters and digits of a match.
+    pub(super) fn words(&self, m: &Match) -> String {
+        let places = &self.places[m.other_at..m.other_at + m.len];
+        words(&self.text[places[0]..=places[m.len - 1]])
+    }
+}
+
+fn words(text: &[u8]) -> String {
+    let kept = text.iter().filter(|b| b.is_ascii_alphanumeric());
+    kept.map(|b| char::from(*b)).collect()
+}
+
+/// Which of these words, as `Shared::words` gives them, are in the sources of the original. There
+/// a message is written with quotes and escapes (`"Usage:\n\"`), so only words are compared. The
+/// tests of the original do not count, nor does the corpus itself: they have the answers too.
+pub(super) fn said_in(
+    dir: &Path,
+    port_root: &Path,
+    corpus: &[PathBuf],
+    wanted: &[&str],
+) -> Vec<bool> {
+    let mut said = vec![false; wanted.len()];
+    if wanted.is_empty() {
+        return said;
+    }
+    let dir = dir.canonicalize().unwrap_or_else(|_| dir.to_path_buf());
+    let corpus: HashSet<PathBuf> = corpus
+        .iter()
+        .filter_map(|c| c.canonicalize().ok())
+        .collect();
+    for file in files(&dir, port_root) {
+        if corpus.contains(&file) || is_test_path(&relative(&dir, &file)) {
+            continue;
+        }
+        let Ok(text) = read_text(&file) else { continue };
+        if language(&file, &text).is_none() {
+            continue;
+        }
+        let mut plain = Vec::with_capacity(text.len());
+        let mut rest = text.iter().copied();
+        while let Some(b) = rest.next() {
+            if b == b'\\' {
+                // Skip the letter of an escape.
+                rest.next();
+            } else {
+                plain.push(b);
+            }
+        }
+        let has = words(&plain);
+        for (said, wanted) in said.iter_mut().zip(wanted) {
+            *said = *said || has.contains(wanted);
+        }
+    }
+    said
 }
 
 /// The first words of a piece, on one line.
