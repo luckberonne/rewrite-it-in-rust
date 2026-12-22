@@ -7,6 +7,11 @@ use std::os::unix::fs::{PermissionsExt, symlink};
 
 const INPUT: &str = "one\ntwo\nthree\n";
 
+/// `sed -i`, which macOS spells in another way: it puts a new file in the place of the old one.
+fn in_place(script: &str) -> String {
+    format!("sed {script} {{}} > {{}}.new; mv -f {{}}.new {{}}")
+}
+
 /// The corpus is the same file it was, with the same date.
 fn assert_intact(p: &Project, before: &std::fs::Metadata) {
     let path = p.dir.join("corpus/a.txt");
@@ -23,7 +28,7 @@ fn metadata(p: &Project) -> std::fs::Metadata {
 #[test]
 fn every_run_starts_from_the_original_input() {
     // Not idempotent: on an input already edited, the same command gives another answer.
-    let cmd = "sed -i s/o/oo/ {}; cat {}";
+    let cmd = &(in_place("s/o/oo/") + "; cat {}");
     let mut p = Project::new("inplace", cmd, cmd);
     p.opts.runs = 3;
     let before = metadata(&p);
@@ -45,9 +50,12 @@ fn an_edited_input_is_an_output() {
     // Idempotent: the port finds the work done if it reads what the original left.
     for (new, problem) in [
         ("true {}", "differs at line 1"),
-        ("sed -i s/one/2/ {}", "differs at line 1"),
+        (&in_place("s/one/2/")[..], "differs at line 1"),
         ("rm {}", "is missing in new (a file in old)"),
-        ("sed -i s/one/1/ {}; chmod 600 {}", "has permissions"),
+        (
+            &(in_place("s/one/1/") + "; chmod 600 {}")[..],
+            "has permissions",
+        ),
         (
             "rm {}; mkdir {}; touch {}/x",
             "is a file in old, a directory in new",
@@ -57,7 +65,7 @@ fn an_edited_input_is_an_output() {
             "is a file in old, a symbolic link in new",
         ),
     ] {
-        let p = Project::new("edited", "chmod 640 {}; sed -i s/one/1/ {}", new);
+        let p = Project::new("edited", &in_place("s/one/1/"), new);
         let before = metadata(&p);
         let r = p.report();
         assert_eq!(r.failed, 1, "{new}: {r:?}");
@@ -88,14 +96,15 @@ fn edits_follow_the_rules_of_the_contract() {
 
 #[test]
 fn inputs_behind_a_link_or_read_only_are_put_back() {
-    let p = Project::new("link", "sed -i s/one/1/ {}", "sed -i s/one/1/ {}");
+    let edit = in_place("s/one/1/");
+    let p = Project::new("link", &edit, &edit);
     let link = p.dir.join("corpus/a.txt");
     let real = p.dir.join("real.txt");
     std::fs::rename(&link, &real).unwrap();
     symlink("../real.txt", &link).unwrap();
     std::fs::set_permissions(&real, std::fs::Permissions::from_mode(0o444)).unwrap();
     let before = metadata(&p);
-    // `sed -i` replaces the link by a file; a redirection writes through it.
+    // `mv` replaces the link by a file; a redirection writes through it.
     assert_eq!(p.report().matched, 1);
     assert_eq!(
         std::fs::read_link(&link).unwrap(),
@@ -170,7 +179,7 @@ fn says_when_a_program_changes_the_input_of_another_case() {
 
 #[test]
 fn generated_inputs_are_put_back_too() {
-    let cmd = "sed -i s/o/oo/ {}; cat {}";
+    let cmd = &(in_place("s/o/oo/") + "; cat {}");
     let mut p = Project::new("fuzz-inplace", cmd, cmd);
     p.opts.fuzz = 20;
     p.opts.seed = Some(3);
