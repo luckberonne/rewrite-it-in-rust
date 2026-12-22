@@ -194,8 +194,13 @@ git bisect run sh -c 'cargo build --release || exit 125
 - `cargo riir diff --fuzz 200` also runs 200 inputs made by mutating the corpus (bit flips, unicode
   and invalid UTF-8, dropped/duplicated/swapped lines, CRLF, edge numbers, splices, repeats, the empty
   input). They run once each and don't count toward the speed. A port fitted to the corpus, down to
-  one that replays memorized outputs, fails here. Failing inputs are saved in `.riir/findings/`:
-  fix the port, then move each one into the corpus. Accepted cases are not mutated, since most of
+  one that replays memorized outputs, fails here. For each kind of failure (same exit codes, same error,
+  outputs that start to differ in the same way) an example is shrunk to the few bytes that matter and
+  saved in `.riir/findings/`: fix the port, then move it into the corpus and run again, since one bug can
+  hide another. A smaller input counts only if it fails the same way, and a program that changes its
+  answer is reported, not shrunk. Shrinking runs both commands more times, up to 500 per input and a
+  minute in all; the report says when a limit stopped it. `--no-shrink` saves every failing input as
+  it was generated instead. Accepted cases are not mutated, since most of
   their mutants would repeat the accepted difference. The report prints the seed; `--seed N` replays
   the same inputs. A pass covers the inputs that ran, not every input, so keep the corpus and the
   mutants check too.
@@ -297,14 +302,33 @@ Decide explicitly, write it down, normalise in the comparison — never "eyeball
 
 ## A port that runs the original
 
-A Rust program that starts `python3 legacy.py` matches on every input, fuzzed ones included. `cargo riir audit`
-lists the places that start a process, and `--max-spawns 0` fails on them. Read the ones a port legitimately
-needs. It is a text search: it does not see a `Command` imported under another name, nor an original loaded as a
-library or called over the network.
+A Rust program that starts `python3 legacy.py` matches on every input, fuzzed ones included. So does one that
+embeds the script and an interpreter, and one that knows the corpus by heart matches all of it.
+
+```bash
+cargo riir audit . --original ../legacy --max-original 0 --max-spawns 0
+```
+
+- **Processes**: the places that start one. `--max-spawns 0` fails on them; read the ones a port legitimately needs.
+- **Other runtimes**: dependencies that run Python, JavaScript, Lua, C… (`--max-runtimes`).
+- **The original's code** (`--original`): long pieces of its files in the port's strings and in the files it includes
+  (`include_str!`, `include_bytes!`, `rust-embed`…), with file, line and length. Pieces that were strings, comments or
+  data files in the original (usage texts, messages, licences, SQL, tables) are counted apart: they are usually the
+  same on purpose, and `--max-original` ignores them. Look at the longest one all the same. A language the tool does
+  not know counts as data.
+- **Answers**: pieces of the corpus of `riir.toml` in the port. Add expected outputs with `--corpus <dir>`
+  (`--max-answers`).
+
+These gates also fail when they had nothing to look at: an original in a language riir does not know, a corpus
+of very short files, no `Cargo.toml` under the path, or something that could not be read.
+
+It is a text search over the code that ships (tests are left out), and it says what it could not read, such as binary
+files. It does **not** see an original that was compressed, encoded or had its names changed, one read from disk or
+called over the network, or answers looked up by a hash of the input. Fuzzing (`diff --fuzz`) catches the last one.
 
 ## When a diff shows up
 
-1. Minimise the input. 2. Decide who is "right" — but default to the original's behaviour.
+1. Minimise the input (`--fuzz` shrinks its own). 2. Decide who is "right" — but default to the original's behaviour.
 3. If the original has a bug, keep it in the port (`// PARITY: matches legacy bug #123`) and file
    an issue to fix both later. 4. Add the input to the corpus.
 

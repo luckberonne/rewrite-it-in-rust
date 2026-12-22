@@ -135,12 +135,16 @@ pub enum Command {
         /// Append the result to .riir/history.jsonl, for `cargo riir status`.
         #[arg(long)]
         record: bool,
-        /// Also run N inputs made by mutating the corpus. Failing ones are saved in .riir/findings.
+        /// Also run N inputs made by mutating the corpus. For each kind of failure, an example is
+        /// shrunk to the few bytes that matter and saved in .riir/findings.
         #[arg(long, value_name = "N", default_value_t = 0)]
         fuzz: usize,
         /// Seed for --fuzz, to replay the same inputs [default: a new one, printed in the report].
         #[arg(long, requires = "fuzz")]
         seed: Option<u64>,
+        /// Save every failing input of --fuzz as it was generated.
+        #[arg(long, requires = "fuzz")]
+        no_shrink: bool,
         /// Also write a JUnit XML report, for CI test views (GitHub, GitLab, Jenkins…).
         #[arg(long, value_name = "FILE.xml")]
         junit: Option<PathBuf>,
@@ -171,6 +175,8 @@ pub enum Command {
         /// Exit with an error when the code starts processes in more places than this (CI gate).
         #[arg(long)]
         max_spawns: Option<usize>,
+        #[command(flatten)]
+        real_port: audit::RealPort,
         #[arg(long, default_value_t = 8)]
         top: usize,
         /// Write a shareable SVG card of the score.
@@ -347,6 +353,7 @@ pub fn run(cmd: Command) -> Result<ExitCode> {
             record,
             fuzz,
             seed,
+            no_shrink,
             junit,
         } => {
             let opts = contract::resolve(contract::Overrides {
@@ -361,6 +368,7 @@ pub fn run(cmd: Command) -> Result<ExitCode> {
                 runs,
                 fuzz,
                 seed,
+                no_shrink,
                 select: diff::Selection {
                     cases,
                     failed,
@@ -424,11 +432,12 @@ pub fn run(cmd: Command) -> Result<ExitCode> {
             fail_under,
             max_unsafe,
             max_spawns,
+            real_port,
             top,
             card,
             badge,
         } => {
-            let report = audit::audit(&path)?;
+            let report = audit::audit_with(&path, &real_port.options())?;
             if json {
                 println!("{}", serde_json::to_string_pretty(&report)?);
             } else {
@@ -483,6 +492,10 @@ pub fn run(cmd: Command) -> Result<ExitCode> {
                     report.spawns.len(),
                     report.spawns.join(", ")
                 );
+                failed = true;
+            }
+            for failure in real_port.failures(&report) {
+                eprintln!("{} {failure}", red("gate failed:"));
                 failed = true;
             }
             Ok(if failed {
@@ -871,6 +884,14 @@ fn print_scan(r: &ScanReport, top: usize) {
             short_cycle(&r.cycles[0])
         );
     }
+    if let Some(warning) = r.unresolved_warning() {
+        println!();
+        println!("  {} {warning}", yellow("!"));
+        println!(
+            "    {}",
+            dim("`cargo riir plan` lists them, and `--json` has them for every module.")
+        );
+    }
     println!();
     let uncovered: Vec<_> = r
         .not_analyzed
@@ -1019,6 +1040,7 @@ fn print_audit(r: &AuditReport, top: usize) {
         ("panic!/todo!", c.panics_todos),
         ("Rc<RefCell<…>>", c.rc_refcell),
         ("process spawns", r.spawns.len()),
+        ("other runtimes", r.runtimes.len()),
     ];
     for (name, n) in rows {
         let value = if n == 0 { dim("0") } else { n.to_string() };
@@ -1049,6 +1071,7 @@ fn print_audit(r: &AuditReport, top: usize) {
             );
         }
     }
+    audit::print(r, top);
     println!();
     for a in &r.advice {
         println!("  • {a}");
@@ -1057,7 +1080,7 @@ fn print_audit(r: &AuditReport, top: usize) {
         println!(
             "  {}",
             dim(&format!(
-                "({} files under tests/benches/examples skipped)",
+                "({} files that only build for tests, benches or examples skipped)",
                 r.test_files_skipped
             ))
         );
