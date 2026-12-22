@@ -93,7 +93,7 @@ wasm-pack build --target web      # or --target bundler / nodejs
 | `dotenv` | `dotenvy` |
 | `winston` / `pino` | `tracing` + `tracing-subscriber` |
 | `lodash` | std iterators + `itertools` |
-| `moment` / `dayjs` / `date-fns` | `jiff` or `chrono` |
+| `moment` / `dayjs` / `date-fns` | `jiff` (or `time`) |
 | `jest` / `vitest` | `#[test]`, `insta`, `proptest` |
 | `chalk` / `ora` / `inquirer` | `owo-colors`/`anstyle`, `indicatif`, `inquire`/`dialoguer` |
 

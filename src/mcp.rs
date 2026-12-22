@@ -315,17 +315,26 @@ impl Server {
                 "diff",
                 "Run the parity contract",
                 "Run the old and the new program on every case of the ./riir.toml parity \
-                 contract and compare exit codes and outputs. This runs the contract's commands \
+                 contract and compare exit codes, outputs and the files the contract names. This runs the contract's commands \
                  with the user's permissions; it takes no commands, inputs or contract path from \
-                 the agent. Matching cases are left out of `cases`.",
+                 the agent. Matching cases are left out of `cases`. `passed` is true only when \
+                 every case ran and none differs; `partial` says what a run left out.",
                 json!({
                     "compare_stderr": { "type": "boolean", "default": false,
                                         "description": "Also require identical stderr." },
                     "ignore_trailing_whitespace": { "type": "boolean", "default": false },
+                    "ignore_crlf": { "type": "boolean", "default": false,
+                                     "description": "Treat CRLF and LF as the same line ending." },
                     "timeout": { "type": "number", "exclusiveMinimum": 0,
                                  "description": "Per-run timeout in seconds (default: the contract's, or 10)." },
                     "runs": { "type": "integer", "minimum": 1,
                               "description": "Runs per case, to measure speed and catch programs that change their answer (1 = neither)." },
+                    "cases": { "type": "array", "items": { "type": "string" },
+                               "description": "Run only the cases with these names (`*` is any text, `?` one character)." },
+                    "failed": { "type": "boolean", "default": false,
+                                "description": "Run only the cases that failed last time, or all of them if none did." },
+                    "fail_fast": { "type": "boolean", "default": false,
+                                   "description": "Stop at the first difference." },
                     "record": { "type": "boolean", "default": false,
                                 "description": "Append the result to .riir/history.jsonl, for `status`." },
                     "show": { "type": "integer", "minimum": 0, "default": 20,
@@ -714,8 +723,16 @@ struct DiffArgs {
     compare_stderr: bool,
     #[serde(default)]
     ignore_trailing_whitespace: bool,
+    #[serde(default)]
+    ignore_crlf: bool,
     timeout: Option<f64>,
     runs: Option<usize>,
+    #[serde(default)]
+    cases: Vec<String>,
+    #[serde(default)]
+    failed: bool,
+    #[serde(default)]
+    fail_fast: bool,
     #[serde(default)]
     record: bool,
     #[serde(default = "DiffArgs::show")]
@@ -743,17 +760,30 @@ fn diff_tool(a: DiffArgs) -> Result<Output> {
         config: Some(contract_path),
         compare_stderr: a.compare_stderr,
         ignore_trailing_whitespace: a.ignore_trailing_whitespace,
+        ignore_crlf: a.ignore_crlf,
         timeout: a.timeout,
         runs: a.runs,
         fuzz: a.fuzz,
         seed: a.seed,
+        select: diff::Selection {
+            cases: a.cases,
+            failed: a.failed,
+            fail_fast: a.fail_fast,
+        },
         ..Overrides::default()
     })?;
+    if a.record {
+        status::check_recordable(&opts)?;
+    }
     let report = diff::run(&opts)?;
+    let remembered = diff::remember(&opts, &report);
     let differing: Vec<&diff::CaseResult> = report.cases.iter().filter(|c| !c.ok).collect();
     let shown = &differing[..differing.len().min(a.show)];
     let mut v = serde_json::to_value(&report)?;
-    v["passed"] = json!(report.failed == 0);
+    v["passed"] = json!(report.passed());
+    if let Err(e) = remembered {
+        v["warning"] = json!(format!("{e:#}"));
+    }
     v["cases"] = json!(shown);
     v["differing_cases_omitted"] = json!(differing.len() - shown.len());
     if a.record {

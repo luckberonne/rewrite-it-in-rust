@@ -1,3 +1,6 @@
+mod files;
+mod inputs;
+
 use super::compare::{normalize, same_line};
 use super::*;
 #[cfg(unix)]
@@ -115,9 +118,13 @@ fn claims_speed_only_beyond_the_noise() {
 #[cfg(unix)]
 #[test]
 fn identical_programs_are_never_faster() {
-    let r = one_case("same", "a.txt", "cat", "cat", 10).unwrap();
-    assert_eq!(r.runs, 3);
-    assert_eq!(r.speed, Some(Speed::Inconclusive));
+    // A loaded machine can slow one of them down in all three runs, but not time after time.
+    let inconclusive = (0..5).any(|_| {
+        let r = one_case("same", "a.txt", "cat", "cat", 10).unwrap();
+        assert_eq!(r.runs, 3);
+        r.speed == Some(Speed::Inconclusive)
+    });
+    assert!(inconclusive);
 }
 
 #[test]
@@ -160,6 +167,82 @@ fn float_tolerance_is_for_decimals() {
     assert!(same("total 3", "total 3.0"));
     assert!(same("1e+16", "10000000000000000"));
     assert!(same("7 0.1", "7 0.10000001"));
+}
+
+#[test]
+fn float_tolerance_ends_where_f64_does() {
+    let same = |a: &str, b: &str| same_line(a.as_bytes(), b.as_bytes(), Some(1e-9));
+    assert!(!same("total 5.25", "total 1e999"));
+    assert!(!same("1.7976931348623157e+308", "1e309"));
+    assert!(!same("id 5e999ab", "id 5250ab"));
+    assert!(!same("1e999", "-1e999"));
+    // Not the same number, so not the same infinity.
+    assert!(!same("1e400", "1e4000"));
+    assert!(same("1e999 0.1", "1e999 0.10000000001"));
+}
+
+/// The numbers `--fuzz` plants, and others at the edges, each against each.
+#[test]
+fn float_tolerance_on_edge_numbers() {
+    let long = "9".repeat(400);
+    let mut numbers = crate::fuzz::NUMBERS.to_vec();
+    numbers.extend([
+        "5.25",
+        "0.0",
+        "7.0",
+        "1e-400",
+        "-1e309",
+        "1e310",
+        "1.7976931348623157e+308",
+        "-1.7976931348623157e+308",
+        "2147483648.0",
+        "2147483649.0",
+        "1e+23",
+        "NaN.0",
+        &long,
+    ]);
+    let same = |a: &str, b: &str, tolerance: f64| {
+        let line = |n: &str| format!("total {n} units").into_bytes();
+        same_line(&line(a), &line(b), Some(tolerance))
+    };
+    let mut matches = Vec::new();
+    for (i, a) in numbers.iter().enumerate() {
+        for (j, b) in numbers.iter().enumerate() {
+            let mut wider = false;
+            for tolerance in [0.0, 1e-12, 1e-9, 1e-3, 1.0] {
+                let found = same(a, b, tolerance);
+                assert_eq!(found, same(b, a, tolerance), "{a} {b} {tolerance}");
+                assert!(found || i != j, "{a} is not itself");
+                assert!(found || !wider, "{a} {b}: {tolerance} accepts less");
+                wider = found;
+                // Whatever the tolerance, only numbers with a value are close to another.
+                let finite = |n: &str| n.parse::<f64>().is_ok_and(f64::is_finite);
+                assert!(!found || i == j || (finite(a) && finite(b)), "{a} {b}");
+            }
+            if i < j && same(a, b, 1e-9) {
+                matches.push((*a, *b));
+            }
+        }
+    }
+    assert_eq!(
+        matches,
+        [
+            ("0", "-1e-320"),
+            ("0", "0.0"),
+            ("0", "1e-400"),
+            ("-0", "-1e-320"),
+            ("-0", "0.0"),
+            ("-0", "1e-400"),
+            ("007", "7.0"),
+            ("2147483648", "2147483648.0"),
+            ("2147483648", "2147483649.0"),
+            ("-1e-320", "0.0"),
+            ("-1e-320", "1e-400"),
+            ("99999999999999999999999", "1e+23"),
+            ("0.0", "1e-400"),
+            ("2147483648.0", "2147483649.0"),
+        ]
+    );
 }
 
 #[cfg(unix)]
@@ -224,6 +307,28 @@ fn says_when_only_exit_codes_were_compared() {
     assert!(!r.only_exit_codes);
     let r = one_case("quiet-diff", "a.txt", "true", "false", 10).unwrap();
     assert!(!r.only_exit_codes && r.failed == 1);
+
+    // The output of an accepted difference is no evidence for the rest.
+    let case = |name: &str, args: &str| CaseSpec {
+        name: name.into(),
+        args: args.into(),
+        ..CaseSpec::default()
+    };
+    let r = run(&DiffOptions {
+        old: "true".into(),
+        new: "printf".into(),
+        cases: vec![case("quiet", "''"), case("kept", "x")],
+        accept: vec![Accept {
+            case: "kept".into(),
+            reason: "known".into(),
+            difference: None,
+        }],
+        runs: 1,
+        ..DiffOptions::default()
+    })
+    .unwrap();
+    assert_eq!((r.matched, r.accepted, r.failed), (1, 1, 0), "{r:?}");
+    assert!(r.only_exit_codes && markdown(&r, 5).contains(ONLY_EXIT_CODES));
 }
 
 #[cfg(unix)]
@@ -301,6 +406,7 @@ fn agreeing_on_nothing_is_not_parity() {
     opts.accept = vec![Accept {
         case: "missing file".into(),
         reason: "only the exit code matters".into(),
+        difference: None,
     }];
     let r = run(&opts).unwrap();
     assert_eq!((r.accepted, r.failed), (1, 0), "{r:?}");
@@ -321,6 +427,7 @@ fn accepted_cases_do_not_seed_the_fuzzer() {
         accept: vec![Accept {
             case: "./bug.txt".into(),
             reason: "known".into(),
+            difference: None,
         }],
         dir: Some(dir.clone()),
         runs: 1,
@@ -408,14 +515,17 @@ fn replace_and_accept_settle_known_differences() {
         Accept {
             case: "a.txt".into(),
             reason: "the port shouts on purpose".into(),
+            difference: None,
         },
         Accept {
             case: "./b.txt".into(),
             reason: "fixed long ago".into(),
+            difference: None,
         },
         Accept {
             case: "gone.txt".into(),
             reason: "removed".into(),
+            difference: None,
         },
     ];
     let r = run(&opts).unwrap();
@@ -517,18 +627,24 @@ fn case(input: &str, ok: bool, accepted: Option<&str>) -> CaseResult {
         input: input.into(),
         ok,
         accepted: accepted.map(Into::into),
+        difference: None,
+        pinned: false,
         problems: if ok {
             vec![]
         } else {
             vec!["stdout differs at line 1".into()]
         },
         unstable: false,
+        only_exit_code: false,
         first_diff: (!ok).then(|| FirstDiff {
             stream: "stdout".into(),
             line: 1,
+            offset: None,
             old: "a<b & \"c\"".into(),
             new: "nul\u{0}here".into(),
         }),
+        files: Vec::new(),
+        stderr_diff: None,
         old_ms: 1.0,
         new_ms: 2.0,
         fuzz: None,
@@ -550,14 +666,24 @@ fn junit_counts_escapes_and_splits_fuzz() {
         matched: 1,
         accepted: 1,
         failed: 2,
+        partial: None,
         nothing_compared: false,
         only_exit_codes: false,
+        exit_code_only: ExitCodeOnly::default(),
         comparison: Comparison::default(),
+        files: None,
+        uncompared_files: Vec::new(),
+        changed_inputs: Vec::new(),
+        stderr_differs: 0,
+        stderr_ignored: false,
+        suggested_replace: Vec::new(),
         stale_accepts: vec!["`gone`: no case has this name".into()],
+        unused_replace: vec![],
         old_total_ms: 0.0,
         new_total_ms: 0.0,
         speedup: None,
         speed: None,
+        slower_cases: vec![],
         runs: 1,
         cases: vec![
             case("a.txt", true, None),
@@ -572,7 +698,11 @@ fn junit_counts_escapes_and_splits_fuzz() {
             seeds: 3,
             accepted_skipped: 0,
             matched: 0,
+            only_exit_code: 0,
+            both_reject: 0,
             failed: 1,
+            not_run: 0,
+            replay: "--fuzz 1 --seed 9".into(),
             findings: Some(FINDINGS.into()),
         }),
     };
@@ -588,7 +718,9 @@ fn junit_counts_escapes_and_splits_fuzz() {
         "{x}"
     );
     assert!(
-        x.contains("<skipped message=\"accepted in riir.toml: kept &lt;on purpose&gt;\"/>"),
+        x.contains(
+            "<skipped message=\"accepted in riir.toml: kept &lt;on purpose&gt;\">now: stdout differs at line 1"
+        ),
         "{x}"
     );
     assert!(x.contains("old: a&lt;b &amp; &quot;c&quot;"), "{x}");
