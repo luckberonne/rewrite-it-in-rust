@@ -234,7 +234,7 @@ are compared byte for byte. Links are never followed, and a file that can't be r
 - If no case writes to `{out}`, or to a path in `compare`, the run fails: it is a typo, or a missing input.
 - "Not compared: `out.json` changed while the programs ran" means they wrote something the contract doesn't
   name, next to the inputs or at the top of the directory where they run. Writes anywhere else go unnoticed.
-  It does not fail the run: the exit status is still 0, and `--record` counts it as a match, although a port that
+  It does not fail the run: the exit status is still 0 and the case counts as a match, although a port that
   writes another file, or none, looks like this. Name the file, or use `{out}`, before you trust the run. The files
   stay where they were written: delete them, or the next run takes those next to the corpus as inputs.
 - A program that edits its input in place (a formatter, `sed -i`) needs nothing special: the original is put back

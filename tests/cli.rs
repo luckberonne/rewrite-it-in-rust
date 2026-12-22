@@ -350,3 +350,26 @@ fn only_exit_codes_and_hidden_outputs_are_not_parity_in_the_history() {
         assert!(shown.contains(why), "{shown}");
     }
 }
+
+#[cfg(unix)]
+#[test]
+fn the_history_has_no_paths_of_this_machine() {
+    let dir = project(
+        "portable",
+        "[diff]\nold = \"cat {}; echo a > {}.out\"\nnew = \"cat {}; echo b > {}.out\"\nruns = 1\n",
+    );
+    let outside = project("portable-outside", "");
+    let elsewhere = outside.join("corpus/a.txt");
+    for (input, named) in [
+        ("corpus/a.txt", "`corpus/a.txt.out`"),
+        (elsewhere.to_str().unwrap(), "`…/a.txt.out`"),
+    ] {
+        let out = riir(&dir, &["diff", "--record", "--inputs", input]);
+        assert!(out.status.success(), "{}", text(&out));
+        let history = std::fs::read_to_string(dir.join(".riir/history.jsonl")).unwrap();
+        let last = history.lines().last().unwrap();
+        assert!(last.contains(named), "{last}");
+        let temp = std::env::temp_dir();
+        assert!(!last.contains(temp.to_str().unwrap()), "{last}");
+    }
+}

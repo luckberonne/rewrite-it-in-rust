@@ -5,6 +5,18 @@
 
 use super::DiffReport;
 use super::report::some_of;
+use std::path::Path;
+
+/// The history may be committed: a file outside the project goes without the directories of this
+/// machine.
+fn portable(files: &[String]) -> Vec<String> {
+    let short = |file: &String| {
+        let path = Path::new(file);
+        let name = path.file_name().filter(|_| path.is_absolute());
+        name.map_or_else(|| file.clone(), |n| format!("…/{}", n.to_string_lossy()))
+    };
+    files.iter().map(short).collect()
+}
 
 /// Every reason why a run without differences is no parity. Empty: everything was compared.
 pub fn unverified(r: &DiffReport) -> Vec<String> {
@@ -20,13 +32,13 @@ pub fn unverified(r: &DiffReport) -> Vec<String> {
     if !r.changed_inputs.is_empty() {
         gaps.push(format!(
             "the programs changed files that other runs read: {}",
-            some_of(&r.changed_inputs)
+            some_of(&portable(&r.changed_inputs))
         ));
     }
     if !r.uncompared_files.is_empty() {
         gaps.push(format!(
             "files were written and not compared: {}",
-            some_of(&r.uncompared_files)
+            some_of(&portable(&r.uncompared_files))
         ));
     }
     gaps

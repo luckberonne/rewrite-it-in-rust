@@ -41,10 +41,14 @@ impl<'a> Watch<'a> {
         let parents = inputs().filter_map(|p| p.parent());
         let mut seen = BTreeSet::new();
         let mut dirs = Vec::new();
+        let project = real(Path::new(""));
         for name in std::iter::once(Path::new("")).chain(parents) {
             if let Some(at) = real(name).filter(|at| seen.insert(at.clone())) {
+                // `--inputs` gives full paths, and reports and the history go to other machines.
+                let inside = project.as_ref().filter(|_| name.is_absolute());
+                let inside = inside.and_then(|p| at.strip_prefix(p).ok());
                 dirs.push(Dir {
-                    name: name.to_path_buf(),
+                    name: inside.unwrap_or(name).to_path_buf(),
                     before: list(&at),
                     holds_inputs: false,
                     at,
