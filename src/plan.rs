@@ -1,9 +1,14 @@
 //! `cargo riir plan`: turn a scan into a leaf-first migration plan (Markdown).
 
+mod merge;
+mod write;
+
+pub use write::write;
+
 use crate::scan::{License, ScanReport, Unit, describe_uncounted};
 use crate::ui::{pct, thousands};
 use crate::verdict::Tier;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::fmt::Write as _;
 use std::path::Path;
 
@@ -139,6 +144,11 @@ fn unresolved_section(md: &mut String, r: &ScanReport, opts: &PlanOptions) {
 }
 
 pub fn render(r: &ScanReport, opts: &PlanOptions) -> String {
+    render_keeping(r, opts, &HashSet::new())
+}
+
+/// [`render`], listing the modules in `keep` (as code spans) even beyond `per_wave`.
+fn render_keeping(r: &ScanReport, opts: &PlanOptions, keep: &HashSet<String>) -> String {
     let mut md = String::new();
     let v = &r.verdict;
     let _ = writeln!(md, "# 🦀 RIIR plan: {}\n", r.project);
@@ -310,7 +320,13 @@ is below.\n"
             } else {
                 opts.per_wave
             };
-            for u in units.iter().take(limit) {
+            let listed: Vec<&&Unit> = units
+                .iter()
+                .enumerate()
+                .filter(|(i, u)| *i < limit || keep.contains(&cell(&u.id)))
+                .map(|(_, u)| u)
+                .collect();
+            for u in &listed {
                 let _ = writeln!(
                     md,
                     "| [ ] | {} | {} | {} | {} | {} |",
@@ -321,11 +337,11 @@ is below.\n"
                     u.reasons.join("; ")
                 );
             }
-            if units.len() > limit {
+            if units.len() > listed.len() {
                 let _ = writeln!(
                     md,
                     "\n…and {} more. Run {} to list everything.",
-                    units.len() - limit,
+                    units.len() - listed.len(),
                     code(&list_all_command(opts))
                 );
             }

@@ -62,8 +62,12 @@ pub enum Command {
         #[arg(default_value = ".")]
         path: PathBuf,
         /// Write to a file instead of stdout (e.g. RIIR_PLAN.md).
+        /// A plan that is already there is updated: ticked boxes, notes and edits are kept.
         #[arg(short, long)]
         output: Option<PathBuf>,
+        /// Replace the output file instead of keeping its ticked boxes and notes.
+        #[arg(long, requires = "output")]
+        force: bool,
         /// Max modules listed per wave (0 = all).
         #[arg(long, default_value_t = 15)]
         per_wave: usize,
@@ -336,21 +340,21 @@ pub fn run(cmd: Command) -> Result<ExitCode> {
         Command::Plan {
             path,
             output,
+            force,
             per_wave,
             all_dirs,
         } => {
             let report = scan::scan(&path, &ScanOptions { all_dirs })?;
-            let md = plan::render(
-                &report,
-                &PlanOptions {
-                    per_wave,
-                    path: &path,
-                    all_dirs,
-                },
-            );
+            let opts = PlanOptions {
+                per_wave,
+                path: &path,
+                all_dirs,
+            };
             match output {
                 Some(out) => {
-                    std::fs::write(&out, md)?;
+                    for note in plan::write(&report, &opts, &out, force)? {
+                        eprintln!("🦀 {note}");
+                    }
                     eprintln!(
                         "🦀 Wrote {} — crab score {}/100, {}\n{STAR_HINT}",
                         out.display(),
@@ -358,7 +362,7 @@ pub fn run(cmd: Command) -> Result<ExitCode> {
                         report.verdict.title
                     );
                 }
-                None => print!("{md}"),
+                None => print!("{}", plan::render(&report, &opts)),
             }
             Ok(ExitCode::SUCCESS)
         }

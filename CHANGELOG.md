@@ -101,6 +101,8 @@
   community fork continues it.
 - `scan` and `plan` state the licence of the original and note that a port may be a derivative work.
   New `license` field in the JSON report.
+- `plan -o` updates an existing plan instead of overwriting it: ticked boxes, notes and edits are kept,
+  and vanished modules are reported. New `--force` to start over.
 - `float_tolerance` applies to decimals only: two integers must be equal, so ids, counts and years
   no longer pass for being close.
 - `diff` on Windows: programs got the `{}` path with literal quotes in it, and `riir.toml` commands
