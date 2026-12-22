@@ -59,11 +59,7 @@ impl Partial {
             return None;
         }
         let select = &opts.select;
-        let mut by: Vec<String> = select
-            .cases
-            .iter()
-            .map(|c| format!("--case '{c}'"))
-            .collect();
+        let mut by: Vec<String> = select.cases.iter().map(|c| case_flag(c)).collect();
         if select.failed {
             by.push("--failed".to_string());
         }
@@ -87,6 +83,21 @@ impl Partial {
             self.by.join(", ")
         )
     }
+}
+
+fn case_flag(pattern: &str) -> String {
+    format!("--case '{pattern}'")
+}
+
+/// The flags that bring the same generated inputs back. Without the `--case` of that run they would
+/// be mutated from other files: other inputs, and a pass that proves nothing about the failing ones.
+pub(super) fn replay(requested: usize, seed: u64, cases: &[String]) -> String {
+    let mut flags = format!("--fuzz {requested} --seed {seed}");
+    for pattern in cases {
+        flags.push(' ');
+        flags.push_str(&case_flag(pattern));
+    }
+    flags
 }
 
 fn glob(pattern: &str) -> Result<Regex> {
@@ -135,10 +146,9 @@ pub(super) fn pick(
         keep = failed;
     } else if let Some(g) = &last.generated {
         bail!(
-            "no case of the contract failed last time, but {} generated input(s) did: replay them with --fuzz {} --seed {}",
+            "no case of the contract failed last time, but {} generated input(s) did: replay them with {}",
             g.failed,
-            g.requested,
-            g.seed
+            replay(g.requested, g.seed, &g.cases)
         );
     }
     let (run, left_out): (Vec<_>, Vec<_>) = specs
@@ -172,11 +182,13 @@ struct LastFailed {
     generated: Option<Generated>,
 }
 
-#[derive(Clone, Copy, Serialize, Deserialize, PartialEq)]
+#[derive(Serialize, Deserialize, PartialEq)]
 struct Generated {
     requested: usize,
     seed: u64,
     failed: usize,
+    /// The `--case` patterns of that run: they decide which files the inputs are mutated from.
+    cases: Vec<String>,
 }
 
 impl LastFailed {
@@ -223,11 +235,12 @@ pub fn remember(opts: &DiffOptions, report: &DiffReport) -> Result<()> {
             requested: f.requested,
             seed: f.seed,
             failed: f.failed,
+            cases: opts.select.cases.clone(),
         }),
         // Only the same inputs, all of them, show that the failing ones are fixed.
-        Some(f) if report.partial.is_none() => before
-            .generated
-            .filter(|g| g.seed != f.seed || g.requested > f.requested),
+        Some(f) if f.not_run == 0 => before.generated.filter(|g| {
+            g.seed != f.seed || g.requested > f.requested || g.cases != opts.select.cases
+        }),
         _ => before.generated,
     };
     let now = LastFailed { cases, generated };

@@ -159,7 +159,7 @@ pub struct FuzzCase {
 
 #[derive(Debug, Clone, Serialize)]
 pub struct FuzzSummary {
-    /// `--seed` with this value replays the same inputs.
+    /// `--seed` with this value replays the same inputs, with the same `--fuzz` and `--case`.
     pub seed: u64,
     pub requested: usize,
     /// Fewer than requested when the corpus is too small to yield that many distinct inputs.
@@ -172,6 +172,8 @@ pub struct FuzzSummary {
     pub failed: usize,
     /// Left out by `--fail-fast`.
     pub not_run: usize,
+    /// The flags that bring these inputs back.
+    pub replay: String,
     /// Where failing inputs were saved, if any failed.
     pub findings: Option<String>,
 }
@@ -407,6 +409,7 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
             matched: generated.iter().filter(|c| c.ok).count(),
             failed: failed.len(),
             not_run: f.cases.len() - generated.len(),
+            replay: select::replay(opts.fuzz, f.seed, &opts.select.cases),
             findings: failed
                 .iter()
                 .any(|c| c.fuzz.as_ref().is_some_and(|z| z.saved.is_some()))

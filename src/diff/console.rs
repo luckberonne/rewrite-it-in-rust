@@ -166,8 +166,8 @@ pub fn print(r: &DiffReport, show: usize) {
         println!(
             "  {}",
             dim(&format!(
-                "replay: --fuzz {} --seed {} · a pass covers these inputs, not every input",
-                f.requested, f.seed
+                "replay: {} · a pass covers these inputs, not every input",
+                f.replay
             ))
         );
     }

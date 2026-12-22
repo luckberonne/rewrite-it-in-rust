@@ -101,12 +101,11 @@ pub fn markdown(r: &DiffReport, show: usize) -> String {
     if let Some(f) = &r.fuzz {
         let _ = writeln!(
             md,
-            "- fuzz: {} generated from {} corpus case(s), {} (replay: `--fuzz {} --seed {}`)",
+            "- fuzz: {} generated from {} corpus case(s), {} (replay: `{}`)",
             f.generated,
             f.seeds,
             fuzz_tally(f),
-            f.requested,
-            f.seed
+            f.replay
         );
         if let Some(skipped) = skipped_seeds(f) {
             let _ = writeln!(md, "- fuzz: {skipped}");

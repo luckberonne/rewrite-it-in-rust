@@ -180,6 +180,19 @@ fn failed_does_not_forget_generated_inputs() {
     assert_eq!(json(&dir, &["--fuzz", "20", "--seed", "4"]).0, Some(0));
     assert_eq!(json(&dir, &["--failed"]).0, Some(0));
 
+    // With --case the inputs come from other files, so the replay needs it too.
+    let case = ["--case", "corpus/a*", "--fuzz", "20", "--seed", "4"];
+    let (code, r) = json(&dir, &[&new[..], &case].concat());
+    assert_eq!(code, Some(1), "{r}");
+    let replay = "--fuzz 20 --seed 4 --case 'corpus/a*'";
+    assert_eq!(r["fuzz"]["replay"], replay, "{r}");
+    assert_eq!(json(&dir, &["--fuzz", "20", "--seed", "4"]).0, Some(0));
+    let out = riir(&dir, &["diff", "--failed"]);
+    assert_eq!(out.status.code(), Some(2), "{}", text(&out));
+    assert!(text(&out).contains(replay), "{}", text(&out));
+    assert_eq!(json(&dir, &case).0, PARTIAL);
+    assert_eq!(json(&dir, &["--failed"]).0, Some(0));
+
     let out = riir(&dir, &["diff", "--failed", "--fuzz", "5"]);
     assert_eq!(out.status.code(), Some(2), "{}", text(&out));
     let _ = std::fs::remove_dir_all(&dir);

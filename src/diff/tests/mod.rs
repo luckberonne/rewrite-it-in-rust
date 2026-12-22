@@ -596,6 +596,7 @@ fn junit_counts_escapes_and_splits_fuzz() {
             matched: 0,
             failed: 1,
             not_run: 0,
+            replay: "--fuzz 1 --seed 9".into(),
             findings: Some(FINDINGS.into()),
         }),
     };
