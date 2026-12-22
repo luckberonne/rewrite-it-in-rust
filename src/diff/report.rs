@@ -1,6 +1,6 @@
 //! Reports for people and CI: Markdown and JUnit. The terminal one is in `console`.
 
-use super::{CaseResult, DiffReport, FuzzSummary, Speed};
+use super::{CaseResult, DiffReport, FuzzSummary, Speed, slower_text};
 use std::fmt::Write as _;
 
 /// How the speed claim reads in reports.
@@ -65,6 +65,9 @@ pub fn markdown(r: &DiffReport, show: usize) -> String {
             r.new_total_ms / 1000.0,
             r.runs
         );
+    }
+    if let Some(slower) = slower_text(&r.slower_cases) {
+        let _ = writeln!(md, "- {slower}");
     }
     if let Some(f) = &r.fuzz {
         let _ = writeln!(
@@ -261,6 +264,7 @@ pub fn junit(r: &DiffReport) -> String {
                     .then(|| format!("compared: {}", r.comparison.text())),
             )
             .chain(r.comparison.planted_text())
+            .chain(slower_text(&r.slower_cases))
             .collect();
         if class == "riir.parity" && !lines.is_empty() {
             let _ = writeln!(

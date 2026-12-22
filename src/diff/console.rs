@@ -1,7 +1,7 @@
 //! The report of `cargo riir diff` on the terminal.
 
 use super::report::{ALL_BLIND, NOTHING_COMPARED, ONLY_EXIT_CODES, UNSTABLE, skipped_seeds};
-use super::{DiffReport, Speed};
+use super::{DiffReport, Speed, slower_text};
 use crate::ui::{bold, dim, green, orange, red, yellow};
 
 /// The report on the terminal, with the first `show` failing cases.
@@ -120,6 +120,9 @@ pub fn print(r: &DiffReport, show: usize) {
                 r.runs
             ))
         );
+        if let Some(slower) = slower_text(&r.slower_cases) {
+            println!("  {} {slower}", yellow("!"));
+        }
     }
     if let Some(f) = &r.fuzz {
         println!();

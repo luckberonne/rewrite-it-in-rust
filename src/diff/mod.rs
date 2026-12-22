@@ -11,6 +11,7 @@ mod exec;
 mod report;
 #[cfg(test)]
 mod tests;
+mod time;
 
 pub use cases::{FINDINGS, collect_inputs};
 pub(crate) use compare::{first_diff, prepare};
@@ -19,6 +20,7 @@ pub use report::{
     ALL_BLIND, NOTHING_COMPARED, ONLY_EXIT_CODES, UNSTABLE, junit, markdown, skipped_seeds,
     speed_text,
 };
+pub use time::{SlowerCase, slower_text};
 
 use crate::evidence::{Collector, Comparison};
 use anyhow::{Result, bail};
@@ -42,6 +44,8 @@ pub struct CaseSpec {
     /// Piped to stdin, whatever the command looks like.
     pub stdin: Option<PathBuf>,
     pub env: Vec<(String, String)>,
+    /// Instead of [`DiffOptions::timeout`].
+    pub timeout: Option<Duration>,
 }
 
 /// A difference kept on purpose. It is counted apart, never hidden.
@@ -62,6 +66,8 @@ pub struct DiffOptions {
     pub compare_stderr: bool,
     pub ignore_trailing_whitespace: bool,
     pub timeout: Duration,
+    /// The port may take this many times what the original takes, within `timeout`.
+    pub timeout_factor: Option<f64>,
     /// Times each side runs on each case, to measure speed and to check that it always answers the
     /// same. The old/new comparison uses the first run.
     pub runs: usize,
@@ -88,6 +94,7 @@ impl Default for DiffOptions {
             compare_stderr: false,
             ignore_trailing_whitespace: false,
             timeout: Duration::from_secs(10),
+            timeout_factor: None,
             runs: 3,
             replace: Vec::new(),
             float_tolerance: None,
@@ -185,6 +192,9 @@ pub struct DiffReport {
     /// old / new wall time. > 1 means the new program is faster.
     pub speedup: Option<f64>,
     pub speed: Option<Speed>,
+    /// Cases where the port takes at least twice as long in every run, worst first. A faster total
+    /// says nothing about them.
+    pub slower_cases: Vec<SlowerCase>,
     pub runs: usize,
     pub cases: Vec<CaseResult>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -253,6 +263,7 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
     let runs = opts.runs.max(1);
     let mut rounds = vec![(Duration::ZERO, Duration::ZERO); runs];
     let mut timed = 0;
+    let mut slower_cases = Vec::new();
 
     for (index, case) in specs.iter().enumerate() {
         // Generated cases run once: they are there to find differences, and would skew the speed
@@ -270,6 +281,14 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
             for (total, t) in rounds.iter_mut().zip(times) {
                 total.0 += t.0;
                 total.1 += t.1;
+            }
+            if time::much_slower(times) {
+                slower_cases.push(SlowerCase {
+                    input: case.name.clone(),
+                    old_ms: old_time.as_secs_f64() * 1000.0,
+                    new_ms: new_time.as_secs_f64() * 1000.0,
+                    ratio: new_time.as_secs_f64() / old_time.as_secs_f64(),
+                });
             }
         }
 
@@ -375,6 +394,10 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
         }
     });
     let matched = cases.iter().filter(|c| c.ok).count();
+    if matched == 0 {
+        slower_cases.clear();
+    }
+    slower_cases.sort_by(|a, b| b.ratio.total_cmp(&a.ratio));
     let accepted = cases.iter().filter(|c| c.accepted.is_some()).count();
     let new_ms = new_total.as_secs_f64() * 1000.0;
     Ok(DiffReport {
@@ -393,6 +416,7 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
         // Speed means nothing if not a single output matches.
         speedup: (matched > 0 && new_ms > 0.0).then(|| old_total.as_secs_f64() * 1000.0 / new_ms),
         speed: (matched > 0 && new_ms > 0.0).then(|| judge(&rounds, timed)),
+        slower_cases,
         runs: rounds.len(),
         cases,
         fuzz,
