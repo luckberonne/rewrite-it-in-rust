@@ -1,6 +1,6 @@
 //! The report of `cargo riir diff` on the terminal.
 
-use super::about::{findings_text, omitted, shown};
+use super::about::{findings_text, omitted, other_ways, shown};
 use super::notes::SUGGESTED;
 use super::report::{
     NOTHING_COMPARED, UNSTABLE, file_notes, files_text, fuzz_tally, partial_match, quiet_fuzz,
@@ -24,21 +24,23 @@ pub fn print(r: &DiffReport, show: usize) {
     println!();
     if r.accepted > 0 {
         println!(
-            "  {} {} match   {} {} accepted   {} {} differ",
+            "  {} {} match   {} {} accepted   {} {} differ{}",
             green("✓"),
             r.matched,
             yellow("≈"),
             r.accepted,
             red("✗"),
-            r.failed
+            r.failed,
+            r.ways()
         );
     } else {
         println!(
-            "  {} {} match   {} {} differ",
+            "  {} {} match   {} {} differ{}",
             green("✓"),
             r.matched,
             red("✗"),
-            r.failed
+            r.failed,
+            r.ways()
         );
     }
     if let Some(p) = &r.partial {
@@ -94,9 +96,8 @@ pub fn print(r: &DiffReport, show: usize) {
             println!("  {} {stderr}", yellow("!"));
         }
     }
-    let failing = r.failing();
-    for c in failing.iter().take(show) {
-        let shown = shown(c);
+    for c in r.failing().iter().take(show) {
+        let shown = shown(r, c);
         println!();
         println!("  {} {}", red("✗"), bold(&c.input));
         for line in &shown.about {
@@ -110,8 +111,15 @@ pub fn print(r: &DiffReport, show: usize) {
             println!("       {} {}", dim("new:"), d.new);
         }
     }
-    if let Some(rest) = omitted(&failing, show) {
+    if let Some(rest) = omitted(r, show) {
         println!("\n  {}", dim(&format!("…{rest} (use --show or --json)")));
+        for way in other_ways(r, show) {
+            println!("     {} · {}", way.count(), way.failure.how);
+            println!(
+                "       {}",
+                dim(&format!("{} · {}", way.failure.id, way.example))
+            );
+        }
     }
     if let Some(entries) = r.suggested_toml() {
         println!("\n  {} {SUGGESTED}\n", yellow("?"));
