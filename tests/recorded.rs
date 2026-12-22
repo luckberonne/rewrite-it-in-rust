@@ -410,7 +410,7 @@ stdin = "words.txt"
         let out = riir(&dir, &[]);
         assert_eq!(out.status.code(), Some(2), "{}", text(&out));
         assert!(
-            text(&out).contains("no files in `target/release`"),
+            text(&out).contains("old_sources: `target/release`: no input files"),
             "{}",
             text(&out)
         );

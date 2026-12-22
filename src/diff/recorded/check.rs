@@ -65,9 +65,10 @@ pub(super) fn sources(opts: &DiffOptions) -> Result<Vec<Source>> {
         );
     }
     let mut found = BTreeSet::new();
-    for root in &opts.old_sources {
-        let root = at(dir, root);
-        let files = collect_inputs(std::slice::from_ref(&root)).context("old_sources")?;
+    for named in &opts.old_sources {
+        let root = at(dir, named);
+        let files = collect_inputs(std::slice::from_ref(&root))
+            .with_context(|| format!("old_sources: `{}`", clean(&named.display().to_string())))?;
         let before = found.len();
         // Running the original writes in the caches. One that the contract names is part of it.
         found.extend(files.into_iter().filter(|file| {
@@ -76,10 +77,8 @@ pub(super) fn sources(opts: &DiffOptions) -> Result<Vec<Source>> {
         }));
         if found.len() == before && !found.iter().any(|file| file.starts_with(&root)) {
             bail!(
-                "old_sources: there are no files in `{}`, so a change in the original would go unnoticed",
-                root.strip_prefix(dir.unwrap_or(Path::new("")))
-                    .unwrap_or(&root)
-                    .display()
+                "old_sources: `{}`: no input files found, but for caches",
+                named.display()
             );
         }
     }
