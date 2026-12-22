@@ -310,8 +310,8 @@ git bisect run sh -c 'cargo build --release || exit 125
   it was generated instead. Accepted cases are not mutated, since most of
   their mutants would repeat the accepted difference. The report prints the seed; `--seed N` replays
   the same inputs. A pass covers the inputs that ran, not every input, so keep the corpus and the
-  mutants check too. What it mutates are
-  corpus files and the `stdin` files of cases, never `args`: give every option of the program a case of its own.
+  mutants check too. It mutates corpus files and the `stdin` files of cases, never `args`: give every
+  option of the program a case of its own.
 
 ## Library-level differential property test (Rust calling both)
 
