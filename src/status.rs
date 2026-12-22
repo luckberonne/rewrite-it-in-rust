@@ -1,6 +1,6 @@
 //! `cargo riir status`: parity over time, from the runs `cargo riir diff --record` saved.
 
-use crate::diff::{DiffReport, Speed, speed_text};
+use crate::diff::{DiffOptions, DiffReport, Speed, speed_text};
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 use std::io::Write;
@@ -38,8 +38,22 @@ fn git(dir: &Path, args: &[&str]) -> Option<String> {
         .then(|| String::from_utf8_lossy(&out.stdout).trim().to_string())
 }
 
+/// Refuse to record a run that may leave cases out, before it starts. `status` compares runs with
+/// each other, so twelve cases that match must not sit next to the whole contract.
+pub fn check_recordable(opts: &DiffOptions) -> Result<()> {
+    if opts.select.narrows() {
+        bail!(
+            "--record keeps the history of full runs: leave out --case, --failed and --fail-fast"
+        );
+    }
+    Ok(())
+}
+
 /// Append one run to `<dir>/.riir/history.jsonl`.
 pub fn record(dir: &Path, r: &DiffReport) -> Result<PathBuf> {
+    if let Some(p) = &r.partial {
+        bail!("not recorded: only {}", p.text());
+    }
     let commit = git(dir, &["rev-parse", "--short", "HEAD"]).map(|c| {
         let dirty = git(dir, &["status", "--porcelain", "--untracked-files=no"])
             .is_some_and(|s| !s.is_empty());

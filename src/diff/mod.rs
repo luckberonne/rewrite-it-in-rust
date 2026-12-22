@@ -9,6 +9,7 @@ mod compare;
 mod console;
 mod exec;
 mod report;
+mod select;
 #[cfg(test)]
 mod tests;
 
@@ -19,6 +20,7 @@ pub use report::{
     ALL_BLIND, NOTHING_COMPARED, ONLY_EXIT_CODES, UNSTABLE, junit, markdown, skipped_seeds,
     speed_text,
 };
+pub use select::{Partial, Selection, remember};
 
 use crate::evidence::{Collector, Comparison};
 use anyhow::{Result, bail};
@@ -27,6 +29,7 @@ use compare::{prints_nothing, silent_failure};
 use exec::{quoted_placeholder, run_case};
 use regex::bytes::Regex;
 use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -76,6 +79,8 @@ pub struct DiffOptions {
     pub fuzz: usize,
     /// Seed for the mutations; `None` picks one, and the report says which.
     pub seed: Option<u64>,
+    /// The part of the contract to run.
+    pub select: Selection,
 }
 
 impl Default for DiffOptions {
@@ -95,6 +100,7 @@ impl Default for DiffOptions {
             dir: None,
             fuzz: 0,
             seed: None,
+            select: Selection::default(),
         }
     }
 }
@@ -157,6 +163,8 @@ pub struct FuzzSummary {
     pub accepted_skipped: usize,
     pub matched: usize,
     pub failed: usize,
+    /// Left out by `--fail-fast`.
+    pub not_run: usize,
     /// Where failing inputs were saved, if any failed.
     pub findings: Option<String>,
 }
@@ -165,14 +173,18 @@ pub struct FuzzSummary {
 pub struct DiffReport {
     pub old: String,
     pub new: String,
+    /// Every case, also the ones that did not run.
     pub total: usize,
     pub matched: usize,
     /// Cases that differ in a way the contract accepts.
     pub accepted: usize,
     /// Cases that differ. The command fails when this is not zero.
     pub failed: usize,
+    /// `None`: every case ran. Otherwise the numbers above say nothing about the rest.
+    pub partial: Option<Partial>,
     /// Both programs failed without output on every case that would have matched, so those cases
-    /// count as failed: a wrong path or flag makes any two programs agree on nothing.
+    /// count as failed: a wrong path or flag makes any two programs agree on nothing. A partial run
+    /// only warns: the cases that show the commands work may be among the ones left out.
     pub nothing_compared: bool,
     /// Every case matches, but no program printed anything: only exit codes were compared.
     pub only_exit_codes: bool,
@@ -192,6 +204,11 @@ pub struct DiffReport {
 }
 
 impl DiffReport {
+    /// The contract holds: every case ran, and none differs.
+    pub fn passed(&self) -> bool {
+        self.failed == 0 && self.partial.is_none()
+    }
+
     /// A failing case where a program changed its answer.
     pub fn has_unstable(&self) -> bool {
         self.cases
@@ -234,7 +251,7 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
     if quoted_placeholder(&opts.old) || quoted_placeholder(&opts.new) {
         bail!("don't put quotes around {{}}: the input path is already passed safely quoted");
     }
-    let mut specs = build_cases(opts)?;
+    let (mut specs, mut left_out) = select::pick(build_cases(opts)?, opts)?;
     let corpus = specs.len();
     let fuzzed = if opts.fuzz > 0 {
         Some(fuzz_cases(opts, &specs)?)
@@ -316,7 +333,14 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
             new_ms: new_time.as_secs_f64() * 1000.0,
             fuzz,
         });
+        if opts.select.fail_fast && cases.last().is_some_and(|c| !c.ok && c.accepted.is_none()) {
+            break;
+        }
     }
+    let ran = cases.len();
+    left_out.extend(specs.iter().take(corpus).skip(ran).map(|c| c.name.clone()));
+    let generated_left = specs.len() - ran.max(corpus);
+    let partial = Partial::new(opts, ran, left_out, generated_left, ran < specs.len());
 
     // Nothing failed, and nothing was compared either: not one match has an output behind it.
     let nothing_compared = cases.iter().any(|c| c.ok)
@@ -329,18 +353,25 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
         });
     if nothing_compared {
         for (c, quiet) in cases.iter_mut().zip(silent) {
-            if let Some(problems) = quiet {
+            let accepted = accept_for(opts, &c.input).map(|a| a.reason.clone());
+            if let Some(problems) = quiet.filter(|_| partial.is_none() || accepted.is_some()) {
                 c.ok = false;
                 c.problems = problems;
-                c.accepted = accept_for(opts, &c.input).map(|a| a.reason.clone());
+                c.accepted = accepted;
             }
         }
     }
 
     // An accepted difference that is gone, or that names no case, is a contract out of date.
+    // Nothing is known about the cases that did not run.
+    let not_run: HashSet<String> = partial
+        .iter()
+        .flat_map(|p| p.names.iter().map(|n| clean(n)))
+        .collect();
     let stale_accepts = opts
         .accept
         .iter()
+        .filter(|a| !not_run.contains(&clean(&a.case)))
         .filter_map(
             |a| match cases.iter().find(|c| clean(&c.input) == clean(&a.case)) {
                 None => Some(format!("`{}`: no case has this name", a.case)),
@@ -354,7 +385,7 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
         .collect();
 
     let fuzz = fuzzed.as_ref().map(|f| {
-        let generated = &cases[corpus..];
+        let generated = cases.get(corpus..).unwrap_or_default();
         let failed: Vec<&CaseResult> = generated
             .iter()
             .filter(|c| !c.ok && c.accepted.is_none())
@@ -362,11 +393,12 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
         FuzzSummary {
             seed: f.seed,
             requested: opts.fuzz,
-            generated: generated.len(),
+            generated: f.cases.len(),
             seeds: f.seeds,
             accepted_skipped: f.accepted_skipped,
             matched: generated.iter().filter(|c| c.ok).count(),
             failed: failed.len(),
+            not_run: f.cases.len() - generated.len(),
             findings: failed
                 .iter()
                 .any(|c| c.fuzz.as_ref().is_some_and(|z| z.saved.is_some()))
@@ -379,12 +411,13 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
     Ok(DiffReport {
         old: opts.old.clone(),
         new: opts.new.clone(),
-        total: cases.len(),
+        total: ran + partial.as_ref().map_or(0, |p| p.not_run),
         matched,
         accepted,
-        failed: cases.len() - matched - accepted,
+        failed: ran - matched - accepted,
+        partial,
         nothing_compared,
-        only_exit_codes: matched == cases.len() && !printed,
+        only_exit_codes: matched == ran && !printed,
         comparison: evidence.finish(),
         stale_accepts,
         old_total_ms: old_total.as_secs_f64() * 1000.0,
