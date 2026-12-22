@@ -741,6 +741,40 @@ fn print_left_out(r: &ScanReport) {
     }
 }
 
+/// Code that is there and is not work for the port.
+fn print_not_ported(r: &ScanReport) {
+    if r.generated_files > 0 {
+        let from = match r.generated_from.len() {
+            0 => String::new(),
+            n if n <= 3 => format!("; port {} instead", r.generated_from.join(", ")),
+            n => format!("; port their {n} grammars instead"),
+        };
+        println!(
+            "  {}",
+            dim(&format!(
+                "{} generated files left out (--all-dirs counts them){from}.",
+                r.generated_files
+            ))
+        );
+    }
+    if r.rust_side.files > 0 {
+        let dirs = &r.rust_side.dirs;
+        let shown: Vec<String> = dirs.iter().take(3).map(|d| format!("{d}/")).collect();
+        let more = match dirs.len() - shown.len() {
+            0 => String::new(),
+            n => format!(" and {n} more"),
+        };
+        println!(
+            "  {}",
+            dim(&format!(
+                "{} file(s) in {}{more} only serve the Rust code there: left out (--all-dirs counts them).",
+                r.rust_side.files,
+                shown.join(", "),
+            ))
+        );
+    }
+}
+
 fn print_scan(r: &ScanReport, top: usize) {
     println!(
         "{} {}",
@@ -752,13 +786,16 @@ fn print_scan(r: &ScanReport, top: usize) {
         println!("  {}", bold(&r.verdict.title));
         println!(
             "  {}",
-            dim(if r.skipped.is_empty() && r.not_counted.is_empty() {
-                "No source files here. Even the Strike Force can't rewrite a README and a PNG."
-            } else {
-                &r.verdict.summary
-            })
+            dim(
+                if r.generated_files == 0 && r.skipped.is_empty() && r.not_counted.is_empty() {
+                    "No source files here. Even the Strike Force can't rewrite a README and a PNG."
+                } else {
+                    &r.verdict.summary
+                }
+            )
         );
         print_left_out(r);
+        print_not_ported(r);
         return;
     }
     // Pad first, then colour: ANSI escapes would otherwise count towards the width.
@@ -879,36 +916,7 @@ fn print_scan(r: &ScanReport, top: usize) {
         );
         println!();
     }
-    if r.generated_files > 0 {
-        let from = match r.generated_from.len() {
-            0 => String::new(),
-            n if n <= 3 => format!("; port {} instead", r.generated_from.join(", ")),
-            n => format!("; port their {n} grammars instead"),
-        };
-        println!(
-            "  {}",
-            dim(&format!(
-                "{} generated files left out (--all-dirs counts them){from}.",
-                r.generated_files
-            ))
-        );
-    }
-    if r.rust_side.files > 0 {
-        let dirs = &r.rust_side.dirs;
-        let shown: Vec<String> = dirs.iter().take(3).map(|d| format!("{d}/")).collect();
-        let more = match dirs.len() - shown.len() {
-            0 => String::new(),
-            n => format!(" and {n} more"),
-        };
-        println!(
-            "  {}",
-            dim(&format!(
-                "{} file(s) in {}{more} only serve the Rust code there: left out (--all-dirs counts them).",
-                r.rust_side.files,
-                shown.join(", "),
-            ))
-        );
-    }
+    print_not_ported(r);
     println!(
         "  Next: {}  {}",
         bold("cargo riir plan -o RIIR_PLAN.md"),

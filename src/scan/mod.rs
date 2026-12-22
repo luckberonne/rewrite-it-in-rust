@@ -445,9 +445,9 @@ pub fn scan(root: &Path, opts: &ScanOptions) -> Result<ScanReport> {
         tangled_units: units.iter().filter(|u| u.tangled).count(),
     });
 
-    if files.is_empty() && !(skipped.is_empty() && not_counted.is_empty()) {
-        verdict.summary =
-            "Nothing here that this tool can count: see what it left out.".to_string();
+    let left_out = !(generated.is_empty() && skipped.is_empty() && not_counted.is_empty());
+    if files.is_empty() && left_out {
+        verdict.summary = "Nothing to count here: see what was left out.".to_string();
     }
 
     Ok(ScanReport {
