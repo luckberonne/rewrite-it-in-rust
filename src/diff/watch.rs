@@ -90,7 +90,7 @@ pub(super) struct Changes {
 }
 
 /// Left by interpreters and build tools, not by the programs.
-const CACHES: [&str; 3] = ["__pycache__", "node_modules", "target"];
+pub(super) const CACHES: [&str; 3] = ["__pycache__", "node_modules", "target"];
 
 /// The entries of a directory, without hidden files and caches.
 fn list(dir: &Path) -> BTreeMap<OsString, Stamp> {

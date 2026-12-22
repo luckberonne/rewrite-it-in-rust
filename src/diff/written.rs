@@ -4,10 +4,12 @@
 //! target of a symbolic link and the permissions. Not compared: dates and owners. What can't be
 //! read is a difference, never a file to skip.
 
+use super::compare::difference;
+use super::compare_as::file_output;
 use super::exec::MAX_OUTPUT;
 use super::files::FileRules;
 use super::tree::{Entry, Kind, Name, Tree, show_path};
-use super::{DiffOptions, FirstDiff, first_diff, prepare};
+use super::{DiffOptions, FirstDiff};
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::File;
@@ -279,13 +281,17 @@ impl Judge<'_> {
         let (mut seen_old, mut seen_new) = (BTreeSet::new(), BTreeSet::new());
         let old = self.old.spelling.apply(&old, &mut seen_old);
         let new = self.new.spelling.apply(&new, &mut seen_new);
-        let (old, new) = (prepare(&old, self.opts), prepare(&new, self.opts));
-        let stream = format!("file {}", name.show());
-        if let Some(d) = first_diff(&stream, &old, &new, self.opts.float_tolerance) {
-            let text = format!("differs at {}", d.at());
-            return Ok(Contents::Different(text, Some(d)));
+        let spelling = &self.old.spelling;
+        let same_form = spelling.same_form(&self.new.spelling, [&seen_old, &seen_new]);
+        // The runs were in different directories, and that is all.
+        if same_form && old == new {
+            return Ok(Contents::Same);
         }
-        if seen_old != seen_new {
+        let output = file_output(&name.show());
+        if let Some(d) = difference(&output, &old, &new, self.opts) {
+            return Ok(Contents::Different(d.differs(), Some(d)));
+        }
+        if !same_form {
             needs.insert(self.opts.files.spelling_rule());
         }
         Ok(Contents::Loose)
@@ -349,14 +355,15 @@ impl<'a> Written<'a> {
         Some((name.show(), read(self.old)?, read(self.new)?))
     }
 
-    /// Every text the programs wrote, one at a time, as `replace` patterns see it.
-    pub(super) fn each_text(&self, mut see: impl FnMut(&[u8])) {
-        for tree in [self.old, self.new] {
+    /// Every text the programs wrote, one at a time, as `replace` patterns see it: which program
+    /// did, the file and what is in it.
+    pub(super) fn each_text(&self, mut see: impl FnMut(&str, &Name, &[u8])) {
+        for (who, tree) in [("old", self.old), ("new", self.new)] {
             let input = tree.input.as_ref().filter(|after| after.edited);
-            let edited = input.and_then(|after| after.entry.as_ref());
-            for entry in tree.entries.values().chain(edited) {
+            let edited = input.and_then(|after| Some((&after.name, after.entry.as_ref()?)));
+            for (name, entry) in tree.entries.iter().chain(edited) {
                 if let Some(text) = text(tree, entry) {
-                    see(&text);
+                    see(who, name, &text);
                 }
             }
         }
@@ -460,7 +467,7 @@ fn fill(from: &mut impl Read, buf: &mut [u8]) -> io::Result<usize> {
 
 /// Text in any encoding that keeps ASCII: no control characters besides the ones text uses.
 /// The rules of the contract are for text; anything else has to be identical.
-fn is_text(data: &[u8]) -> bool {
+pub(super) fn is_text(data: &[u8]) -> bool {
     data.iter()
         .all(|b| !matches!(b, 0..=6 | 0x0e..=0x1a | 0x1c..=0x1f | 0x7f))
 }

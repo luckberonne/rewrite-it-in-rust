@@ -35,10 +35,12 @@ defend in a design review a year from now — including "no".
 
 | Signal | Effect |
 |---|---|
-| Share of C/C++/Objective-C code | + up to 30 (memory safety is the textbook case) |
-| Mostly Go/Java/Kotlin/C#/Swift (already memory-safe, fast) | −10 |
+| Share of C/C++/Objective-C/Zig/Pascal code (from 10 %) | + up to 30 (memory safety is the textbook case) |
+| ≥ 10 % is already Rust | +5 (from 80 % on, the verdict is "already Rust") |
+| Mostly Go, Java, Kotlin, Scala, C#, F#, Swift, Haskell or OCaml (already memory-safe, fast) | −10 |
 | Mostly Python/JS/Ruby/PHP (dynamic) | −10 for a full port (but hot paths are a great fit) |
-| Shell scripts | +15 (typed CLI, real error handling) |
+| ≥ 30 % shell scripts | +15 (typed CLI, real error handling) |
+| Any COBOL | −5 |
 | Tests ≥ 10 % of lines / some / none | +10 / +5 / −15 |
 | Size < 2k / < 20k / < 200k / bigger lines | +10 / +5 / 0 / −10 |
 | ≥ 80 % of runtime deps have Rust equivalents / < 50 % | +5 / −10 |

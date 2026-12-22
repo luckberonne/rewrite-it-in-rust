@@ -94,8 +94,9 @@ cargo riir --help                   # o cargo-riir --help
 
 O bajá un binario precompilado para Linux (x86_64, ARM64), macOS (Apple Silicon) o Windows desde
 [Releases](https://github.com/luckberonne/rewrite-it-in-rust/releases/latest) y poné `cargo-riir` en tu `PATH`.
-Los binarios de Linux requieren glibc 2.34 o superior (Ubuntu 22.04+, Debian 12+); en distribuciones
-más viejas, usá `cargo install`.
+En Linux, npm y la action de GitHub instalan la versión estática (`-musl`), que funciona en cualquier
+distribución, también en Alpine; cargo-binstall la usa donde la `-gnu` no funciona. Los archivos `-gnu` escanean un poco más rápido y requieren glibc
+2.34 o superior (Ubuntu 22.04+, Debian 12+). Hasta la v0.5.3 solo existen esos.
 
 **Como servidor MCP** (para agentes que prefieren herramientas a comandos de shell)
 
@@ -127,12 +128,19 @@ coincide en las 42 entradas. El ingenuo asumió ASCII, pasó la prueba manual en
 primera palabra con tilde:
 
 ```console
-  ✓ 9 match   ✗ 33 differ
+  ✓ 9 match   ✗ 33 differ, in 2 ways
 
-  ✗ tests/parity/gen-01-es.txt
+  ✗ tests/parity/gen-29-fr.txt
+     22 cases like this · d79e2069 · stdout: a number
      stdout differs at line 1
-       old:     143 corazón
-       new:     529 n
+       old:      56 vu
+       new:      97 ve
+
+  ✗ tests/parity/gen-19-ja.txt
+     11 cases like this · 5fb9c59a · stdout: a symbol became text
+     stdout differs at line 1
+       old:      16 錆
+       new: total: 0 words, 0 unique
 
   Blazingly fast and blazingly wrong. Fix the diffs before you post the benchmark.
 ```

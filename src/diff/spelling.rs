@@ -14,6 +14,8 @@ pub(super) struct Spelling {
     find: Option<Regex>,
     /// Each way to write a path, and the placeholder it stands for.
     forms: Vec<(String, &'static str)>,
+    /// See [`Spelling::recorded`].
+    recorded: bool,
 }
 
 impl Spelling {
@@ -32,6 +34,26 @@ impl Spelling {
         Spelling {
             find: Regex::new(&any.join("|")).ok(),
             forms: forms.into_iter().map(|f| (f, placeholder)).collect(),
+            recorded: false,
+        }
+    }
+
+    /// For what comes out of a recording, which already has the placeholder.
+    pub(super) fn recorded() -> Self {
+        Spelling {
+            recorded: true,
+            ..Self::default()
+        }
+    }
+
+    /// Whether two outputs write the path in the same form. `seen` is what [`Spelling::apply`]
+    /// found in each.
+    pub(super) fn same_form(&self, other: &Self, seen: [&BTreeSet<usize>; 2]) -> bool {
+        if self.recorded {
+            // A recording doesn't say which form it was, and that only matters if there are several.
+            other.forms.len() < 2 || seen[1].is_empty()
+        } else {
+            seen[0] == seen[1]
         }
     }
 

@@ -23,11 +23,12 @@ the C ABI natively). Read `rewrite-it-in-rust` for the overall process; this ski
 
 ## Manual leaf-first loop
 
-1. `cargo riir scan` / `cargo riir plan` → pick a wave-0 unit (few dependents, parsing/untrusted input first).
+1. `cargo riir scan` / `cargo riir plan` → pick a wave-0 unit (a leaf; parsing and untrusted input first).
 2. Create a Rust crate with `crate-type = ["staticlib"]` (or `cdylib`) next to the C code.
 3. Implement the **same functions with the same signatures** as the C header, safe core inside
    (see `rust-ffi-boundary` for the template).
-4. Generate the header with `cbindgen` and diff it against the original header — signatures must match.
+4. Generate the header with `cbindgen` and include it and the original header in one `.c` file: the compiler
+   rejects any function whose two declarations differ.
 5. Remove the `.c` file from the build, link the Rust library instead, run the existing test suite.
 6. Differential-test old vs new (keep the old `.c` compiled into a test binary under another symbol
    prefix, or run `cargo riir diff` on the program).
@@ -47,19 +48,23 @@ cargo rustc --release -p mylib-ffi -- --print native-static-libs   # extra libs 
   `target_link_libraries(app PRIVATE mylib_ffi)`.
 - **Meson:** Rust is a first-class language (`project('x', 'c', 'rust')`), or call cargo via `custom_target`.
 - **Cargo drives instead:** compile the remaining C from `build.rs` with the `cc` crate; Rust owns `main`.
-- Only one Rust `staticlib` per final binary (two would duplicate the Rust std); group Rust code into
-  one "umbrella" FFI crate.
+- Only one Rust `staticlib` per final binary: each carries the Rust std, and with LTO or two different
+  toolchains the link fails with `multiple definition of rust_eh_personality`. Group Rust code into one
+  "umbrella" FFI crate.
 
 ## c2rust route
 
 ```bash
-cargo install --locked c2rust                      # needs LLVM/clang dev packages
+cargo install --locked c2rust   # needs CMake and the LLVM/clang dev packages: 15 or later; c2rust 0.22.1 does not build with 23
 bear -- make            # or: cmake -DCMAKE_EXPORT_COMPILE_COMMANDS=1 .. ; or: compiledb make
-c2rust transpile --emit-build-files compile_commands.json   # writes .rs files + a Cargo project
+c2rust transpile --emit-build-files compile_commands.json   # writes .rs files + a Cargo library project
+c2rust transpile --emit-build-files --binary main compile_commands.json   # a program: name the file that has main()
 ```
 
 - Expect `unsafe extern "C"` functions, raw pointers, `libc` types and a wall of `#![allow(...)]`.
   DARPA's TRACTOR program exists because this output is mostly unsafe — treat it as step 1 of 3.
+- The project pins an old nightly in `rust-toolchain.toml`. Delete that file and build with stable first; keep
+  the pin only if the code uses nightly features (C variadics, SIMD).
 - Get the transpiled crate passing the **original** test suite before touching anything.
 - Then refactor with `idiomatic-rust-cleanup`, one function at a time, tests green after each step.
 - c2rust needs code that compiles with clang on the target; platform-specific `#ifdef` branches only

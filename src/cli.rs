@@ -22,7 +22,7 @@ use std::process::ExitCode;
     bin_name = "cargo riir",
     version,
     about = "🦀 Have you considered rewriting it in Rust? Scan, plan, map crates, diff and audit a migration to Rust.",
-    after_help = "Examples:\n  cargo riir scan ./legacy-app\n  cargo riir plan ./legacy-app -o RIIR_PLAN.md\n  cargo riir crates requests numpy express\n  cargo riir diff --old 'python3 old.py {}' --new './target/release/new {}' --inputs tests/parity\n  cargo riir diff --record   (reads ./riir.toml)\n  cargo riir diff --fuzz 200 (plus 200 mutated inputs)\n  cargo riir status\n  cargo riir audit --fail-under 75"
+    after_help = "Examples:\n  cargo riir scan ./legacy-app\n  cargo riir plan ./legacy-app -o RIIR_PLAN.md\n  cargo riir crates requests numpy express\n  cargo riir diff --old 'python3 old.py {}' --new './target/release/new {}' --inputs tests/parity\n  cargo riir diff --record   (reads ./riir.toml)\n  cargo riir diff --fuzz 200 (plus 200 mutated inputs)\n  cargo riir diff --save-old tests/original.jsonl\n  cargo riir status\n  cargo riir audit --fail-under 75"
 )]
 pub struct Cli {
     /// Disable colored output (also honours NO_COLOR).
@@ -85,7 +85,7 @@ pub enum Command {
     },
     /// Differential testing: run old and new on the same inputs and compare the outputs.
     #[command(
-        after_help = "Exit status:\n  0  every case ran, and none differs (accepted differences aside)\n  1  a case differs\n  2  the comparison could not run\n  3  no case that ran differs, but --case or --failed left some out"
+        after_help = "Exit status:\n  0  every case ran, and none differs (accepted differences and known failures aside)\n  1  a case differs\n  2  the comparison could not run\n  3  no case that ran differs, but --case or --failed left some out\n  4  no new failure, but the list of known failures has cases that no longer fail\n\nThe first day of a port, when most cases fail:\n  cargo riir diff --update-known --allow-new   (writes riir-known.toml: commit it)\n  cargo riir diff                              (fails on anything that is not on the list)\n  cargo riir diff --update-known               (takes out what you fixed; the list only shrinks)"
     )]
     Diff {
         /// Original program. `{}` = input file path; without `{}` the file is piped to stdin.
@@ -95,6 +95,18 @@ pub enum Command {
         /// Rust port, same convention.
         #[arg(long)]
         new: Option<String>,
+        /// Run only the original, and write what it answers to every case in FILE. Commit it to
+        /// compare the port where the original can't run (see --old-recorded).
+        #[arg(long, value_name = "FILE",
+              conflicts_with_all = ["old_recorded", "cases", "failed", "fail_fast", "json", "markdown", "record", "fuzz", "junit", "known", "update_known"])]
+        save_old: Option<PathBuf>,
+        /// Compare with the answers in FILE, made by --save-old, instead of running the original.
+        /// Also `old_recorded` in the contract.
+        #[arg(long, value_name = "FILE")]
+        old_recorded: Option<PathBuf>,
+        /// Run the original even if the contract says `old_recorded`.
+        #[arg(long, conflicts_with_all = ["old_recorded", "save_old"])]
+        run_old: bool,
         /// Input files or directories (walked recursively). Replaces the contract's inputs.
         #[arg(long, num_args = 1..)]
         inputs: Vec<PathBuf>,
@@ -125,7 +137,7 @@ pub enum Command {
         /// Stop at the first difference.
         #[arg(long)]
         fail_fast: bool,
-        /// How many failing cases to print.
+        /// How many failing cases to print. First comes the shortest example of each way to fail.
         #[arg(long, default_value_t = 5)]
         show: usize,
         #[arg(long, conflicts_with = "markdown")]
@@ -146,11 +158,24 @@ pub enum Command {
         /// Save every failing input of --fuzz as it was generated.
         #[arg(long, requires = "fuzz")]
         no_shrink: bool,
+        /// List of cases that fail for now: they don't fail the run, and any other failure does.
+        /// Default: the contract's `known`, or riir-known.toml next to riir.toml, if it is there.
+        #[arg(long, value_name = "FILE")]
+        known: Option<PathBuf>,
+        /// Take the cases that no longer fail out of the list of known failures. Adds nothing.
+        #[arg(long)]
+        update_known: bool,
+        /// Let --update-known also add the new failures.
+        #[arg(long, requires = "update_known")]
+        allow_new: bool,
         /// Also write a JUnit XML report, for CI test views (GitHub, GitLab, Jenkins…).
         #[arg(long, value_name = "FILE.xml")]
         junit: Option<PathBuf>,
     },
     /// Parity over time, from the runs saved by `cargo riir diff --record`.
+    #[command(
+        after_help = "Exit status of --check-old:\n  0  the recording says what the original does\n  1  the original changed\n  2  the check could not run"
+    )]
     Status {
         /// Project directory (with .riir/history.jsonl) or a history file.
         #[arg(default_value = ".")]
@@ -158,6 +183,10 @@ pub enum Command {
         /// How many recent runs to list.
         #[arg(long, default_value_t = 10)]
         last: usize,
+        /// Run the original, and tell whether it still answers what its recording says
+        /// (`old_recorded` in PATH/riir.toml).
+        #[arg(long, conflicts_with = "last")]
+        check_old: bool,
         #[arg(long)]
         json: bool,
     },
@@ -229,6 +258,10 @@ pub enum Format {
 /// Exit status of a `diff` that found no difference but left cases out: a CI job with a forgotten
 /// `--case` must not pass.
 const PARTIAL: u8 = 3;
+
+/// Exit status of a `diff` without new failures whose list of known ones has to shrink. Passing would
+/// let the next change break again what this one fixed, and nobody would notice.
+const OUTDATED: u8 = 4;
 
 /// Entry point used by main.rs. Accepts both `cargo riir <cmd>` and `cargo-riir <cmd>`.
 pub fn main() -> ExitCode {
@@ -338,6 +371,9 @@ pub fn run(cmd: Command) -> Result<ExitCode> {
         Command::Diff {
             old,
             new,
+            save_old,
+            old_recorded,
+            run_old,
             inputs,
             config,
             compare_stderr,
@@ -355,11 +391,17 @@ pub fn run(cmd: Command) -> Result<ExitCode> {
             fuzz,
             seed,
             no_shrink,
+            known,
+            update_known,
+            allow_new,
             junit,
         } => {
             let opts = contract::resolve(contract::Overrides {
                 old,
                 new,
+                old_recorded,
+                run_old,
+                save_old: save_old.is_some(),
                 inputs,
                 config,
                 compare_stderr,
@@ -375,7 +417,17 @@ pub fn run(cmd: Command) -> Result<ExitCode> {
                     failed,
                     fail_fast,
                 },
+                known,
+                update_known: update_known.then_some(if allow_new {
+                    diff::Update::Grow
+                } else {
+                    diff::Update::Shrink
+                }),
             })?;
+            if let Some(to) = save_old {
+                print_saved(&diff::save_old(&opts, &to)?);
+                return Ok(ExitCode::SUCCESS);
+            }
             if record {
                 status::check_recordable(&opts)?;
             }
@@ -383,6 +435,9 @@ pub fn run(cmd: Command) -> Result<ExitCode> {
             // Being unable to write the list for --failed does not change the verdict.
             if let Err(e) = diff::remember(&opts, &report) {
                 eprintln!("{} {e:#}", yellow("warning:"));
+            }
+            if let Some(done) = diff::save_known(&opts, &report)? {
+                eprintln!("{}", dim(&done));
             }
             if json {
                 println!("{}", serde_json::to_string_pretty(&report)?);
@@ -405,19 +460,52 @@ pub fn run(cmd: Command) -> Result<ExitCode> {
                     .unwrap_or(path);
                 eprintln!("{}", dim(&format!("recorded in {}", shown.display())));
             }
-            Ok(if report.passed() {
-                ExitCode::SUCCESS
-            } else if report.failed == 0 {
-                // The other formats go to a file more often than not: say why the job stops.
-                if let Some(p) = report.partial.as_ref().filter(|_| json || markdown) {
+            // The other formats go to a file more often than not: say why the job stops.
+            let quiet = json || markdown;
+            Ok(if report.failed > 0 {
+                ExitCode::from(1)
+            } else if report.list_outdated() {
+                if let Some(why) = diff::known_verdict(&report).filter(|_| quiet) {
+                    eprintln!("{why}");
+                }
+                ExitCode::from(OUTDATED)
+            } else if let Some(p) = &report.partial {
+                if quiet {
                     eprintln!("partial run: only {}", p.text());
                 }
                 ExitCode::from(PARTIAL)
             } else {
+                ExitCode::SUCCESS
+            })
+        }
+        Command::Status {
+            path,
+            check_old: true,
+            json,
+            ..
+        } => {
+            let contract = if path.is_dir() {
+                path.join(contract::FILE)
+            } else {
+                path
+            };
+            let drift = diff::drift(&contract::load(&contract)?)?;
+            if json {
+                let mut v = serde_json::to_value(&drift)?;
+                v["holds"] = drift.holds().into();
+                println!("{}", serde_json::to_string_pretty(&v)?);
+            } else {
+                print_drift(&drift);
+            }
+            Ok(if drift.holds() {
+                ExitCode::SUCCESS
+            } else {
                 ExitCode::from(1)
             })
         }
-        Command::Status { path, last, json } => {
+        Command::Status {
+            path, last, json, ..
+        } => {
             let records = status::load(&status::history_path(&path))?;
             if json {
                 let recent = &records[records.len().saturating_sub(last)..];
@@ -1002,6 +1090,92 @@ fn short_cycle(modules: &[String]) -> String {
     }
 }
 
+fn print_saved(saved: &diff::Saved) {
+    println!(
+        "{} {}",
+        orange("🦀 cargo riir diff"),
+        dim("— only the original ran")
+    );
+    println!(
+        "\n  {} recorded in {}: {} cases, {} KiB. Each one ran {} times, with the same result under the contract.\n",
+        green("✓"),
+        bold(&saved.file),
+        saved.cases,
+        saved.bytes.div_ceil(1024),
+        saved.runs
+    );
+    for note in &saved.notes {
+        println!("  {} {note}", yellow("!"));
+    }
+    println!(
+        "\n  Commit it, and compare the port with it: `old_recorded = \"{0}\"` under [diff] in riir.toml, \
+         or --old-recorded {0}\n",
+        saved.file.replace('\\', "/")
+    );
+}
+
+fn print_drift(drift: &diff::Drift) {
+    const SHOWN: usize = 5;
+    let old = &drift.old_recorded;
+    println!(
+        "{} {}",
+        orange("🦀 cargo riir status"),
+        dim(&format!("— the original, {}", old.text()))
+    );
+    println!();
+    let drifted = drift.drifted.len();
+    if drifted == 0 {
+        println!(
+            "  {} it answers what {} says in all {} cases",
+            green("✓"),
+            old.file,
+            drift.total
+        );
+    } else {
+        println!(
+            "  {} it answers something else now in {drifted} of {} cases {}",
+            red("✗"),
+            drift.total,
+            dim("(old: the recording, new: the original now)")
+        );
+    }
+    for source in &drift.sources {
+        println!("  {} {source}", yellow("!"));
+    }
+    for case in drift.drifted.iter().take(SHOWN) {
+        println!("\n  {} {}", red("✗"), bold(&case.input));
+        for problem in &case.problems {
+            println!("     {problem}");
+        }
+        if let Some(d) = &case.first_diff {
+            println!("       {} {}", dim("old:"), d.old);
+            println!("       {} {}", dim("new:"), d.new);
+        }
+    }
+    if drifted > SHOWN {
+        println!(
+            "\n  {}",
+            dim(&format!("…{} more (--json lists them)", drifted - SHOWN))
+        );
+    }
+    println!();
+    for note in &old.notes {
+        println!("  {} {note}\n", yellow("!"));
+    }
+    if drift.holds() {
+        println!("  {}", green("The recording is up to date."));
+    } else {
+        println!(
+            "  {}",
+            yellow(&format!(
+                "The recording is out of date. If the original is right, record it again and read the git diff: \
+                 cargo riir diff --save-old {}",
+                old.file
+            ))
+        );
+    }
+}
+
 fn print_status(records: &[Record], last: usize) {
     println!(
         "{} {}",
@@ -1035,14 +1209,14 @@ fn print_status(records: &[Record], last: usize) {
     );
     for r in &records[records.len().saturating_sub(last)..] {
         let matched = format!("{}/{}", r.matched, r.total);
-        let failed = format!("{:>6}", r.failed);
+        let failed = format!("{:>6}", r.differing());
         println!(
             "  {:<16}  {:<14}  {:>9}  {:>8}  {}  {}",
             status::utc(r.time),
             r.commit.as_deref().unwrap_or("—"),
             matched,
             r.accepted,
-            if r.failed == 0 {
+            if r.differing() == 0 {
                 green(&failed)
             } else {
                 red(&failed)
@@ -1050,23 +1224,29 @@ fn print_status(records: &[Record], last: usize) {
             status::speed(r)
         );
     }
+    let known = |r: &Record| match r.known {
+        0 => String::new(),
+        n => format!(", {n} of them on the list of known failures"),
+    };
     println!();
     match status::broken_since(records) {
         None => println!("  {}", green("Parity holds in the latest run. 🦀")),
-        Some(_) if records.iter().all(|r| r.failed > 0) => println!(
+        Some(_) if records.iter().all(|r| r.differing() > 0) => println!(
             "  {}",
             red(&format!(
-                "Never fully matched yet: {} input(s) still differ.",
-                latest.failed
+                "Never fully matched yet: {} input(s) still differ{}.",
+                latest.differing(),
+                known(latest)
             ))
         ),
         Some(b) => println!(
             "  {}",
             red(&format!(
-                "Parity broke at {} ({}), and {} input(s) still differ.",
+                "Parity broke at {} ({}), and {} input(s) still differ{}.",
                 b.commit.as_deref().unwrap_or("an unknown commit"),
                 status::utc(b.time),
-                latest.failed
+                latest.differing(),
+                known(latest)
             ))
         ),
     }

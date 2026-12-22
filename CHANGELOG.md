@@ -72,6 +72,33 @@
   reads files in parallel: about twice as fast on a large project.
 - `scan` names the languages it does not know and the files it could not read, reads Tcl, `.perl` and
   files of up to 64 MB, and leaves out code from Bison, flex, SWIG and others, naming the grammar to port.
+- Skills: corrected the FFI template (crate names, `cbindgen.toml`, `panic = "abort"`), the `c2rust` and
+  napi-rs commands and the corrosion bridge call. The JNI export uses `jni` 0.22, and `autocxx` is no
+  longer recommended by default.
+- Skills: new behaviour traps for `debug_assert!`, JS `||` and whole numbers, napi-rs `Either`, bindgen
+  enums, Go libraries on musl, the MSVC debug runtime and Python type stubs.
+- Static Linux binaries for x86_64 and ARM64: npm and the GitHub action install them, so `cargo-riir`
+  runs on Alpine and on distributions with a glibc older than 2.34. The glibc archives are still there.
+- The GitHub action fails when the binary it installed does not start.
+- Release files have build provenance attestations: `gh attestation verify <file> --repo
+  luckberonne/rewrite-it-in-rust` checks which commit and workflow they come from.
+- `cargo riir diff` groups the failing cases by how they fail, with the shortest example first and an
+  id that lasts: "35 differ, in 4 ways". In every report; `groups` in the JSON.
+- Without a `riir.toml`, `cargo riir diff` names the cases from the current directory again, not by
+  their absolute path.
+- `cargo riir diff --save-old FILE` records what the original answers, and `old_recorded` in
+  `riir.toml` (or `--old-recorded FILE`) compares the port with it where the original can't run. A
+  recording that no longer fits the contract is an error. `--run-old` runs the original anyway.
+- `old_sources` in `riir.toml` makes a recording out of date when the original changes, and `cargo riir
+  status --check-old` runs the original to tell whether it still answers what its recording says.
+- `cargo riir diff --update-known --allow-new` lists the cases that fail for now, and how, in
+  `riir-known.toml`. After that only new failures fail the run, a fixed case has to come off the list
+  (exit status 4), and `--update-known` only shrinks it. Also `--known FILE` and `known` in
+  `riir.toml`.
+- `[[diff.compare]]` in `riir.toml` compares outputs as JSON or as lines in any order, with paths to
+  ignore and lists without an order. The report counts what each match needed.
+- `plan` and the crate map no longer recommend `autocxx` by default: Google archived it, and a
+  community fork continues it.
 - `float_tolerance` applies to decimals only: two integers must be equal, so ids, counts and years
   no longer pass for being close.
 - `diff` on Windows: programs got the `{}` path with literal quotes in it, and `riir.toml` commands

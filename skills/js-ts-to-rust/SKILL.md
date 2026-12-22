@@ -28,7 +28,8 @@ into scope leave a module "not certain".
 ## Route A — napi-rs addon
 
 ```bash
-npx @napi-rs/cli new        # scaffolds Cargo.toml, package.json, CI for prebuilt binaries
+npx -p @napi-rs/cli napi new fastslug --no-interactive   # Cargo.toml, package.json, CI for prebuilt binaries
+cd fastslug && npm install
 npm run build               # napi build --platform --release → index.js + index.d.ts + .node
 ```
 
@@ -54,7 +55,8 @@ pub fn checksum(data: Buffer) -> u32 {
 ```
 
 - CPU-heavy work must not block the event loop: implement napi's `Task` trait and return an
-  `AsyncTask` (runs on the libuv pool), or use `#[napi] async fn` with napi's tokio support.
+  `AsyncTask` (runs on the libuv pool), or use `#[napi] async fn` (add `async` to the features of `napi` in
+  `Cargo.toml`: the scaffold leaves it out, and the build fails without it).
 - Callbacks from other threads into JS: `ThreadsafeFunction`.
 - Classes: `#[napi]` on a struct + `#[napi] impl` with `#[napi(constructor)]`.
 - Ship prebuilt binaries as per-platform optional dependencies (the scaffold's CI does this), so users
@@ -114,8 +116,16 @@ generics → generics; `any` → a real type (or `serde_json::Value` at the edge
   order — affects `JSON.stringify`, `Object.keys`, `for…in`.
 - **`Date`:** months are 0-based; parsing is engine-lenient; local time zone by default.
 - **`parseInt("12px") === 12`**, `Number("") === 0`, `==` coercions, `undefined` vs `null` vs missing.
-- **`toFixed`, `toString()` and `JSON.stringify` number formatting** differ from Rust's `format!`.
+- **Whole numbers kept as `f64`:** `JSON.stringify(42)` is `42`, but serde_json writes an `f64` as `42.0`, which a client
+  that expects an integer rejects. Use an integer type, or `#[serde(serialize_with = "…")]` with a function that calls
+  `serialize_i64` when `x.fract() == 0.0` and `x.abs()` is below 2^53.
+- **`toFixed`, `toString()` and `JSON.stringify` number formatting** differ from Rust's `format!`:
+  `(2.5).toFixed(0)` is `"3"`, `format!("{:.0}", 2.5)` is `"2"`. The `ryu-js` crate formats as JS does.
+- **`Either<i32, f64>` in napi-rs** takes the `i32` branch for every number: `2.21` arrives as `2` and `4294967297` as
+  `1`. A plain `i32` parameter cuts them the same way. Take an `f64` and decide in Rust.
 - **Regex:** JS `\w`, `\d`, `\b` are ASCII even with the `u`/`v` flags (`\s` is Unicode-aware); Rust
   `regex` is Unicode by default — use `(?-u:\d)`, `(?-u:\w)`, `(?-u:\b)` to match JS.
 - **Truthiness:** `0`, `""`, `NaN`, `null`, `undefined` are falsy.
+- **`a || b` is not `unwrap_or`:** it also replaces `""`, `0`, `NaN` and `false`, while `Some("")` stays. Port it as
+  `a.filter(|s| !s.is_empty()).unwrap_or(b)`. `a ?? b` is the one that matches `unwrap_or`.
 - **Event loop ordering** (microtasks vs timers) may be part of observable behaviour in servers.

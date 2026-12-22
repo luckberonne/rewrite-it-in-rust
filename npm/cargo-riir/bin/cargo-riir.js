@@ -25,7 +25,7 @@ const platform = `${process.platform} ${process.arch}`;
 const pkg = PACKAGES[platform];
 if (!pkg) {
   fail(
-    `no prebuilt binary for ${platform}. There are binaries for Linux x64 and arm64 (glibc 2.34+), ` +
+    `no prebuilt binary for ${platform}. There are binaries for Linux x64 and arm64, ` +
       "macOS on Apple Silicon and Windows x64.",
   );
 }
@@ -34,10 +34,7 @@ let bin;
 try {
   bin = require.resolve(`${pkg}/bin/${exe}`);
 } catch {
-  fail(
-    `the ${pkg} package is missing. Reinstall without --no-optional or --omit=optional ` +
-      "(on Linux with musl, such as Alpine, there is no prebuilt binary).",
-  );
+  fail(`the ${pkg} package is missing. Reinstall without --no-optional or --omit=optional.`);
 }
 if (process.platform !== "win32") {
   try {

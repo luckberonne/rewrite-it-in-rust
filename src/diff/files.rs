@@ -258,15 +258,17 @@ impl<'a> Files<'a> {
 
     /// Compare what the first runs of both programs wrote. Nothing, if one of them did not finish:
     /// that is what the report has to say.
-    pub(super) fn judge<'r>(&self, ran: &'r CaseRun) -> Written<'r> {
+    /// `opts` are the ones for that case.
+    pub(super) fn judge<'r>(&self, ran: &'r CaseRun, opts: &DiffOptions) -> Written<'r> {
         let (old, new) = (&ran.old, &ran.new);
         let finished = |r: &RunOutput| broken("", r).is_none();
         let edited = old.files.edits_input() || new.files.edits_input();
         if !(self.compares() || edited) || !finished(old) || !finished(new) {
             return Written::nothing(&old.files, &new.files);
         }
-        let mut written = written::compare(&old.files, &new.files, ["old", "new"], self.opts);
-        if old.spelled != new.spelled {
+        let mut written = written::compare(&old.files, &new.files, ["old", "new"], opts);
+        let spelling = &old.files.spelling;
+        if !spelling.same_form(&new.files.spelling, [&old.spelled, &new.spelled]) {
             written.needs.insert(self.opts.files.spelling_rule());
         }
         written
@@ -279,9 +281,9 @@ impl<'a> Files<'a> {
         out.chain(listed).collect()
     }
 
-    /// Whether one of the programs left something there that gets compared.
-    pub(super) fn wrote(&self, ran: &CaseRun, output: &Output<'_>) -> bool {
-        [&ran.old.files, &ran.new.files].iter().any(|tree| {
+    /// Whether one of the runs left something there that gets compared.
+    pub(super) fn wrote(&self, trees: &[&Tree], output: &Output<'_>) -> bool {
+        trees.iter().any(|tree| {
             tree.entries.iter().any(|(name, entry)| {
                 let is_dir = entry.kind == Kind::Dir;
                 output.holds(name, is_dir) && self.opts.files.ignored(name, is_dir).is_none()

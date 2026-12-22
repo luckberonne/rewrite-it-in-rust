@@ -1,7 +1,7 @@
 mod files;
 mod inputs;
 
-use super::compare::{normalize, same_line};
+use super::compare::{first_diff, normalize, same_line};
 use super::*;
 
 #[cfg(unix)]
@@ -632,6 +632,8 @@ fn case(input: &str, ok: bool, accepted: Option<&str>) -> CaseResult {
         accepted: accepted.map(Into::into),
         difference: None,
         pinned: false,
+        failure: None,
+        known: None,
         problems: if ok {
             vec![]
         } else {
@@ -643,6 +645,8 @@ fn case(input: &str, ok: bool, accepted: Option<&str>) -> CaseResult {
             stream: "stdout".into(),
             line: 1,
             offset: None,
+            path: None,
+            why: None,
             old: "a<b & \"c\"".into(),
             new: "nul\u{0}here".into(),
         }),
@@ -665,11 +669,14 @@ fn junit_counts_escapes_and_splits_fuzz() {
     });
     let r = DiffReport {
         old: "python3 old.py {}".into(),
+        old_recorded: None,
         new: "./new {}".into(),
         total: 4,
         matched: 1,
         accepted: 1,
+        known: 0,
         failed: 2,
+        groups: Vec::new(),
         partial: None,
         nothing_compared: false,
         only_exit_codes: false,
@@ -682,6 +689,8 @@ fn junit_counts_escapes_and_splits_fuzz() {
         stderr_ignored: false,
         suggested_replace: Vec::new(),
         stale_accepts: vec!["`gone`: no case has this name".into()],
+        compare_notes: None,
+        known_failures: None,
         unused_replace: vec![],
         old_total_ms: 0.0,
         new_total_ms: 0.0,
@@ -705,6 +714,7 @@ fn junit_counts_escapes_and_splits_fuzz() {
             only_exit_code: 0,
             both_reject: 0,
             failed: 1,
+            known: 0,
             kinds: 1,
             not_run: 0,
             replay: "--fuzz 1 --seed 9".into(),
