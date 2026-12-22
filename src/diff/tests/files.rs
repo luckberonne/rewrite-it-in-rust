@@ -583,6 +583,19 @@ fn a_case_can_send_its_files_to_out() {
         case("args", "{out} x", &[]),
         case("env", "- y", &[("TO", "{out}")]),
     ];
+    // For every case; the case with its own value keeps it.
+    let every = DiffOptions {
+        env: vec![("TO".into(), "{out}/..".into())],
+        clean_env: true,
+        ..p.opts.clone()
+    };
+    let r = run(&every).unwrap();
+    assert_eq!(
+        (r.matched, r.files.unwrap().compared),
+        (2, 2),
+        "{:?}",
+        r.cases
+    );
     let r = p.report();
     assert_eq!(
         (r.matched, r.files.unwrap().compared),

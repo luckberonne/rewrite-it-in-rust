@@ -213,6 +213,7 @@ Write the check down once, next to the code, so CI, the PR and every laptop run 
 old = "python3 legacy/wordfreq.py {}"
 new = "./target/release/wordfreq {}"
 inputs = ["tests/parity"]
+clean_env = true               # same time zone, language and width on every machine
 
 [[diff.case]]                  # not a file: args, stdin and env vars
 name = "missing file"
@@ -223,7 +224,8 @@ case = "tests/parity/legacy-bug.txt"
 reason = "the original counts hyphens twice (#12); the port fixes it"
 ```
 
-It also takes `[[diff.replace]]` regexes for timestamps and temp paths, and `float_tolerance`.
+It also takes `[diff.env]` variables for every case, `[[diff.replace]]` regexes for timestamps and temp
+paths, and `float_tolerance`.
 Programs that write files: `{out}` in the commands is a new, empty directory for each run
 (`tool {} {out}/report.json`), and `files = { compare = ["out.json"] }` covers the ones written where the
 commands run. Missing, extra and different files fail like any other output, with the file and the line.

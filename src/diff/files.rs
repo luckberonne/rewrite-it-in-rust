@@ -97,8 +97,9 @@ const HOME: &str = ".riir";
 pub(super) const OUT: &str = "{out}";
 
 /// Whether a case writes to `{out}` through its arguments or its environment.
-fn case_uses_out(case: &CaseSpec) -> bool {
-    case.args.contains(OUT) || case.env.iter().any(|(_, value)| value.contains(OUT))
+fn case_uses_out(case: &CaseSpec, opts: &DiffOptions) -> bool {
+    let mut env = opts.env.iter().chain(&case.env);
+    case.args.contains(OUT) || env.any(|(_, value)| value.contains(OUT))
 }
 
 /// Where one run works.
@@ -142,7 +143,7 @@ impl<'a> Files<'a> {
                  there is nothing to compare its files with"
             );
         }
-        let uses_out = opts.old.contains(OUT) || cases.iter().any(case_uses_out);
+        let uses_out = opts.old.contains(OUT) || cases.iter().any(|c| case_uses_out(c, opts));
         let dir = opts.dir.as_deref();
         for (i, path) in opts.files.compare.iter().enumerate() {
             if let Some(other) = opts.files.compare[..i]
@@ -220,7 +221,7 @@ impl<'a> Files<'a> {
         if let Some(outs) = self
             .outs
             .as_ref()
-            .filter(|_| template.contains(OUT) || case_uses_out(case))
+            .filter(|_| template.contains(OUT) || case_uses_out(case, self.opts))
         {
             let holder = outs.0.join(index.to_string());
             let out = holder.join(OUT_DIR);

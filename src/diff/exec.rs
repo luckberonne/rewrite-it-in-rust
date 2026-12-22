@@ -4,7 +4,7 @@ use super::compare::changed_between_runs;
 use super::files::{Files, OUT, Place};
 use super::input::Original;
 use super::tree::Tree;
-use super::{CaseSpec, DiffOptions};
+use super::{CaseSpec, DiffOptions, env};
 use std::collections::BTreeSet;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -142,20 +142,10 @@ pub(super) fn shell(line: &str) -> Command {
     command
 }
 
-/// Paths travel in environment variables, so a hostile file name is never parsed by the shell.
-fn shell_command(line: &str, case: &CaseSpec, dir: Option<&Path>, place: &Place) -> Command {
+fn shell_command(line: &str, case: &CaseSpec, opts: &DiffOptions, place: &Place) -> Command {
     let mut command = shell(line);
-    if let Some(input) = &case.input {
-        command.env("RIIR_INPUT", input);
-    }
-    command.envs(case.env.iter().map(|(k, v)| (k, v)));
-    if let Some(out) = &place.out {
-        command.env("RIIR_OUT", out);
-        for (key, value) in case.env.iter().filter(|(_, v)| v.contains(OUT)) {
-            command.env(key, value.replace(OUT, &out.to_string_lossy()));
-        }
-    }
-    if let Some(dir) = dir {
+    env::apply(&mut command, case, opts, place.out.as_deref());
+    if let Some(dir) = &opts.dir {
         command.current_dir(dir);
     }
     // A group of its own, so a timeout can kill grandchildren too.
@@ -275,7 +265,7 @@ pub(super) fn run_one(
         },
         None => None,
     };
-    let mut command = shell_command(&line, case, dir, place);
+    let mut command = shell_command(&line, case, opts, place);
     command
         .stdin(if stdin_data.is_some() {
             Stdio::piped()
