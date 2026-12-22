@@ -13,11 +13,32 @@ fn is_ident(c: char) -> bool {
     c.is_alphanumeric() || c == '_'
 }
 
+/// A string literal, as the program sees it.
+pub(super) struct Literal {
+    /// Where its opening quote is in the stripped code.
+    pub at: usize,
+    /// The line it starts on, from 1.
+    pub line: usize,
+    pub text: String,
+}
+
 /// Replace comments and the contents of string/char literals with spaces,
 /// keeping newlines so line numbers survive.
 pub fn strip_comments_and_strings(src: &str) -> String {
+    strip(src).0
+}
+
+/// The stripped code, and the string literals taken out of it.
+pub(super) fn strip(src: &str) -> (String, Vec<Literal>) {
     let s: Vec<char> = src.chars().collect();
     let mut out = String::with_capacity(src.len());
+    let mut literals: Vec<Literal> = Vec::new();
+    let mut literal = |out: &str, text: String| {
+        let at = out.len() - 1;
+        let (from, line) = literals.last().map_or((0, 1), |l| (l.at, l.line));
+        let line = line + out[from..at].matches('\n').count();
+        literals.push(Literal { at, line, text });
+    };
     let blank = |c: char| if c == '\n' { '\n' } else { ' ' };
     let mut i = 0;
     while i < s.len() {
@@ -69,8 +90,12 @@ pub fn strip_comments_and_strings(src: &str) -> String {
                 let hashes = j - i - 1;
                 out.extend(&s[i..=j]);
                 i = j + 1;
+                let ends =
+                    |i: usize| s[i] == '"' && (0..hashes).all(|h| s.get(i + 1 + h) == Some(&'#'));
+                let end = (i..s.len()).find(|&i| ends(i)).unwrap_or(s.len());
+                literal(&out, s[i..end].iter().collect());
                 while i < s.len() {
-                    if s[i] == '"' && (0..hashes).all(|h| s.get(i + 1 + h) == Some(&'#')) {
+                    if i == end {
                         out.push('"');
                         for _ in 0..hashes {
                             out.push('#');
@@ -88,6 +113,7 @@ pub fn strip_comments_and_strings(src: &str) -> String {
         if c == '"' {
             out.push('"');
             i += 1;
+            literal(&out, unescape(&s[i..]));
             while i < s.len() {
                 if s[i] == '\\' {
                     out.push(' ');
@@ -130,6 +156,42 @@ pub fn strip_comments_and_strings(src: &str) -> String {
         }
         out.push(c);
         i += 1;
+    }
+    (out, literals)
+}
+
+/// The value of the string literal whose text starts here, up to its closing quote.
+fn unescape(s: &[char]) -> String {
+    let mut out = String::new();
+    let mut rest = s.iter().copied().peekable();
+    while let Some(c) = rest.next() {
+        if c == '"' {
+            break;
+        }
+        if c != '\\' {
+            out.push(c);
+            continue;
+        }
+        let code = |digits: String| {
+            u32::from_str_radix(&digits, 16)
+                .ok()
+                .and_then(char::from_u32)
+        };
+        match rest.next() {
+            Some('n') => out.push('\n'),
+            Some('t') => out.push('\t'),
+            Some('r') => out.push('\r'),
+            Some('0') => out.push('\0'),
+            Some('x') => out.extend(code(rest.by_ref().take(2).collect())),
+            Some('u') => {
+                let digits = rest.by_ref().skip(1).take_while(|c| *c != '}');
+                out.extend(code(digits.filter(|c| *c != '_').collect()));
+            }
+            // A line that ends in `\` goes on at the first word of the next one.
+            Some('\n' | '\r') => while rest.next_if(|c| c.is_whitespace()).is_some() {},
+            Some(other) => out.push(other),
+            None => {}
+        }
     }
     out
 }
@@ -252,6 +314,25 @@ mod tests {
             "{:?}",
             start.elapsed()
         );
+    }
+
+    #[test]
+    fn literals_have_their_value_and_their_line() {
+        let src = "f(\"a\\n\\\"b\\\"\\x41\\u{1F9_80}\");\n// \"no\"\nlet c = '\"';\ng(r#\"raw \\n \"x\" \n end\"#, b\"two \\\n    lines\");\nh(\"\", \"é\");\n";
+        let (code, literals) = strip(src);
+        let found: Vec<(usize, &str)> =
+            literals.iter().map(|l| (l.line, l.text.as_str())).collect();
+        assert_eq!(
+            found,
+            [
+                (1, "a\n\"b\"A\u{1F980}"),
+                (4, "raw \\n \"x\" \n end"),
+                (5, "two lines"),
+                (7, ""),
+                (7, "é")
+            ]
+        );
+        assert!(literals.iter().all(|l| code[l.at..].starts_with('"')));
     }
 
     #[test]

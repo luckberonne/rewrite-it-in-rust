@@ -176,6 +176,8 @@ pub enum Command {
         /// Exit with an error when the code starts processes in more places than this (CI gate).
         #[arg(long)]
         max_spawns: Option<usize>,
+        #[command(flatten)]
+        real_port: audit::RealPort,
         #[arg(long, default_value_t = 8)]
         top: usize,
         /// Write a shareable SVG card of the score.
@@ -431,11 +433,12 @@ pub fn run(cmd: Command) -> Result<ExitCode> {
             fail_under,
             max_unsafe,
             max_spawns,
+            real_port,
             top,
             card,
             badge,
         } => {
-            let report = audit::audit(&path)?;
+            let report = audit::audit_with(&path, &real_port.options())?;
             if json {
                 println!("{}", serde_json::to_string_pretty(&report)?);
             } else {
@@ -490,6 +493,10 @@ pub fn run(cmd: Command) -> Result<ExitCode> {
                     report.spawns.len(),
                     report.spawns.join(", ")
                 );
+                failed = true;
+            }
+            for failure in real_port.failures(&report) {
+                eprintln!("{} {failure}", red("gate failed:"));
                 failed = true;
             }
             Ok(if failed {
@@ -1098,6 +1105,7 @@ fn print_audit(r: &AuditReport, top: usize) {
         ("panic!/todo!", c.panics_todos),
         ("Rc<RefCell<…>>", c.rc_refcell),
         ("process spawns", r.spawns.len()),
+        ("other runtimes", r.runtimes.len()),
     ];
     for (name, n) in rows {
         let value = if n == 0 { dim("0") } else { n.to_string() };
@@ -1128,6 +1136,7 @@ fn print_audit(r: &AuditReport, top: usize) {
             );
         }
     }
+    audit::print(r, top);
     println!();
     for a in &r.advice {
         println!("  • {a}");
