@@ -148,3 +148,47 @@ fn what_is_found_after_the_last_case_reaches_the_verdict() {
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
+
+#[test]
+fn scan_and_plan_state_the_licence_of_the_original() {
+    let dir = std::env::temp_dir().join(format!("riir-license-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let src = dir.join("repo/src");
+    std::fs::create_dir_all(&src).unwrap();
+    std::fs::create_dir_all(dir.join("repo/.git")).unwrap();
+    std::fs::write(src.join("main.py"), "print(1)\n").unwrap();
+    let run = |command: &str, extra: &[&str]| {
+        let out = std::process::Command::new(env!("CARGO_BIN_EXE_cargo-riir"))
+            .args(["riir", command])
+            .arg(&src)
+            .args(extra)
+            .output()
+            .unwrap();
+        assert!(out.status.success());
+        String::from_utf8_lossy(&out.stdout).into_owned()
+    };
+    assert!(run("scan", &[]).contains("No licence found. A port may count as a derivative work"));
+    assert!(run("scan", &["--json"]).contains("\"license\": null"));
+
+    // Found above the scanned folder, but inside its repository.
+    std::fs::write(
+        dir.join("repo/COPYING"),
+        "GNU GENERAL PUBLIC LICENSE\nVersion 3, 29 June 2007\n",
+    )
+    .unwrap();
+    for command in ["scan", "plan"] {
+        let out = run(command, &[]);
+        assert!(
+            out.contains("Original licence: GPL-3.0 (../COPYING)."),
+            "{out}"
+        );
+    }
+
+    std::fs::write(src.join("package.json"), "{\"license\": \"MIT\"}").unwrap();
+    let out = run("plan", &[]);
+    assert!(
+        out.contains("Original licence: MIT (package.json)."),
+        "{out}"
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
+}

@@ -62,8 +62,12 @@ pub enum Command {
         #[arg(default_value = ".")]
         path: PathBuf,
         /// Write to a file instead of stdout (e.g. RIIR_PLAN.md).
+        /// A plan that is already there is updated: ticked boxes, notes and edits are kept.
         #[arg(short, long)]
         output: Option<PathBuf>,
+        /// Replace the output file instead of keeping its ticked boxes and notes.
+        #[arg(long, requires = "output")]
+        force: bool,
         /// Max modules listed per wave (0 = all).
         #[arg(long, default_value_t = 15)]
         per_wave: usize,
@@ -336,21 +340,21 @@ pub fn run(cmd: Command) -> Result<ExitCode> {
         Command::Plan {
             path,
             output,
+            force,
             per_wave,
             all_dirs,
         } => {
             let report = scan::scan(&path, &ScanOptions { all_dirs })?;
-            let md = plan::render(
-                &report,
-                &PlanOptions {
-                    per_wave,
-                    path: &path,
-                    all_dirs,
-                },
-            );
+            let opts = PlanOptions {
+                per_wave,
+                path: &path,
+                all_dirs,
+            };
             match output {
                 Some(out) => {
-                    std::fs::write(&out, md)?;
+                    for note in plan::write(&report, &opts, &out, force)? {
+                        eprintln!("🦀 {note}");
+                    }
                     eprintln!(
                         "🦀 Wrote {} — crab score {}/100, {}\n{STAR_HINT}",
                         out.display(),
@@ -358,7 +362,7 @@ pub fn run(cmd: Command) -> Result<ExitCode> {
                         report.verdict.title
                     );
                 }
-                None => print!("{md}"),
+                None => print!("{}", plan::render(&report, &opts)),
             }
             Ok(ExitCode::SUCCESS)
         }
@@ -1014,6 +1018,10 @@ fn print_scan(r: &ScanReport, top: usize) {
     for c in &v.cons {
         println!("   {} {c}", red("−"));
     }
+    if !matches!(v.tier, crate::verdict::Tier::AlreadyRust) {
+        println!();
+        println!("  {}", scan::License::sentence(r.license.as_ref()));
+    }
 
     let firsts = r.first_targets(top);
     if !firsts.is_empty() {
@@ -1212,39 +1220,21 @@ fn print_status(records: &[Record], last: usize) {
             r.commit.as_deref().unwrap_or("—"),
             matched,
             r.accepted,
-            if r.differing() == 0 {
+            if r.differing() > 0 {
+                red(&failed)
+            } else if r.unverified.is_empty() {
                 green(&failed)
             } else {
-                red(&failed)
+                yellow(&failed)
             },
             status::speed(r)
         );
     }
-    let known = |r: &Record| match r.known {
-        0 => String::new(),
-        n => format!(", {n} of them on the list of known failures"),
-    };
     println!();
-    match status::broken_since(records) {
-        None => println!("  {}", green("Parity holds in the latest run. 🦀")),
-        Some(_) if records.iter().all(|r| r.differing() > 0) => println!(
-            "  {}",
-            red(&format!(
-                "Never fully matched yet: {} input(s) still differ{}.",
-                latest.differing(),
-                known(latest)
-            ))
-        ),
-        Some(b) => println!(
-            "  {}",
-            red(&format!(
-                "Parity broke at {} ({}), and {} input(s) still differ{}.",
-                b.commit.as_deref().unwrap_or("an unknown commit"),
-                status::utc(b.time),
-                latest.differing(),
-                known(latest)
-            ))
-        ),
+    match status::standing(records) {
+        status::Standing::Holds => println!("  {}", green("Parity holds in the latest run. 🦀")),
+        status::Standing::Unverified(why) => println!("  {}", yellow(&why)),
+        status::Standing::Differs(how) => println!("  {}", red(&how)),
     }
 }
 

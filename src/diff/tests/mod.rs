@@ -684,6 +684,7 @@ fn junit_counts_escapes_and_splits_fuzz() {
         comparison: Comparison::default(),
         files: None,
         uncompared_files: Vec::new(),
+        new_beside_inputs: Vec::new(),
         changed_inputs: Vec::new(),
         stderr_differs: 0,
         stderr_ignored: false,

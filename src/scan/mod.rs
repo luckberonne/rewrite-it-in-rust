@@ -3,6 +3,7 @@
 mod classify;
 mod count;
 mod left_out;
+mod license;
 mod read;
 mod rust_side;
 mod score;
@@ -24,6 +25,7 @@ use std::path::{Path, PathBuf};
 
 pub use count::count_code;
 pub use left_out::{Skipped, Uncounted, describe as describe_uncounted};
+pub use license::License;
 pub use rust_side::RustSide;
 
 #[derive(Debug, Clone, Default)]
@@ -141,6 +143,8 @@ pub struct ScanReport {
     /// out of every count.
     pub rust_side: RustSide,
     pub signals: Signals,
+    /// `null` when no file or header says.
+    pub license: Option<License>,
     pub verdict: Verdict,
 }
 
@@ -279,6 +283,7 @@ pub fn scan(root: &Path, opts: &ScanOptions) -> Result<ScanReport> {
     let mut generated_imports = Vec::new();
     let mut ui_files = 0usize;
     let mut has_cargo_toml = false;
+    let mut license_headers = BTreeSet::new();
     for one in seen {
         build_systems.extend(one.build_system);
         generated.extend(one.generated);
@@ -289,6 +294,7 @@ pub fn scan(root: &Path, opts: &ScanOptions) -> Result<ScanReport> {
         }
         ui_files += usize::from(one.ui);
         has_cargo_toml |= one.cargo_toml;
+        license_headers.extend(one.license_header);
         files.extend(one.source);
         manifests.extend(one.manifest);
     }
@@ -516,6 +522,8 @@ pub fn scan(root: &Path, opts: &ScanOptions) -> Result<ScanReport> {
         verdict.summary = "Nothing to count here: see what was left out.".to_string();
     }
 
+    let license = license::detect(&root, license_headers);
+
     Ok(ScanReport {
         tool: format!("cargo-riir {}", env!("CARGO_PKG_VERSION")),
         root: root.display().to_string(),
@@ -535,6 +543,7 @@ pub fn scan(root: &Path, opts: &ScanOptions) -> Result<ScanReport> {
         not_counted,
         skipped,
         large_files,
+        license,
         rust_side,
         signals: Signals {
             gui_dependencies,

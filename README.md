@@ -159,6 +159,9 @@ $ cargo riir scan ./jq
 Verdicts range from `🦀🦀🦀 BLAZINGLY JUSTIFIED` to `🛑 PLEASE DON'T (yet)`. A tidy, well-tested Go
 service will *not* get a green light just because it's not Rust.
 
+`scan` and `plan` also state the licence of the original (from LICENSE/COPYING files, package manifests or
+SPDX headers): a port may count as a derivative work, so settle that before starting.
+
 ```console
 $ cargo riir plan ./jq -o RIIR_PLAN.md          # waves, boundaries, crate map, checklist
 $ cargo riir crates requests express github.com/spf13/cobra libcurl
@@ -173,6 +176,9 @@ $ cargo riir crates requests express github.com/spf13/cobra libcurl
   → reqwest, ureq, curl
   curl crate if you must keep libcurl behaviour
 ```
+
+Tick the boxes and write in the plan as you go: running `plan -o` over it again updates the numbers and
+keeps your ticks, notes and edits, and names the modules the scan no longer finds. `--force` starts over.
 
 Then prove the port. From [`examples/wordfreq`](examples/wordfreq) — a Python script and two Rust ports:
 
@@ -286,7 +292,8 @@ is a ready workflow: scan, parity with generated inputs, status, audit, and the 
 - run: cargo riir diff --fuzz 200 --seed 1 --junit riir-junit.xml --markdown >> "$GITHUB_STEP_SUMMARY"
 ```
 `--markdown` prints a summary for the PR. `--record` saves each run, and `cargo riir status` shows
-parity over time and the commit where it broke.
+parity over time and the commit where it broke. A run that left something
+uncompared is kept as such, and `status` does not call it parity.
 
 Parity only proves as much as the tests notice. [cargo-mutants](https://mutants.rs) plants small bugs
 in the port and checks that a test fails for each one; the example's parity test catches 9 of 9.
@@ -379,7 +386,7 @@ Know another defendant? Send a PR with its verdict.
 | [`idiomatic-rust-cleanup`](skills/idiomatic-rust-cleanup/SKILL.md) | From c2rust output / transliterated code to safe, idiomatic Rust |
 | [`rust-crate-equivalents`](skills/rust-crate-equivalents/SKILL.md) | More than 1,200 library names from pip, npm, Go, Maven, NuGet, gems, Composer, C/C++ → crates |
 | [`c-to-rust`](skills/c-to-rust/SKILL.md) | Leaf-first replacement, c2rust, Make/CMake/Meson linking, C traps |
-| [`cpp-to-rust`](skills/cpp-to-rust/SKILL.md) | cxx/autocxx, corrosion, RAII/templates/inheritance mapping, C++ traps |
+| [`cpp-to-rust`](skills/cpp-to-rust/SKILL.md) | cxx, corrosion, RAII/templates/inheritance mapping, C++ traps |
 | [`python-to-rust`](skills/python-to-rust/SKILL.md) | PyO3 + maturin hot paths or whole-program ports, Python traps |
 | [`js-ts-to-rust`](skills/js-ts-to-rust/SKILL.md) | napi-rs, WebAssembly, Node service rewrites, JS traps |
 | [`go-to-rust`](skills/go-to-rust/SKILL.md) | Strangler fig over gRPC/HTTP, cgo, goroutines/channels mapping, Go traps |
@@ -429,7 +436,7 @@ The rules the skills enforce:
 | From | Usual bridge | Skill |
 |---|---|---|
 | C | Rust `staticlib` behind the C header, cbindgen/bindgen, corrosion, c2rust as a first draft | `c-to-rust` |
-| C++ | cxx / autocxx, corrosion, cxx-qt for Qt | `cpp-to-rust` |
+| C++ | cxx, corrosion, cxx-qt for Qt | `cpp-to-rust` |
 | Python | PyO3 + maturin native extension | `python-to-rust` |
 | JavaScript / TypeScript | napi-rs addon, wasm-bindgen | `js-ts-to-rust` |
 | Go | gRPC/HTTP strangler fig (tonic, axum), cgo | `go-to-rust` |

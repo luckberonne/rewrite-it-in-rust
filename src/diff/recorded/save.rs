@@ -96,7 +96,7 @@ pub fn save_old(opts: &DiffOptions, to: &Path) -> Result<Saved> {
     }
 
     let mut notes = notes(opts, &specs, &first);
-    notes.extend(uncompared(&changes.files));
+    notes.extend(uncompared(&changes.files, &changes.new_beside_inputs));
     let contents = Contents {
         header: header(opts),
         sources,

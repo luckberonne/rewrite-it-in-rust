@@ -1,6 +1,6 @@
 //! `cargo riir status`: parity over time, from the runs `cargo riir diff --record` saved.
 
-use crate::diff::{DiffOptions, DiffReport, Speed, speed_text};
+use crate::diff::{DiffOptions, DiffReport, Speed, speed_text, unverified};
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 use std::io::Write;
@@ -26,6 +26,9 @@ pub struct Record {
     pub known: usize,
     pub speedup: Option<f64>,
     pub speed: Option<Speed>,
+    /// Why the run shows no parity even where nothing differs. Lines from older versions have none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unverified: Vec<String>,
 }
 
 fn is_zero(n: &usize) -> bool {
@@ -84,6 +87,7 @@ pub fn record(dir: &Path, r: &DiffReport) -> Result<PathBuf> {
         known: r.known,
         speedup: r.speedup,
         speed: r.speed,
+        unverified: unverified(r),
     };
     let path = dir.join(HISTORY);
     if let Some(parent) = path.parent() {
@@ -177,6 +181,49 @@ pub fn broken_since(records: &[Record]) -> Option<&Record> {
     }
 }
 
+/// What the history says about parity today.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Standing {
+    Holds,
+    /// Nothing differs in the latest run, but it did not compare everything.
+    Unverified(String),
+    /// Something differs.
+    Differs(String),
+}
+
+pub fn standing(records: &[Record]) -> Standing {
+    let Some(latest) = records.last() else {
+        return Standing::Holds;
+    };
+    let Some(since) = broken_since(records) else {
+        return match latest.unverified.as_slice() {
+            [] => Standing::Holds,
+            why => Standing::Unverified(format!(
+                "Nothing differs in the latest run, but that is not parity: {}.",
+                why.join("; ")
+            )),
+        };
+    };
+    let still = latest.differing();
+    let known = match latest.known {
+        0 => String::new(),
+        n => format!(", {n} of them on the list of known failures"),
+    };
+    let commit = since.commit.as_deref().unwrap_or("an unknown commit");
+    let when = utc(since.time);
+    let last_pass = records.iter().rev().find(|r| r.differing() == 0);
+    Standing::Differs(match last_pass {
+        None => format!("Never fully matched yet: {still} input(s) still differ{known}."),
+        Some(pass) if pass.unverified.is_empty() => {
+            format!("Parity broke at {commit} ({when}), and {still} input(s) still differ{known}.")
+        }
+        // The run before did not compare everything: there was no parity to break.
+        Some(_) => {
+            format!("Differences since {commit} ({when}): {still} input(s) still differ{known}.")
+        }
+    })
+}
+
 pub fn speed(r: &Record) -> String {
     speed_text(r.speedup, r.speed).unwrap_or_else(|| "—".to_string())
 }
@@ -196,6 +243,7 @@ mod tests {
             known: 0,
             speedup: None,
             speed: None,
+            unverified: Vec::new(),
         }
     }
 

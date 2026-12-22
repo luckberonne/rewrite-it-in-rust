@@ -293,7 +293,8 @@ impl Server {
                 "Show parity over time",
                 "Parity over time, from the runs `cargo riir diff --record` saved in \
                  .riir/history.jsonl: the latest run, recent runs and the first failing run \
-                 since parity last held.",
+                 since parity last held. A run with `unverified` reasons did not compare everything: \
+                 it is no parity, even if nothing differs.",
                 json!({
                     "path": path("Project directory (with .riir/history.jsonl) or a history file."),
                     "last": { "type": "integer", "minimum": 0, "default": 10,

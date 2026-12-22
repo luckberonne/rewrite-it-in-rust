@@ -52,17 +52,20 @@ pub(super) fn warning(r: &DiffReport) -> Option<String> {
             _ => MOSTLY_EXIT_CODES.replacen("Nothing differs", "Nothing new differs", 1),
         })
     } else {
-        changed_inputs(r).or_else(|| uncompared(&r.uncompared_files))
+        changed_inputs(r).or_else(|| uncompared(&r.uncompared_files, &r.new_beside_inputs))
     }
 }
 
 /// Everything to say about files that the comparison did not see, but for what is `said` already.
 pub(super) fn file_notes(r: &DiffReport, said: Option<&String>) -> Vec<String> {
-    [changed_inputs(r), uncompared(&r.uncompared_files)]
-        .into_iter()
-        .flatten()
-        .filter(|note| Some(note) != said)
-        .collect()
+    [
+        changed_inputs(r),
+        uncompared(&r.uncompared_files, &r.new_beside_inputs),
+    ]
+    .into_iter()
+    .flatten()
+    .filter(|note| Some(note) != said)
+    .collect()
 }
 
 /// What can differ only because the original ran somewhere else.
@@ -71,7 +74,7 @@ pub(super) fn recorded_notes(r: &DiffReport) -> &[String] {
 }
 
 /// Up to five names, and how many more there are.
-fn some_of(files: &[String]) -> String {
+pub(super) fn some_of(files: &[String]) -> String {
     const SHOWN: usize = 5;
     let names: Vec<String> = files.iter().take(SHOWN).map(|f| format!("`{f}`")).collect();
     match files.len().saturating_sub(SHOWN) {
@@ -93,15 +96,33 @@ fn changed_inputs(r: &DiffReport) -> Option<String> {
 }
 
 /// The files that nobody compared, and what to do about them.
-pub(super) fn uncompared(files: &[String]) -> Option<String> {
+pub(super) fn uncompared(files: &[String], beside_inputs: &[String]) -> Option<String> {
     let first = files.first()?;
-    Some(format!(
+    let mut note = format!(
         "Not compared: {} changed while the programs ran, and a run can see what the one before it \
          left. If they write it, delete it and add \
          `files = {{ compare = [\"{first}\"] }}` under [diff] in riir.toml, or let them write to \
          {{out}}. If it doesn't matter, say so with `ignore`.",
         some_of(files)
-    ))
+    );
+    if !beside_inputs.is_empty() {
+        let (subject, is, it) = match beside_inputs.len() {
+            1 => ("It", "is", "it"),
+            _ => ("They", "are", "them"),
+        };
+        // Don't repeat the names when they are the ones just given.
+        let which = if beside_inputs == files {
+            subject.to_string()
+        } else {
+            some_of(beside_inputs)
+        };
+        let _ = write!(
+            note,
+            " {which} {is} new in a folder of inputs: a run over that folder reads {it} as input, \
+             even if ignored. Delete {it} before the next run."
+        );
+    }
+    Some(note)
 }
 
 /// How many files were compared.
