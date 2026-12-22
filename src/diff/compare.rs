@@ -197,21 +197,31 @@ pub(super) fn same_line(a: &[u8], b: &[u8], tolerance: Option<f64>) -> bool {
         return false;
     };
     let ((gaps_a, nums_a), (gaps_b, nums_b)) = (split_numbers(a), split_numbers(b));
-    let value = |m: &Match<'_>| -> f64 {
-        std::str::from_utf8(m.as_bytes())
-            .ok()
-            .and_then(|text| text.parse().ok())
-            .unwrap_or(f64::NAN)
-    };
     nums_a.len() == nums_b.len()
         && same_text((&gaps_a, &nums_a), (&gaps_b, &nums_b))
-        && nums_a.iter().zip(&nums_b).all(|(x, y)| {
-            if is_integer(x) && is_integer(y) {
-                return x.as_bytes() == y.as_bytes();
-            }
-            let (x, y) = (value(x), value(y));
-            (x.is_nan() && y.is_nan()) || (x - y).abs() <= tolerance * x.abs().max(y.abs()).max(1.0)
-        })
+        && nums_a
+            .iter()
+            .zip(&nums_b)
+            .all(|(x, y)| same_number(x, y, tolerance))
+}
+
+/// Two integers match only as text. So do numbers too large for an `f64` (`1e309`): they would all
+/// become infinity, which is within any tolerance of everything.
+fn same_number(x: &Match<'_>, y: &Match<'_>, tolerance: f64) -> bool {
+    if x.as_bytes() == y.as_bytes() {
+        return true;
+    }
+    if is_integer(x) && is_integer(y) {
+        return false;
+    }
+    let value = |m: &Match<'_>| -> Option<f64> {
+        let number: f64 = std::str::from_utf8(m.as_bytes()).ok()?.parse().ok()?;
+        number.is_finite().then_some(number)
+    };
+    let (Some(x), Some(y)) = (value(x), value(y)) else {
+        return false;
+    };
+    (x - y).abs() <= tolerance * x.abs().max(y.abs()).max(1.0)
 }
 
 pub(crate) fn first_diff(
