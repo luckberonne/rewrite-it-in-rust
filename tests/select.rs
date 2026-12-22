@@ -214,6 +214,12 @@ fn fail_fast_stops_at_the_first_difference() {
     let shown = text(&riir(&dir, &["diff", "--fail-fast", "--fuzz", "9"]));
     assert!(shown.contains("2 of 5 inputs + 9 generated"), "{shown}");
     assert!(shown.contains("0 differ, 9 not run"), "{shown}");
+    riir(
+        &dir,
+        &["diff", "--fail-fast", "--fuzz", "9", "--junit", "r.xml"],
+    );
+    let xml = std::fs::read_to_string(dir.join("r.xml")).unwrap();
+    assert!(!xml.contains("-0.0"), "{xml}");
 
     // Nothing to stop at: a full run like any other.
     std::fs::write(dir.join("port.sed"), "s/one/1/\n").unwrap();
@@ -227,13 +233,13 @@ fn fail_fast_stops_at_the_first_difference() {
     let (code, r) = json(&dir, &["--fail-fast"]);
     assert_eq!((code, &r["partial"]), (Some(0), &Value::Null), "{r}");
 
-    // It also stops among generated inputs.
-    let (code, r) = json(
-        &dir,
-        &["--fail-fast", "--fuzz", "30", "--new", "head -c 4 {}"],
-    );
+    // It also stops among generated inputs: this port only knows the corpus.
+    let known = "text=$(cat {}); case $text in one|two|three|four) echo $text ;; *) echo ? ;; esac";
+    let fuzz = ["--fail-fast", "--fuzz", "30", "--seed", "4", "--new", known];
+    let (code, r) = json(&dir, &fuzz);
     assert_eq!(code, Some(1));
-    assert_eq!(r["failed"], 1, "{r}");
+    assert_eq!((&r["failed"], &r["fuzz"]["failed"]), (&1.into(), &1.into()));
+    assert!(r["fuzz"]["not_run"].as_u64() > Some(0), "{r}");
     let _ = std::fs::remove_dir_all(&dir);
 }
 

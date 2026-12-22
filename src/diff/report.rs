@@ -256,7 +256,8 @@ pub fn junit(r: &DiffReport) -> String {
     };
     let failed = |c: &CaseResult| !c.ok && c.accepted.is_none();
     let skipped = |c: &CaseResult| c.accepted.is_some();
-    let seconds = |cases: &[CaseResult]| cases.iter().map(|c| c.new_ms).sum::<f64>() / 1000.0;
+    // Not `sum`: the sum of nothing is -0.0, and a suite can be empty.
+    let seconds = |cases: &[CaseResult]| cases.iter().fold(0.0, |t, c| t + c.new_ms) / 1000.0;
 
     let mut md = String::from("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n");
     let _ = writeln!(
