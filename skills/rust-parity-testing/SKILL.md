@@ -142,6 +142,34 @@ that compare only an exit code, with an example of what each program wrote to st
 `not yet implemented` or a usage message does not. If they are most of the matches, the run does not end in "Parity
 holds"; for `--fuzz` it says how many inputs both programs reject.
 
+### JSON, and output without an order
+
+Outputs are compared byte for byte. If the contract is the data and not its layout, say so for those outputs:
+
+```toml
+[[diff.compare]]
+case = "tests/parity/api"              # optional: a case, a directory, or a pattern (`*`, `?`)
+output = "stdout"                      # optional: "stdout", "stderr" or a file, such as "{out}/*.json"
+as = "json"                            # or "sorted-lines", or "text": byte for byte
+ignore = ["$.generated_at", "$.items[*].id"]   # values that may differ
+unordered = ["$.items[*].tags"]        # lists in any order; repeated elements count
+float_tolerance = 1e-9                 # optional: instead of the one in [diff]
+```
+
+- `json` forgives the order of the keys, the blanks, how a string is escaped (`"\u00e9"`, `"é"`) and how a number is
+  spelled (`1e16`, `1e+16`). Numbers are never rounded, and `1` is not `1.0`: `float_tolerance = 0` accepts that one. `null`,
+  a missing key and `{}` are different. The report shows the path of the first difference: `$.items[2].name (line 14)`.
+- `ignore` covers a value, not whether it is there: a port that drops the field still fails. Paths take `.key`,
+  `["any key"]`, `[0]`, `[*]` and `..key` (at any depth).
+- JSON Lines work, also between lines of text, which have to be equal. `$` is then each document, and their order counts.
+  If one side is not JSON, both are compared as text, and the report says where it breaks. `NaN` is not JSON.
+- `sorted-lines` compares lines in any order, for a directory listing or a hash map printed line by line.
+- The last entry that covers an output decides, alone. Without `case` and `output` an entry covers everything.
+- The report counts the matches that needed each part, and plants changes through it. It also lists the paths and entries that
+  matched nothing (usually a typo), and the outputs that repeat a key.
+
+Don't use it if someone reads the output byte by byte: a checksum, a snapshot, a `grep`.
+
 ### Programs that write files
 
 A port can print the right summary and write the wrong file. Tell `diff` where the files go:
@@ -288,7 +316,7 @@ the first directory, so the committed corpus stays clean). Minimise a failure wi
 
 Decide explicitly, write it down, normalise in the comparison — never "eyeball" it:
 
-- Timestamps, PIDs, temp paths, random seeds, hash-map ordering → mask or sort.
+- Timestamps, PIDs, temp paths, random seeds, hash-map ordering → mask or sort (`[[diff.replace]]`, `[[diff.compare]]`).
 - Floats → compare with a tolerance (`approx`/`float-cmp`) only when the algorithm genuinely changed;
   for a straight port, expect bit-identical results.
 - Error messages → decide whether text is part of the contract (it often is for CLIs and logs that

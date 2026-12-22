@@ -226,7 +226,7 @@ difference = "f93e76970bf70eac"  # this difference and no other; the report prin
 ```
 
 It also takes `[diff.env]` variables for every case, `[[diff.replace]]` regexes for timestamps and temp
-paths, and `float_tolerance`.
+paths, `float_tolerance`, and `[[diff.compare]]` to compare JSON by its values or lines in any order.
 Programs that write files: `{out}` in the commands is a new, empty directory for each run
 (`tool {} {out}/report.json`), and `files = { compare = ["out.json"] }` covers the ones written where the
 commands run. Missing, extra and different files fail like any other output, with the file and the line.

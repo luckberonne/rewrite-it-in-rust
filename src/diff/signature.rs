@@ -5,7 +5,7 @@
 //! same bug, but that is a guess. Shrinking uses it so as not to slide from one failure into
 //! another: the empty file fails too, in most programs, only not for the reason being looked at.
 
-use super::compare::{compared, first_difference, prepare};
+use super::compare::{compared, difference, first_difference, prepare};
 use super::exec::{CaseRun, RunOutput};
 use super::{DiffOptions, FileProblem, Written};
 use std::fmt;
@@ -78,6 +78,14 @@ impl Signature {
         let mut file = None;
         if old.finished() && new.finished() {
             for (name, a, b) in compared(run, opts) {
+                // Its first line that differs may be one that the entry forgives.
+                if opts.compare_as(name).is_some() {
+                    if let Some(d) = difference(name, a, b, opts) {
+                        let change = Change::in_line(d.old.as_bytes(), d.new.as_bytes());
+                        outputs.push((name, change));
+                    }
+                    continue;
+                }
                 let (a, b) = (prepare(a, opts), prepare(b, opts));
                 if let Some(at) = first_difference(&a, &b, opts.float_tolerance) {
                     outputs.push((name, Change::at(&a, &b, at)));

@@ -310,3 +310,31 @@ fn an_order_that_changes_between_runs_is_stable() {
         "{problems}"
     );
 }
+
+#[test]
+fn a_failing_input_shrinks_under_the_entry_of_its_seed() {
+    let project = Project::new("shrink", &[("api/a", "", "")]);
+    std::fs::write(project.0.join("in/api/a"), "some words\nto change\n").unwrap();
+    // The order of the keys is never the failure: the size is, once the input has another one.
+    let port = "n=$(cat {} | wc -c); [ $n = 21 ] || n=0; echo \"{\\\"b\\\":2,\\\"n\\\":$n}\"";
+    project.contract(
+        "n=$(cat {} | wc -c); echo \"{\\\"n\\\":$((n)),\\\"b\\\":2}\"",
+        port,
+        "[[diff.compare]]\ncase = 'in/api'\nas = 'json'\n",
+    );
+    let out = riir(&project.0, &["--fuzz", "20", "--seed", "1", "--json"]);
+    let r: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(r["cases"][0]["ok"], true, "{r}");
+    let shrunk: Vec<&Value> = r["cases"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| &c["fuzz"]["shrunk"])
+        .filter(|s| !s.is_null())
+        .collect();
+    assert!(!shrunk.is_empty(), "{r}");
+    assert!(
+        shrunk.iter().all(|s| s["first_diff"]["path"] == "$.n"),
+        "{r}"
+    );
+}
