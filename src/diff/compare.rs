@@ -5,6 +5,7 @@ use super::quiet::last_error;
 use super::show::{clip, describe, visible};
 use super::{DiffOptions, FirstDiff};
 use regex::bytes::{Match, Regex};
+use serde::Serialize;
 use std::sync::LazyLock;
 
 /// Lines as raw bytes: lossy UTF-8 decoding would make different invalid bytes look equal.
@@ -197,21 +198,65 @@ pub(super) fn same_line(a: &[u8], b: &[u8], tolerance: Option<f64>) -> bool {
         return false;
     };
     let ((gaps_a, nums_a), (gaps_b, nums_b)) = (split_numbers(a), split_numbers(b));
-    let value = |m: &Match<'_>| -> f64 {
-        std::str::from_utf8(m.as_bytes())
-            .ok()
-            .and_then(|text| text.parse().ok())
-            .unwrap_or(f64::NAN)
-    };
     nums_a.len() == nums_b.len()
         && same_text((&gaps_a, &nums_a), (&gaps_b, &nums_b))
         && nums_a.iter().zip(&nums_b).all(|(x, y)| {
-            if is_integer(x) && is_integer(y) {
+            if x.as_bytes() == y.as_bytes() || (is_integer(x) && is_integer(y)) {
                 return x.as_bytes() == y.as_bytes();
             }
             let (x, y) = (value(x), value(y));
-            (x.is_nan() && y.is_nan()) || (x - y).abs() <= tolerance * x.abs().max(y.abs()).max(1.0)
+            (x - y).abs() <= tolerance * scale(x, y)
         })
+}
+
+fn value(m: &Match<'_>) -> f64 {
+    std::str::from_utf8(m.as_bytes())
+        .ok()
+        .and_then(|text| text.parse().ok())
+        .unwrap_or(f64::NAN)
+}
+
+/// What a tolerance is relative to: the larger number, or 1 below it.
+fn scale(x: f64, y: f64) -> f64 {
+    x.abs().max(y.abs()).max(1.0)
+}
+
+/// The two numbers that differ the most between lines that match under a tolerance.
+#[derive(Debug, Clone, Serialize)]
+pub struct Deviation {
+    pub case: String,
+    pub stream: String,
+    pub line: usize,
+    pub old: String,
+    pub new: String,
+    /// Relative to the larger number, absolute below 1: what `float_tolerance` is compared with.
+    pub deviation: f64,
+}
+
+pub(crate) fn largest_deviation(
+    case: &str,
+    stream: &str,
+    old: &[Vec<u8>],
+    new: &[Vec<u8>],
+) -> Option<Deviation> {
+    let mut largest: Option<Deviation> = None;
+    for (i, (a, b)) in old.iter().zip(new).enumerate().filter(|(_, (a, b))| a != b) {
+        for (x, y) in NUMBER.find_iter(a).zip(NUMBER.find_iter(b)) {
+            let (p, q) = (value(&x), value(&y));
+            let found = (p - q).abs() / scale(p, q);
+            if found > largest.as_ref().map_or(0.0, |l| l.deviation) {
+                largest = Some(Deviation {
+                    case: case.to_string(),
+                    stream: stream.to_string(),
+                    line: i + 1,
+                    old: show_line(Some(&x.as_bytes().to_vec())),
+                    new: show_line(Some(&y.as_bytes().to_vec())),
+                    deviation: found,
+                });
+            }
+        }
+    }
+    largest
 }
 
 pub(crate) fn first_diff(
@@ -260,6 +305,22 @@ pub(super) fn problems(run: &CaseRun, opts: &DiffOptions) -> (Vec<String>, Optio
     }
     problems.extend(run.changes.iter().cloned());
     (problems, diff)
+}
+
+/// Where stderr differs when the contract doesn't compare it. The rules apply, so this is what the
+/// case would fail with if it did.
+pub(super) fn stderr_left_out(run: &CaseRun, opts: &DiffOptions) -> Option<FirstDiff> {
+    let ran = [("old", &run.old), ("new", &run.new)]
+        .iter()
+        .all(|(who, r)| broken(who, r).is_none());
+    if opts.compare_stderr || !ran {
+        return None;
+    }
+    let (old, new) = (
+        prepare(&run.old.stderr, opts),
+        prepare(&run.new.stderr, opts),
+    );
+    first_diff("stderr", &old, &new, opts.float_tolerance)
 }
 
 /// The outputs under comparison: name, old, new. Stdout first.
