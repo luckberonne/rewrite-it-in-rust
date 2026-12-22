@@ -11,6 +11,9 @@ use super::{CaseResult, DiffOptions};
 /// The exit code of a Rust program that panics.
 const PANIC: i32 = 101;
 
+/// What a shell exits with when something killed the program: most often, the system ran out of memory.
+const KILLED: i32 = 128 + 9;
+
 /// What the contract says about a case that differs.
 #[derive(Default)]
 pub(super) struct Judged {
@@ -25,7 +28,7 @@ pub(super) struct Judged {
 
 pub(super) fn judge(name: &str, run: &CaseRun, opts: &DiffOptions) -> Judged {
     let entry = accept_for(opts, name);
-    if let Some(why) = never(run, opts) {
+    if let Some(why) = never(run) {
         return Judged {
             refused: entry.map(|_| why),
             ..Judged::default()
@@ -55,11 +58,11 @@ pub(super) fn judge(name: &str, run: &CaseRun, opts: &DiffOptions) -> Judged {
 }
 
 /// Why no entry may cover this run, whatever its reason says.
-fn never(run: &CaseRun, opts: &DiffOptions) -> Option<String> {
+fn never(run: &CaseRun) -> Option<String> {
     let (old, new) = (&run.old, &run.new);
     if [("old", old), ("new", new)]
         .iter()
-        .any(|(who, r)| broken(who, r, opts.timeout).is_some())
+        .any(|(who, r)| broken(who, r).is_some())
     {
         Some("a program did not run to the end".to_string())
     } else if let Some(crash) = crash(new, old) {
@@ -77,6 +80,8 @@ fn crash(r: &RunOutput, other: &RunOutput) -> Option<String> {
         Some(format!("crashes ({})", exit_name(r)))
     } else if r.code == Some(PANIC) && other.code != Some(PANIC) {
         Some(format!("panics (exit {PANIC})"))
+    } else if r.code == Some(KILLED) && other.code != Some(KILLED) {
+        Some(format!("was killed (exit {KILLED})"))
     } else {
         None
     }

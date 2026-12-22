@@ -66,6 +66,8 @@ fn a_port_that_breaks_is_never_accepted() {
         ("echo oops; exit 101", "the port panics (exit 101)"),
         ("./does-not-exist", "new command not found"),
         ("echo 2; kill -SEGV $$", "the port crashes (signal 11)"),
+        ("echo 2; kill -KILL $$", "the port crashes (signal 9)"),
+        ("echo 2; exit 137", "the port was killed (exit 137)"),
         // The same through a shell that waits for the program.
         (
             "echo 2; sh -c 'kill -SEGV $$'; exit $?",

@@ -230,6 +230,8 @@ paths, and `float_tolerance`.
 If both programs fail without output on every input, the run fails too: agreeing on nothing is not parity.
 The report says what a match means: `byte for byte`, or which rules the matches needed. It also plants
 one-character changes in the outputs, in memory, to check that your masks still let `diff` notice a wrong port.
+stderr that differs is reported even when you don't compare it (`--compare-stderr`), and when a timestamp or a pid
+changes between runs, the report prints the mask for it: you decide whether to use it.
 Each input runs three times and the answers must agree, which catches many ports that are right only sometimes (a race, `HashMap` order).
 `--fuzz 200` adds 200 inputs mutated from the corpus (unicode, invalid UTF-8, CRLF, edge numbers,
 shuffled lines…): a port that only memorized the corpus outputs passes the corpus and fails these.
@@ -403,8 +405,8 @@ The rules the skills enforce:
   stderr on the inputs it runs: the corpus, the contract's cases and the generated ones. That is
   evidence, not a proof. Formal equivalence and replaying production traffic are out of scope.
 - **What matters isn't in the output.** Files written, HTTP calls, database writes and GUIs are not
-  compared. Make the side effect show up in the output (dump the file, log the request) or test it
-  another way.
+  compared. Make the side effect show up in the output (log the request, or print the file:
+  `rm -f out.json; tool {} out.json && cat out.json`) or test it another way.
 - **It's slow because of the algorithm or the I/O.** Profile first. A Rust port of a quadratic loop
   is a fast quadratic loop, and a service waiting on its database waits just as long in Rust.
 - **Nobody will maintain the Rust.** A port nobody on the team can change is a liability. The

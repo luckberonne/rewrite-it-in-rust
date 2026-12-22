@@ -6,6 +6,8 @@
 //! new = "./target/release/tool {}"
 //! inputs = ["tests/parity"]          # one case per file
 //! clean_env = true                   # optional: the same environment on every machine
+//! timeout_factor = 10                # optional: the port gets 10 times the original's time
+//! stderr = "strict"                  # "warn" (default) reports a difference, "ignore" allows it
 //! float_tolerance = 1e-9             # optional
 //! replace = [{ pattern = '\d+ ms', with = "<time>" }]
 //!
@@ -15,6 +17,7 @@
 //! [[diff.case]]                      # cases with their own arguments, stdin or environment
 //! name = "usage"
 //! args = "--help"
+//! timeout = 60                       # optional: seconds, for this case only
 //!
 //! [[diff.accept]]                    # differences kept on purpose, always shown
 //! case = "tests/parity/legacy-bug.txt"
@@ -51,9 +54,13 @@ struct Section {
     clean_env: bool,
     #[serde(default)]
     compare_stderr: bool,
+    stderr: Option<Stderr>,
     #[serde(default)]
     ignore_trailing_whitespace: bool,
+    #[serde(default)]
+    ignore_crlf: bool,
     timeout: Option<f64>,
+    timeout_factor: Option<f64>,
     runs: Option<usize>,
     float_tolerance: Option<f64>,
     #[serde(default)]
@@ -62,6 +69,18 @@ struct Section {
     cases: Vec<Case>,
     #[serde(default)]
     accept: Vec<AcceptEntry>,
+}
+
+/// What to do when stderr differs. `Strict` is `compare_stderr = true` by another name.
+#[derive(Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum Stderr {
+    /// It may differ.
+    Ignore,
+    /// The report says so. The default.
+    Warn,
+    /// The case fails.
+    Strict,
 }
 
 #[derive(Deserialize)]
@@ -81,6 +100,7 @@ struct Case {
     stdin: Option<PathBuf>,
     #[serde(default)]
     env: BTreeMap<String, String>,
+    timeout: Option<f64>,
 }
 
 #[derive(Deserialize)]
@@ -109,19 +129,30 @@ pub fn load(path: &Path) -> Result<DiffOptions> {
 pub fn parse(text: &str, dir: PathBuf) -> Result<DiffOptions> {
     let file: File = toml::from_str(text)?;
     let d = file.diff;
+    if d.compare_stderr && d.stderr.is_some_and(|s| s != Stderr::Strict) {
+        bail!("compare_stderr = true contradicts the value of stderr: keep one of the two");
+    }
     let mut opts = DiffOptions {
         old: d.old.unwrap_or_default(),
         new: d.new.unwrap_or_default(),
         inputs: d.inputs,
         env: d.env.into_iter().collect(),
         clean_env: d.clean_env,
-        compare_stderr: d.compare_stderr,
+        compare_stderr: d.compare_stderr || d.stderr == Some(Stderr::Strict),
+        ignore_stderr: d.stderr == Some(Stderr::Ignore),
         ignore_trailing_whitespace: d.ignore_trailing_whitespace,
+        ignore_crlf: d.ignore_crlf,
         dir: Some(dir),
         ..DiffOptions::default()
     };
     if let Some(t) = d.timeout {
         opts.timeout = positive_seconds(t)?;
+    }
+    if let Some(factor) = d.timeout_factor {
+        if !factor.is_finite() || factor < 1.0 {
+            bail!("timeout_factor must be a number ≥ 1: how many times the original's time");
+        }
+        opts.timeout_factor = Some(factor);
     }
     if let Some(runs) = d.runs {
         opts.runs = runs;
@@ -137,17 +168,21 @@ pub fn parse(text: &str, dir: PathBuf) -> Result<DiffOptions> {
             .with_context(|| format!("invalid replace pattern `{}`", r.pattern))?;
         opts.replace.push((pattern, r.with));
     }
-    opts.cases = d
-        .cases
-        .into_iter()
-        .map(|c| CaseSpec {
+    for c in d.cases {
+        let timeout = c
+            .timeout
+            .map(positive_seconds)
+            .transpose()
+            .with_context(|| format!("case `{}`", c.name))?;
+        opts.cases.push(CaseSpec {
             name: c.name,
             args: c.args,
             input: c.input,
             stdin: c.stdin,
             env: c.env.into_iter().collect(),
-        })
-        .collect();
+            timeout,
+        });
+    }
     for a in d.accept {
         if a.reason.trim().is_empty() {
             bail!("accept `{}` needs a reason", a.case);
@@ -178,6 +213,7 @@ pub struct Overrides {
     pub config: Option<PathBuf>,
     pub compare_stderr: bool,
     pub ignore_trailing_whitespace: bool,
+    pub ignore_crlf: bool,
     pub timeout: Option<f64>,
     pub runs: Option<usize>,
     /// Generated cases to add (`--fuzz`), and their seed.
@@ -213,6 +249,7 @@ pub fn resolve(o: Overrides) -> Result<DiffOptions> {
     }
     opts.compare_stderr |= o.compare_stderr;
     opts.ignore_trailing_whitespace |= o.ignore_trailing_whitespace;
+    opts.ignore_crlf |= o.ignore_crlf;
     if let Some(t) = o.timeout {
         opts.timeout = positive_seconds(t).context("--timeout")?;
     }
@@ -278,12 +315,31 @@ reason = "new help text"
     }
 
     #[test]
+    fn stderr_has_three_levels() {
+        let stderr = |toml: &str| {
+            let opts = parse(&format!("[diff]\n{toml}\n"), PathBuf::from("/p"))?;
+            anyhow::Ok((opts.compare_stderr, opts.ignore_stderr))
+        };
+        assert_eq!(stderr("").unwrap(), (false, false));
+        assert_eq!(stderr("stderr = 'warn'").unwrap(), (false, false));
+        assert_eq!(stderr("stderr = 'ignore'").unwrap(), (false, true));
+        assert_eq!(stderr("stderr = 'strict'").unwrap(), (true, false));
+        assert_eq!(stderr("compare_stderr = true").unwrap(), (true, false));
+        assert!(stderr("compare_stderr = true\nstderr = 'ignore'").is_err());
+        assert_eq!(
+            stderr("compare_stderr = true\nstderr = 'strict'").unwrap(),
+            (true, false)
+        );
+    }
+
+    #[test]
     fn rejects_typos_and_unexplained_accepts() {
         let p = || PathBuf::from("/p");
         assert!(parse("[diff]\nold = 'a'\ninptus = []\n", p()).is_err());
         assert!(parse("[diff]\n[[diff.accept]]\ncase = 'x'\nreason = ' '\n", p()).is_err());
         assert!(parse("[diff]\nreplace = [{ pattern = '(', with = '' }]\n", p()).is_err());
         assert!(parse("[diff]\ntimeout = 0\n", p()).is_err());
+        assert!(parse("[diff]\nstderr = 'loud'\n", p()).is_err());
         assert!(parse("[diff]\nfloat_tolerance = -1\n", p()).is_err());
     }
 }

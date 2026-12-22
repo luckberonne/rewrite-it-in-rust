@@ -104,7 +104,7 @@ env = {{ LANG = "de_DE.UTF-8", GREETING = "" }}
     let printed = |r: &serde_json::Value, i: usize| r["cases"][i]["first_diff"]["old"].clone();
     let r = diff(&dir, LAPTOP);
     assert_eq!(printed(&r, 0), "JST-9 C 100 hola", "{r}");
-    assert_eq!(printed(&r, 1), "JST-9 de_DE.UTF-8 100 ", "{r}");
+    assert_eq!(printed(&r, 1), r"JST-9 de_DE.UTF-8 100\x20", "{r}");
 
     // `[diff.env]` works on its own: the rest comes from the machine.
     std::fs::write(dir.join("riir.toml"), contract(false)).unwrap();
