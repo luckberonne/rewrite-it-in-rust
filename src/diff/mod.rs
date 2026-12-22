@@ -7,6 +7,7 @@
 mod cases;
 mod compare;
 mod console;
+mod env;
 mod exec;
 mod report;
 #[cfg(test)]
@@ -59,6 +60,10 @@ pub struct DiffOptions {
     /// Corpus files or directories: one case per file.
     pub inputs: Vec<PathBuf>,
     pub cases: Vec<CaseSpec>,
+    /// Variables for every case. A case's own `env` wins.
+    pub env: Vec<(String, String)>,
+    /// Start from the same small environment on every machine, instead of inheriting this one's.
+    pub clean_env: bool,
     pub compare_stderr: bool,
     pub ignore_trailing_whitespace: bool,
     pub timeout: Duration,
@@ -85,6 +90,8 @@ impl Default for DiffOptions {
             new: String::new(),
             inputs: Vec::new(),
             cases: Vec::new(),
+            env: Vec::new(),
+            clean_env: false,
             compare_stderr: false,
             ignore_trailing_whitespace: false,
             timeout: Duration::from_secs(10),

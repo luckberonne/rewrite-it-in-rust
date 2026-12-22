@@ -63,8 +63,12 @@ old = "python3 legacy/tool.py {}"
 new = "./target/release/tool {}"
 inputs = ["tests/parity"]
 compare_stderr = true
+clean_env = true                       # the same environment on every machine, see below
 # ignore_trailing_whitespace = true    timeout = 10    runs = 3
 float_tolerance = 1e-9                 # relative; absolute below 1. Only if the algorithm changed
+
+[diff.env]                             # for every case; a case's own env wins
+TZ = "America/Argentina/Buenos_Aires"  # the zone production runs in
 
 [[diff.replace]]                       # regex applied to both outputs before comparing
 pattern = '\d{4}-\d{2}-\d{2}T[\d:.]+Z'
@@ -80,6 +84,13 @@ env = { LANG = "C" }
 case = "tests/parity/legacy-bug.txt"
 reason = "the original counts hyphens twice (issue #12); the port fixes it"
 ```
+
+Time zone, language and terminal width change what programs print, so a contract that inherits them can pass
+on a laptop and fail in CI. With `clean_env = true` the commands start from `TZ=UTC`, `LANG=C`, `COLUMNS=80`
+and `TERM=dumb`, plus the machine's `PATH`, `LD_LIBRARY_PATH`, `HOME` and `TMPDIR` (on Windows, the variables
+programs need to start), and nothing else. `[diff.env]` adds or changes variables. Text tools count bytes in the
+`C` locale: if production runs in UTF-8, set `LANG` to a UTF-8 locale that every machine has. Without
+`clean_env`, set `LC_ALL` instead: a machine's own `LC_ALL` wins over `LANG`.
 
 An accepted difference needs a reason, no longer fails the run, and is reported (with the reason)
 on every run; once it stops differing, `cargo riir diff` asks you to remove the entry. Accept
