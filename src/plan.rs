@@ -16,7 +16,7 @@ pub struct PlanOptions<'a> {
 }
 
 /// A Markdown code span that survives backticks and line breaks in a file name.
-fn code(text: &str) -> String {
+pub(crate) fn code(text: &str) -> String {
     let text = text.replace(['\r', '\n'], " ");
     let mut fence = "`".to_string();
     while text.contains(&fence) {

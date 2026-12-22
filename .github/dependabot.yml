@@ -1,0 +1,14 @@
+# The actions are pinned to commits, so nothing changes under us, and nothing gets fixed either
+# until somebody moves the pin. Dependabot does it in one pull request a month, comment included.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    # A hijacked release is usually found within days.
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns: ["*"]

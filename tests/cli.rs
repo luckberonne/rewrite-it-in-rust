@@ -179,11 +179,15 @@ runs = 1
         .iter()
         .filter(|c| c["ok"] == false)
         .collect();
-    let saved = failing[0]["fuzz"]["saved"].as_str().unwrap();
+    let example = failing
+        .iter()
+        .find(|c| c["fuzz"]["saved"].is_string())
+        .expect("a saved example");
+    let saved = example["fuzz"]["saved"].as_str().unwrap();
     assert!(saved.starts_with(".riir/findings/fuzz-7-"), "{saved}");
     assert!(dir.join(saved).is_file());
     assert!(
-        failing[0]["fuzz"]["from"]
+        example["fuzz"]["from"]
             .as_str()
             .unwrap()
             .starts_with("corpus/")
@@ -203,8 +207,38 @@ runs = 1
     };
     assert_eq!(names(&report), names(&again));
 
+    // One example of each kind of failure is saved, and as small as it gets.
+    let shrunk = &example["fuzz"]["shrunk"];
+    assert!(shrunk["to_bytes"].as_u64().unwrap() <= 1, "{shrunk}");
+    assert_eq!(
+        std::fs::read(dir.join(saved)).unwrap().len() as u64,
+        shrunk["to_bytes"].as_u64().unwrap()
+    );
+    let kept = || {
+        std::fs::read_dir(dir.join(".riir/findings"))
+            .unwrap()
+            .count()
+    };
+    assert!(kept() < failing.len(), "{} of {}", kept(), failing.len());
+    let raw = riir(
+        &dir,
+        &[
+            "diff",
+            "--fuzz",
+            "40",
+            "--seed",
+            "7",
+            "--no-shrink",
+            "--json",
+        ],
+    );
+    let raw: serde_json::Value = serde_json::from_slice(&raw.stdout).unwrap();
+    assert_eq!(names(&report), names(&raw));
+    assert_eq!(kept(), failing.len());
+
     let out = riir(&dir, &["diff", "--fuzz", "5"]);
     let shown = text(&out);
+    assert!(shown.contains("examples in .riir/findings/"), "{shown}");
     assert!(shown.contains("2 inputs + 5 generated"), "{shown}");
     assert!(shown.contains("replay: --fuzz 5 --seed "), "{shown}");
     let _ = std::fs::remove_dir_all(&dir);
