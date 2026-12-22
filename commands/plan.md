@@ -13,6 +13,8 @@ Create a migration plan for `$ARGUMENTS` (default: the current directory). Follo
 2. Read the generated plan and the code it points at, then refine `RIIR_PLAN.md` in place:
    - confirm or reorder wave 0 using what you learn from the code (I/O boundaries, global state,
      untrusted input, hot paths from profiles if available);
+   - follow by hand the imports listed under "Imports that could not be followed", and move the units
+     that turn out not to be leaves;
    - choose the boundary per unit (FFI, native extension, process boundary) and name the tools;
    - mark dependencies that need a decision (no crate, partial equivalent, keep calling the old one);
    - list the behaviour traps that apply to this codebase (from the language skill);

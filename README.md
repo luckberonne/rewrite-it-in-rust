@@ -238,7 +238,16 @@ changes between runs, the report prints the mask for it: you decide whether to u
 Each input runs three times and the answers must agree, which catches many ports that are right only sometimes (a race, `HashMap` order).
 `--fuzz 200` adds 200 inputs mutated from the corpus (unicode, invalid UTF-8, CRLF, edge numbers,
 shuffled lines…): a port that only memorized the corpus outputs passes the corpus and fails these.
-Failing inputs land in `.riir/findings/`, and the printed seed replays them.
+Each kind of failure is shrunk to the few bytes that matter, still failing for the same reason, and saved in
+`.riir/findings/`. The printed seed replays everything. The naive port of [`examples/wordfreq`](examples/wordfreq):
+
+```
+✗ fuzz:1:72
+   shrunk from 1,724 to 4 bytes (78 runs)
+   input: "aéa"
+     old:       1 aéa
+     new:       2 a
+```
 While you fix the port, `--case 'tests/parity/gen-*'`, `--failed` and `--fail-fast` run less. A partial run never
 passes for a full one: the report says `12 of 340 inputs`, `--record` refuses it, and it exits with 3, not 0.
 

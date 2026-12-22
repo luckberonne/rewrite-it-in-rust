@@ -135,12 +135,16 @@ pub enum Command {
         /// Append the result to .riir/history.jsonl, for `cargo riir status`.
         #[arg(long)]
         record: bool,
-        /// Also run N inputs made by mutating the corpus. Failing ones are saved in .riir/findings.
+        /// Also run N inputs made by mutating the corpus. For each kind of failure, an example is
+        /// shrunk to the few bytes that matter and saved in .riir/findings.
         #[arg(long, value_name = "N", default_value_t = 0)]
         fuzz: usize,
         /// Seed for --fuzz, to replay the same inputs [default: a new one, printed in the report].
         #[arg(long, requires = "fuzz")]
         seed: Option<u64>,
+        /// Save every failing input of --fuzz as it was generated.
+        #[arg(long, requires = "fuzz")]
+        no_shrink: bool,
         /// Also write a JUnit XML report, for CI test views (GitHub, GitLab, Jenkins…).
         #[arg(long, value_name = "FILE.xml")]
         junit: Option<PathBuf>,
@@ -349,6 +353,7 @@ pub fn run(cmd: Command) -> Result<ExitCode> {
             record,
             fuzz,
             seed,
+            no_shrink,
             junit,
         } => {
             let opts = contract::resolve(contract::Overrides {
@@ -363,6 +368,7 @@ pub fn run(cmd: Command) -> Result<ExitCode> {
                 runs,
                 fuzz,
                 seed,
+                no_shrink,
                 select: diff::Selection {
                     cases,
                     failed,
@@ -876,6 +882,14 @@ fn print_scan(r: &ScanReport, top: usize) {
             yellow("!"),
             r.cycles.len(),
             short_cycle(&r.cycles[0])
+        );
+    }
+    if let Some(warning) = r.unresolved_warning() {
+        println!();
+        println!("  {} {warning}", yellow("!"));
+        println!(
+            "    {}",
+            dim("`cargo riir plan` lists them, and `--json` has them for every module.")
         );
     }
     println!();

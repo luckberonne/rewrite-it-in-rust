@@ -111,7 +111,9 @@ crate converts.
 Repeat per unit, one unit per PR:
 
 1. **Pick** the next unit: a leaf (depends on nothing internal not yet ported), small, used by others,
-   ideally parsing/decoding (highest safety payoff). `cargo riir plan` lists them in waves.
+   ideally parsing/decoding (highest safety payoff). `cargo riir plan` lists them in waves. A unit
+   marked "not certain to be a leaf" has imports the tool could not follow (computed at run time,
+   generated files, an alias it does not know): read them before you choose it.
 2. **Read** the original completely, plus its tests and every caller. Write down the observable
    behaviour: outputs, errors, exit codes, side effects, edge cases (empty, huge, unicode, negative,
    NaN, overflow, ordering, locale, time zone).

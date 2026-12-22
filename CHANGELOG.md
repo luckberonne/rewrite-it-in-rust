@@ -53,6 +53,11 @@
   `examples` or `tests`.
 - `audit` lists the processes started through a renamed `Command` or a renamed `process` module, and no
   longer lists `clap::Command`.
+- `diff --fuzz` shrinks failing inputs to the few bytes that matter, still failing for the same reason,
+  and saves one example of each kind of failure, the first as soon as it appears. `--no-shrink` saves
+  them all as they were.
+- `scan` and `plan` follow `tsconfig.json` paths and the packages of a monorepo, ignore imports that only
+  bring types, and mark the modules whose imports could not all be followed instead of calling them leaves.
 - `audit --original <path>` looks for the original's code inside the port, with file, line and length,
   and tells it from usage texts, licences and data. `--max-original` gates it.
 - `audit` lists the dependencies that can run code that is not Rust (`--max-runtimes`) and the pieces of
