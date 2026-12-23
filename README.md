@@ -27,6 +27,8 @@ that nothing changed.** It also tells you when not to.
 Now your coding agent can say it too, except **this one brings a plan, a parity test suite and an
 exit strategy**.
 
+It's a meme on the outside and a migration playbook on the inside.
+
 ## What it does, and what it does not
 
 - **It decides.** `cargo riir scan` reads 36 languages, finds the leaf modules to start with and gives a
