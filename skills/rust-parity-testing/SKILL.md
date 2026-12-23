@@ -329,42 +329,13 @@ git bisect run sh -c 'cargo build --release || exit 125
   The record also keeps `conditions` (the `LC_ALL`, `LANG` and `TZ` the run saw) and `replaced` (what `--inputs`, `--old` or `--new` replaced of the contract). `status` marks where either changed, with `│` in the trend: runs made under other conditions are not one series. A verdict under the machine's locale may differ elsewhere: fix it with `clean_env` or `[diff.env]`.
   Commit the history to share it (but not `.riir/failed.json`), or add `.riir/` to `.gitignore`. A CI runner starts without it:
   the example workflow keeps it in the Actions cache.
-- While a port lasts months the original keeps changing. `cargo riir ported add legacy/lex.c legacy/lex.h --to src/lex.rs`
-  records the original files (full paths from the project, SHA-256 of each) of a ported unit in `riir.ported.toml`, next to
-  `riir.toml`. Commit it: unlike `.riir/` it is a fact about the project, not a measure of one machine. The file is sorted and
-  one line per file, so branches that port different units merge cleanly. `ported list` shows each unit and whether its originals
-  are as they were; `ported remove src/lex.rs` forgets one. `cargo riir status --drift` exits 1 when an original changed, or is
-  moved or gone (or the Rust side is), names the files and the Rust side to review, and prints the `ported add` to run once the
-  change is ported (adding the same `--to` again replaces the entry). It exits 2 when nothing is registered, so a CI step
-  that checks nothing does not pass. A change of line endings only is shown but does not fail. Directories are not
-  accepted: list the files.
+- While a port lasts months the original keeps changing: `cargo riir ported add <originals> --to <rust>` records them with their
+  SHA-256 in a committed `riir.ported.toml`, and `cargo riir status --drift` fails when one changed or moved. See
+  [references/ported.md](references/ported.md).
 - `cargo riir diff --fuzz 200` also runs 200 inputs made by mutating the corpus (bit flips, unicode
   and invalid UTF-8, dropped/duplicated/swapped lines, CRLF, edge numbers, splices, repeats, the empty
   input). They run once each and don't count toward the speed. A port fitted to the corpus, down to
-  one that replays memorized outputs, fails here. For each kind of failure (same exit codes, same error,
-  outputs that start to differ in the same way) an example is shrunk to the few bytes that matter and
-  saved in `.riir/findings/`: fix the port, then move it into the corpus and run again, since one bug can
-  hide another. A smaller input counts only if it fails the same way, and a program that changes its
-  answer is reported, not shrunk. Shrinking runs both commands more times, up to 500 per input and a
-  minute in all; the report says when a limit stopped it. `--no-shrink` saves every failing input as
-  it was generated instead. Accepted cases are not mutated, since most of
-  their mutants would repeat the accepted difference. The report prints the seed; `--seed N` replays
-  the same inputs. A pass covers the inputs that ran, not every input, so keep the corpus and the
-  mutants check too. It mutates corpus files and the `stdin` files of cases, not their `args`.
-  To reach the option parser list the options in `riir.toml`, `[diff.fuzz] args = [["-l"], ["--max", "{number}"]]`:
-  each generated input gets some of them in the order given, about one in ten with something wrong on purpose
-  (unknown option, missing value, odd value, repeated option). `{number}` and `{word}` take edge values, every
-  other word is literal, and values never go through the shell (also on Windows), so they arrive as written.
-  Failures are shrunk to the fewest options that still fail the same way, and saved with a
-  `.case.toml` next to the input: a `[[diff.case]]` that replays it, also for cases of your own that have
-  `args`. Options that write files or change state run on every generated case: list only what is safe to repeat
-  hundreds of times. A port that only differs in what an option does is invisible to `--fuzz` without this key.
-  Values can't be empty or have `"`, a line break or a final backslash, and `{word}` never makes a `%`.
-  `[diff.fuzz] generator = "python3 gen.py"` adds inputs from a program that prints one input for the seed in
-  `RIIR_SEED`: `--fuzz N` is then N in all, half from it and half mutated. A generator that fails, hangs, prints
-  nothing or repeats an input stops the run with the seed, since less would be covered than the report says.
-  To find the options nobody runs, put `help = "--help"` in `[diff]` and run `cargo riir options`: see
-  [references/options.md](references/options.md).
+  Options to combine, generators and shrinking: [references/fuzz.md](references/fuzz.md).
 
 ## Library-level differential property test (Rust calling both)
 
