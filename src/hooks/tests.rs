@@ -1,8 +1,14 @@
-use super::guarded::{Protected, normalize};
+#[cfg(unix)]
+use super::guarded::Protected;
+use super::guarded::normalize;
+#[cfg(unix)]
 use super::shell;
 use super::words::parse;
-use std::path::{Path, PathBuf};
+use std::path::Path;
+#[cfg(unix)]
+use std::path::PathBuf;
 
+#[cfg(unix)]
 fn protected() -> Protected {
     Protected {
         frozen: vec![PathBuf::from("/p/riir.toml")],
@@ -20,6 +26,7 @@ fn normalizes_without_the_disk() {
 }
 
 #[test]
+#[cfg(unix)]
 fn a_quoted_word_is_still_a_word() {
     let p = protected();
     let v = shell::verdict("echo \"x\" > '/p/riir.toml'", Path::new("/p"), &p);
@@ -28,11 +35,13 @@ fn a_quoted_word_is_still_a_word() {
 }
 
 #[test]
+#[cfg(unix)]
 fn options_before_the_git_subcommand_do_not_hide_it() {
     let p = protected();
     assert!(shell::verdict("git -c core.x=1 -C /p stash", Path::new("/p"), &p).is_some());
 }
 
+#[cfg(unix)]
 fn denied(command: &str) -> bool {
     shell::verdict(command, Path::new("/p"), &protected()).is_some()
 }
@@ -61,6 +70,7 @@ fn redirections_and_heredocs_are_not_words_or_commands() {
 }
 
 #[test]
+#[cfg(unix)]
 fn a_mention_of_a_forbidden_command_is_not_the_command() {
     assert!(!denied(
         "git commit -m \"push the stash, git reset --hard\""
@@ -76,6 +86,7 @@ fn a_mention_of_a_forbidden_command_is_not_the_command() {
 }
 
 #[test]
+#[cfg(unix)]
 fn the_usual_ways_of_running_it_anyway_are_refused() {
     for c in [
         "/usr/bin/git stash",

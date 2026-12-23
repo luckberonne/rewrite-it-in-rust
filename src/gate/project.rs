@@ -56,12 +56,6 @@ fn release(ctx: &Context) -> bool {
     std::fs::read_to_string(&ctx.contract).is_ok_and(|t| t.contains("target/release"))
 }
 
-/// The contract runs a binary from this folder's `target/`, whichever profile.
-fn in_target(ctx: &Context) -> bool {
-    std::fs::read_to_string(&ctx.contract)
-        .is_ok_and(|t| t.contains("target/release") || t.contains("target/debug"))
-}
-
 pub(super) fn compile(ctx: &Context) -> Built {
     if !ctx.dir.join("Cargo.toml").is_file() {
         return Built::Failed(
@@ -73,10 +67,7 @@ pub(super) fn compile(ctx: &Context) -> Built {
     if release(ctx) {
         args.push("--release");
     }
-    // The contract runs `target/release/...` of this folder. A `CARGO_TARGET_DIR` in the shell (a
-    // common setup) would send the binary elsewhere and every case would fail with "can't run".
-    let here = ctx.dir.join("target");
-    let out = cargo(&ctx.dir, &args, in_target(ctx).then_some(here.as_path()));
+    let out = cargo(&ctx.dir, &args, None);
     if let Some(e) = out.error {
         return Built::Failed(Check::not_checked("build", e));
     }
