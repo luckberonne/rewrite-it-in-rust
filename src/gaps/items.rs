@@ -220,8 +220,8 @@ mod tests {
                 ("a".into(), false, 0),
                 ("b".into(), true, 1),
                 ("c".into(), true, 1),
-                ("d".into(), false, 1),
-                ("e".into(), false, 1),
+                ("d".into(), false, 0),
+                ("e".into(), false, 0),
             ]
         );
     }

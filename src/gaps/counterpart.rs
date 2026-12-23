@@ -137,7 +137,7 @@ impl Originals {
         }
     }
 
-    fn python(&mut self, text: &str) {
+    pub(super) fn python(&mut self, text: &str) {
         let lines: Vec<&str> = text.lines().collect();
         for (n, line) in lines.iter().enumerate() {
             let Some(m) = PY_DEF.captures(line) else {

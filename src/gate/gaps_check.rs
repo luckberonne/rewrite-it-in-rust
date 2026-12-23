@@ -52,6 +52,12 @@ pub(super) fn gaps(ctx: &Context) -> Check {
         .details(certain.iter().map(|g| line(g)))
         .listed(listed);
     }
+    if let Some(first) = scan.unreadable.first() {
+        return Check::not_checked(
+            "gaps",
+            format!("could not read {first}: a gap may be in it"),
+        );
+    }
     let reason = if read == 0 {
         format!("no gaps found in {} file(s); {compared}", scan.files)
     } else {

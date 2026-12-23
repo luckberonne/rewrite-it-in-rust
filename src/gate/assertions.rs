@@ -156,7 +156,8 @@ pub(super) fn assertions(ctx: &Context) -> Check {
         return Check::fail("assertions", format!("{} change(s) make the tests check less: {}", found.lines.len(), found.lines[0]))
             .fix("put the tests back as the base had them: the cases are fixed before the port, and a test that must change needs a person")
             .facts(found.lines.clone())
-            .details(found.lines);
+            .details(found.lines.clone())
+            .listed(found.lines);
     }
     let trivial = trivial_new(&now, &before);
     let mut check = if tests_before.is_empty() {

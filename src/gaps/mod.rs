@@ -105,3 +105,97 @@ pub fn scan(dir: &Path, original: Option<&Originals>) -> Scan {
         .dedup_by(|a, b| a.file == b.file && a.line == b.line && a.kind == b.kind);
     out
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Scan one file, with the original's functions given as Python text.
+    fn found(rust: &str, python: Option<&str>) -> Vec<(bool, &'static str, usize)> {
+        let dir = std::env::temp_dir().join(format!(
+            "riir-gaps-{}-{}",
+            std::process::id(),
+            rust.len() + python.map_or(0, str::len)
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("src")).unwrap();
+        std::fs::write(dir.join("src/lib.rs"), rust).unwrap();
+        let originals = python.map(|p| {
+            let mut o = Originals::default();
+            o.python(p);
+            o
+        });
+        let scan = scan(&dir, originals.as_ref());
+        let _ = std::fs::remove_dir_all(&dir);
+        scan.gaps
+            .iter()
+            .map(|g| (g.certain, g.kind, g.line))
+            .collect()
+    }
+
+    const WORK: &str = "def parse(a):\n    x = 1\n    y = 2\n    z = 3\n    w = 4\n    v = 5\n    u = 6\n    t = 7\n    s = 8\n    return x\n";
+
+    #[test]
+    fn todo_and_panics_that_say_it_are_certain() {
+        let rust = "pub fn a() { todo!() }\npub fn b() { unimplemented!(\"later\") }\npub fn c(x: u8) {\n    if x > 1 { panic!(\"not supported yet: {x}\") }\n}\npub fn d() { let _ = \"todo!() in a string\"; }\n";
+        assert_eq!(
+            found(rust, None),
+            [
+                (true, "todo", 1),
+                (true, "todo", 2),
+                (true, "not-implemented", 4)
+            ]
+        );
+    }
+
+    #[test]
+    fn a_message_that_says_unsupported_is_read_not_failed() {
+        let rust = "pub fn a(x: u8) {\n    if x > 1 { panic!(\"unsupported flag\") }\n}\npub fn b() -> Result<(), String> { Err(\"not implemented yet\".into()) }\n";
+        assert_eq!(
+            found(rust, None),
+            [(false, "unsupported", 2), (false, "undone-error", 4)]
+        );
+    }
+
+    #[test]
+    fn comments_that_admit_it() {
+        let rust = "// TODO: port the rest of this\nfn a() {}\n// simplified: no unicode\nfn b() {}\n/// Stub.\nfn c() {}\n// \"not implemented\" is what the old one said\nfn d() {}\n/// Not yet implemented for tables.\nfn e() {}\n";
+        assert_eq!(
+            found(rust, None),
+            [
+                (true, "comment", 1),
+                (true, "comment", 9),
+                (false, "comment", 3),
+                (false, "comment", 5)
+            ]
+        );
+    }
+
+    #[test]
+    fn empty_or_constant_bodies_need_an_original_that_works() {
+        let rust = "pub fn parse(a: &str) {}\npub fn other() -> u32 { 0 }\n";
+        assert_eq!(found(rust, None), []);
+        assert_eq!(found(rust, Some(WORK)), [(true, "empty", 1)]);
+        let constant = "pub fn parse(a: &str) -> Option<u8> { None }\n";
+        assert_eq!(found(constant, Some(WORK)), [(true, "constant", 1)]);
+        let short = "def parse(a):\n    x = 1\n    y = 2\n    z = 3\n    return x\n";
+        assert_eq!(found(rust, Some(short)), [(false, "empty", 1)]);
+    }
+
+    #[test]
+    fn a_function_much_shorter_than_its_original_is_read() {
+        let long: String = std::iter::once("def parse(a):\n".to_string())
+            .chain((0..20).map(|i| format!("    v{i} = {i}\n")))
+            .collect();
+        let rust = "pub fn parse(a: u8) -> u8 {\n    let b = a + 1;\n    b * 2\n}\n";
+        assert_eq!(found(rust, Some(&long)), [(false, "small", 1)]);
+        let wrapper = "pub fn parse(a: u8) -> u8 { inner(a) }\nfn inner(a: u8) -> u8 {\n    let a = a + 1;\n    let a = a + 2;\n    let a = a + 3;\n    let a = a + 4;\n    let a = a + 5;\n    a\n}\n";
+        assert_eq!(found(wrapper, Some(&long)), []);
+    }
+
+    #[test]
+    fn test_code_is_not_judged() {
+        let rust = "#[cfg(test)]\nmod t {\n    // TODO: port more\n    #[test]\n    fn a() { todo!() }\n}\n#[test]\nfn b() { unimplemented!() }\n";
+        assert_eq!(found(rust, None), []);
+    }
+}

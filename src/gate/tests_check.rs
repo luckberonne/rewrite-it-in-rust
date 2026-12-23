@@ -120,6 +120,15 @@ pub(super) fn tests(ctx: &Context) -> Check {
         .fix("remove the new `#[ignore]`: an ignored test checks nothing")
         .facts(["newly ignored tests".to_string()]);
     }
+    if before.run() == 0 {
+        return Check::pass(
+            "tests",
+            format!(
+                "NOTHING WAS PROTECTED: the base had no tests; {} run now, and none of them was there to hold the port",
+                after.run()
+            ),
+        );
+    }
     Check::pass(
         "tests",
         format!(

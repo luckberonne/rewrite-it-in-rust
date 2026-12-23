@@ -86,7 +86,7 @@ pub(crate) struct File {
     pub(crate) gate: GateKeys,
 }
 
-/// `[gate]`: the original's folder, and the checks that do not apply to this project.
+/// `[gate]`: the original's folder, its tests, and the checks that do not apply to this project.
 #[derive(Deserialize, Default, Debug, Clone, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct GateKeys {
@@ -95,6 +95,11 @@ pub(crate) struct GateKeys {
     /// Checks that cannot apply, each with the reason. They show in the verdict as `n/a`.
     #[serde(default)]
     pub(crate) skip: Vec<GateSkip>,
+    /// The original's own test suite, run against the port (pytest, jest, TAP, ctest): a shell
+    /// command in the project folder. The gate fails when one fails, is skipped, or none runs.
+    pub(crate) original_tests: Option<String>,
+    /// How many tests that suite has: fewer running than this fails.
+    pub(crate) original_tests_count: Option<usize>,
 }
 
 #[derive(Deserialize, Debug, Clone, PartialEq, Eq)]

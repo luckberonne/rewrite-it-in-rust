@@ -72,12 +72,13 @@ fn gap(
     }
 }
 
-/// The text between the delimiters of the call that starts at `at`, as written.
-fn call_text(src: &Source, at: usize) -> String {
+/// Where the arguments of the call that starts at `at` begin and end, and their text as written.
+fn call_text(src: &Source, at: usize) -> (usize, usize, String) {
     let Some(open) = (at..src.code.len()).find(|&i| matches!(src.code[i], '(' | '[' | '{')) else {
-        return String::new();
+        return (at, at, String::new());
     };
-    src.slice(&src.plain, open, close_of(&src.code, open))
+    let end = close_of(&src.code, open);
+    (open, end, src.slice(&src.plain, open, end))
 }
 
 /// Everything that is not a test, in one file.
@@ -191,8 +192,8 @@ fn in_function(
     let mut called = Vec::new();
     for m in PANIC_CALL.find_iter(&body) {
         let from = at(m.start());
-        let text = call_text(src, from);
-        called.push((from, from + text.chars().count()));
+        let (open, close, text) = call_text(src, from);
+        called.push((open, close));
         let line = src.line(from);
         if SAYS_UNDONE.is_match(&text) {
             out.gaps.push(gap(
