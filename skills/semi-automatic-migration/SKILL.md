@@ -85,7 +85,7 @@ $ git add riir.toml .gitignore <cases> && git commit -m "Pin the cases of <unit>
 $ cargo riir unit pin <id>
 ```
 
-From here the rules freeze. (`unit pin` refuses uncommitted cases and a unit that waits on unported ones.)
+From here the rules freeze. (`unit pin` refuses uncommitted, untracked or git-ignored cases and inputs, naming them, and a unit that waits on unported ones; `unit park` refuses a name the scan does not know.)
 
 **3. Port.** A different role, with the brief of `next` and the language skill (in Claude Code: `rust-porter`).
 Write the Rust behind the existing interface with a switch to fall back to the original while it bakes (for a

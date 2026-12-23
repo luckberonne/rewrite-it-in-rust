@@ -295,7 +295,7 @@ Limit: the gate does not compare `riir.migrate.toml` with a base. A file edited 
 only the tool should write it: keep it out of the agent's reach with a hook, and read it in review like any rule of the project.
 
 ```console
-$ cargo riir unit pin <id>                  # after committing the cases; refuses a unit that waits on unported ones
+$ cargo riir unit pin <id>                  # after committing the cases; refuses a unit that waits on unported ones, and uncommitted, untracked or ignored files of the contract (named)
 $ cargo riir gate --unit <id>               # compares with the pin, records the attempt; the only way to `passed`
 $ cargo riir unit park <id> --reason "…"    # `unpark` and `forget` (a unit that was split) undo it
 $ cargo riir next --resume                  # state, the rules that hold, and the brief of the unit in progress
