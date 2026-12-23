@@ -177,7 +177,8 @@ pub enum Command {
         record: bool,
         /// Also run N inputs made by mutating the corpus. For each kind of failure, an example is
         /// shrunk to the few bytes that matter and saved in .riir/findings. With `[diff.fuzz] args`
-        /// in riir.toml they also get combinations of those options, shrunk to the fewest. With
+        /// in riir.toml they also get combinations of those options (`{input_word}` takes a word of the
+        /// input), shrunk to the fewest. With
         /// `[diff.fuzz] generator`, half of the N inputs come from that program.
         #[arg(long, value_name = "N", default_value_t = 0)]
         fuzz: usize,

@@ -204,3 +204,84 @@ fn a_case_with_its_own_arguments_shows_them_in_its_findings() {
     let case = std::fs::read_to_string(dir.join(format!("{saved}.case.toml"))).unwrap();
     assert!(case.contains("args = \"--max 0\""), "{case}");
 }
+
+/// `-g WORD` keeps the lines that have the word, ignoring case; the port lower-cases ASCII only.
+const SEARCH_OLD: &str = r#"
+f=$1; shift; g=
+[ "$1" = -g ] && g=$2
+if [ -n "$g" ]; then python3 -c 'import sys
+w=sys.argv[1].lower()
+for l in open(sys.argv[2], encoding="utf-8", errors="replace"):
+    if w in l.lower(): sys.stdout.write(l)' "$g" "$f"; else cat "$f"; fi
+"#;
+
+fn search_project(name: &str, word: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("riir-fuzz-words-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("corpus")).unwrap();
+    std::fs::write(dir.join("corpus/a.txt"), "Ñandú Árbol\nÑandú Ünico\n").unwrap();
+    let mut odd = b"\xff\xfe\x00 \n\r\n%\"'$ ".to_vec();
+    odd.extend_from_slice(b"\nbytes only\n");
+    std::fs::write(dir.join("corpus/odd.bin"), odd).unwrap();
+    std::fs::write(dir.join("old.sh"), SEARCH_OLD).unwrap();
+    let new = SEARCH_OLD.replace(".lower()", ".encode().lower().decode()");
+    std::fs::write(dir.join("new.sh"), new).unwrap();
+    let contract = format!(
+        "[diff]\nold = \"sh old.sh {{}}\"\nnew = \"sh new.sh {{}}\"\ninputs = [\"corpus\"]\nruns = 1\n[diff.fuzz]\nargs = [[\"-g\", \"{word}\"], [\"--other\"]]\n"
+    );
+    std::fs::write(dir.join("riir.toml"), contract).unwrap();
+    dir
+}
+
+#[test]
+fn an_input_word_finds_what_an_edge_word_cannot() {
+    let run = |name: &str, word: &str| {
+        let dir = search_project(name, word);
+        json(&riir(
+            &dir,
+            &[
+                "diff",
+                "--fuzz",
+                "80",
+                "--seed",
+                "3",
+                "--json",
+                "--no-shrink",
+            ],
+        ))
+    };
+    let edge = run("edge", "{word}");
+    assert_eq!(edge["fuzz"]["failed"], 0, "{}", edge["fuzz"]);
+    let input = run("input", "{input_word}");
+    assert!(
+        input["fuzz"]["failed"].as_u64().unwrap() > 0,
+        "{}",
+        input["fuzz"]
+    );
+    let args = &input["fuzz"]["args"];
+    assert_eq!(args["pairs"], 1);
+    assert_eq!(args["pairs_run"], 1, "{args}");
+}
+
+#[test]
+fn inputs_with_no_word_or_hostile_bytes_fall_back_and_are_counted() {
+    let dir = search_project("hostile", "{input_word}");
+    std::fs::remove_file(dir.join("corpus/a.txt")).unwrap();
+    std::fs::write(dir.join("corpus/odd.bin"), b"\xff\x00\n\r\n%\"' \xc3\n").unwrap();
+    let out = riir(
+        &dir,
+        &[
+            "diff",
+            "--fuzz",
+            "30",
+            "--seed",
+            "1",
+            "--json",
+            "--no-shrink",
+        ],
+    );
+    let report = json(&out);
+    let args = &report["fuzz"]["args"];
+    assert!(args["no_input_word"].as_u64().unwrap() > 0, "{args}");
+    assert_eq!(report["fuzz"]["not_run"], 0, "{}", report["fuzz"]);
+}

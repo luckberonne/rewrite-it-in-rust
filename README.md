@@ -308,12 +308,15 @@ Mutated files never reach the code that reads options, so `riir.toml` can list t
 
 ```toml
 [diff.fuzz]
-args = [["-l"], ["--max", "{number}"], ["--sep", "{word}"]]
+args = [["-l"], ["--max", "{number}"], ["--sep", "{word}"], ["-g", "{input_word}"]]
 ```
 
 Each generated input also gets some of those options, in that order, and about one in ten gets one wrong on
 purpose (an unknown option, a missing value, an odd value, an option twice). `{number}` and `{word}` take
-edge values; any other word is literal. Values never go through the shell, so `$HOME` or an apostrophe arrive as they
+edge values, and `{input_word}` a word of that case's own input (sometimes in another case, cut to a prefix or with one
+character changed), so a filter or a search finds something; an input with no word gets a `{word}`, and the report counts
+those. Every pair of listed options also runs together at least once when the cases allow it (the report says how many
+pairs did); with few cases that can change which options a case gets. Any other word is literal. Values never go through the shell, so `$HOME` or an apostrophe arrive as they
 are. The same seed makes the same arguments, and a failure is shrunk to the fewest options that still fail the same
 way. It is saved with `fuzz-S-N.ext.case.toml`: a `[[diff.case]]` that replays it, also for a case of your own with `args`.
 Options choose what the programs do: one that writes files or changes state will do it on every generated case, so list

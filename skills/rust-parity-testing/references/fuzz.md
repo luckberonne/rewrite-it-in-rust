@@ -15,8 +15,11 @@ the same inputs. A pass covers the inputs that ran, not every input, so keep the
 mutants check too. It mutates corpus files and the `stdin` files of cases, not their `args`.
 To reach the option parser list the options in `riir.toml`, `[diff.fuzz] args = [["-l"], ["--max", "{number}"]]`:
 each generated input gets some of them in the order given, about one in ten with something wrong on purpose
-(unknown option, missing value, odd value, repeated option). `{number}` and `{word}` take edge values, every
-other word is literal, and values never go through the shell (also on Windows), so they arrive as written.
+(unknown option, missing value, odd value, repeated option). `{number}` and `{word}` take edge values, `{input_word}` takes a word of
+the case's own input (changed in case, cut or with a character altered now and then; `{word}` when the input has none, counted
+in the report) so an option that filters or searches finds something, every other word is literal. Every pair of listed
+options runs together at least once when `--fuzz N` allows it, and the report says how many pairs did.
+Values never go through the shell (also on Windows), so they arrive as written.
 Failures are shrunk to the fewest options that still fail the same way, and saved with a
 `.case.toml` next to the input: a `[[diff.case]]` that replays it, also for cases of your own that have
 `args`. Options that write files or change state run on every generated case: list only what is safe to repeat
