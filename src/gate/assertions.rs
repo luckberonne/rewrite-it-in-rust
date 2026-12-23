@@ -91,7 +91,7 @@ fn compare_assertions(
                 )),
             },
             None if now.dead.contains(a) => out.add(format!(
-                "test {name}: `{a}` is still written but cannot run: it sits in `if false`, `cfg!` or a `#[cfg(..)]`"
+                "test {name}: `{a}` is still written but cannot run: it sits in `if false`, `cfg!`, a `#[cfg(..)]` or a closure that nothing calls"
             )),
             None => out.add(format!("test {name}: `{a}` was removed")),
         }

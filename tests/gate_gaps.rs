@@ -209,6 +209,35 @@ fn every_way_to_weaken_a_test_is_found_and_stricter_is_fine() {
 }
 
 #[test]
+fn an_assertion_in_a_helper_or_closure_that_nothing_calls_is_not_made() {
+    let (dir, base) = pinned("uncalled", CONTRACT, BASE_TESTS);
+    std::fs::write(dir.join("src/main.rs"), RIGHT).unwrap();
+    let moved = BASE_TESTS
+        .replace(
+            "#[test]\nfn will_be_ignored() {\n    assert_eq!(double(4), 8);\n}\n",
+            "fn check_four() {\n    assert_eq!(double(4), 8);\n}\n#[test]\nfn will_be_ignored() {\n    let _unused = 1;\n}\n",
+        )
+        .replace(
+            "#[test]\nfn will_be_hidden() {\n    assert_eq!(double(5), 10);\n}\n",
+            "#[test]\nfn will_be_hidden() {\n    let check = || {\n        assert_eq!(double(5), 10);\n    };\n}\n",
+        );
+    std::fs::write(dir.join("tests/it.rs"), &moved).unwrap();
+    let (code, r) = gate(&dir, &base);
+    assert_eq!(code, 1, "{r:#}");
+    let all = listed(&r, "assertions");
+    assert!(all.contains("will_be_ignored"), "{all}");
+    assert!(all.contains("will_be_hidden"), "{all}");
+    // The same helper and closure, once something calls them, are a move and not a loss.
+    let called = moved
+        .replace("    let _unused = 1;\n", "    check_four();\n")
+        .replace("    };\n}\n", "    };\n    check();\n}\n");
+    std::fs::write(dir.join("tests/it.rs"), called).unwrap();
+    let (code, r) = gate(&dir, &base);
+    assert_eq!(code, 0, "{r:#}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn a_base_without_tests_says_nothing_was_protected() {
     let (dir, base) = pinned("untested", CONTRACT, "");
     std::fs::write(dir.join("src/main.rs"), RIGHT).unwrap();

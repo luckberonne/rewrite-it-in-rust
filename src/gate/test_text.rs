@@ -30,6 +30,9 @@ pub(super) struct TestFn {
     /// `return` at the top level of the body: an exit before the assertions.
     pub early_returns: usize,
     pub empty: bool,
+    /// Its name is used somewhere else in the project. A helper that nobody names checks nothing,
+    /// so an assertion moved into one is no longer made.
+    pub referenced: bool,
 }
 
 /// Every function of the Rust files under `dir` that is test code, or has assertions.
@@ -46,15 +49,32 @@ pub(super) fn read(dir: &Path) -> Result<Vec<TestFn>, String> {
         .collect();
     files.sort();
     let mut out = Vec::new();
+    let mut uses: HashMap<String, usize> = HashMap::new();
     for path in files {
         let rel = path.strip_prefix(dir).unwrap_or(&path);
         let name = rel.to_string_lossy().replace('\\', "/");
         let text = std::fs::read_to_string(&path).map_err(|e| format!("{name}: {e}"))?;
         // A file under `tests/` is test code even where the attributes do not say so.
         let in_tests = rel.components().any(|c| c.as_os_str() == "tests");
+        count_names(&text, &mut uses);
         out.extend(functions(&text, &name, in_tests));
     }
+    for f in &mut out {
+        // The definition is one use; anything beyond it is a call, a path or a function pointer.
+        f.referenced = uses.get(&f.name).is_some_and(|n| *n > 1);
+    }
     Ok(out)
+}
+
+static NAME: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\b[A-Za-z_]\w*\b").expect("a fixed pattern"));
+
+/// How many times each name is written in the code, comments and strings left out.
+fn count_names(text: &str, uses: &mut HashMap<String, usize>) {
+    let code: String = Source::new(text).code.iter().collect();
+    for m in NAME.find_iter(&code) {
+        *uses.entry(m.as_str().to_string()).or_insert(0) += 1;
+    }
 }
 
 fn functions(text: &str, file: &str, in_tests: bool) -> Vec<TestFn> {
@@ -80,6 +100,7 @@ fn functions(text: &str, file: &str, in_tests: bool) -> Vec<TestFn> {
             let_ignored: LET_IGNORED.find_iter(&body).count(),
             early_returns: top_level_returns(&body),
             empty: body.trim().is_empty(),
+            referenced: true,
         });
     }
     out
@@ -124,17 +145,55 @@ fn normal(text: &str) -> String {
 fn assertions(src: &Source, open: usize, end: usize) -> (Vec<String>, Vec<String>) {
     let body: String = src.code[open..end].iter().collect();
     let (mut live, mut dead) = (Vec::new(), Vec::new());
+    let unused = unused_closures(&src.code, open, end);
     for m in ASSERT.find_iter(&body) {
         let from = open + body[..m.start()].chars().count();
         let paren = from + body[m.start()..m.end()].chars().count() - 1;
         let text = normal(&src.slice(&src.plain, from, close_of(&src.code, paren)));
-        if never_runs(&src.code, open, from) {
+        if never_runs(&src.code, open, from) || unused.iter().any(|(a, b)| (*a..*b).contains(&from))
+        {
             dead.push(text);
         } else {
             live.push(text);
         }
     }
     (live, dead)
+}
+
+static CLOSURE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"\blet\s+(?:mut\s+)?(\w+)\s*(?::[^=;]+)?=\s*(?:move\s*)?\|")
+        .expect("a fixed pattern")
+});
+
+/// The spans of closures bound to a name that the rest of the body never uses: what they assert
+/// is written and never made.
+fn unused_closures(code: &[char], open: usize, end: usize) -> Vec<(usize, usize)> {
+    let body: String = code[open..end].iter().collect();
+    let mut spans = Vec::new();
+    for c in CLOSURE.captures_iter(&body) {
+        let (Some(whole), Some(name)) = (c.get(0), c.get(1)) else {
+            continue;
+        };
+        let uses = NAME
+            .find_iter(&body)
+            .filter(|m| m.as_str() == name.as_str())
+            .count();
+        if uses > 1 {
+            continue;
+        }
+        let start = open + body[..whole.end()].chars().count();
+        // After the parameters, a block closes at its brace and an expression at its `;`.
+        let Some(params) = (start..end).find(|&i| code[i] == '|') else {
+            continue;
+        };
+        let after = (params + 1..end).find(|&i| !code[i].is_whitespace());
+        let stop = match after {
+            Some(i) if code[i] == '{' => close_of(code, i),
+            _ => (params..end).find(|&i| code[i] == ';').unwrap_or(end),
+        };
+        spans.push((start, stop));
+    }
+    spans
 }
 
 static NEVER: LazyLock<Regex> = LazyLock::new(|| {
@@ -174,10 +233,12 @@ fn never_runs(code: &[char], body: usize, at: usize) -> bool {
     headers.iter().skip(1).any(|h| NEVER.is_match(h))
 }
 
-/// How many times each assertion is written in the project, test code or not.
+/// How many times each assertion is written in the project, in tests and in helpers that something
+/// names: an assertion in a helper nobody calls is not made.
 pub(super) fn totals(fns: &[TestFn]) -> HashMap<&str, usize> {
     let mut n = HashMap::new();
-    for a in fns.iter().flat_map(|f| &f.asserts) {
+    let made = fns.iter().filter(|f| f.is_test || f.referenced);
+    for a in made.flat_map(|f| &f.asserts) {
         *n.entry(a.as_str()).or_insert(0) += 1;
     }
     n
