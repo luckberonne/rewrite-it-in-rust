@@ -52,7 +52,8 @@ pub enum Command {
         /// Write a small SVG badge and print the Markdown to embed it.
         #[arg(long, value_name = "FILE.svg")]
         badge: Option<PathBuf>,
-        /// Also count vendored and generated code (node_modules, vendor, build, dist…) and the
+        /// Also count vendored and generated code (node_modules, vendor, build, dist…), the
+        /// amalgamations and JavaScript bundles that are left out by their contents, and the
         /// scripts and tests that only serve the crates of a port in progress.
         #[arg(long)]
         all_dirs: bool,
@@ -905,6 +906,25 @@ fn print_not_ported(r: &ScanReport) {
             ))
         );
     }
+    const SHOWN: usize = 5;
+    for f in r.left_out.iter().take(SHOWN) {
+        println!(
+            "  {}",
+            dim(&format!(
+                "{} left out, {} lines: {} (--all-dirs counts it).",
+                f.file,
+                thousands(f.code),
+                f.reason
+            ))
+        );
+    }
+    if r.left_out.len() > SHOWN {
+        let more = r.left_out.len() - SHOWN;
+        println!(
+            "  {}",
+            dim(&format!("{more} more like these (--json lists all)."))
+        );
+    }
     if r.rust_side.files > 0 {
         let dirs = &r.rust_side.dirs;
         let shown: Vec<String> = dirs.iter().take(3).map(|d| format!("{d}/")).collect();
@@ -935,7 +955,11 @@ fn print_scan(r: &ScanReport, top: usize) {
         println!(
             "  {}",
             dim(
-                if r.generated_files == 0 && r.skipped.is_empty() && r.not_counted.is_empty() {
+                if r.generated_files == 0
+                    && r.left_out.is_empty()
+                    && r.skipped.is_empty()
+                    && r.not_counted.is_empty()
+                {
                     "No source files here. Even the Strike Force can't rewrite a README and a PNG."
                 } else {
                     &r.verdict.summary

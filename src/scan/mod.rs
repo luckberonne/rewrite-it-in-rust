@@ -2,6 +2,7 @@
 
 mod classify;
 mod count;
+mod gui;
 mod left_out;
 mod license;
 mod read;
@@ -9,6 +10,7 @@ mod rust_side;
 mod score;
 #[cfg(test)]
 mod tests;
+mod vendored;
 
 use crate::cratemap;
 use crate::deps::{self, DepHit, OwnPackage, Requirements};
@@ -27,6 +29,7 @@ pub use count::count_code;
 pub use left_out::{Skipped, Uncounted, describe as describe_uncounted};
 pub use license::License;
 pub use rust_side::RustSide;
+pub use vendored::LeftOut;
 
 #[derive(Debug, Clone, Default)]
 pub struct ScanOptions {
@@ -132,6 +135,8 @@ pub struct ScanReport {
     pub generated_files: usize,
     /// The grammars next to them (`parser.y`): what there is to port instead.
     pub generated_from: Vec<String>,
+    /// Amalgamations and bundles: other people's code in one file, left out of every count.
+    pub left_out: Vec<LeftOut>,
     /// Text files in languages this tool does not know, by extension, when there are enough of
     /// them to matter.
     pub not_counted: Vec<Uncounted>,
@@ -284,6 +289,8 @@ pub fn scan(root: &Path, opts: &ScanOptions) -> Result<ScanReport> {
     let mut ui_files = 0usize;
     let mut has_cargo_toml = false;
     let mut license_headers = BTreeSet::new();
+    let mut left_out = Vec::new();
+    let mut web_ui = Vec::new();
     for one in seen {
         build_systems.extend(one.build_system);
         generated.extend(one.generated);
@@ -292,13 +299,17 @@ pub fn scan(root: &Path, opts: &ScanOptions) -> Result<ScanReport> {
         if let Some((extension, path, bytes)) = one.unknown {
             unknown.add(extension, path, bytes);
         }
-        ui_files += usize::from(one.ui);
+        ui_files += usize::from(one.ui && one.left_out.is_none());
+        web_ui.extend(one.web_ui);
+        left_out.extend(one.left_out);
         has_cargo_toml |= one.cargo_toml;
         license_headers.extend(one.license_header);
         files.extend(one.source);
         manifests.extend(one.manifest);
     }
     files.sort_by(|a, b| a.rel.cmp(&b.rel));
+    // The walk lists files in an order of its own on each system.
+    left_out.sort_by(|a: &LeftOut, b| a.file.cmp(&b.file));
     let not_counted = unknown.report(files.iter().map(|f| f.bytes).sum());
     let generated_from = grammars_of(&generated, &root, &paths);
 
@@ -398,11 +409,36 @@ pub fn scan(root: &Path, opts: &ScanOptions) -> Result<ScanReport> {
     }
     // Packages of one repository depend on each other: those are not third-party.
     hits.retain(|h| !own_packages.iter().any(|own| own.is(h)));
+    let is_gui = |name: &str| GUI_NAMES.contains(&cratemap::normalize(name).as_str());
+    let gui_hits: Vec<&DepHit> = hits.iter().filter(|h| !h.dev && is_gui(&h.name)).collect();
+    // Web UI files that are not counted as code are part of the source all the same.
+    let counted: HashSet<&str> = files.iter().map(|f| f.rel.as_str()).collect();
+    let parts: Vec<gui::Part> = files
+        .iter()
+        .filter(|f| !f.is_test)
+        .map(|f| (f.rel.as_str(), f.bytes))
+        .chain(
+            web_ui
+                .iter()
+                .filter(|(rel, _)| !counted.contains(rel.as_str()))
+                .map(|(rel, bytes)| (rel.as_str(), *bytes)),
+        )
+        .map(|(rel, bytes)| gui::Part {
+            rel,
+            bytes,
+            web_ui: gui::WEB_UI_EXTS
+                .iter()
+                .any(|e| rel.rsplit_once('.').is_some_and(|(_, found)| found == *e)),
+        })
+        .collect();
+    let gui_is_minor = gui::is_minor(&gui_hits, &parts);
+    // Desktop UI files have no size to weigh them by: five of them count, as they always did.
+    let desktop_ui_files = ui_files.saturating_sub(web_ui.len());
     let dependencies = dedupe_deps(hits);
 
     let mut gui_dependencies: Vec<String> = dependencies
         .iter()
-        .filter(|d| !d.dev && GUI_NAMES.contains(&cratemap::normalize(&d.name).as_str()))
+        .filter(|d| !d.dev && is_gui(&d.name))
         .map(|d| d.name.clone())
         .collect();
     gui_dependencies.dedup();
@@ -511,14 +547,32 @@ pub fn scan(root: &Path, opts: &ScanOptions) -> Result<ScanReport> {
         test_code,
         declared_deps: declared.len(),
         mapped_deps: declared.iter().filter(|d| d.mapped).count(),
-        gui: &gui_dependencies,
-        ui_files,
+        gui: if gui_is_minor { &[] } else { &gui_dependencies },
+        ui_files: if gui_is_minor {
+            desktop_ui_files
+        } else {
+            ui_files
+        },
         units: units.len(),
         tangled_units: units.iter().filter(|u| u.tangled).count(),
     });
 
-    let left_out = !(generated.is_empty() && skipped.is_empty() && not_counted.is_empty());
-    if files.is_empty() && left_out {
+    let penalised = !gui_dependencies.is_empty() || ui_files >= 5;
+    if gui_is_minor && penalised && desktop_ui_files < 5 {
+        let what = match gui_dependencies.as_slice() {
+            [] => format!("{ui_files} UI files"),
+            names => names.join(", "),
+        };
+        verdict.cons.push(format!(
+            "GUI code ({what}) is a small part of the source: not counted against the score"
+        ));
+    }
+
+    let anything_left = !(generated.is_empty()
+        && left_out.is_empty()
+        && skipped.is_empty()
+        && not_counted.is_empty());
+    if files.is_empty() && anything_left {
         verdict.summary = "Nothing to count here: see what was left out.".to_string();
     }
 
@@ -540,6 +594,7 @@ pub fn scan(root: &Path, opts: &ScanOptions) -> Result<ScanReport> {
         not_analyzed,
         generated_files: generated.len(),
         generated_from,
+        left_out,
         not_counted,
         skipped,
         large_files,
