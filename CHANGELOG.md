@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- `plan` shows units registered with `cargo riir ported` as done. A box you ticked yourself stays when the tool unticks its own.
+- MCP: `scan` and `plan` take `profile`, `diff` takes `jobs`.
+- `cargo riir options --config FILE`.
+- Clearer wording when `clean_env` fixed a single variable.
+- The demo GIF is recorded from `scripts/demo/` with 0.7.0 output.
+- The README is shorter; the reference moved to `docs/` (install, in-depth, tribunal). README.es.md and README.zh-CN.md follow the same structure.
+
 ## 0.7.0 — 2026-12-23
 
 - The report and the history record the locale and time zone of a run, and whether the command line replaced the contract's inputs or commands; `status` marks where they changed.
