@@ -80,8 +80,9 @@ pub fn run(dir: &Path, action: Action) -> Result<ExitCode> {
     match action {
         Action::Pin { id, commit } => pin(dir, &id, &commit)?,
         Action::Park { id, reason } => {
-            let id = known_unit(dir, &id)?;
-            state::update(dir, |s| s.park(&id, &reason))?;
+            // The scan runs under the lock: another park rewriting the state file in the middle
+            // of the walk is an error on Windows.
+            state::update(dir, |s| s.park(&known_unit(dir, &id)?, &reason))?;
             println!(
                 "Parked {id}: {reason}. `cargo riir next` goes on with what does not need it."
             );
