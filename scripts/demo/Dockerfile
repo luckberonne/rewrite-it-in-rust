@@ -17,7 +17,12 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/*
 COPY --from=build /src/target/release/cargo-riir /usr/local/bin/cargo-riir
 # `cargo riir ...` is cargo-riir called with `riir ...`: a stand-in for cargo keeps the demo to the real command.
-RUN printf '#!/bin/sh\nexec cargo-riir "$@"\n' > /usr/local/bin/cargo && chmod +x /usr/local/bin/cargo
+# With DEMO_HEAD=N it shows the first N lines and then "…", so that a long report fits the screen
+# (script keeps the colours, which a pipe would drop).
+RUN printf '%s\n' '#!/bin/sh' \
+  'if [ -z "${DEMO_HEAD:-}" ]; then exec cargo-riir "$@"; fi' \
+  'script -qec "cargo-riir $*" /dev/null | head -n "$DEMO_HEAD"; echo "  …"' > /usr/local/bin/cargo \
+ && chmod +x /usr/local/bin/cargo
 COPY --from=build /pack/wordfreq /demo/wordfreq
 COPY scripts/demo/demo.tape /demo/demo.tape
 WORKDIR /demo
