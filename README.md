@@ -292,7 +292,7 @@ the prebuilt binary (checksum verified). [`examples/github-actions/riir.yml`](ex
 is a ready workflow: scan, parity with generated inputs, status, audit, and the reports as an artifact.
 
 ```yaml
-- uses: luckberonne/rewrite-it-in-rust@v0.6.0   # puts cargo-riir on the PATH
+- uses: luckberonne/rewrite-it-in-rust@v0.6.1   # puts cargo-riir on the PATH
 - run: cargo riir diff --fuzz 200 --seed 1 --junit riir-junit.xml --markdown >> "$GITHUB_STEP_SUMMARY"
 ```
 `--markdown` prints a summary for the PR. `--record` saves each run, and `cargo riir status` shows
@@ -368,7 +368,7 @@ Findings of the court:
 - TypeScript was rewritten after all: in Go. The court has no jurisdiction over Go.
 - Six defendants had already confessed, Bun, fish and pnpm among them. ansuz/RIIR itself could not be tried: there is nothing to oxidize.
 
-Scanned on 2026-12-22 with cargo-riir from `main`, which is newer than 0.6.0: it leaves out
+Scanned on 2026-12-22 with cargo-riir 0.6.1: it leaves out
 amalgamations and bundled scripts. Verdicts are a heuristic over languages, tests, size, dependencies and the
 import graph: a conversation starter, not legal advice. Reproduce any of them:
 

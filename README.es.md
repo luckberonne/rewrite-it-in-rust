@@ -168,7 +168,7 @@ instala el binario precompilado (con el checksum verificado).
 paridad con entradas generadas, status, audit y los reportes como artefacto.
 
 ```yaml
-- uses: luckberonne/rewrite-it-in-rust@v0.6.0   # deja cargo-riir en el PATH
+- uses: luckberonne/rewrite-it-in-rust@v0.6.1   # deja cargo-riir en el PATH
 - run: cargo riir diff --fuzz 200 --seed 1 --junit riir-junit.xml --markdown >> "$GITHUB_STEP_SUMMARY"
 ```
 
@@ -216,7 +216,7 @@ juicio: un clon superficial de cada rama principal, un `cargo riir scan`, sin ap
 | fish | [#94](https://github.com/ansuz/RIIR/issues/94) | `c2fefc1` | 86k · casi todo Rust | ✅ ALREADY RUST |
 | el propio ansuz/RIIR | [#165](https://github.com/ansuz/RIIR/issues/165) | `202710a` | un README y un PNG | 🤷 NOTHING TO OXIDIZE |
 
-Escaneado el 2026-12-22 con el cargo-riir de `main`, posterior a 0.6.0: deja fuera
+Escaneado el 2026-12-22 con cargo-riir 0.6.1: deja fuera
 amalgamas y scripts empaquetados. Los veredictos son una heurística (lenguajes, tests, tamaño, dependencias y
 grafo de imports): sirven para abrir la conversación, no son una sentencia. Para reproducir
 cualquiera: `git clone --depth 1 https://github.com/git/git && cargo riir scan git`.
