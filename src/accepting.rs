@@ -61,6 +61,13 @@ fn contract_path(config: Option<&Path>) -> Result<PathBuf> {
             path.display()
         );
     }
+    // Replacing the file by rename would get past a read-only mark that a person put there.
+    if std::fs::metadata(&path)?.permissions().readonly() {
+        bail!(
+            "{} is read-only: --accept will not write to it (make it writable if you mean to)",
+            path.display()
+        );
+    }
     Ok(path)
 }
 

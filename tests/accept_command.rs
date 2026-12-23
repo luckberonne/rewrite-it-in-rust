@@ -227,3 +227,32 @@ fn a_symlinked_contract_stays_a_link_and_leaves_no_temp_file() {
     assert_eq!(names.len(), 1);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// A rename over the file would replace it despite its read-only mark.
+#[test]
+fn a_read_only_contract_is_left_alone() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = project("readonly");
+    let before = write(&dir, HEAD);
+    let path = dir.join("riir.toml");
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o444)).unwrap();
+    let out = accept(&dir, "in/a.txt", "prints 2, not 3");
+    refused(&dir, &out, &before, "is read-only");
+}
+
+/// The contract guard sees the entry that --accept adds as a loosening.
+#[test]
+fn the_guard_reports_the_accepted_entry() {
+    let dir = project("guard");
+    write(&dir, HEAD);
+    std::fs::copy(dir.join("riir.toml"), dir.join("base.toml")).unwrap();
+    assert_eq!(accept(&dir, "in/a.txt", "prints 2").status.code(), Some(0));
+    let out = Command::new(env!("CARGO_BIN_EXE_cargo-riir"))
+        .args(["guard", "--base-file", "base.toml"])
+        .current_dir(&dir)
+        .env("NO_COLOR", "1")
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(1), "{}", text(&out.stdout));
+    assert!(text(&out.stdout).contains("new accept for `in/a.txt`"));
+}
