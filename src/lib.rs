@@ -17,6 +17,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod accepting;
 pub mod audit;
 pub mod card;
 pub mod cli;
@@ -27,6 +28,7 @@ pub mod diff;
 pub mod evidence;
 pub mod fuzz;
 pub mod graph;
+pub mod guard;
 pub mod lang;
 pub mod mcp;
 pub mod plan;

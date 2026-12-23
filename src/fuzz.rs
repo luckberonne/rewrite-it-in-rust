@@ -331,6 +331,8 @@ pub fn generate(seeds: &[Vec<u8>], n: usize, seed: u64) -> Vec<Mutant> {
 mod tests {
     use super::*;
 
+    const PINNED: u64 = 11_510_139_477_964_308_083;
+
     fn corpus() -> Vec<Vec<u8>> {
         vec![
             b"the quick brown fox\njumps over 13 lazy dogs\n".to_vec(),
@@ -416,6 +418,20 @@ mod tests {
             assert!(s.starts_with("x ") && s.ends_with(" y"), "{s}");
             assert!(!s.contains("12.5"), "{s}");
         }
+    }
+
+    /// What `--fuzz N --seed S` makes must not change from one version to the next: people replay
+    /// seeds from old reports. The `[diff.fuzz]` keys use a generator of their own.
+    #[test]
+    fn inputs_of_a_seed_are_pinned() {
+        let out = generate(&corpus(), 30, 7);
+        let mut hash = 0xcbf2_9ce4_8422_2325u64;
+        for m in &out {
+            for b in m.data.iter().chain(b"\0") {
+                hash = (hash ^ u64::from(*b)).wrapping_mul(0x0100_0000_01b3);
+            }
+        }
+        assert_eq!(hash, PINNED, "the inputs of --seed 7 changed");
     }
 
     #[test]

@@ -1,6 +1,6 @@
 //! What reports say about a failing input: where it came from, and what was made of it.
 
-use super::{CaseResult, DiffReport, FailureGroup, FirstDiff, FuzzSummary, known};
+use super::{CaseResult, DiffReport, FailureGroup, FirstDiff, FuzzSummary, Shrunk, known};
 use crate::ui::thousands;
 
 /// How many generated inputs fail, and where to look at them.
@@ -9,6 +9,24 @@ pub fn findings_text(f: &FuzzSummary) -> Option<String> {
     Some(format!(
         "{} fail; examples in {dir}/: fix them, then move them into the corpus",
         f.failed
+    ))
+}
+
+/// Where the generated inputs come from, when a generator made some.
+pub fn generator_text(f: &FuzzSummary) -> Option<String> {
+    let g = f.generator.as_ref()?;
+    Some(format!(
+        "{} inputs from the generator, {} mutated from the corpus",
+        g.inputs, g.mutated
+    ))
+}
+
+/// What `[diff.fuzz] args` did, for the reports.
+pub fn args_text(f: &FuzzSummary) -> Option<String> {
+    let a = f.args.as_ref()?;
+    Some(format!(
+        "arguments from {} listed option(s): {} of {} cases got some, {} of them wrong on purpose",
+        a.options, a.cases, f.generated, a.invalid
     ))
 }
 
@@ -27,6 +45,22 @@ pub(super) fn shown<'a>(r: &DiffReport, c: &'a CaseResult) -> Shown<'a> {
     let shrunk = c.fuzz.as_ref().and_then(|z| z.shrunk.as_ref());
     if let Some(z) = &c.fuzz {
         about.push(format!("from {}: {}", z.from, z.mutations.join(", ")));
+        let args = shrunk.and_then(|s| s.args.as_ref()).or(z.args.as_ref());
+        about.extend(args.map(|a| format!("arguments: {a}")));
+        if let Some(Shrunk {
+            options_from: Some(from),
+            options_to: Some(to),
+            ..
+        }) = shrunk
+            && from != to
+        {
+            about.push(format!("arguments shrunk from {from} groups to {to}"));
+        }
+        about.extend(
+            z.invalid_args
+                .as_ref()
+                .map(|why| format!("the arguments are wrong on purpose: {why}")),
+        );
         if let Some(s) = shrunk {
             let more = match s.stopped {
                 Some("time") => ", stopped by the clock",
@@ -50,7 +84,10 @@ pub(super) fn shown<'a>(r: &DiffReport, c: &'a CaseResult) -> Shown<'a> {
                 .as_ref()
                 .map(|why| format!("not shrunk: {why}")),
         );
-        about.extend(z.saved.as_ref().map(|path| format!("saved in {path}")));
+        about.extend(z.saved.as_ref().map(|path| match args {
+            Some(_) => format!("saved in {path}, and the case that replays it in {path}.case.toml"),
+            None => format!("saved in {path}"),
+        }));
     }
     Shown {
         about,

@@ -116,3 +116,38 @@ fn a_crash_is_not_an_exit_code_like_any_other() {
     }
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// Generated option values reach a program through variables, so cmd's `& ^ % | < >` in a value
+/// are plain text: `"%RIIR_ARG_n%"` is all the command line holds.
+#[test]
+fn fuzzed_option_values_pass_through_cmd_as_they_are() {
+    let exe = env!("CARGO_BIN_EXE_cargo-riir");
+    let dir = std::env::temp_dir().join(format!("riir-fuzz-args-cmd-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("corpus")).unwrap();
+    std::fs::write(dir.join("corpus/a.txt"), "one\n").unwrap();
+    std::fs::write(
+        dir.join("riir.toml"),
+        "[diff]\nold = 'echo'\nnew = 'echo x'\ninputs = ['corpus']\nruns = 1\n\
+         [diff.fuzz]\nargs = [['--sep', 'a&b^c%d|e<f>g']]\n",
+    )
+    .unwrap();
+    let out = Command::new(exe)
+        .args(["diff", "--json", "--fuzz", "30", "--seed", "1"])
+        .current_dir(&dir)
+        .output()
+        .unwrap();
+    let report: serde_json::Value = serde_json::from_slice(&out.stdout)
+        .unwrap_or_else(|e| panic!("{e}: {}", String::from_utf8_lossy(&out.stderr)));
+    let _ = std::fs::remove_dir_all(&dir);
+    let printed: Vec<&str> = report["cases"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|c| c["first_diff"]["old"].as_str())
+        .collect();
+    assert!(
+        printed.iter().any(|l| l.contains("\"a&b^c%d|e<f>g\"")),
+        "{report}"
+    );
+    assert!(printed.iter().all(|l| !l.contains("RIIR_ARG")), "{report}");
+}

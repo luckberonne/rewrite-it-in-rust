@@ -5,18 +5,18 @@
 //! inputs of the same kind are shrunk while there is time: ending in the same few bytes, they add
 //! nothing; ending somewhere else, they are saved too.
 
-use super::cases::{Fuzzed, finding_path, save_finding};
+use super::cases::{Fuzzed, finding_path, replay_path, save_finding};
 use super::compare;
 use super::exec::{CaseRun, at, run_case};
 use super::files::Files;
+use super::fuzz_args::fewest;
 use super::input::Original;
+use super::progress::{Progress, shown};
 use super::signature::{Ending, Signature};
 use super::time::{self, Limit};
 use super::{CaseResult, CaseSpec, DiffOptions, FirstDiff, FuzzCase};
 use crate::shrink::{self, Stop};
-use crate::ui::thousands;
 use serde::Serialize;
-use std::io::{IsTerminal, Write};
 use std::time::{Duration, Instant};
 
 /// Candidates tried per input. Most need one or two hundred.
@@ -46,6 +46,15 @@ pub struct Shrunk {
     pub stopped: Option<&'static str>,
     /// The input itself, escaped, when it is short.
     pub input: Option<String>,
+    /// The arguments that remain, when made-up ones were part of the failure: the fewest that
+    /// still fail like this.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub args: Option<String>,
+    /// How many groups of made-up arguments there were, and how many are left.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub options_from: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub options_to: Option<usize>,
     /// How the programs differ on it.
     pub problems: Vec<String>,
     pub first_diff: Option<FirstDiff>,
@@ -77,7 +86,7 @@ impl Failures {
             let i = failure.i;
             let path = finding_path(fuzzed.seed, i, &fuzzed.cases[i].0);
             let known = at(opts.dir.as_deref(), &path).exists();
-            save(opts, fuzzed, i, &fuzzed.cases[i].3);
+            save(opts, fuzzed, i, None, &fuzzed.cases[i].3);
             if !known {
                 self.early.push(i);
             }
@@ -93,6 +102,7 @@ impl Failures {
         for i in self.early {
             if cases[i].fuzz.as_ref().is_some_and(|f| f.saved.is_none()) {
                 let path = finding_path(fuzzed.seed, i, &fuzzed.cases[i].0);
+                let _ = std::fs::remove_file(at(opts.dir.as_deref(), &replay_path(&path)));
                 let _ = std::fs::remove_file(at(opts.dir.as_deref(), &path));
             }
         }
@@ -112,7 +122,7 @@ fn settle(opts: &DiffOptions, fuzzed: &Fuzzed, failures: &[Failure], cases: &mut
     }
     if !opts.shrink {
         for failure in failures {
-            let saved = save(opts, fuzzed, failure.i, &fuzzed.cases[failure.i].3);
+            let saved = save(opts, fuzzed, failure.i, None, &fuzzed.cases[failure.i].3);
             note(cases, failure.i, |fuzz| fuzz.saved = saved);
         }
         return;
@@ -125,7 +135,7 @@ fn settle(opts: &DiffOptions, fuzzed: &Fuzzed, failures: &[Failure], cases: &mut
         progress: Progress::new(),
     };
     // One example of every kind first.
-    let mut found: Vec<Vec<Vec<u8>>> = kinds
+    let mut found: Vec<Vec<Example>> = kinds
         .iter()
         .map(|kind| vec![lab.first_example(kind[0], cases)])
         .collect();
@@ -150,8 +160,8 @@ fn settle(opts: &DiffOptions, fuzzed: &Fuzzed, failures: &[Failure], cases: &mut
 /// difference under another option is worth its own example.
 fn same_kind(fuzzed: &Fuzzed, a: &Failure, b: &Failure) -> bool {
     let context = |f: &Failure| {
-        let case = &fuzzed.cases[f.i].0;
-        (&case.args, &case.env, case.input.is_some())
+        let (args, env) = fuzzed.own(f.i);
+        (args, env, fuzzed.cases[f.i].0.input.is_some())
     };
     a.signature == b.signature && context(a) == context(b)
 }
@@ -172,8 +182,23 @@ fn by_kind<'a>(fuzzed: &Fuzzed, failures: &'a [Failure]) -> Vec<Vec<&'a Failure>
     kinds
 }
 
-fn save(opts: &DiffOptions, fuzzed: &Fuzzed, i: usize, data: &[u8]) -> Option<String> {
-    save_finding(opts, fuzzed.seed, i, &fuzzed.cases[i].0, data)
+/// Keep an input with the made-up arguments that `keep` leaves in (`None`: all of them).
+fn save(
+    opts: &DiffOptions,
+    fuzzed: &Fuzzed,
+    i: usize,
+    keep: Option<&[bool]>,
+    data: &[u8],
+) -> Option<String> {
+    let (args, env) = fuzzed.replay(i, keep);
+    save_finding(
+        opts,
+        fuzzed.seed,
+        i,
+        &fuzzed.cases[i].0,
+        data,
+        (&args, &env),
+    )
 }
 
 fn note(cases: &mut [CaseResult], i: usize, change: impl FnOnce(&mut FuzzCase)) {
@@ -192,6 +217,15 @@ enum Unshrunk {
     NoTime,
 }
 
+/// A failing input with the made-up arguments that stay with it.
+#[derive(Clone)]
+struct Example {
+    data: Vec<u8>,
+    keep: Vec<bool>,
+    /// What `keep` comes to: two examples are the same when they run the same arguments.
+    args: String,
+}
+
 /// Runs both programs on candidates.
 struct Lab<'a> {
     opts: &'a DiffOptions,
@@ -204,17 +238,22 @@ struct Lab<'a> {
 
 impl Lab<'_> {
     /// Shrink and save the first example of a kind. Whatever happens, something is saved.
-    fn first_example(&mut self, failure: &Failure, cases: &mut [CaseResult]) -> Vec<u8> {
+    fn first_example(&mut self, failure: &Failure, cases: &mut [CaseResult]) -> Example {
         let i = failure.i;
         let generated = &self.fuzzed.cases[i].3;
         // Now, and again whenever it gets smaller: nothing is lost if the user stops waiting.
-        save(self.opts, self.fuzzed, i, generated);
-        let (data, shrunk, why) = match self.shrink(failure, true) {
-            Ok((data, shrunk)) => (data, Some(shrunk), None),
-            Err(Unshrunk::Setup) => (generated.clone(), None, None),
+        let whole = Example {
+            data: generated.clone(),
+            keep: self.fuzzed.all(i),
+            args: self.fuzzed.replay(i, None).0,
+        };
+        save(self.opts, self.fuzzed, i, Some(&whole.keep), generated);
+        let (best, shrunk, why) = match self.shrink(failure, true) {
+            Ok((best, shrunk)) => (best, Some(shrunk), None),
+            Err(Unshrunk::Setup) => (whole, None, None),
             Err(Unshrunk::NoTime) => {
                 let why = format!("the {} s for shrinking ran out", MAX_TIME.as_secs());
-                (generated.clone(), None, Some(why))
+                (whole, None, Some(why))
             }
             Err(Unshrunk::Unstable(changes, _)) => {
                 // With --runs 1 the user said that the programs keep state.
@@ -223,45 +262,55 @@ impl Lab<'_> {
                     cases[i].problems.extend(changes);
                 }
                 let why = "it failed in another way, or not at all, when it ran again";
-                (generated.clone(), None, Some(why.to_string()))
+                (whole, None, Some(why.to_string()))
             }
         };
-        let saved = save(self.opts, self.fuzzed, i, &data);
+        let saved = save(self.opts, self.fuzzed, i, Some(&best.keep), &best.data);
         note(cases, i, |fuzz| {
             fuzz.saved = saved;
             fuzz.shrunk = shrunk;
             fuzz.not_shrunk = why;
         });
-        data
+        best
     }
 
     /// Shrink another input of the same kind. `None` if it leads to the same place, or nowhere.
     fn another_example(
         &mut self,
         failure: &Failure,
-        found: &[Vec<u8>],
+        found: &[Example],
         cases: &mut [CaseResult],
-    ) -> Option<Vec<u8>> {
+    ) -> Option<Example> {
         let shrunk = self.shrink(failure, false).ok();
         let runs = shrunk.as_ref().map_or(1, |(_, s)| s.runs);
         self.more_runs = self.more_runs.saturating_sub(runs);
-        let (data, shrunk) = shrunk?;
-        if shrunk.stopped.is_some() || found.contains(&data) {
+        let (best, shrunk) = shrunk?;
+        if shrunk.stopped.is_some()
+            || found
+                .iter()
+                .any(|f| (&f.data, &f.args) == (&best.data, &best.args))
+        {
             return None;
         }
-        let saved = save(self.opts, self.fuzzed, failure.i, &data);
+        let saved = save(
+            self.opts,
+            self.fuzzed,
+            failure.i,
+            Some(&best.keep),
+            &best.data,
+        );
         note(cases, failure.i, |fuzz| {
             fuzz.saved = saved;
             fuzz.shrunk = Some(shrunk);
         });
-        Some(data)
+        Some(best)
     }
 
     fn shrink(
         &mut self,
         failure: &Failure,
         keep_best: bool,
-    ) -> Result<(Vec<u8>, Shrunk), Unshrunk> {
+    ) -> Result<(Example, Shrunk), Unshrunk> {
         if failure.signature.is_setup_problem() {
             return Err(Unshrunk::Setup);
         }
@@ -289,8 +338,9 @@ impl Lab<'_> {
         timeout: Duration,
         deadline: Instant,
         keep_best: bool,
-    ) -> Result<(Vec<u8>, Shrunk), Unshrunk> {
-        let (case, from, _, generated) = &self.fuzzed.cases[failure.i];
+    ) -> Result<(Example, Shrunk), Unshrunk> {
+        let i = failure.i;
+        let (case, from, _, generated) = &self.fuzzed.cases[i];
         let own = self.opts.for_case(from);
         let wanted = &failure.signature;
         let trusted = timeout == full_timeout(case, self.opts);
@@ -309,40 +359,66 @@ impl Lab<'_> {
             return Err(Unshrunk::Unstable(again.changes, slow));
         }
 
+        // The fewest made-up arguments first: the input is then shrunk under those alone.
+        let all = self.fuzzed.all(i);
+        let variant = |keep: &[bool]| {
+            let mut variant = self.fuzzed.with(i, keep);
+            if !trusted {
+                variant.timeout = None;
+            }
+            variant
+        };
+        let (keep, tried) = fewest(all.len(), MAX_RUNS, Some(deadline), &mut |keep| {
+            fails_like(wanted, &variant(keep), &hasty)
+        });
+        hasty_case = variant(&keep);
+        let case = self.fuzzed.with(i, &keep);
         // A hang found with a short timeout is not a hang yet.
         let trusted = trusted || !wanted.has_timeout();
         let limits = shrink::Limits {
-            runs: MAX_RUNS,
+            runs: MAX_RUNS.saturating_sub(tried),
             deadline: Some(deadline),
         };
         self.progress.start(&case.name, generated.len());
         let result = shrink::shrink(generated, limits, &mut |candidate| {
-            let fails = put(self.opts, case, candidate) && fails_like(wanted, &hasty_case, &hasty);
+            let fails = put(self.opts, &case, candidate) && fails_like(wanted, &hasty_case, &hasty);
             if fails && keep_best && trusted {
-                save(self.opts, self.fuzzed, failure.i, candidate);
+                save(self.opts, self.fuzzed, i, Some(&keep), candidate);
             }
             self.progress.step(fails.then_some(candidate.len()));
             fails
         });
 
-        put(self.opts, case, &result.data);
-        let (_, how, (problems, first_diff)) = run_alone(case, 1, &own)?;
+        put(self.opts, &case, &result.data);
+        let (_, how, (problems, first_diff)) = run_alone(&case, 1, &own)?;
         if how.as_ref() != Some(wanted) {
             return Err(Unshrunk::Unstable(Vec::new(), wanted.has_timeout()));
         }
         let shrunk = Shrunk {
             from_bytes: generated.len(),
             to_bytes: result.data.len(),
-            runs: result.runs,
+            runs: result.runs + tried,
             stopped: result.stopped.map(|s| match s {
                 Stop::Runs => "runs",
                 Stop::Time => "time",
             }),
             input: shown(&result.data),
+            args: self.fuzzed.sets[i]
+                .is_some()
+                .then(|| self.fuzzed.replay(i, Some(&keep)).0),
+            options_from: self.fuzzed.sets[i].as_ref().map(|_| all.len()),
+            options_to: self.fuzzed.sets[i]
+                .as_ref()
+                .map(|_| keep.iter().filter(|k| **k).count()),
             problems,
             first_diff,
         };
-        Ok((result.data, shrunk))
+        let best = Example {
+            data: result.data,
+            args: self.fuzzed.replay(i, Some(&keep)).0,
+            keep,
+        };
+        Ok((best, shrunk))
     }
 }
 
@@ -427,77 +503,4 @@ fn fails_like(wanted: &Signature, case: &CaseSpec, opts: &DiffOptions) -> bool {
         };
         Signature::of(&run, &files.judge(&run, opts), opts).as_ref() == Some(wanted)
     })
-}
-
-/// A short input as a literal: `"0\u{301}"`, or `b"\xff"` when it is not text.
-fn shown(data: &[u8]) -> Option<String> {
-    const MAX: usize = 100;
-    if let [first, rest @ ..] = data
-        && rest.len() > MAX
-        && rest.iter().all(|b| b == first)
-    {
-        return Some(format!("{} times {:?}", data.len(), char::from(*first)));
-    }
-    (data.len() <= MAX).then(|| match std::str::from_utf8(data) {
-        Ok(text) => format!("{text:?}"),
-        Err(_) => format!("b\"{}\"", data.escape_ascii()),
-    })
-}
-
-/// One line on stderr that says how it goes, for people waiting for slow programs.
-struct Progress {
-    terminal: bool,
-    next: Instant,
-    name: String,
-    from: usize,
-    best: usize,
-    runs: usize,
-    shown: bool,
-}
-
-impl Progress {
-    fn new() -> Self {
-        Progress {
-            terminal: std::io::stderr().is_terminal(),
-            next: Instant::now() + Duration::from_secs(1),
-            name: String::new(),
-            from: 0,
-            best: 0,
-            runs: 0,
-            shown: false,
-        }
-    }
-
-    fn start(&mut self, name: &str, size: usize) {
-        self.name = name.to_string();
-        self.from = size;
-        self.best = size;
-        self.runs = 0;
-    }
-
-    /// A candidate ran; `smaller` is its size if it is the new best.
-    fn step(&mut self, smaller: Option<usize>) {
-        self.runs += 1;
-        self.best = smaller.unwrap_or(self.best);
-        if !self.terminal || Instant::now() < self.next {
-            return;
-        }
-        self.next = Instant::now() + Duration::from_millis(200);
-        self.shown = true;
-        eprint!(
-            "\r\x1b[2K  shrinking {}: {} → {} bytes, {} runs",
-            self.name,
-            thousands(self.from),
-            thousands(self.best),
-            self.runs
-        );
-        let _ = std::io::stderr().flush();
-    }
-
-    fn clear(&mut self) {
-        if self.shown {
-            eprint!("\r\x1b[2K");
-            let _ = std::io::stderr().flush();
-        }
-    }
 }

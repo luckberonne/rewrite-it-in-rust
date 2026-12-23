@@ -254,6 +254,11 @@ reason = "the original counts hyphens twice (#12); the port fixes it"
 difference = "f93e76970bf70eac"  # this difference and no other; the report prints it
 ```
 
+Once you have looked at a difference, `cargo riir diff --accept tests/parity/legacy-bug.txt --reason "the original
+counts hyphens twice"` runs that case, shows it, and appends the entry above, pinned to what it just saw. The rest
+of the file is left as it was. It refuses a case that matches, is unknown, did not run properly or is already
+accepted, and takes one case at a time. It is not offered through MCP: a person decides.
+
 It also takes `[diff.env]` variables for every case, `[[diff.replace]]` regexes for timestamps and temp
 paths, `float_tolerance`, and `[[diff.compare]]` to compare JSON by its values or lines in any order.
 Programs that write files: `{out}` in the commands is a new, empty directory for each run
@@ -277,6 +282,33 @@ Each kind of failure is shrunk to the few bytes that matter, still failing for t
      old:       1 aéa
      new:       2 a
 ```
+Mutated files never reach the code that reads options, so `riir.toml` can list the ones to combine:
+
+```toml
+[diff.fuzz]
+args = [["-l"], ["--max", "{number}"], ["--sep", "{word}"]]
+```
+
+Each generated input also gets some of those options, in that order, and about one in ten gets one wrong on
+purpose (an unknown option, a missing value, an odd value, an option twice). `{number}` and `{word}` take
+edge values; any other word is literal. Values never go through the shell, so `$HOME` or an apostrophe arrive as they
+are. The same seed makes the same arguments, and a failure is shrunk to the fewest options that still fail the same
+way. It is saved with `fuzz-S-N.ext.case.toml`: a `[[diff.case]]` that replays it, also for a case of your own with `args`.
+Options choose what the programs do: one that writes files or changes state will do it on every generated case, so list
+only options you are happy to run hundreds of times (or give the programs a scratch directory with `[diff.env]`).
+Values can't be empty or have a `"`, a line break or a final backslash, and `{word}` never makes a `%`: cmd and sh read those differently.
+
+For inputs with a format that mutations rarely keep valid, give a program that prints one for a seed:
+
+```toml
+[diff.fuzz]
+generator = "python3 tests/gen.py"   # prints one input; the seed is in $RIIR_SEED (%RIIR_SEED% on Windows)
+```
+
+With a generator, `--fuzz N` is N inputs in all: half from the generator, half mutated (all from the generator if the
+corpus has nothing to mutate), and the report counts both. The same seed gives the same inputs if the generator is
+deterministic. A generator that fails, takes longer than `timeout`, prints nothing, prints more than 1 MiB or repeats an
+input stops the run with the seed to try it by hand: less would be covered than the run says.
 If the original can't run in CI, or is about to be retired, record it once: `cargo riir diff --save-old
 tests/original.jsonl` runs only the original, and `old_recorded = "tests/original.jsonl"` in `riir.toml`
 compares the port with that file. It is text, one line per line of output, so a git diff shows what changed. A
@@ -295,6 +327,8 @@ is a ready workflow: scan, parity with generated inputs, status, audit, and the 
 - uses: luckberonne/rewrite-it-in-rust@v0.6.1   # puts cargo-riir on the PATH
 - run: cargo riir diff --fuzz 200 --seed 1 --junit riir-junit.xml --markdown >> "$GITHUB_STEP_SUMMARY"
 ```
+`cargo riir guard --base origin/main` fails a pull request that makes the contract weaker (wider `replace`, higher tolerance,
+fewer inputs, a longer list of known failures…); see the parity skill.
 `--markdown` prints a summary for the PR. `--record` saves each run, and `cargo riir status` shows
 parity over time and the commit where it broke. A run that left something
 uncompared is kept as such, and `status` does not call it parity. The report and the history also say the

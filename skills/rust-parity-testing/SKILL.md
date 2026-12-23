@@ -107,6 +107,10 @@ reason = "the original counts hyphens twice (issue #12); the port fixes it"
 difference = "f93e76970bf70eac"        # optional: only this difference, see below
 ```
 
+Do not write the entry by hand and do not accept on your own: when the user has looked at a difference and says to
+keep it, `cargo riir diff --accept CASE --reason "why"` runs that case and appends the entry, pinned. The reason is
+the user's. It refuses matching, unknown, broken, unstable or already accepted cases. It is not an MCP tool.
+
 Time zone, language and terminal width change what programs print, so a contract that inherits them can pass
 on a laptop and fail in CI. With `clean_env = true` the commands start from `TZ=UTC`, `LANG=C`, `COLUMNS=80`
 and `TERM=dumb`, plus the machine's `PATH`, `LD_LIBRARY_PATH`, `HOME` and `TMPDIR` (on Windows, the variables
@@ -212,6 +216,14 @@ like the first, passes: a list of known failures does not guard the cases on it.
   failures are new: while the list has entries, run `--fuzz` in a job of its own.
 - `--case`, `--failed`, `--fail-fast` and `--inputs` leave the entries of the cases that did not run alone.
 
+### Keep the contract from getting weaker in a pull request
+
+A green `diff` means little if the same pull request widened a `replace`, raised a tolerance or emptied the failing input.
+`cargo riir guard --base origin/main` compares `riir.toml` and `riir-known.toml` with the base: one line per loosening,
+exit 1 if any, exit 2 if it could not compare (never a pass). Input files that still exist with other content print
+"changed, review it". The first pull request that adds `riir.toml` has no base: the CI job runs the guard only when the
+base has the file. The list of what counts, and the GitHub Actions job: [references/guard.md](references/guard.md).
+
 ### Programs that write files
 
 A port can print the right summary and write the wrong file. Tell `diff` where the files go:
@@ -311,8 +323,19 @@ git bisect run sh -c 'cargo build --release || exit 125
   it was generated instead. Accepted cases are not mutated, since most of
   their mutants would repeat the accepted difference. The report prints the seed; `--seed N` replays
   the same inputs. A pass covers the inputs that ran, not every input, so keep the corpus and the
-  mutants check too. It mutates corpus files and the `stdin` files of cases, never `args`: give every
-  option of the program a case of its own.
+  mutants check too. It mutates corpus files and the `stdin` files of cases, not their `args`.
+  To reach the option parser list the options in `riir.toml`, `[diff.fuzz] args = [["-l"], ["--max", "{number}"]]`:
+  each generated input gets some of them in the order given, about one in ten with something wrong on purpose
+  (unknown option, missing value, odd value, repeated option). `{number}` and `{word}` take edge values, every
+  other word is literal, and values never go through the shell (also on Windows), so they arrive as written.
+  Failures are shrunk to the fewest options that still fail the same way, and saved with a
+  `.case.toml` next to the input: a `[[diff.case]]` that replays it, also for cases of your own that have
+  `args`. Options that write files or change state run on every generated case: list only what is safe to repeat
+  hundreds of times. A port that only differs in what an option does is invisible to `--fuzz` without this key.
+  Values can't be empty or have `"`, a line break or a final backslash, and `{word}` never makes a `%`.
+  `[diff.fuzz] generator = "python3 gen.py"` adds inputs from a program that prints one input for the seed in
+  `RIIR_SEED`: `--fuzz N` is then N in all, half from it and half mutated. A generator that fails, hangs, prints
+  nothing or repeats an input stops the run with the seed, since less would be covered than the report says.
 
 ## Library-level differential property test (Rust calling both)
 
