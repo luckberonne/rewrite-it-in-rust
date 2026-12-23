@@ -677,6 +677,18 @@ fn imported(files: &[FileRec], modules: &graph::Project) -> Vec<DepHit> {
                     hits.push(DepHit::from_import("c", key, format!("#include <{inc}>")));
                 }
             }
+            // A vendored stb library is left out of the units, but the program still depends on
+            // it: it is a library to replace, like the one it would be if it were a system header.
+            RawImport::Include(inc) => {
+                if let Some(key) = frameworks::stb_key(inc).filter(|k| map.lookup("c", k).is_some())
+                {
+                    hits.push(DepHit::from_import(
+                        "c",
+                        key,
+                        format!("#include \"{inc}\" (vendored)"),
+                    ));
+                }
+            }
             RawImport::Py {
                 module, level: 0, ..
             } => {

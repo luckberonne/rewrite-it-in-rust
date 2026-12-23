@@ -118,3 +118,34 @@ fn stb_libraries_say_what_they_are_and_are_left_out() {
     assert!(text.contains("stb_image.h left out"), "{text}");
     assert!(text.contains("single-header library"), "{text}");
 }
+
+#[test]
+fn a_vendored_stb_library_is_a_dependency_to_replace() {
+    let stb = "/* stb_image - v2.28 - public domain image loader */\n#ifndef STBI_H\n#define STBI_H\nint stbi_load(void);\n#endif\n";
+    let dir = project(
+        "stb-dependency",
+        &[
+            ("stb_image.h", stb),
+            (
+                "img.c",
+                "#include \"stb_image.h\"\nint load(void) { return stbi_load(); }\n",
+            ),
+        ],
+    );
+    let json: serde_json::Value = serde_json::from_str(&scan(&dir, &["--json"])).unwrap();
+    let dep = json["dependencies"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|d| d["name"] == "stb_image")
+        .unwrap_or_else(|| panic!("{json}"));
+    assert!(
+        dep["crates"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|c| c == "image"),
+        "{dep}"
+    );
+    assert!(scan(&dir, &[]).contains("a dependency to replace"));
+}

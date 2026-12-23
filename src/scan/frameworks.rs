@@ -14,7 +14,7 @@ use std::sync::LazyLock;
 
 pub(super) const TEST_FRAMEWORK: &str =
     "vendored test framework, as its header says, and only tests include it";
-pub(super) const SINGLE_HEADER: &str = "vendored single-header library (stb), as its header says";
+pub(super) const SINGLE_HEADER: &str = "vendored single-header library (stb), as its header says: a dependency to replace with a crate, not code to port";
 
 /// How much of the start of a file says what it is.
 const HEAD: usize = 4096;
@@ -59,6 +59,13 @@ pub(super) fn single_header(rel: &str, lang: Lang, content: &str) -> Option<&'st
 /// The header of a test framework: not yet left out, that depends on who includes it.
 pub(super) fn is_test_framework(rel: &str, lang: Lang, content: &str) -> bool {
     matches!(lang, Lang::C | Lang::Cpp) && is_header(rel) && FRAMEWORK.is_match(head(content))
+}
+
+/// `stb_image` for `#include "vendor/stb_image.h"`: the name the crate map knows the library by.
+pub(super) fn stb_key(include: &str) -> Option<String> {
+    let file = include.rsplit('/').next()?.to_ascii_lowercase();
+    let stem = file.strip_suffix(".h")?;
+    stem.starts_with("stb_").then(|| stem.to_string())
 }
 
 fn names(import: &RawImport, file: &str) -> bool {
@@ -125,6 +132,8 @@ mod tests {
             single_header("stb_image.h", Lang::C, stb),
             Some(SINGLE_HEADER)
         );
+        assert_eq!(stb_key("vendor/stb_image.h").as_deref(), Some("stb_image"));
+        assert_eq!(stb_key("image.h"), None);
         let mention = "// uses stb_image to load pictures\nint x;\n";
         assert_eq!(single_header("a.h", Lang::C, mention), None);
     }
