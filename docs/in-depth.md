@@ -1,0 +1,276 @@
+# cargo riir in depth
+
+Everything the README leaves out about `scan`, `plan`, `crates`, `diff`, `status` and `audit`. Every command was run against 0.7.0 (see the README for the short version).
+
+`scan` and `plan` also state the licence of the original (from LICENSE/COPYING files, package manifests or
+SPDX headers): a port may count as a derivative work, so settle that before starting.
+
+`plan` also names the cheapest edge to cut in each dependency cycle (or says to port a small cycle whole), marks
+modules of over 1,000 lines "split first" and starts with a "Resume here" section. `--profile FILE` (rows of
+`file,function,seconds`, for example a cProfile table exported to CSV, or py-spy's `--format raw`) adds how much of the time each module
+holds and the most a port of it could speed the program up: a ceiling, not a promise. Time that cannot be put on a
+module is listed, not dropped.
+
+`plan --history` reads the local git history (read-only, newest 20,000 commits, at most 15 seconds) and adds the files that
+change most and the pairs that change together without importing each other, as counts. It says so when the clone is shallow,
+when the folder has no git, and when it stopped early; commits that touch over 50 files are left out.
+
+`plan` draws the import graph as a Mermaid diagram that GitHub shows in place: modules in their waves, or, when the
+project is too big for that (over 60 modules or 150 imports), directories, or the most connected part of it. The text above
+the diagram says which. It stays under 40,000 characters, GitHub's limit being 50,000.
+
+
+```console
+$ cargo riir plan ./jq -o RIIR_PLAN.md          # waves, boundaries, crate map, checklist
+$ cargo riir crates requests express github.com/spf13/cobra libcurl
+✓ requests (Python (PyPI))
+  → reqwest, ureq
+  reqwest for async/full-featured clients, ureq for simple blocking calls
+✓ express (JavaScript / TypeScript (npm))
+  → axum, actix-web
+✓ github.com/spf13/cobra (Go)
+  → clap
+✓ libcurl (C / C++ libraries)
+  → reqwest, ureq, curl
+  curl crate if you must keep libcurl behaviour
+```
+
+Tick the boxes and write in the plan as you go: running `plan -o` over it again updates the numbers and
+keeps your ticks, notes and edits, and names the modules the scan no longer finds. `--force` starts over.
+
+
+Then prove the port. From [`examples/wordfreq`](../examples/wordfreq) — a Python script and two Rust ports:
+
+```console
+$ cd examples/wordfreq && cargo build --release && cargo riir diff
+🦀 cargo riir diff — 47 inputs
+
+  ✓ 47 match   ✗ 0 differ
+  ≈ 2 of 47 matches compare only the exit code: both programs fail without output
+  ≈ stderr is not compared, e.g. no arguments: exit 1, old: IndexError: list index out of range, new: usage: wordfreq <file>
+  compared: exit code and stdout, byte for byte
+  stderr differs in 2 of 47 case(s), ignored by the contract
+
+  ⏱  old 0.82s · new 0.12s → 🚀 7.1x faster
+  (median of 3 run(s), wall time incl. process start-up; use hyperfine/criterion for real benchmarks)
+
+  ran 47 case(s) · largest input 49 KiB
+  clean_env fixed LANG=C TZ=UTC: a port that depends on them passes
+  → every input is under 64 KiB (largest: 49 KiB): a port that reads only part of a big file passes. Add one big input.
+  → one time zone only: add a case with `env = { TZ = "America/Argentina/Buenos_Aires" }` if the program reads the zone.
+  → `--fuzz` was not used: add `--fuzz 200` to try inputs nobody wrote.
+
+  Parity holds on every input. Ship the PR, keep the corpus. 🦀
+```
+
+```console
+$ cargo riir diff --new './target/release/wordfreq-naive {}'
+🦀 cargo riir diff — 47 inputs
+
+  ✓ 10 match   ✗ 37 differ, in 4 ways
+  ! new replaced on the command line: this run does not check the contract as written
+  compared: exit code and stdout, byte for byte
+  stderr differs in 2 of 47 case(s), ignored by the contract
+
+  ✗ tests/parity/sigma-marks.txt
+     24 cases like this · d79e2069 · stdout: a number
+     stdout differs at line 1
+       old:       1 a
+       new:       2 a
+
+  ✗ tests/parity/gen-19-ja.txt
+     11 cases like this · 5fb9c59a · stdout: a symbol became text
+     stdout differs at line 1
+       old:      16 錆
+       new: total: 0 words, 0 unique
+
+  ✗ no arguments
+     db715159 · old: exit 1 (IndexError), new: exit 101 (panic in src/bin/naive.rs: usage: wordfreq-naive)
+     exit status differs: old 1, new 101
+
+  ✗ missing file
+     1c349016 · old: exit 1 (FileNotFoundError), new: exit 101 (panic in src/bin/naive.rs: read failed: Os)
+     exit status differs: old 1, new 101
+
+  ✗ tests/parity/gen-01-es.txt
+     like tests/parity/sigma-marks.txt · d79e2069 · stdout: a number
+     stdout differs at line 1
+       old:     143 corazón
+       new:     529 n
+
+  …32 more, each like one of these (use --show or --json)
+
+  ⏱  old 0.83s · new 0.12s → 🚀 7.2x faster
+  (median of 3 run(s), wall time incl. process start-up; use hyperfine/criterion for real benchmarks)
+
+  ran 47 case(s) · largest input 49 KiB
+  clean_env fixed LANG=C TZ=UTC: a port that depends on them passes
+
+  Blazingly fast and blazingly wrong. Fix the diffs before you post the benchmark.
+```
+
+The naive port assumed ASCII. It passed the author's quick manual test in English. It failed on the
+first accented word. That's the whole point of this repo. Failures are put together by how they fail, with the
+shortest example first: 37 failing cases are four things to look at.
+
+A C example is in [`examples/c-to-rust-jsmn`](../examples/c-to-rust-jsmn): the jsmn JSON tokenizer ported behind its own header, checked with the upstream test-suite and `diff --fuzz`.
+A JavaScript one is in [`examples/js-to-rust-semver`](../examples/js-to-rust-semver): npm's `semver` against the crate of the same name, which gets one yes/no question in ten wrong, and a hand port that gets none wrong.
+
+Not finished yet? `cargo riir diff --update-known --allow-new` writes the cases that fail today, and how, to `riir-known.toml`.
+From then on only new failures fail the run, and the list only shrinks. It is not called parity until the list is empty.
+
+Write the check down once, next to the code, so CI, the PR and every laptop run the same thing.
+`cargo riir diff` with no `--old`/`--new` reads `riir.toml`:
+
+```toml
+[diff]
+old = "python3 legacy/wordfreq.py {}"
+new = "./target/release/wordfreq {}"
+inputs = ["tests/parity"]
+clean_env = true               # same time zone, language and width on every machine
+
+[[diff.case]]                  # not a file: args, stdin and env vars
+name = "missing file"
+args = "does-not-exist.txt"
+
+[[diff.accept]]                # a difference you keep, and why
+case = "tests/parity/legacy-bug.txt"
+reason = "the original counts hyphens twice (#12); the port fixes it"
+difference = "f93e76970bf70eac"  # this difference and no other; the report prints it
+```
+
+Once you have looked at a difference, `cargo riir diff --accept tests/parity/legacy-bug.txt --reason "the original
+counts hyphens twice"` runs that case, shows it, and appends the entry above, pinned to what it just saw. The rest
+of the file is left as it was. It refuses a case that matches, is unknown, did not run properly or is already
+accepted, and takes one case at a time. It is not offered through MCP: a person decides.
+
+It also takes `[diff.env]` variables for every case, `[[diff.replace]]` regexes for timestamps and temp
+paths (for some `case`s or `output`s only, and with `numbered = true` to keep ids apart), `float_tolerance`, and `[[diff.compare]]` to compare JSON by its values or lines in any order.
+Programs that write files: `{out}` in the commands is a new, empty directory for each run
+(`tool {} {out}/report.json`), and `files = { compare = ["out.json"] }` covers the ones written where the
+commands run. `cwd = "fresh"` starts every run of every program in its own empty directory (`{root}` is the
+project; `fixture = "dir"` is copied in first and never modified) and compares what is left there. `before = "git init -q"` and `steps = ["add x", "list"]` in a case run a program that remembers state step by
+step, comparing every step and naming the one that differs. Missing, extra and different files fail like any other output, with the file and the line.
+If both programs fail without output on every input, the run fails too: agreeing on nothing is not parity.
+The report says what a match means: `byte for byte`, or which rules the matches needed. It also plants
+one-character changes in the outputs, in memory, to check that your masks still let `diff` notice a wrong port.
+stderr that differs is reported even when you don't compare it (`--compare-stderr`), and when a timestamp or a pid
+changes between runs, the report prints the mask for it: you decide whether to use it.
+Each input runs three times and the answers must agree, which catches many ports that are right only sometimes (a race, `HashMap` order).
+`--fuzz 200` adds 200 inputs mutated from the corpus (unicode, invalid UTF-8, CRLF, edge numbers,
+shuffled lines…): a port that only memorized the corpus outputs passes the corpus and fails these.
+Each kind of failure is shrunk to the few bytes that matter, still failing for the same reason, and saved in
+`.riir/findings/`. The printed seed replays everything. The naive port of [`examples/wordfreq`](../examples/wordfreq), run as `cargo riir diff --new './target/release/wordfreq-naive {}' --fuzz 200 --seed 1`:
+
+```
+✗ fuzz:1:39
+   131 cases like this · d79e2069 · stdout: a number
+   from tests/parity/sigma-marks.txt: flip a bit
+   shrunk from 35 to 4 bytes (26 runs)
+   input: "aéa"
+   stdout differs at line 1
+     old:       1 aéa
+     new:       2 a
+```
+Mutated files never reach the code that reads options, so `riir.toml` can list the ones to combine:
+
+```toml
+[diff.fuzz]
+args = [["-l"], ["--max", "{number}"], ["--sep", "{word}"], ["-g", "{input_word}"]]
+```
+
+Each generated input also gets some of those options, in that order, and about one in ten gets one wrong on
+purpose (an unknown option, a missing value, an odd value, an option twice). `{number}` and `{word}` take
+edge values, and `{input_word}` a word of that case's own input (sometimes in another case, cut to a prefix or with one
+character changed), so a filter or a search finds something; an input with no word gets a `{word}`, and the report counts
+those. Every pair of listed options also runs together at least once when the cases allow it (the report says how many
+pairs did); with few cases that can change which options a case gets. Any other word is literal. Values never go through the shell, so `$HOME` or an apostrophe arrive as they
+are. The same seed makes the same arguments, and a failure is shrunk to the fewest options that still fail the same
+way. It is saved with `fuzz-S-N.ext.case.toml`: a `[[diff.case]]` that replays it, also for a case of your own with `args`.
+Options choose what the programs do: one that writes files or changes state will do it on every generated case, so list
+only options you are happy to run hundreds of times (or give the programs a scratch directory with `[diff.env]`).
+Values can't be empty or have a `"`, a line break or a final backslash, and `{word}` never makes a `%`: cmd and sh read those differently.
+
+For inputs with a format that mutations rarely keep valid, give a program that prints one for a seed:
+
+```toml
+[diff.fuzz]
+generator = "python3 tests/gen.py"   # prints one input; the seed is in $RIIR_SEED (%RIIR_SEED% on Windows)
+```
+
+With a generator, `--fuzz N` is N inputs in all: half from the generator, half mutated (all from the generator if the
+corpus has nothing to mutate), and the report counts both. The same seed gives the same inputs if the generator is
+deterministic. A generator that fails, takes longer than `timeout`, prints nothing, prints more than 1 MiB or repeats an
+input stops the run with the seed to try it by hand: less would be covered than the run says.
+Which options does no case run? With `help = "--help"` in `[diff]` (or `help = { old = "-h", new = "--help" }`),
+`cargo riir options` runs both programs' help and reads the options out of it: the ones the original documents and
+the port does not, the other way round, and the ones no `[[diff.case]]` (`args` or `steps`) and no `[diff.fuzz] args` runs (a port that
+accepts a flag and ignores it is what a case list misses). It prints a `[diff.fuzz] args` list to paste, with a warning
+on options that write or delete. Help text has no standard, so it counts the lines that start like an option and could
+not be read, and says so when it found none. It is a report; `--fail-on-untested-options` makes it a gate.
+Set `LC_ALL=C` in `[diff.env]` first if the original translates its help.
+
+If the original can't run in CI, or is about to be retired, record it once: `cargo riir diff --save-old
+tests/original.jsonl` runs only the original, and `old_recorded = "tests/original.jsonl"` in `riir.toml`
+compares the port with that file. It is text, one line per line of output, so a git diff shows what changed. A
+recording made for another command, input, argument or variable is an error, never a match, and the report
+says when and where the original ran. With `old_sources = ["legacy"]`, so is one made before the original changed;
+`cargo riir status --check-old` runs the original again and shows what it answers now.
+
+A port takes months and the original keeps changing. `cargo riir ported add legacy/lex.c --to src/lex.rs` records which
+originals a Rust unit came from (`riir.ported.toml`, committed), and `cargo riir status --drift` exits 1 when one changed
+since, naming the files and the Rust side to review. After porting the change, run `ported add` again.
+
+While you fix the port, `--case 'tests/parity/gen-*'`, `--failed` and `--fail-fast` run less. A partial run never
+passes for a full one: the report says `12 of 340 inputs`, `--record` refuses it, and it exits with 3, not 0.
+
+A big corpus can run `--jobs 4`: four cases at a time, and a report, JSON, JUnit, history and exit status that are
+those of `--jobs 1` for the same `--seed`, apart from times. The default stays at one case at a time, because the
+tool can't know that your programs share nothing: a port that writes `./out.txt` would race with itself. What it can
+see it keeps apart: cases with the same input file never run together, and neither does anything when
+`[diff.files] compare` lists paths (every case may write them). For the rest, say `serial = true` under `[diff]` or in a
+`[[diff.case]]`. A load can cause a timeout, so a case that times out, dies or answers differently while others run is
+run again alone before it is reported, and no speed is claimed from cases that ran together. `--fail-fast` runs in order.
+
+In CI, `--junit riir-junit.xml` writes a report any JUnit viewer shows, and the action installs
+the prebuilt binary (checksum verified). [`examples/github-actions/riir.yml`](../examples/github-actions/riir.yml)
+is a ready workflow: scan, parity with generated inputs, status, audit, and the reports as an artifact.
+
+```yaml
+- uses: luckberonne/rewrite-it-in-rust@v0.7.0   # puts cargo-riir on the PATH
+- run: cargo riir diff --fuzz 200 --seed 1 --junit riir-junit.xml --markdown >> "$GITHUB_STEP_SUMMARY"
+```
+`cargo riir guard --base origin/main` fails a pull request that makes the contract weaker (wider `replace`, higher tolerance,
+fewer inputs, a longer list of known failures…); see the parity skill.
+Before the verdict, the report says what the run had: cases, largest input, options run when the contract has `help`, and what `clean_env` fixed (`TZ=UTC`, `LANG=C`). It adds up to three hints when something is evidently thin (inputs all under 64 KiB, one time zone, options no case runs, no `--fuzz`), and never changes the exit code. `--json` has it as `coverage`.
+`--markdown` prints a summary for the PR. `--record` saves each run, and `cargo riir status` shows
+parity over time and the commit where it broke. A run that left something
+uncompared is kept as such, and `status` does not call it parity. The report and the history also say the
+locale and time zone the run used (`LC_ALL`, `LANG`, `TZ`, and nothing else of the environment) and whether
+`--inputs`, `--old` or `--new` replaced the contract's. `status` ends the trend with `│` and says what changed
+when those differ between runs; `clean_env` or `[diff.env]` fix the three variables on every machine.
+
+Parity only proves as much as the tests notice (bugs that a contract written from the docs does not see, and the case that
+would: [blind spots](../skills/rust-parity-testing/references/blind-spots.md)). [cargo-mutants](https://mutants.rs) plants small bugs
+in the port and checks that a test fails for each one; the example's parity test catches 15 of 15.
+Then the catch: tested on an English sample only, the naive port *also* scores 7 of 7 while failing
+37 of 47 cases. Mutants change your code, not your inputs. You need both, and the
+[parity skill](../skills/rust-parity-testing/SKILL.md) shows how.
+
+Finally, grade the result:
+
+```console
+$ cargo riir audit --fail-under 75      # crab purity score, unsafe/unwrap/clone hotspots; exit 1 below 75
+$ cargo riir audit --max-spawns 0       # a port that runs the original passes every diff: list what it starts
+$ cargo riir audit --original ../legacy  # …and look for the original's code, or your test answers, inside the port
+```
+
+From `🦀 CERTIFIED CRAB` to `☢️ C WITH EXTRA STEPS`. Yes, we ran it on ourselves: 96/100, zero `unsafe`.
+
+## Share your verdict
+
+```console
+$ cargo riir scan ./jq --card crab.svg --badge crab-badge.svg
+```
+
+Both images are drawn on your machine (no image service). `audit` takes the same two flags.

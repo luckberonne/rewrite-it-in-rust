@@ -199,3 +199,14 @@ fn a_help_command_that_can_not_run_says_so_and_exits_two() {
     assert!(text(&out).contains("help command failed"), "{}", text(&out));
     assert!(!text(&out).contains("no option found"), "{}", text(&out));
 }
+
+#[test]
+fn config_names_the_contract_like_diff_does() {
+    let dir = setup("config", &contract("help = \"--help\"\n"));
+    std::fs::rename(dir.join("riir.toml"), dir.join("other.toml")).unwrap();
+    let missing = riir(&dir, &["options"]);
+    assert_ne!(missing.status.code(), Some(0), "{}", text(&missing));
+    let out = riir(&dir, &["options", "--config", "other.toml"]);
+    assert_eq!(out.status.code(), Some(0), "{}", text(&out));
+    assert!(text(&out).contains("--output"), "{}", text(&out));
+}

@@ -272,6 +272,9 @@ pub enum Command {
         /// Contract to read, or the directory that has it.
         #[arg(default_value = "riir.toml")]
         path: PathBuf,
+        /// Contract to read, as `cargo riir diff --config` takes it. Replaces PATH.
+        #[arg(long, value_name = "FILE")]
+        config: Option<PathBuf>,
         #[arg(long)]
         json: bool,
         /// Exit 1 when an option of the original is run by no case and no `[diff.fuzz] args`.
@@ -643,9 +646,14 @@ pub fn run(cmd: Command) -> Result<ExitCode> {
         } => crate::guard::run(&path, base, base_file, json),
         Command::Options {
             path,
+            config,
             json,
             fail_on_untested_options,
-        } => crate::options::run(&path, json, fail_on_untested_options),
+        } => crate::options::run(
+            config.as_deref().unwrap_or(&path),
+            json,
+            fail_on_untested_options,
+        ),
         Command::Audit {
             path,
             json,

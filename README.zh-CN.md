@@ -13,32 +13,28 @@
 
 <p align="center"><a href="README.md">English</a> · <a href="README.es.md">Español</a> · <b>简体中文</b></p>
 
+**一套 Agent 技能、一个 Claude Code 插件和一个命令行工具：一次迁移一个模块到 Rust，并检查行为没有变。** 它也会告诉你什么时候不该迁移。
+
+<p align="center">
+  <img src="assets/demo.gif" alt="演示：cargo riir 扫描 jq，抓住一个又快又错的 Rust 移植版本，并发现 ansuz/RIIR 里没有可以重写的代码" width="100%">
+</p>
+
 > **你考虑过用 Rust 重写吗？**
 > —— 每个技术评论区里总有人这么问
 
 现在你的编程 Agent 也会这么问了，不过**这一次它带着迁移计划、等价性测试和退出策略**。
 
-**rewrite-it-in-rust** 是一套把*任何*代码库迁移到 Rust 的工具包：C、C++、Python、
-JavaScript/TypeScript、Go、Java/Kotlin、C#、Ruby、PHP、Elixir、Shell 脚本，甚至 COBOL。
-核心原则是**渐进式迁移**：一次一个模块，每一步都有证据证明行为没有改变。它包括：
-
-- 🧠 **13 个 Agent Skills**（支持 Claude Code、Codex、Cursor、Gemini CLI、Copilot、OpenCode、Windsurf，
-  以及任何能读取 `SKILL.md` 的 Agent）
-- 🔌 **Claude Code 插件**：斜杠命令（`/riir:scan`、`/riir:plan`、`/riir:port` 等）和三个子 Agent
-  （移植者、等价性检查员、unsafe 审计员）
-- 🦀 **`cargo riir`** 命令行工具：扫描代码库、规划迁移波次、为 1,200 多个库找到对应的 Rust crate、
-  对比新旧程序的输出、给你的 `unsafe` 打分
-
 外表是梗，内核是一本迁移手册。
 
-**它的用途：判断一个代码库*是否*值得迁移到 Rust，以及*怎么*迁移。** `cargo riir scan` 能识别 36 种语言及其
-依赖清单，把 1,200 多个库名映射到 crate，找出应该先迁移的叶子模块，并给出做或不做的结论；`/riir:should-i`
-和 `/riir:convince-my-boss` 把它变成一个决定和一份商业论证。之后，一致性工具（`riir.toml` 契约、生成的输入、
-变异测试）用你提供的输入验证每一步，并且只说它验证过的东西。
+## 它做什么，不做什么
 
-<p align="center">
-  <img src="assets/demo.gif" alt="演示：cargo riir 扫描 jq，抓住一个又快又错的 Rust 移植版本，并发现 ansuz/RIIR 里没有可以重写的代码" width="100%">
-</p>
+- **它帮你决定。** `cargo riir scan` 能识别 36 种语言，找出应该先迁移的叶子模块，并给出做或不做的结论。一个测试充分、结构清晰的 Go 服务，**不会**因为"不是 Rust"就拿到绿灯。
+- **它帮你规划。** `cargo riir plan` 按波次写出迁移计划，包含边界、要用的 crate（已映射 1,200 多个库名）和检查清单。
+- **它检查每一步。** `cargo riir diff` 在相同输入（外加生成的输入）上运行新旧程序并比较结果。
+- **它不翻译代码。** 那是你的 Agent、[c2rust](https://github.com/immunant/c2rust) 或你自己的事。13 个技能按语言说明怎么做。
+- **绿色只代表"在运行过的输入上一致"。** 这些输入上退出码和 stdout 相同是证据，不是证明，报告也会列出没有比较的内容。请读[什么时候不该用它](#什么时候不该用它)。
+- **离线。** 没有网络，没有遥测；只读文件、输出文本。
+
 
 ## 梗 vs. 方法
 
@@ -53,122 +49,92 @@ JavaScript/TypeScript、Go、Java/Kotlin、C#、Ruby、PHP、Elixir、Shell 脚�
 
 ## 安装
 
-**Claude Code（插件：技能 + 命令 + Agent）**
-
 ```text
-/plugin marketplace add luckberonne/rewrite-it-in-rust
+/plugin marketplace add luckberonne/rewrite-it-in-rust      # Claude Code：技能 + 命令 + Agent
 /plugin install riir@riir
 ```
 
-**任意 Agent（[skills.sh](https://skills.sh)）**
-
 ```bash
-npx skills add luckberonne/rewrite-it-in-rust
+npx skills add luckberonne/rewrite-it-in-rust               # 任何能读取 SKILL.md 的 Agent（仅技能）
+npm install -g cargo-riir                                   # 命令行工具：预编译二进制，不需要 Rust 工具链
+cargo binstall cargo-riir                                   # 同一个二进制；或 `cargo install --locked --git https://github.com/luckberonne/rewrite-it-in-rust cargo-riir`
+cargo riir --help
 ```
 
-**命令行工具**（可选，技能没有它也能用）
+没有命令行工具技能也能用，有它会更快。插件包含 13 个技能、9 个 `/riir:*` 命令和 3 个 Agent（从 `/riir:scan` 开始）；`npx skills add` 只安装技能。预编译二进制、checksum 与签名校验、MCP 服务器和手动安装见 [docs/install.zh-CN.md](https://github.com/luckberonne/rewrite-it-in-rust/blob/main/docs/install.zh-CN.md)（最新的英文版是 [docs/install.md](https://github.com/luckberonne/rewrite-it-in-rust/blob/main/docs/install.md)）。
 
-```bash
-npm install -g cargo-riir           # 预编译二进制，不需要 Rust 工具链
-cargo binstall cargo-riir           # 同一个二进制，通过 cargo-binstall 安装
-cargo install --locked --git https://github.com/luckberonne/rewrite-it-in-rust cargo-riir   # 从源码编译
-```
+## 第一条命令
 
-也可以从 [Releases](https://github.com/luckberonne/rewrite-it-in-rust/releases/latest) 下载 Linux、macOS、Windows 的预编译版本。在 Linux 上，npm 和 GitHub Action 安装的是静态版本（`-musl`），可在任何发行版上运行，包括 Alpine；在 `-gnu` 版本无法运行的系统上，cargo-binstall 也会选用它。`-gnu` 版本扫描稍快，但需要 glibc 2.34 或更高（Ubuntu 22.04+、Debian 12+）。v0.5.3 及更早的版本只有 `-gnu`。
-
-**MCP 服务器**（适合更喜欢调用工具而不是 shell 命令的 Agent）
-
-```bash
-claude mcp add --scope user riir -- cargo-riir mcp   # `cargo riir setup` 会打印 Codex、Cursor、Gemini CLI 和 OpenCode 的配置
-```
-
-Agent 会得到 `scan`、`plan`、`crates`、`status` 和 `audit` 这几个工具：`scan`、`crates`、`status`、
-`audit` 返回 JSON，`plan` 返回 Markdown。未启用 `--allow-diff` 时，服务器只读取文件，不打开网络端口。
-`diff` 始终执行 `./riir.toml`，因此默认关闭；即使启用 `--allow-diff`，Agent 也不能传入命令、输入
-或其他契约，只能调整比较参数。
-
-## 60 秒上手
+对准一个代码库。这是 C 语言项目 [jq](https://github.com/jqlang/jq)（用 `…` 做了删减）：
 
 ```console
-$ cargo riir scan ./my-project        # 语言、依赖、结论、优先迁移的模块
-$ cargo riir plan -o RIIR_PLAN.md     # 迁移波次、边界、crate 对照表、检查清单
-$ cargo riir crates requests express github.com/spf13/cobra libcurl
-$ cargo riir diff --old 'python3 old.py {}' --new './target/release/new {}' --inputs tests/parity/
-$ cargo riir audit --fail-under 75    # "螃蟹纯度"评分
+$ cargo riir scan jq
+  Language         Files       Code      Tests
+  C                   45     15,866        719
+  Shell               14        110      1,184
+  …
+  Build:  Autotools, Pipenv
+  Deps:   0 runtime, 0 with known Rust equivalents (0%) · 6 dev-only, 6 seen in imports
+  Route:  C → bindgen, cbindgen, cc, corrosion (CMake), c2rust (first draft only)
+
+  Crab score: 94/100 🦀🦀🦀 BLAZINGLY JUSTIFIED
+  Strong case for Rust. Go incremental anyway: seam first, leaf modules, parity at every step.
+   + 97% of the code is C/C++/Objective-C: memory-safety bugs are the textbook reason to rewrite it in Rust
+   + Tests are 12% of all lines: you already have a parity oracle
+   + Medium (16,325 lines): a few incremental iterations
+
+  First targets (leaf-first):
+    1. src/iso8601 wave 0 · 239 lines · used by 1
+       leaf: depends on nothing internal
+    2. src/inject_errors wave 0 · 97 lines · used by 0
+       leaf: depends on nothing internal
+  …
+  ! 1 dependency cycle(s) to break first, e.g. src/jq ↔ src/jv ↔ src/jv_alloc ↔ src/jv_dtoa ↔ src/jv_dtoa_tsd ↔ src/util
+  Next: cargo riir plan -o RIIR_PLAN.md  · the /riir:plan command does this inside Claude Code
 ```
-
-结论从 `🦀🦀🦀 BLAZINGLY JUSTIFIED` 到 `🛑 PLEASE DON'T (yet)`。一个测试充分、结构清晰的 Go 服务，
-**不会**因为"不是 Rust"就拿到绿灯。
-
-[`examples/wordfreq`](examples/wordfreq) 里有一个 Python 脚本和两个 Rust 移植版本。正确的版本在
-45 个输入上全部一致；草率的版本假设输入只有 ASCII，用英文手动测试时一切正常，遇到第一个带重音的
-单词就错了：`cargo riir diff` 报告 35 处差异，并提示 *"Blazingly fast and blazingly wrong"*。
-
-另有两个示例：[`examples/c-to-rust-jsmn`](examples/c-to-rust-jsmn) 把 C 语言的 JSON 分词器 jsmn 移植到它自己的
-头文件之后；[`examples/js-to-rust-semver`](examples/js-to-rust-semver) 把 npm 的 `semver` 与同名 crate 对比：
-后者每十个是非题就答错一个，而手写的移植版本一个也没错。
-
-把检查写进代码旁边的 `riir.toml`：命令、语料、带参数 / stdin / 环境变量的用例、用来屏蔽时间戳和临时路径的
-正则、浮点容差，以及有意保留的差异（每条都要写明原因）。这样 CI、PR 和每台机器运行的都是同一个
-`cargo riir diff`。`--markdown` 生成 PR 摘要，`--record` 记录每次运行，`cargo riir status` 显示一致性随时间
-的变化以及在哪个提交被破坏。`--fuzz 200` 会再加入 200 个由语料变异而来的输入（Unicode、非法 UTF-8、CRLF、
-边界数字、打乱的行……）：只记住了语料输出的移植能通过语料，却会在这里失败。每类失败会挑一个例子，
-缩减到真正起作用的几个字节，保存在 `.riir/findings/`；打印出的种子可以重现全部结果。
-
-在 CI 中，`--junit riir-junit.xml` 会生成任何 JUnit 查看器都能显示的报告；这个 action 会安装预编译的二进制
-（并校验 checksum）。[`examples/github-actions/riir.yml`](examples/github-actions/riir.yml) 是一个现成的
-workflow：scan、带生成输入的一致性检查、status、audit，并把报告作为 artifact 上传。
-
-```yaml
-- uses: luckberonne/rewrite-it-in-rust@v0.7.0   # 把 cargo-riir 放进 PATH
-- run: cargo riir diff --fuzz 200 --seed 1 --junit riir-junit.xml --markdown >> "$GITHUB_STEP_SUMMARY"
-```
-
-测试真的能发现 bug 吗？[cargo-mutants](https://mutants.rs) 会在移植代码里植入小错误，看是否有测试失败：
-示例的一致性测试 15 个全部捕获。但要注意：只用一份英文样本测试时，草率版本*同样*拿到 7/7，却在 47 个用例中
-错了 37 个。变异测试改的是代码，不是输入。两者缺一不可。
-
-## 分享你的结论
+结论从 `🦀🦀🦀 BLAZINGLY JUSTIFIED` 到 `🛑 PLEASE DON'T (yet)`。接着：
 
 ```console
-$ cargo riir scan ./jq --card crab.svg --badge crab-badge.svg
+$ cargo riir plan jq -o RIIR_PLAN.md       # 波次、边界、crate 对照表、检查清单
+$ cargo riir crates requests express libcurl
+$ cargo riir scan jq --card crab.svg       # 可分享的评分卡，在本地生成
 ```
 
 <p align="center"><img src="assets/card-example.svg" alt="jq 的评分卡：94/100，blazingly justified" width="600"></p>
 
-两张图片都在本地生成，不依赖任何图片服务。`audit` 也支持这两个参数。
+## 验证移植
+
+[`examples/wordfreq`](examples/wordfreq) 里有一个 Python 脚本和两个 Rust 移植版本（先在那里运行 `cargo build --release`）。`cargo riir diff` 读取 `riir.toml` 里的契约，在每个输入上运行两个程序。先是正确的版本，然后是草率的版本（有删减）：
+
+```console
+$ cargo riir diff
+  ✓ 47 match   ✗ 0 differ
+  compared: exit code and stdout, byte for byte
+  ⏱  old 0.82s · new 0.12s → 🚀 7.1x faster
+  → every input is under 64 KiB (largest: 49 KiB): a port that reads only part of a big file passes. Add one big input.
+  → `--fuzz` was not used: add `--fuzz 200` to try inputs nobody wrote.
+  Parity holds on every input. Ship the PR, keep the corpus. 🦀
+
+$ cargo riir diff --new './target/release/wordfreq-naive {}'
+  ✓ 10 match   ✗ 37 differ, in 4 ways
+  ✗ tests/parity/sigma-marks.txt
+     24 cases like this · d79e2069 · stdout: a number
+       old:       1 a
+       new:       2 a
+  ✗ tests/parity/gen-19-ja.txt
+     11 cases like this · 5fb9c59a · stdout: a symbol became text
+       old:      16 錆
+       new: total: 0 words, 0 unique
+  …
+  Blazingly fast and blazingly wrong. Fix the diffs before you post the benchmark.
+```
+草率的版本假设输入只有 ASCII，用英文手动测试一切正常，遇到第一个带重音的单词就错了。这就是这个仓库存在的原因。加上 `--fuzz 200` 还会试一些没人写过的输入；`cargo riir audit` 给移植代码的 `unsafe`、`unwrap` 和 `clone` 打分（从 `🦀 CERTIFIED CRAB` 到 `☢️ C WITH EXTRA STEPS`；本仓库得 96/100，`unsafe` 为零）。
+
+其余内容（`plan --history`、`--profile`、`riir.toml` 契约、模糊测试、`options`、`status`、`guard`、录制的原始输出、CI 和 GitHub Action）见 [docs/in-depth.md](https://github.com/luckberonne/rewrite-it-in-rust/blob/main/docs/in-depth.md)；此前的中文说明在 [docs/in-depth.zh-CN.md](https://github.com/luckberonne/rewrite-it-in-rust/blob/main/docs/in-depth.zh-CN.md)。更多示例：[C](examples/c-to-rust-jsmn)、[JavaScript](examples/js-to-rust-semver) 和一个[现成的 CI workflow](examples/github-actions/riir.yml)。
 
 ## ⚖️ RIIR 法庭
 
-从 2016 年起，[ansuz/RIIR](https://github.com/ansuz/RIIR) 一直在收集"RIIR 运动受害者"的举报：
-大约 190 个 issue，多数标题为 *Rewrite X in Rust*。我们把被告们带上了法庭：浅克隆默认分支，
-运行一次 `cargo riir scan`，不得上诉。
-
-| 被告 | 举报 | 提交 | 代码 | 判决 |
-|---|---|---|---|---|
-| GNU coreutils | [#156](https://github.com/ansuz/RIIR/issues/156) | `e7ac33c` | 7.4 万行 · C 98% | 🦀🦀🦀 BLAZINGLY JUSTIFIED (89) |
-| xz | [#123](https://github.com/ansuz/RIIR/issues/123) | `59fe283` | 3.1 万行 · C 97% | 🦀🦀🦀 BLAZINGLY JUSTIFIED (89) |
-| atop | [#155](https://github.com/ansuz/RIIR/issues/155) | `2d4efb8` | 3.9 万行 · C 99%，没有测试 | 🦀🦀 STRIKE FORCE APPROVED (65) |
-| Linux | [#51](https://github.com/ansuz/RIIR/issues/51) | `204d9a620` | 2830 万行 · C 99%，其中 Rust 11.6 万行 | 🦀🦀 STRIKE FORCE APPROVED (65) |
-| CPython | [#178](https://github.com/ansuz/RIIR/issues/178) | `35585a0` | 106 万行 · C 70%，Python 29% | 🦀🦀 STRIKE FORCE APPROVED (61) |
-| Git | [#174](https://github.com/ansuz/RIIR/issues/174) | `dec13ab` | 37.5 万行 · C 81% | 🦀 HOT PATHS ONLY (59) |
-| Neovim | [#173](https://github.com/ansuz/RIIR/issues/173) | `d30edbe` | 36.7 万行 · C 76%，Lua 23% | 🦀 HOT PATHS ONLY (58) |
-| Bitcoin Core | [#23](https://github.com/ansuz/RIIR/issues/23) | `8261ea5` | 22.1 万行 · C++ 80%，C 16% | 🦀 HOT PATHS ONLY (54) |
-| Blender | [#29](https://github.com/ansuz/RIIR/issues/29) | `c424b0da` | 326 万行 · C++ 85%，Python 11% | 🦀 HOT PATHS ONLY (52) |
-| pytest | [#176](https://github.com/ansuz/RIIR/issues/176) | `35ace93` | 3.3 万行 · Python 100% | 🦀 HOT PATHS ONLY (50) |
-| Homebrew | [#157](https://github.com/ansuz/RIIR/issues/157) | `56fb96c` | 13.7 万行 · Ruby 96% | 🦀 HOT PATHS ONLY (40) |
-| Kubernetes | [#168](https://github.com/ansuz/RIIR/issues/168) | `be76cbd3` | 68 万行 · Go 97% | 🛑 PLEASE DON'T (yet) (30) |
-| TypeScript | [#150](https://github.com/ansuz/RIIR/issues/150) | `fa381208a` | 28.2 万行 · Go 83%，TypeScript 16% | 🛑 PLEASE DON'T (yet) (30) |
-| Bun | [#187](https://github.com/ansuz/RIIR/issues/187) | `eb769f9e4` | 261 万行 · 主要是 Rust | ✅ ALREADY RUST |
-| mold | [#192](https://github.com/ansuz/RIIR/issues/192) | `9b7bdb2` | 7.2 万行 · 主要是 Rust | ✅ ALREADY RUST |
-| pnpm | [#191](https://github.com/ansuz/RIIR/issues/191) | `d9e57c5` | 85.3 万行 · 主要是 Rust | ✅ ALREADY RUST |
-| Codex CLI | [#166](https://github.com/ansuz/RIIR/issues/166) | `7012841` | 129 万行 · 主要是 Rust | ✅ ALREADY RUST |
-| librsvg | [#146](https://github.com/ansuz/RIIR/issues/146) | `96cfcc3` | 4 万行 · 主要是 Rust | ✅ ALREADY RUST |
-| fish | [#94](https://github.com/ansuz/RIIR/issues/94) | `c2fefc1` | 8.6 万行 · 主要是 Rust | ✅ ALREADY RUST |
-| ansuz/RIIR 本身 | [#165](https://github.com/ansuz/RIIR/issues/165) | `202710a` | 一个 README 和一张 PNG | 🤷 NOTHING TO OXIDIZE |
-
-扫描日期：2026-12-22（使用 cargo-riir 0.6.1：它不计入合并源文件和打包脚本）。判决基于语言、测试、规模、依赖和导入关系的启发式规则，只是讨论的起点，
-不是最终裁决。
+从 2016 年起，[ansuz/RIIR](https://github.com/ansuz/RIIR) 一直在收集"RIIR 运动受害者"的举报。我们把 20 位被告带上了法庭：各运行一次 `cargo riir scan`，不得上诉。coreutils 和 xz 得 🦀🦀🦀（89），Git 和 Neovim 是 🦀 HOT PATHS ONLY，Kubernetes 是 🛑 PLEASE DON'T，Bun、fish 和 pnpm 早已招供（✅ ALREADY RUST）。表格见 [docs/tribunal.zh-CN.md](https://github.com/luckberonne/rewrite-it-in-rust/blob/main/docs/tribunal.zh-CN.md)（含结论的英文版：[docs/tribunal.md](https://github.com/luckberonne/rewrite-it-in-rust/blob/main/docs/tribunal.md)）。
 
 ## 包含什么
 
@@ -189,6 +155,18 @@ $ cargo riir scan ./jq --card crab.svg --badge crab-badge.svg
 4. **用证据说话。** 每个 PR 都附带等价性测试数据。"能编译"不等于测试通过。
 5. **边界要窄。** 每块内存只有一个所有者，panic 不跨越 FFI，头文件自动生成。
 6. **知道何时停下。** "只重写热点路径"和"不要重写"都是合理的结论。
+
+## 语言
+
+| 来源语言 | 常用桥接方式 | 技能 |
+|---|---|---|
+| C | 在 C 头文件后面放 Rust `staticlib`、cbindgen/bindgen、corrosion，c2rust 只做初稿 | `c-to-rust` |
+| C++ | cxx、corrosion，Qt 用 cxx-qt | `cpp-to-rust` |
+| Python | PyO3 + maturin 原生扩展 | `python-to-rust` |
+| JavaScript / TypeScript | napi-rs 插件、wasm-bindgen | `js-ts-to-rust` |
+| Go | 通过 gRPC/HTTP 的绞杀者模式（tonic、axum）、cgo | `go-to-rust` |
+| Java / Kotlin | UniFFI、Panama FFM + jextract、JNI | `java-kotlin-to-rust` |
+| C#、Ruby、PHP、Elixir、Swift、Dart、Lua、R、Fortran、Zig、Shell、COBOL…… | csbindgen、magnus、ext-php-rs、rustler、UniFFI、flutter_rust_bridge、mlua、extendr、C ABI、进程边界 | `other-languages-to-rust` |
 
 ## 什么时候不该用它
 
@@ -214,6 +192,10 @@ $ cargo riir scan ./jq --card crab.svg --badge crab-badge.svg
 
 **和 Rust 项目或 Rust 基金会有关系吗？** 没有。这是一个独立的社区项目。"Rust" 是 Rust 基金会的商标。
 螃蟹是我们自己画的。
+
+## 参与贡献
+
+欢迎提 PR，尤其是：[`data/crate-map.toml`](data/crate-map.toml) 里的 crate 映射（之后重新生成技能里的表格，见 [CONTRIBUTING.md](CONTRIBUTING.md)）、你在真实迁移中踩到的行为陷阱（越具体越好）、新的语言路线和真实的迁移前后示例。
 
 ## 许可证
 
