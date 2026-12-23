@@ -400,11 +400,52 @@ impl<'a> Merger<'a> {
         self.found(i);
     }
 
+    /// If the old line `n` opens the diagram the tool wrote, untouched, the line that closes it:
+    /// the new plan has its own, and a diagram somebody edited is theirs and goes the other way.
+    fn tool_diagram(&mut self, n: usize, section: &str) -> Option<usize> {
+        let lines = &self.old.lines;
+        if lines[n].trim_end() != "```mermaid" {
+            return None;
+        }
+        let len = lines[n + 1..].iter().position(|l| l.trim() == "```")?;
+        let end = n + 1 + len;
+        let own = lines[n..=end]
+            .iter()
+            .all(|l| l.trim().is_empty() || self.is_known(l));
+        if !own {
+            return None;
+        }
+        // Whatever follows the old diagram goes after the new one, not inside it.
+        let open = self
+            .index
+            .exact
+            .get(&(section.to_string(), "```mermaid".to_string()));
+        let close = open.and_then(|&i| {
+            self.lines[i..]
+                .iter()
+                .position(|l| l.trim() == "```")
+                .map(|k| i + k)
+        });
+        match close {
+            Some(j) => self.found(j),
+            None => self.flush(),
+        }
+        Some(end)
+    }
+
     fn read(&mut self) {
         let old = self.old;
         let mut section = "";
         let mut fenced = false;
-        for &line in &old.lines {
+        let mut skip = 0;
+        for (n, &line) in old.lines.iter().enumerate() {
+            if skip > n {
+                continue;
+            }
+            if let Some(end) = self.tool_diagram(n, section) {
+                skip = end + 1;
+                continue;
+            }
             let fence = line.trim_start().starts_with("```");
             if fenced || fence {
                 // The tool writes no code blocks: everything in one is the user's.

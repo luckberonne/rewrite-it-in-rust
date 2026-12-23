@@ -1,5 +1,6 @@
 //! `cargo riir plan`: turn a scan into a leaf-first migration plan (Markdown).
 
+mod graph;
 mod insight;
 mod merge;
 mod time;
@@ -358,6 +359,7 @@ is below.\n"
             }
             md.push('\n');
         }
+        graph::section(&mut md, &r.units);
         insight::cycles(&mut md, r);
         unresolved_section(&mut md, r, opts);
     }
