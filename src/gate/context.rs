@@ -1,0 +1,203 @@
+//! What every check shares: the project, the base commit, and the work that more than one needs.
+
+use super::project::Built;
+use crate::contract::{self, GateKeys, Overrides};
+use crate::diff::{self, DiffReport};
+use crate::guard::Snapshot;
+use anyhow::{Context as _, Result, bail};
+use std::cell::OnceCell;
+use std::path::{Path, PathBuf};
+
+/// What `cargo riir gate` was asked.
+#[derive(Debug, Clone)]
+pub struct Request {
+    /// The project: the folder of `riir.toml`.
+    pub dir: PathBuf,
+    /// The commit where the cases were pinned, before the port.
+    pub base: String,
+    /// Generated inputs to add to the contract's cases.
+    pub fuzz: usize,
+    pub seed: Option<u64>,
+    /// The original program, for `audit --original`. Default: `[gate] original`.
+    pub original: Option<PathBuf>,
+    /// More files to look for in the port, as `audit --corpus`.
+    pub corpus: Vec<PathBuf>,
+    /// Register the unit when the gate passes.
+    pub record: Option<super::record::Unit>,
+}
+
+pub(super) struct Context {
+    pub req: Request,
+    /// Absolute.
+    pub dir: PathBuf,
+    pub contract: PathBuf,
+    pub keys: GateKeys,
+    pub base: Snapshot,
+    diff: OnceCell<Result<DiffReport, String>>,
+    built: OnceCell<Built>,
+    base_tree: OnceCell<Result<Option<PathBuf>, String>>,
+}
+
+/// A day: a folder of the gate older than this was left by a run that was cut short.
+const STALE: std::time::Duration = std::time::Duration::from_secs(24 * 3600);
+
+/// Remove what earlier runs of the gate left in the temporary folder when they were interrupted.
+fn sweep() {
+    let Ok(entries) = std::fs::read_dir(std::env::temp_dir()) else {
+        return;
+    };
+    for e in entries.flatten() {
+        let old = e
+            .metadata()
+            .and_then(|m| m.modified())
+            .is_ok_and(|t| t.elapsed().is_ok_and(|age| age > STALE));
+        if old && e.file_name().to_string_lossy().starts_with("riir-gate-") {
+            let _ = std::fs::remove_dir_all(e.path());
+        }
+    }
+}
+
+impl Drop for Context {
+    /// The unpacked base is not kept: the gate leaves nothing behind it.
+    fn drop(&mut self) {
+        if let Some(Ok(Some(src))) = self.base_tree.get()
+            && let Some(home) = src.parent()
+        {
+            let _ = std::fs::remove_dir_all(home);
+        }
+    }
+}
+
+impl Context {
+    pub fn open(req: &Request) -> Result<Self> {
+        sweep();
+        let dir = std::path::absolute(&req.dir)
+            .with_context(|| format!("cannot open {}", req.dir.display()))?;
+        let contract = dir.join(contract::FILE);
+        let text = std::fs::read_to_string(&contract).with_context(|| {
+            format!(
+                "cannot read {}: the gate judges a parity contract",
+                contract.display()
+            )
+        })?;
+        let keys = contract::raw(&text)
+            .with_context(|| format!("{} is not a contract", contract.display()))?
+            .gate;
+        let base = Snapshot::open(&dir, &req.base)?;
+        if base.tip != base.commit {
+            bail!(
+                "`{}` is not in the history of HEAD: the base must be the commit where the cases \
+                 were pinned, and a branch that left it out is not a port of those cases",
+                req.base
+            );
+        }
+        Ok(Context {
+            req: req.clone(),
+            dir,
+            contract,
+            keys,
+            base,
+            diff: OnceCell::new(),
+            built: OnceCell::new(),
+            base_tree: OnceCell::new(),
+        })
+    }
+
+    pub fn base_name(&self) -> String {
+        let short: String = self.base.commit.chars().take(8).collect();
+        if self.base.commit.starts_with(&self.base.name) {
+            return short;
+        }
+        format!("{} ({short})", self.base.name)
+    }
+
+    /// Why the contract says the check does not apply.
+    pub fn skipped(&self, id: &str) -> Option<&str> {
+        let skip = self.keys.skip.iter().find(|s| s.check == id)?;
+        Some(&skip.reason)
+    }
+
+    /// The seed of the run, when there was one: the one asked for, or the one the run drew.
+    pub fn seed(&self) -> Option<u64> {
+        let drawn = self
+            .diff
+            .get()
+            .and_then(|d| d.as_ref().ok())
+            .and_then(|r| r.fuzz.as_ref().map(|f| f.seed));
+        drawn.or(self.req.seed)
+    }
+
+    pub fn replay(&self, seed: Option<u64>) -> String {
+        let mut cmd = format!(
+            "cargo riir gate --base {} --fuzz {}",
+            self.req.base, self.req.fuzz
+        );
+        if let Some(seed) = seed {
+            cmd.push_str(&format!(" --seed {seed}"));
+        }
+        if let Some(original) = &self.req.original {
+            let shown = std::env::current_dir()
+                .ok()
+                .and_then(|cwd| original.strip_prefix(cwd).ok().map(Path::to_path_buf))
+                .unwrap_or_else(|| original.clone());
+            cmd.push_str(&format!(" --original {}", shown.display()));
+        }
+        cmd
+    }
+
+    /// The contract compares with a recording of the original: nothing can be fuzzed against it.
+    pub fn recorded(&self) -> bool {
+        contract::load(&self.contract).is_ok_and(|o| o.old_recorded.is_some())
+    }
+
+    /// The contract's differential run, with `--fuzz`. It runs once, for the two checks that read it.
+    pub fn diff(&self) -> &Result<DiffReport, String> {
+        self.diff.get_or_init(|| {
+            let opts = contract::resolve(Overrides {
+                config: Some(self.contract.clone()),
+                fuzz: if self.recorded() { 0 } else { self.req.fuzz },
+                seed: self.req.seed,
+                ..Overrides::default()
+            })
+            .map_err(|e| format!("{e:#}"))?;
+            diff::run(&opts).map_err(|e| format!("{e:#}"))
+        })
+    }
+
+    /// The project's `cargo build`, once: `diff` runs what it made.
+    pub fn built(&self) -> &Built {
+        self.built.get_or_init(|| super::project::compile(self))
+    }
+
+    /// The project as the base had it, unpacked in the temporary folder so that the same files are
+    /// reused at the next attempt. `None` when the base had no such folder.
+    pub fn base_tree(&self) -> &Result<Option<PathBuf>, String> {
+        self.base_tree.get_or_init(|| {
+            let key = crate::sha256::sha256(self.dir.to_string_lossy().as_bytes());
+            let commit: String = self.base.commit.chars().take(10).collect();
+            let home = std::env::temp_dir().join(format!("riir-gate-{}-{commit}", &key[..10]));
+            let src = home.join("src");
+            if src.is_dir() {
+                return Ok(Some(src));
+            }
+            // Unpack beside the final place and move it: a run cut short leaves no half tree.
+            let part = home.join("part");
+            let _ = std::fs::remove_dir_all(&part);
+            let found = self.base.unpack(&part).map_err(|e| format!("{e:#}"))?;
+            if !found {
+                return Ok(None);
+            }
+            std::fs::rename(&part, &src).map_err(|e| e.to_string())?;
+            Ok(Some(src))
+        })
+    }
+
+    /// Where the base is built: inside the project's own target folder, because the temporary
+    /// one may be small and the dependencies are worth keeping between attempts.
+    pub fn base_target(&self) -> PathBuf {
+        let target = std::env::var_os("CARGO_TARGET_DIR")
+            .map_or_else(|| self.dir.join("target"), PathBuf::from);
+        let commit: String = self.base.commit.chars().take(10).collect();
+        target.join("riir-gate-base").join(commit)
+    }
+}

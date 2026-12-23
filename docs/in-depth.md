@@ -242,6 +242,29 @@ is a ready workflow: scan, parity with generated inputs, status, audit, and the 
 ```
 `cargo riir guard --base origin/main` fails a pull request that makes the contract weaker (wider `replace`, higher tolerance,
 fewer inputs, a longer list of known failures…); see the parity skill.
+### `cargo riir gate`: one verdict on a ported unit
+
+`cargo riir gate --base <commit> --original legacy` answers "is this ported unit good?" for an agent in a loop and for CI. `<commit>` is
+where the cases were pinned, before the port: the gate compares with that commit, not with the working tree, so editing the rules does not
+help. It runs every check, even when one fails, and each is `pass`, `fail`, `not checked` (which fails) or `n/a`:
+`sources` (the original's files, `riir.ported.toml`, `build.rs`, `.cargo/config.toml`, `rust-toolchain*`, `clippy.toml` and `[lints]` are as at the base),
+`guard`, `build`, `diff` (the whole contract plus `--fuzz`, default 200, a new seed each time, printed), `compared` (a complete run that compared real
+output; with `old_recorded` nothing can be fuzzed, so it is `not checked` unless declared `n/a`), `audit` (no code of the original, no copied answers, no runtimes or processes the base lacked), `clippy` (also: no new `#[allow]`) and
+`tests` (they pass, as many run as at the base, none newly ignored). `--json` adds a `fingerprint`: the same problem gives the same text at the next attempt,
+so a loop can tell it is stuck. Exit 0 pass, 1 fail, 2 could not judge (no such base, not in the history of `HEAD`, no contract).
+A check that does not apply is declared in `riir.toml` with a reason, and `guard` fails a declaration that the base did not have:
+
+```toml
+[gate]
+original = "legacy"            # what `audit --original` reads; or pass --original
+[[gate.skip]]
+check = "audit"
+reason = "the original is a service we cannot ship"
+```
+
+It writes nothing, except `--record <original files> --to <rust path>`, which registers the unit (as `ported add`) when it passes. It keeps the unpacked base in the
+temporary folder only while it runs, and its build of the base in `target/riir-gate-base`.
+
 Before the verdict, the report says what the run had: cases, largest input, options run when the contract has `help`, and what `clean_env` fixed (`TZ=UTC`, `LANG=C`). It adds up to three hints when something is evidently thin (inputs all under 64 KiB, one time zone, options no case runs, no `--fuzz`), and never changes the exit code. `--json` has it as `coverage`.
 `--markdown` prints a summary for the PR. `--record` saves each run, and `cargo riir status` shows
 parity over time and the commit where it broke. A run that left something

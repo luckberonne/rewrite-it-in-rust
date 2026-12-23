@@ -14,6 +14,7 @@ mod tests;
 
 use anyhow::{Context, Result};
 pub use base::Base;
+pub use git::Snapshot;
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;

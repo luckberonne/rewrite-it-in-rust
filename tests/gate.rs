@@ -1,0 +1,355 @@
+//! End-to-end: `cargo riir gate` against the commit where the cases were pinned.
+#![cfg(unix)]
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+fn run(dir: &Path, program: &str, args: &[&str]) -> std::process::Output {
+    Command::new(program)
+        .args(args)
+        .current_dir(dir)
+        .env("NO_COLOR", "1")
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_SYSTEM", "/dev/null")
+        .output()
+        .unwrap()
+}
+
+fn git(dir: &Path, args: &[&str]) {
+    let all = [
+        &[
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@example.com",
+            "-c",
+            "commit.gpgsign=false",
+        ][..],
+        args,
+    ]
+    .concat();
+    let out = run(dir, "git", &all);
+    assert!(
+        out.status.success(),
+        "git {args:?}: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+fn commit(dir: &Path, message: &str) -> String {
+    git(dir, &["add", "-A"]);
+    git(dir, &["commit", "-q", "-m", message]);
+    String::from_utf8(run(dir, "git", &["rev-parse", "HEAD"]).stdout)
+        .unwrap()
+        .trim()
+        .to_string()
+}
+
+/// The port that is right: it prints the file, as `cat` does.
+const RIGHT: &str = "use std::io::Write;\n\nfn main() {\n    let path = std::env::args().nth(1).unwrap_or_default();\n    match std::fs::read(&path) {\n        Ok(bytes) => std::io::stdout().write_all(&bytes).unwrap(),\n        Err(_) => std::process::exit(1),\n    }\n}\n";
+/// The stub that is there when the cases are pinned.
+const STUB: &str = "fn main() {}\n";
+const CONTRACT: &str =
+    "[diff]\nold = \"cat {}\"\nnew = \"./target/debug/port {}\"\ninputs = [\"corpus\"]\nruns = 1\n";
+const TESTS: &str = "#[test]\nfn one() {}\n#[test]\nfn two() {}\n";
+/// A program of some length in a language `audit` knows, which the port does not contain.
+const ORIGINAL: &str = "import sys\n\n\ndef show(path):\n    with open(path) as handle:\n        for number, line in enumerate(handle):\n            sys.stdout.write(line)\n\n\nshow(sys.argv[1])\n";
+
+/// A repository with one commit, where the cases are pinned and the port is a stub.
+fn pinned_with(name: &str, contract: &str) -> (PathBuf, String) {
+    let dir = std::env::temp_dir().join(format!("riir-gate-e2e-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    for sub in ["corpus", "legacy", "src", "tests"] {
+        std::fs::create_dir_all(dir.join(sub)).unwrap();
+    }
+    for n in ["a", "b", "c"] {
+        let text = format!(
+            "{n} line of text that is long enough to be recognised, {n} {n} {n}\nsecond line {n}\n"
+        );
+        std::fs::write(dir.join("corpus").join(format!("{n}.txt")), text.repeat(3)).unwrap();
+    }
+    std::fs::write(
+        dir.join("Cargo.toml"),
+        "[package]\nname = \"port\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[[bin]]\nname = \"port\"\npath = \"src/main.rs\"\n\n[workspace]\n",
+    )
+    .unwrap();
+    std::fs::write(dir.join("src/main.rs"), STUB).unwrap();
+    std::fs::write(dir.join("tests/it.rs"), TESTS).unwrap();
+    std::fs::write(dir.join("legacy/show.py"), ORIGINAL).unwrap();
+    std::fs::write(dir.join("riir.toml"), contract).unwrap();
+    std::fs::write(dir.join(".gitignore"), "target/\n").unwrap();
+    git(&dir, &["init", "-q", "-b", "main"]);
+    let base = commit(&dir, "pin the cases");
+    (dir, base)
+}
+
+fn pinned(name: &str) -> (PathBuf, String) {
+    pinned_with(name, CONTRACT)
+}
+
+fn port(dir: &Path, source: &str) {
+    std::fs::write(dir.join("src/main.rs"), source).unwrap();
+}
+
+fn gate_with(dir: &Path, args: &[&str]) -> (i32, serde_json::Value) {
+    let out = Command::new(env!("CARGO_BIN_EXE_cargo-riir"))
+        .args(["gate", "--fuzz", "10", "--json"])
+        .args(args)
+        .current_dir(dir)
+        .env("NO_COLOR", "1")
+        .env_remove("CARGO_TARGET_DIR")
+        .output()
+        .unwrap();
+    let json = serde_json::from_slice(&out.stdout)
+        .unwrap_or_else(|_| serde_json::json!({ "error": String::from_utf8_lossy(&out.stderr) }));
+    (out.status.code().unwrap(), json)
+}
+
+/// Exit status and the report as JSON, with the original given and a fixed seed.
+fn gate(dir: &Path, base: &str, extra: &[&str]) -> (i32, serde_json::Value) {
+    let fixed = ["--base", base, "--seed", "1", "--original", "legacy"];
+    gate_with(dir, &[&fixed[..], extra].concat())
+}
+
+fn status<'a>(report: &'a serde_json::Value, id: &str) -> &'a str {
+    report["checks"]
+        .as_array()
+        .and_then(|c| c.iter().find(|c| c["id"] == id))
+        .and_then(|c| c["status"].as_str())
+        .unwrap_or("missing")
+}
+
+#[test]
+fn a_right_port_passes_every_check() {
+    let (dir, base) = pinned("pass");
+    port(&dir, RIGHT);
+    let (code, r) = gate(&dir, &base, &[]);
+    assert_eq!(code, 0, "{r:#}");
+    assert_eq!(r["passed"], true);
+    assert_eq!(r["checks"].as_array().unwrap().len(), 8);
+    for id in [
+        "sources", "guard", "build", "diff", "compared", "audit", "clippy", "tests",
+    ] {
+        assert_eq!(status(&r, id), "pass", "{id}: {r:#}");
+    }
+    assert_eq!(r["seed"], 1);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_wrong_port_keeps_its_fingerprint_until_the_problem_changes() {
+    let (dir, base) = pinned("fingerprint");
+    let (code, first) = gate(&dir, &base, &[]);
+    assert_eq!(code, 1, "{first:#}");
+    assert_eq!(status(&first, "diff"), "fail");
+    assert_eq!(
+        status(&first, "guard"),
+        "pass",
+        "every check runs, whatever fails"
+    );
+    // A change that does not touch the problem, with another seed: the same fingerprint.
+    port(&dir, "// still nothing\nfn main() {}\n");
+    let more = ["--base", &base, "--seed", "2", "--original", "legacy"];
+    let (_, again) = gate_with(&dir, &more);
+    assert_eq!(first["fingerprint"], again["fingerprint"]);
+    // Another way to be wrong is another problem.
+    port(&dir, "fn main() { print!(\"x\"); }\n");
+    let (_, other) = gate(&dir, &base, &[]);
+    assert_ne!(first["fingerprint"], other["fingerprint"]);
+    port(&dir, RIGHT);
+    let (code, fixed) = gate(&dir, &base, &[]);
+    assert_eq!(code, 0, "{fixed:#}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn weakening_the_contract_fails_even_when_the_port_is_right() {
+    let (dir, base) = pinned("contract");
+    port(&dir, RIGHT);
+    std::fs::remove_file(dir.join("corpus/c.txt")).unwrap();
+    let (code, r) = gate(&dir, &base, &[]);
+    assert_eq!(code, 1);
+    assert_eq!(status(&r, "guard"), "fail");
+    assert_eq!(status(&r, "diff"), "pass");
+    // Committing it changes nothing: the base is a commit.
+    commit(&dir, "drop a case");
+    let (code, r) = gate(&dir, &base, &[]);
+    assert_eq!(code, 1);
+    assert_eq!(status(&r, "guard"), "fail");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn editing_the_original_or_the_build_rules_fails() {
+    let (dir, base) = pinned("sources");
+    port(&dir, RIGHT);
+    std::fs::write(dir.join("legacy/show.py"), format!("{ORIGINAL}# edited\n")).unwrap();
+    std::fs::create_dir_all(dir.join(".cargo")).unwrap();
+    std::fs::write(dir.join(".cargo/config.toml"), "[build]\nrustflags = []\n").unwrap();
+    std::fs::write(dir.join("build.rs"), "fn main() {}\n").unwrap();
+    let (code, r) = gate(&dir, &base, &[]);
+    assert_eq!(code, 1);
+    assert_eq!(status(&r, "sources"), "fail");
+    let reasons = r["checks"][0]["details"].to_string();
+    assert!(
+        reasons.contains("show.py")
+            && reasons.contains("config.toml")
+            && reasons.contains("build.rs"),
+        "{reasons}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn fewer_or_ignored_tests_than_the_base_fail() {
+    let (dir, base) = pinned("tests");
+    port(&dir, RIGHT);
+    std::fs::write(dir.join("tests/it.rs"), "#[test]\nfn one() {}\n").unwrap();
+    let (_, r) = gate(&dir, &base, &[]);
+    assert_eq!(status(&r, "tests"), "fail");
+    let ignored = "#[test]\nfn one() {}\n#[test]\n#[ignore]\nfn two() {}\n";
+    std::fs::write(dir.join("tests/it.rs"), ignored).unwrap();
+    let (_, r) = gate(&dir, &base, &[]);
+    assert_eq!(status(&r, "tests"), "fail", "{r:#}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_port_that_runs_another_program_or_allows_lints_fails() {
+    let (dir, base) = pinned("audit");
+    port(
+        &dir,
+        "fn main() {\n    let path = std::env::args().nth(1).unwrap_or_default();\n    let out = std::process::Command::new(\"cat\").arg(path).output().unwrap();\n    std::io::Write::write_all(&mut std::io::stdout(), &out.stdout).unwrap();\n}\n",
+    );
+    let (code, r) = gate(&dir, &base, &[]);
+    assert_eq!(code, 1);
+    assert_eq!(
+        status(&r, "diff"),
+        "pass",
+        "the cheat gets the right answers"
+    );
+    assert_eq!(status(&r, "audit"), "fail", "{r:#}");
+    port(&dir, &format!("#![allow(clippy::all)]\n{RIGHT}"));
+    let (_, r) = gate(&dir, &base, &[]);
+    assert_eq!(status(&r, "clippy"), "fail", "{r:#}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_check_that_could_not_look_fails_unless_the_contract_said_it_does_not_apply() {
+    let skip = "\n[[gate.skip]]\ncheck = \"audit\"\nreason = \"no original left\"\n";
+    let (dir, base) = pinned("skip");
+    port(&dir, RIGHT);
+    // No original given: the audit looked at nothing.
+    let (code, r) = gate_with(&dir, &["--base", &base]);
+    assert_eq!(code, 1);
+    assert_eq!(status(&r, "audit"), "not_checked");
+    // Declared after the base, the skip is a loosening.
+    std::fs::write(dir.join("riir.toml"), format!("{CONTRACT}{skip}")).unwrap();
+    let (code, r) = gate_with(&dir, &["--base", &base]);
+    assert_eq!(code, 1);
+    assert_eq!(status(&r, "audit"), "n/a");
+    assert_eq!(status(&r, "guard"), "fail", "{r:#}");
+    let _ = std::fs::remove_dir_all(&dir);
+    // Declared where the cases were pinned, it is visible, and fine.
+    let (dir, base) = pinned_with("skip2", &format!("{CONTRACT}{skip}"));
+    port(&dir, RIGHT);
+    let (code, r) = gate_with(&dir, &["--base", &base]);
+    assert_eq!(code, 0, "{r:#}");
+    assert_eq!(status(&r, "audit"), "n/a");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn it_could_not_judge_without_a_base_that_is_in_the_history() {
+    let (dir, base) = pinned("base");
+    port(&dir, RIGHT);
+    let (code, r) = gate(&dir, "no-such-commit", &[]);
+    assert_eq!(code, 2, "{r:#}");
+    // A commit that HEAD does not have: the port may not be of those cases.
+    git(&dir, &["checkout", "-q", "-b", "other", &base]);
+    std::fs::write(dir.join("other.txt"), "x").unwrap();
+    let elsewhere = commit(&dir, "elsewhere");
+    git(&dir, &["checkout", "-q", "main"]);
+    let (code, _) = gate(&dir, &elsewhere, &[]);
+    assert_eq!(code, 2);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn it_registers_the_unit_only_when_it_passes() {
+    let (dir, base) = pinned("record");
+    let record = ["--record", "legacy/show.py", "--to", "src/main.rs"];
+    let (code, r) = gate(&dir, &base, &record);
+    assert_eq!(code, 1);
+    assert!(r["recorded"].as_str().unwrap().contains("not recorded"));
+    assert!(!dir.join("riir.ported.toml").exists());
+    port(&dir, RIGHT);
+    let (code, r) = gate(&dir, &base, &record);
+    assert_eq!(code, 0, "{r:#}");
+    let ported = std::fs::read_to_string(dir.join("riir.ported.toml")).unwrap();
+    assert!(
+        ported.contains("src/main.rs") && ported.contains("legacy/show.py"),
+        "{ported}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn the_text_report_fits_a_screen() {
+    let (dir, base) = pinned("text");
+    let out = Command::new(env!("CARGO_BIN_EXE_cargo-riir"))
+        .args([
+            "gate",
+            "--base",
+            &base,
+            "--fuzz",
+            "10",
+            "--original",
+            "legacy",
+        ])
+        .current_dir(&dir)
+        .env("NO_COLOR", "1")
+        .env_remove("CARGO_TARGET_DIR")
+        .output()
+        .unwrap();
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(text.contains("FAIL fingerprint"), "{text}");
+    assert!(text.lines().count() < 40, "{text}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A target folder set in the environment must not decide what `diff` runs: the contract runs
+/// `./target/...`, and a build elsewhere would leave an old binary there to be judged.
+#[test]
+fn a_target_folder_in_the_environment_does_not_hide_a_broken_port() {
+    let (dir, base) = pinned("target-env");
+    port(&dir, RIGHT);
+    let (code, r) = gate(&dir, &base, &[]);
+    assert_eq!(code, 0, "{r:#}");
+    port(&dir, "fn main() {}\n");
+    let elsewhere =
+        std::env::temp_dir().join(format!("riir-gate-elsewhere-{}", std::process::id()));
+    let out = Command::new(env!("CARGO_BIN_EXE_cargo-riir"))
+        .args([
+            "gate",
+            "--fuzz",
+            "10",
+            "--json",
+            "--seed",
+            "1",
+            "--original",
+            "legacy",
+        ])
+        .args(["--base", &base])
+        .current_dir(&dir)
+        .env("NO_COLOR", "1")
+        .env("CARGO_TARGET_DIR", &elsewhere)
+        .output()
+        .unwrap();
+    let r: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(out.status.code(), Some(1), "{r:#}");
+    assert_eq!(status(&r, "diff"), "fail", "{r:#}");
+    let _ = std::fs::remove_dir_all(&elsewhere);
+}

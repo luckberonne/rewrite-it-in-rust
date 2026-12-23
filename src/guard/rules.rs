@@ -6,7 +6,7 @@
 use super::Verdict;
 use super::base::Source;
 use super::tables;
-use crate::contract::{Cwd, Section, Stderr, raw};
+use crate::contract::{Cwd, GateKeys, Section, Stderr, raw};
 use anyhow::{Context, Result};
 use std::path::{Path, PathBuf};
 
@@ -22,13 +22,34 @@ pub(super) fn compare(
     now: &str,
     out: &mut Verdict,
 ) -> Result<()> {
-    let base = raw(before).context("in the base contract")?.diff;
-    let cur = raw(now).context("in the current contract")?.diff;
+    let (base_file, cur_file) = (
+        raw(before).context("in the base contract")?,
+        raw(now).context("in the current contract")?,
+    );
+    gate(&base_file.gate, &cur_file.gate, out);
+    let (base, cur) = (base_file.diff, cur_file.diff);
     section(&base, &cur, out);
     tables::all(&base, &cur, out);
     recording(source, dir, &base, &cur, out)?;
     tables::corpus(source, dir, &base, &cur, out)?;
     tables::known(source, dir, &base, &cur, out)
+}
+
+/// `[gate]`: a check declared not applicable is a check that no longer runs.
+fn gate(base: &GateKeys, cur: &GateKeys, out: &mut Verdict) {
+    const KEY: &str = "[gate]";
+    for skip in cur.skip.iter().filter(|s| !base.skip.contains(s)) {
+        out.loosened(
+            KEY,
+            format!(
+                "the `{}` check is now declared not applicable (\"{}\")",
+                skip.check, skip.reason
+            ),
+        );
+    }
+    if cur.original != base.original {
+        out.review(KEY, "`original` points somewhere else".into());
+    }
 }
 
 /// How much of stderr counts: 0 may differ, 1 is reported, 2 fails the case.

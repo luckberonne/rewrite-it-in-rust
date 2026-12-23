@@ -12,6 +12,9 @@ pub struct Snapshot {
     /// What the user typed, and the commit it came to.
     pub name: String,
     pub commit: String,
+    /// The commit `name` points at. It differs from `commit` when `name` is not in the history
+    /// of HEAD, and `commit` is where the two meet.
+    pub tip: String,
 }
 
 fn git(dir: &Path, args: &[&str]) -> Result<std::process::Output> {
@@ -64,13 +67,14 @@ impl Snapshot {
                 "this is a shallow clone and the history does not reach `{base}`: fetch more \
                  (in GitHub Actions, `fetch-depth: 0` on actions/checkout)"
             ),
-            _ => tip,
+            _ => tip.clone(),
         };
         Ok(Self {
             top: PathBuf::from(text(&top)),
             prefix,
             name: base.to_string(),
             commit,
+            tip,
         })
     }
 
@@ -114,6 +118,51 @@ impl Snapshot {
         Ok(Some(out.stdout))
     }
 
+    /// Unpack the contract's folder as the base had it into `into`. `false` when the base had no
+    /// such folder. Needs `tar`, which Linux, macOS and Windows 10 all ship.
+    pub fn unpack(&self, into: &Path) -> Result<bool> {
+        let tree = format!("{}:{}", self.commit, self.prefix);
+        if !git(&self.top, &["cat-file", "-e", &tree])?.status.success() {
+            return Ok(false);
+        }
+        std::fs::create_dir_all(into)?;
+        let archive = git(&self.top, &["archive", "--format=tar", &tree])?;
+        if !archive.status.success() {
+            bail!("git cannot unpack {tree}");
+        }
+        let mut tar = Command::new("tar")
+            .arg("-x")
+            .arg("-C")
+            .arg(into)
+            .stdin(std::process::Stdio::piped())
+            .spawn()
+            .map_err(|e| anyhow::anyhow!("cannot run `tar` to unpack the base: {e}"))?;
+        if let Some(mut stdin) = tar.stdin.take() {
+            std::io::Write::write_all(&mut stdin, &archive.stdout)?;
+        }
+        if !tar.wait()?.success() {
+            bail!("`tar` could not unpack {tree}");
+        }
+        Ok(true)
+    }
+
+    /// A path of the repository as seen from the contract's folder: `../parity/a` for a file
+    /// beside it. `None` for a hidden file or folder below the common part.
+    fn seen_from_folder(&self, name: &str) -> Option<PathBuf> {
+        let folder: Vec<&str> = self.prefix.split('/').filter(|p| !p.is_empty()).collect();
+        let parts: Vec<&str> = name.split('/').collect();
+        let common = folder
+            .iter()
+            .zip(&parts)
+            .take_while(|(a, b)| a == b)
+            .count();
+        if parts[common..].iter().any(|p| p.starts_with('.')) {
+            return None;
+        }
+        let up = std::iter::repeat_n("..", folder.len() - common);
+        Some(up.chain(parts[common..].iter().copied()).collect())
+    }
+
     /// The files the base had at that path (one file, or a folder's, not hidden), relative to the
     /// contract's folder. `None` when it had nothing there.
     pub fn files(&self, rel: &Path) -> Result<Option<Vec<PathBuf>>> {
@@ -135,12 +184,10 @@ impl Snapshot {
         if !out.status.success() {
             bail!("git cannot list {spot} in {}", self.commit);
         }
-        let from = self.prefix.len();
         let names: Vec<PathBuf> = String::from_utf8_lossy(&out.stdout)
             .split('\0')
             .filter(|n| !n.is_empty())
-            .filter(|n| !n[from..].split('/').any(|p| p.starts_with('.')))
-            .map(|n| PathBuf::from(&n[from..]))
+            .filter_map(|n| self.seen_from_folder(n))
             .collect();
         Ok((!names.is_empty()).then_some(names))
     }

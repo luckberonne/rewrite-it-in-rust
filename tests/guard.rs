@@ -302,3 +302,27 @@ fn numbering_a_replace_is_tighter() {
     edit(&dir, &format!("{CONTRACT}{MASK}numbered = true\n"));
     assert_eq!(guard(&dir, &["--base", "change"]).0, 0);
 }
+
+#[test]
+fn inputs_beside_the_contract_folder_are_read_where_they_are() {
+    let dir = std::env::temp_dir().join(format!("riir-guard-e2e-outside-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("shared")).unwrap();
+    std::fs::create_dir_all(dir.join("proj")).unwrap();
+    for n in ["a", "b"] {
+        std::fs::write(dir.join("shared").join(n), n).unwrap();
+    }
+    let contract = CONTRACT.replace("\"corpus\"", "\"../shared\"");
+    std::fs::write(dir.join("proj/riir.toml"), contract).unwrap();
+    git(&dir, &["init", "-q", "-b", "main"]);
+    git(&dir, &["add", "."]);
+    git(&dir, &["commit", "-q", "-m", "start"]);
+    let proj = dir.join("proj");
+    let (code, text) = guard(&proj, &["--base", "main"]);
+    assert_eq!(code, 0, "{text}");
+    std::fs::remove_file(dir.join("shared/b")).unwrap();
+    let (code, text) = guard(&proj, &["--base", "main"]);
+    assert_eq!(code, 1, "{text}");
+    assert!(text.contains("../shared/b"), "{text}");
+    let _ = std::fs::remove_dir_all(&dir);
+}

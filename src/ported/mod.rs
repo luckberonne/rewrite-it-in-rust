@@ -14,7 +14,8 @@ use drift::{Report, State, UnitState};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-use store::{FILE, Ported, Unit, relative, relative_or_typed};
+pub use store::{FILE, Ported, Unit};
+use store::{relative, relative_or_typed};
 
 #[derive(Debug, Subcommand)]
 pub enum Action {
@@ -63,6 +64,19 @@ pub fn run(dir: &Path, action: Action) -> Result<ExitCode> {
 }
 
 fn add(dir: &Path, originals: &[PathBuf], to: &Path) -> Result<()> {
+    let (rust, count, replaced) = register(dir, originals, to)?;
+    let verb = if replaced { "Updated" } else { "Added" };
+    println!("{verb} {rust}: {count} original file(s) recorded in {FILE}");
+    Ok(())
+}
+
+/// Write the unit to `riir.ported.toml` without saying so: its Rust path, how many original
+/// files it has, and whether it replaced an entry. `cargo riir gate --record` also uses it.
+pub(crate) fn register(
+    dir: &Path,
+    originals: &[PathBuf],
+    to: &Path,
+) -> Result<(String, usize, bool)> {
     let rust = relative(dir, to)?;
     let mut files = std::collections::BTreeMap::new();
     for original in originals {
@@ -81,9 +95,7 @@ fn add(dir: &Path, originals: &[PathBuf], to: &Path) -> Result<()> {
         originals: files,
     });
     ported.save(dir)?;
-    let verb = if replaced { "Updated" } else { "Added" };
-    println!("{verb} {rust}: {count} original file(s) recorded in {FILE}");
-    Ok(())
+    Ok((rust, count, replaced))
 }
 
 fn remove(dir: &Path, to: &Path) -> Result<()> {
