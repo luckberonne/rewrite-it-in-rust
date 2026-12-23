@@ -65,6 +65,30 @@ impl Verdict {
     }
 }
 
+/// Is the file on disk what the commit stored? Equal bytes, or, for text that the commit keeps
+/// with LF only, the same text with CRLF line endings: that is what `core.autocrlf=true` (Git for
+/// Windows) writes on checkout. Git's own attributes and filters are not asked: an agent could
+/// change them. Binary content and stored text that has a CR itself compare byte for byte.
+pub fn same_content(stored: &[u8], working: &[u8]) -> bool {
+    if stored == working {
+        return true;
+    }
+    if stored.contains(&b'\r') || stored.contains(&0) || !working.contains(&b'\r') {
+        return false;
+    }
+    let mut lf = Vec::with_capacity(working.len());
+    let mut i = 0;
+    while i < working.len() {
+        if working[i] == b'\r' && working.get(i + 1) == Some(&b'\n') {
+            i += 1;
+            continue;
+        }
+        lf.push(working[i]);
+        i += 1;
+    }
+    lf == stored
+}
+
 /// Compare the contract at `path` with `base`.
 pub fn check(path: &Path, base: &Base) -> Result<Verdict> {
     let dir = path

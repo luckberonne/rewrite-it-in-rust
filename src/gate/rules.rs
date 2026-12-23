@@ -139,7 +139,7 @@ fn changed(ctx: &Context, rel: &Path) -> Result<Option<String>, String> {
         let was = ctx.base.read(&file).map_err(said)?;
         let now = std::fs::read(ctx.dir.join(&file)).ok();
         match (was, now) {
-            (Some(was), Some(now)) if was == now => {}
+            (Some(was), Some(now)) if guard::same_content(&was, &now) => {}
             (Some(_), Some(_)) => {
                 return Ok(Some(format!(
                     "{} was edited since the base",

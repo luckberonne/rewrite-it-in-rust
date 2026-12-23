@@ -336,7 +336,7 @@ fn recording(
         Some(_) => {
             let after = std::fs::read(dir.join(now)).ok();
             match (source.read(now)?, after) {
-                (Some(a), Some(b)) if a != b => {
+                (Some(a), Some(b)) if !super::same_content(&a, &b) => {
                     out.loosened(KEY, format!("the recording `{}` changed", now.display()))
                 }
                 (Some(_), Some(_)) => {}

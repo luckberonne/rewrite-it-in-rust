@@ -443,7 +443,7 @@ fn content(
     for file in was.iter().filter(|f| now.contains(*f)) {
         let (before, after) = (source.read(file)?, std::fs::read(dir.join(file)).ok());
         match (before, after) {
-            (Some(a), Some(b)) if a != b => {
+            (Some(a), Some(b)) if !super::same_content(&a, &b) => {
                 let shrank = if b.len() < a.len() { " (smaller)" } else { "" };
                 changed.push(format!("{}{shrank}", file.display()));
             }

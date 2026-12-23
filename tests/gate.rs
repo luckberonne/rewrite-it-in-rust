@@ -413,3 +413,67 @@ fn a_new_file_in_the_original_folder_is_listed_without_failing() {
     assert_eq!(status(&r, "sources"), "fail");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// A clone made the way Git for Windows does it: text comes out with CRLF.
+fn crlf_clone(dir: &Path, name: &str) -> PathBuf {
+    let to = std::env::temp_dir().join(format!("riir-gate-crlf-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&to);
+    let out = Command::new("git")
+        .args(["clone", "-q", "-c", "core.autocrlf=true"])
+        .arg(dir)
+        .arg(&to)
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_SYSTEM", "/dev/null")
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    to
+}
+
+#[test]
+fn a_crlf_checkout_is_not_an_edit_of_the_original_or_the_cases() {
+    let (dir, base) = pinned("crlf-src");
+    let copy = crlf_clone(&dir, "a");
+    let show = std::fs::read(copy.join("legacy/show.py")).unwrap();
+    assert!(show.contains(&b'\r'), "the clone has CRLF");
+    port(&copy, RIGHT);
+    let (code, r) = gate(&copy, &base, &[]);
+    assert_eq!(code, 0, "{r:#}");
+    assert_eq!(status(&r, "sources"), "pass");
+    assert_eq!(status(&r, "guard"), "pass");
+    for n in ["a", "b", "c"] {
+        assert!(
+            std::fs::read(copy.join(format!("corpus/{n}.txt")))
+                .unwrap()
+                .contains(&b'\r')
+        );
+    }
+    let out = run(
+        &copy,
+        env!("CARGO_BIN_EXE_cargo-riir"),
+        &["guard", "--base", &base],
+    );
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stdout)
+    );
+    // A real edit still fails, in the original and in a case.
+    std::fs::write(copy.join("legacy/show.py"), "print(1)\r\n").unwrap();
+    let (code, r) = gate(&copy, &base, &[]);
+    assert_eq!(code, 1, "{r:#}");
+    assert_eq!(status(&r, "sources"), "fail");
+    let _ = std::fs::remove_dir_all(&copy);
+    let copy = crlf_clone(&dir, "b");
+    port(&copy, RIGHT);
+    std::fs::write(copy.join("corpus/a.txt"), "other\r\n".repeat(20)).unwrap();
+    let (code, r) = gate(&copy, &base, &[]);
+    assert_eq!(code, 1, "{r:#}");
+    assert_eq!(status(&r, "guard"), "fail");
+    let _ = std::fs::remove_dir_all(&copy);
+    let _ = std::fs::remove_dir_all(&dir);
+}
