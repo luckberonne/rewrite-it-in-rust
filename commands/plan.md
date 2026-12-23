@@ -18,6 +18,9 @@ Create a migration plan for `$ARGUMENTS` (default: the current directory). Follo
    - choose the boundary per unit (FFI, native extension, process boundary) and name the tools;
    - mark dependencies that need a decision (no crate, partial equivalent, keep calling the old one);
    - list the behaviour traps that apply to this codebase (from the language skill);
+   - for each cycle under "Dependency cycles to break first", read the edge the plan names (the one with fewest
+     imports) and decide: cut it, or port the cycle whole; units marked "split first" (over 1,000 lines) get
+     split before they are ported;
    - define parity evidence per wave and the rollback switch.
 3. Keep the plan honest: if parts should stay in the original language, say so.
 4. Finish with a short summary and the first unit to port (`/riir:port <unit>`).
