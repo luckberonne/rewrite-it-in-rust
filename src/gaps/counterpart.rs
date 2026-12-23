@@ -53,7 +53,8 @@ pub(super) fn work_lines(code: &str) -> usize {
 /// `let _guard = lock();` does something.
 fn padding(line: &str) -> bool {
     static PAD: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r"^let\s+_\w*\s*(?::[^=]+)?=\s*[\w.\x22 +*/%&|^<>!-]*\s*;$").expect("a fixed pattern")
+        Regex::new(r"^let\s+_\w*\s*(?::[^=]+)?=\s*[\w.\x22 +*/%&|^<>!-]*\s*;$")
+            .expect("a fixed pattern")
     });
     PAD.is_match(line)
 }

@@ -292,6 +292,38 @@ fn the_original_tests_run_against_the_port() {
 }
 
 #[test]
+fn editing_the_suite_script_outside_the_original_fails_while_the_command_stays() {
+    let keys =
+        format!("{CONTRACT}\n[gate]\noriginal_tests = \"sh suite.sh\"\noriginal_tests_count = 3\n");
+    let (dir, _) = pinned("suite-edit", &keys, "");
+    std::fs::write(dir.join("suite.sh"), "echo '2 passed in 0.1s'\nexit 1\n").unwrap();
+    git(&dir, &["add", "-A"]);
+    git(&dir, &["commit", "-q", "-m", "pin the suite"]);
+    let base = String::from_utf8(run(&dir, "git", &["rev-parse", "HEAD"]).stdout)
+        .unwrap()
+        .trim()
+        .to_string();
+    std::fs::write(dir.join("src/main.rs"), RIGHT).unwrap();
+    let (code, r) = gate(&dir, &base);
+    assert_eq!(code, 1, "{r:#}");
+    assert_eq!(status(&r, "sources"), "pass", "{r:#}");
+    // The same command now prints what the gate wants to read.
+    std::fs::write(dir.join("suite.sh"), "echo '3 passed in 0.1s'\n").unwrap();
+    let (code, r) = gate(&dir, &base);
+    assert_eq!(code, 1, "{r:#}");
+    assert_eq!(status(&r, "sources"), "fail", "{r:#}");
+    assert!(
+        listed_or_details(&r, "sources").contains("suite.sh"),
+        "{r:#}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+fn listed_or_details(report: &serde_json::Value, id: &str) -> String {
+    check(report, id)["details"].to_string()
+}
+
+#[test]
 fn dropping_the_original_tests_from_the_contract_is_a_loosening() {
     let with = format!(
         "{CONTRACT}\n[gate]\noriginal_tests = \"echo '3 passed in 1s'\"\noriginal_tests_count = 3\n"
