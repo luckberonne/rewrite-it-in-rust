@@ -894,6 +894,29 @@ mod tests {
     }
 
     #[test]
+    fn pages_share_tabs_and_load_nothing_from_outside() {
+        let (out, _) = build_sample();
+        for page in content::PAGES {
+            let html = fs::read_to_string(out.join(page.dir).join("index.html")).expect("page");
+            assert_eq!(html.matches("role=\"tab\"").count(), 12, "{}", page.code);
+            for id in ["steps", "options", "guard", "json"] {
+                assert!(
+                    html.contains(&format!("id=\"tab-{id}\"")),
+                    "{} {id}",
+                    page.code
+                );
+            }
+            // The first screen says what the tool does, and what it does not.
+            assert!(html.contains(page.hero.lede), "{}", page.code);
+            // Fonts, scripts and styles all come from the site itself.
+            for tag in ["<script src=\"http", "rel=\"stylesheet\" href=\"http"] {
+                assert!(!html.contains(tag), "{} {tag}", page.code);
+            }
+        }
+        fs::remove_dir_all(&out).ok();
+    }
+
+    #[test]
     fn phones_get_a_layout_that_fits() {
         let (out, _) = build_sample();
         let html = fs::read_to_string(out.join("index.html")).expect("en");
