@@ -135,6 +135,30 @@ pub fn analyze(old_help: &str, new_help: &str, opts: &DiffOptions) -> Report {
     }
 }
 
+/// How many options the original documents, and how many of those a run of this contract runs
+/// (with `--fuzz`, the ones it runs count too). `None` when the help can't be run or read: then
+/// nothing is known, and nothing is said.
+pub fn tally(opts: &DiffOptions) -> Option<(usize, usize)> {
+    let help = diff::run_help(opts, diff::Side::Old).ok()?;
+    let report = analyze(&help, &help, opts);
+    if report.nothing_found() {
+        return None;
+    }
+    let documented = report
+        .old
+        .options
+        .iter()
+        .filter(|o| !suggest::is_information(o))
+        .count();
+    let left = report.untested.len()
+        + if opts.fuzz > 0 {
+            0
+        } else {
+            report.only_fuzzed.len()
+        };
+    Some((documented.saturating_sub(left), documented))
+}
+
 /// Every name either program documents, and which take a value.
 fn documented(old: &Side, new: &Side) -> Documented {
     let mut found = Documented::default();

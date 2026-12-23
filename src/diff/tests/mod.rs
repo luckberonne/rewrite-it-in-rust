@@ -717,6 +717,8 @@ fn junit_counts_escapes_and_splits_fuzz() {
         slower_cases: vec![],
         runs: 1,
         conditions: Conditions::default(),
+        coverage: Coverage::default(),
+        speed_note: None,
         cases: vec![
             case("a.txt", true, None),
             case("b.txt", false, Some("kept <on purpose>")),
