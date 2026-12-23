@@ -38,6 +38,7 @@
 //!
 //! [diff.fuzz]                        # what `--fuzz` makes besides mutated files
 //! args = [["-l"], ["--max", "{number}"]]  # options to combine; {number} and {word} take edge values
+//! generator = "python3 gen.py"       # prints one input for the seed in RIIR_SEED; half of --fuzz
 //!
 //! [[diff.accept]]                    # differences kept on purpose, always shown
 //! case = "tests/parity/legacy-bug.txt"
@@ -214,6 +215,8 @@ pub(crate) struct FuzzKeys {
     /// Options to combine in generated cases, each one a list of words: `["--max", "{number}"]`.
     #[serde(default)]
     pub(crate) args: Vec<Vec<String>>,
+    /// A program that prints one input for the seed in `RIIR_SEED`.
+    pub(crate) generator: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -305,6 +308,14 @@ pub fn parse(text: &str, dir: PathBuf) -> Result<DiffOptions> {
     check_options(&d.fuzz.args)?;
     opts.fuzz_args = d.fuzz.args;
     opts.help = d.help.map(HelpKeys::read).transpose()?;
+    if d.fuzz
+        .generator
+        .as_deref()
+        .is_some_and(|g| g.trim().is_empty())
+    {
+        bail!("[diff.fuzz] generator is empty: give the command that prints an input");
+    }
+    opts.fuzz_generator = d.fuzz.generator;
     for c in d.cases {
         let timeout = c
             .timeout
@@ -506,6 +517,18 @@ pub fn positive_seconds(seconds: f64) -> Result<Duration> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fuzz_generator_is_a_command() {
+        let opts = parse(
+            "[diff]\nold = \"o\"\n[diff.fuzz]\ngenerator = \"python3 gen.py\"\n",
+            PathBuf::from("."),
+        )
+        .unwrap();
+        assert_eq!(opts.fuzz_generator.as_deref(), Some("python3 gen.py"));
+        let empty = "[diff]\nold = \"o\"\n[diff.fuzz]\ngenerator = \" \"\n";
+        assert!(parse(empty, PathBuf::from(".")).is_err());
+    }
 
     #[test]
     fn fuzz_args_are_options_made_of_words() {

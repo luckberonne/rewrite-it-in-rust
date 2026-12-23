@@ -153,6 +153,20 @@ fn section(base: &Section, cur: &Section, out: &mut Verdict) {
         out.loosened(KEY, format!("float_tolerance raised from {was} to {is}"));
     }
     fuzz_args(base, &fuzz.args, out);
+    if base.fuzz.generator.is_some() && fuzz.generator.is_none() {
+        out.loosened(
+            "[diff.fuzz] generator",
+            "the generator was removed: --fuzz no longer makes its inputs".into(),
+        );
+    }
+    if let (Some(was), Some(is)) = (&base.fuzz.generator, &fuzz.generator)
+        && was != is
+    {
+        out.review(
+            "[diff.fuzz] generator",
+            format!("the generator now runs `{is}` (was `{was}`)"),
+        );
+    }
 }
 
 /// `--fuzz` reaches the options the contract lists, and no others: dropping one stops it.

@@ -17,6 +17,7 @@ mod files;
 mod findings;
 mod fuzz_args;
 mod gaps;
+mod generator;
 mod groups;
 mod help;
 mod input;
@@ -58,6 +59,7 @@ pub use files::{FileRules, Ignore};
 pub use findings::Shrunk;
 pub use fuzz_args::check_options;
 pub use gaps::unverified;
+pub use generator::FuzzGenerator;
 pub use groups::{Failure, FailureGroup};
 pub use help::{Help, Side, run_help};
 pub use known::{
@@ -167,6 +169,8 @@ pub struct DiffOptions {
     pub fuzz_args: Vec<Vec<String>>,
     /// How to ask each program for its options (`[diff] help`), for `cargo riir options`.
     pub help: Option<Help>,
+    /// A program that prints one input for the seed in `RIIR_SEED` (`[diff.fuzz] generator`).
+    pub fuzz_generator: Option<String>,
     /// Seed for the mutations; `None` picks one, and the report says which.
     pub seed: Option<u64>,
     /// Shrink the generated inputs that fail and save one example of each failure. Otherwise every
@@ -207,6 +211,7 @@ impl Default for DiffOptions {
             fuzz: 0,
             fuzz_args: Vec::new(),
             help: None,
+            fuzz_generator: None,
             seed: None,
             shrink: true,
             files: FileRules::default(),
@@ -400,6 +405,9 @@ pub struct FuzzSummary {
     /// the ones where something is wrong on purpose.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub args: Option<FuzzArgs>,
+    /// How many inputs the generator made and how many are mutations, when there is a generator.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub generator: Option<FuzzGenerator>,
 }
 
 /// The files the programs wrote, over all cases.
@@ -848,6 +856,7 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
                 .any(|c| c.fuzz.as_ref().is_some_and(|z| z.saved.is_some()))
                 .then(|| FINDINGS.to_string()),
             args: f.args_summary(opts),
+            generator: f.generator.clone(),
         }
     });
     // In a partial run, the output a pattern is for may be one that was not printed.

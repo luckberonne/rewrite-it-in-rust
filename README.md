@@ -296,6 +296,19 @@ are. The same seed makes the same arguments, and a failure is shrunk to the fewe
 way. It is saved with `fuzz-S-N.ext.case.toml`: a `[[diff.case]]` that replays it, also for a case of your own with `args`.
 Options choose what the programs do: one that writes files or changes state will do it on every generated case, so list
 only options you are happy to run hundreds of times (or give the programs a scratch directory with `[diff.env]`).
+Values can't be empty or have a `"`, a line break or a final backslash, and `{word}` never makes a `%`: cmd and sh read those differently.
+
+For inputs with a format that mutations rarely keep valid, give a program that prints one for a seed:
+
+```toml
+[diff.fuzz]
+generator = "python3 tests/gen.py"   # prints one input; the seed is in $RIIR_SEED (%RIIR_SEED% on Windows)
+```
+
+With a generator, `--fuzz N` is N inputs in all: half from the generator, half mutated (all from the generator if the
+corpus has nothing to mutate), and the report counts both. The same seed gives the same inputs if the generator is
+deterministic. A generator that fails, takes longer than `timeout`, prints nothing, prints more than 1 MiB or repeats an
+input stops the run with the seed to try it by hand: less would be covered than the run says.
 Which options does no case run? With `help = "--help"` in `[diff]` (or `help = { old = "-h", new = "--help" }`),
 `cargo riir options` runs both programs' help and reads the options out of it: the ones the original documents and
 the port does not, the other way round, and the ones no `[[diff.case]]` and no `[diff.fuzz] args` runs (a port that
