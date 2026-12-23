@@ -794,7 +794,7 @@ fn gate_definition() -> Value {
         "gate",
         "Judge a ported unit",
         "One verdict on whether the port of ./riir.toml is good: the contract's full diff with fuzz, \
-         the contract and the original unchanged since `base`, the audit, build, clippy and tests. \
+         the contract and the original unchanged since `base`, the audit, gaps (todo!, empty bodies), build, clippy, tests and the text of their assertions. \
          `base` is the commit where the cases were pinned, before the port. Every check runs; each \
          is pass, fail, not_checked (which fails) or n/a. `fingerprint` is the same for the same \
          problem: if it did not change between two attempts, change the approach. This runs the \

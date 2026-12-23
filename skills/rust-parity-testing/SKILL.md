@@ -407,6 +407,10 @@ inputs. A port needs both.
 audit, build, clippy and tests, and compares them with that commit. Read `checks`, `look_first` and `fingerprint`; the same fingerprint twice
 means the change did not touch the problem. Do not edit the contract, the cases, the original or the tests to get green: it fails on that.
 Only the gate marks a unit done (`--record <original files> --to <rust path>`). More: docs/in-depth.md.
+Two checks look for what an agent leaves undone to reach green. `gaps` fails on `todo!()`, panics that say "not implemented", comments that admit a stub, and empty or constant
+bodies where the original works; it lists, with file and line, what is only suspicious: read that list, it does not fail. `assertions` compares the text of the base's tests: an assertion removed or loosened,
+a test emptied, `#[ignore]`, `#[cfg(..)]`, `#[should_panic]` or an early `return` that is new all fail. Fix the port, never the test. A base with no tests says so ("NOTHING WAS PROTECTED"): write tests before porting.
+`[gate] original_tests = "<command>"` runs the original's own suite against the port (no skips, as many as `original_tests_count`). `cargo riir audit --max-gaps 0` gates the certain gaps alone.
 
 ## Differential fuzzing
 

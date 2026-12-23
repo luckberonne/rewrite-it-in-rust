@@ -59,17 +59,17 @@ fn examples(c: &Check) -> String {
     };
     // One example that the reason already says is not said twice.
     for d in shown.iter().filter(|d| !c.reason.contains(d.as_str())) {
-        out.push_str(&format!("{}\n", dim(&format!("{:24}{}", "", clip(d)))));
+        out.push_str(&format!("{}\n", dim(&format!("{:29}{}", "", clip(d)))));
     }
     if !c.status.blocks() && c.listed.len() > LISTED {
         let more = format!("… {} more in --json", c.listed.len() - LISTED);
-        out.push_str(&format!("{}\n", dim(&format!("{:24}{more}", ""))));
+        out.push_str(&format!("{}\n", dim(&format!("{:29}{more}", ""))));
     }
     out
 }
 
 fn line(c: &Check) -> String {
-    format!("  {} {:<9} {}\n", mark(c.status), c.id, clip(&c.reason))
+    format!("  {} {:<14} {}\n", mark(c.status), c.id, clip(&c.reason))
 }
 
 /// A line of a report is one line of a screen.

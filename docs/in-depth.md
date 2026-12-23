@@ -249,20 +249,22 @@ where the cases were pinned, before the port: the gate compares with that commit
 help. It runs every check, even when one fails, and each is `pass`, `fail`, `not checked` (which fails) or `n/a`:
 `sources` (the original's files, `riir.ported.toml`, `build.rs`, `.cargo/config.toml`, `rust-toolchain*`, `clippy.toml` and `[lints]` are as at the base),
 `guard`, `build`, `diff` (the whole contract plus `--fuzz`, default 200, a new seed each time, printed), `compared` (a complete run that compared real
-output; with `old_recorded` nothing can be fuzzed, so it is `not checked` unless declared `n/a`), `audit` (no code of the original, no copied answers, no runtimes or processes the base lacked), `clippy` (also: no new `#[allow]`) and
-`tests` (they pass, as many run as at the base, none newly ignored). `--json` adds a `fingerprint`: the same problem gives the same text at the next attempt,
+output; with `old_recorded` nothing can be fuzzed, so it is `not checked` unless declared `n/a`), `audit` (no code of the original, no copied answers, no runtimes or processes the base lacked), `gaps` (see below), `clippy` (also: no new `#[allow]`),
+`tests` (they pass, as many run as at the base, none newly ignored), `assertions` (the text of the base's tests, see below) and `original_tests`. `--json` adds a `fingerprint`: the same problem gives the same text at the next attempt,
 so a loop can tell it is stuck. Exit 0 pass, 1 fail, 2 could not judge (no such base, not in the history of `HEAD`, no contract).
 A check that does not apply is declared in `riir.toml` with a reason, and `guard` fails a declaration that the base did not have:
 
 ```toml
 [gate]
 original = "legacy"            # what `audit --original` reads; or pass --original
+original_tests = "pytest legacy/tests --port ./target/debug/port"   # optional: the original's own suite, run against the port
+original_tests_count = 41      # optional: how many tests it has; fewer running fails
 [[gate.skip]]
 check = "audit"
 reason = "the original is a service we cannot ship"
 ```
 
-It writes nothing, except `--record <original files> --to <rust path>`, which registers the unit (as `ported add`) when it passes. Over MCP it
+XX the unit (as `ported add`) when it passes. Over MCP it
 is the `gate` tool, offered only with `--allow-diff`, since it runs the contract's commands and cargo. It keeps the unpacked base in the
 temporary folder only while it runs, and its build of the base in `target/riir-gate-base`.
 

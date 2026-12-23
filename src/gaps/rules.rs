@@ -42,9 +42,8 @@ static SUSPECT_COMMENT: LazyLock<Regex> = LazyLock::new(|| {
 });
 /// In the text of a documentation comment, only a marker for work to do.
 static SUSPECT_DOC: LazyLock<Regex> = LazyLock::new(|| re(r"(?i)\b(todo|fixme|xxx)\b|^\W*stub\b"));
-static ONLY_PANIC: LazyLock<Regex> = LazyLock::new(|| {
-    re(r"^(?:panic|unreachable)!\s*(?:\(.*\)|\[.*\]|\{.*\})\s*;?$")
-});
+static ONLY_PANIC: LazyLock<Regex> =
+    LazyLock::new(|| re(r"^(?:panic|unreachable)!\s*(?:\(.*\)|\[.*\]|\{.*\})\s*;?$"));
 static CONSTANT: LazyLock<Regex> = LazyLock::new(|| {
     re(
         r"^(?:return\s+)?(?:Ok\(\(\)\)|\(\)|None|true|false|-?\d[\d_.]*[a-z0-9]*|\x22\s*\x22(?:\.\w+\(\))?|Default::default\(\)|[A-Z]\w*(?:::<[^>]*>)?::(?:default|new)\(\)|vec!\[\s*\]|Vec::new\(\)|String::new\(\)|Ok\(Default::default\(\)\)|Ok\(Vec::new\(\)\)|Ok\(String::new\(\)\)|Some\(\x22\s*\x22\))\s*;?$",
