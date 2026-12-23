@@ -237,7 +237,7 @@ the prebuilt binary (checksum verified). [`examples/github-actions/riir.yml`](..
 is a ready workflow: scan, parity with generated inputs, status, audit, and the reports as an artifact.
 
 ```yaml
-- uses: luckberonne/rewrite-it-in-rust@v0.7.1   # puts cargo-riir on the PATH
+- uses: luckberonne/rewrite-it-in-rust@v0.7.0   # puts cargo-riir on the PATH
 - run: cargo riir diff --fuzz 200 --seed 1 --junit riir-junit.xml --markdown >> "$GITHUB_STEP_SUMMARY"
 ```
 `cargo riir guard --base origin/main` fails a pull request that makes the contract weaker (wider `replace`, higher tolerance,
@@ -262,7 +262,8 @@ check = "audit"
 reason = "the original is a service we cannot ship"
 ```
 
-It writes nothing, except `--record <original files> --to <rust path>`, which registers the unit (as `ported add`) when it passes. It keeps the unpacked base in the
+It writes nothing, except `--record <original files> --to <rust path>`, which registers the unit (as `ported add`) when it passes. Over MCP it
+is the `gate` tool, offered only with `--allow-diff`, since it runs the contract's commands and cargo. It keeps the unpacked base in the
 temporary folder only while it runs, and its build of the base in `target/riir-gate-base`.
 
 Before the verdict, the report says what the run had: cases, largest input, options run when the contract has `help`, and what `clean_env` fixed (`TZ=UTC`, `LANG=C`). It adds up to three hints when something is evidently thin (inputs all under 64 KiB, one time zone, options no case runs, no `--fuzz`), and never changes the exit code. `--json` has it as `coverage`.
