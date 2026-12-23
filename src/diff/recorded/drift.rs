@@ -117,6 +117,7 @@ fn look(
         complete: true,
         changes: Vec::new(),
         masks: Vec::new(),
+        steps: case.steps.clone(),
     };
     if let Some(why) = broken("the original", &ran.new) {
         return Seen::Broken(why);

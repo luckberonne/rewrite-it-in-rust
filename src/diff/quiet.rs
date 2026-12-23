@@ -121,7 +121,8 @@ pub(super) fn look(
 /// The last line of stderr: a traceback ends with the error. A panic ends with a note about
 /// backtraces, and the line before it says what happened.
 pub(super) fn last_error(r: &RunOutput) -> Option<String> {
-    r.stderr
+    let stderr = r.printed_err();
+    stderr
         .split(|b| *b == b'\n')
         .map(<[u8]>::trim_ascii)
         .rfind(|l| !l.is_empty() && !l.starts_with(b"note: run with `RUST_BACKTRACE="))

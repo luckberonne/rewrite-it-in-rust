@@ -70,6 +70,11 @@ pub(super) struct Case {
     /// What the directory of each run started with: the SHA-256 of the fixture's files.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) fixture: Option<String>,
+    /// The command that prepared the directory, and the steps that ran in it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) before: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(super) steps: Vec<String>,
     /// Besides the one of the header.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(super) env: BTreeMap<String, String>,

@@ -65,6 +65,7 @@ fn section(base: &Section, cur: &Section, out: &mut Verdict) {
         serial: _, // only decides which cases run together
         cwd,
         fixture,
+        before,
         float_tolerance,
         replace: _, // `tables::all`
         compare: _, // `tables::all`
@@ -142,6 +143,9 @@ fn section(base: &Section, cur: &Section, out: &mut Verdict) {
     }
     factor(base.timeout_factor, *timeout_factor, out);
     directory(base, (*cwd, fixture), out);
+    if before != &base.before {
+        out.review("[diff] before", "the command that prepares each run".into());
+    }
     let (was, is) = (base.runs.unwrap_or(RUNS), runs.unwrap_or(RUNS));
     if is < was {
         out.loosened(
