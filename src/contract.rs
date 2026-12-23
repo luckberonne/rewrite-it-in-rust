@@ -56,52 +56,52 @@ pub const FILE: &str = "riir.toml";
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct File {
-    diff: Section,
+pub(crate) struct File {
+    pub(crate) diff: Section,
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Section {
-    old: Option<String>,
-    new: Option<String>,
-    old_recorded: Option<PathBuf>,
+pub(crate) struct Section {
+    pub(crate) old: Option<String>,
+    pub(crate) new: Option<String>,
+    pub(crate) old_recorded: Option<PathBuf>,
     #[serde(default)]
-    old_sources: Vec<PathBuf>,
+    pub(crate) old_sources: Vec<PathBuf>,
     #[serde(default)]
-    inputs: Vec<PathBuf>,
+    pub(crate) inputs: Vec<PathBuf>,
     #[serde(default)]
-    env: BTreeMap<String, String>,
+    pub(crate) env: BTreeMap<String, String>,
     #[serde(default)]
-    clean_env: bool,
+    pub(crate) clean_env: bool,
     #[serde(default)]
-    compare_stderr: bool,
-    stderr: Option<Stderr>,
+    pub(crate) compare_stderr: bool,
+    pub(crate) stderr: Option<Stderr>,
     #[serde(default)]
-    ignore_trailing_whitespace: bool,
+    pub(crate) ignore_trailing_whitespace: bool,
     #[serde(default)]
-    ignore_crlf: bool,
-    timeout: Option<f64>,
-    timeout_factor: Option<f64>,
-    runs: Option<usize>,
-    float_tolerance: Option<f64>,
+    pub(crate) ignore_crlf: bool,
+    pub(crate) timeout: Option<f64>,
+    pub(crate) timeout_factor: Option<f64>,
+    pub(crate) runs: Option<usize>,
+    pub(crate) float_tolerance: Option<f64>,
     #[serde(default)]
-    replace: Vec<Replace>,
+    pub(crate) replace: Vec<Replace>,
     #[serde(default)]
-    compare: Vec<Compare>,
+    pub(crate) compare: Vec<Compare>,
     #[serde(default)]
-    files: Files,
+    pub(crate) files: Files,
     #[serde(default, rename = "case")]
-    cases: Vec<Case>,
+    pub(crate) cases: Vec<Case>,
     #[serde(default)]
-    accept: Vec<AcceptEntry>,
-    known: Option<PathBuf>,
+    pub(crate) accept: Vec<AcceptEntry>,
+    pub(crate) known: Option<PathBuf>,
 }
 
 /// What to do when stderr differs. `Strict` is `compare_stderr = true` by another name.
 #[derive(Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
-enum Stderr {
+pub(crate) enum Stderr {
     /// It may differ.
     Ignore,
     /// The report says so. The default.
@@ -112,28 +112,28 @@ enum Stderr {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Replace {
-    pattern: String,
-    with: String,
+pub(crate) struct Replace {
+    pub(crate) pattern: String,
+    pub(crate) with: String,
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Compare {
-    case: Option<String>,
-    output: Option<String>,
+pub(crate) struct Compare {
+    pub(crate) case: Option<String>,
+    pub(crate) output: Option<String>,
     #[serde(rename = "as")]
-    format: As,
+    pub(crate) format: As,
     #[serde(default)]
-    ignore: Vec<String>,
+    pub(crate) ignore: Vec<String>,
     #[serde(default)]
-    unordered: Vec<String>,
-    float_tolerance: Option<f64>,
+    pub(crate) unordered: Vec<String>,
+    pub(crate) float_tolerance: Option<f64>,
 }
 
-#[derive(Clone, Copy, Deserialize)]
+#[derive(Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "kebab-case")]
-enum As {
+pub(crate) enum As {
     Json,
     SortedLines,
     Text,
@@ -155,34 +155,34 @@ impl Compare {
 
 #[derive(Deserialize, Default)]
 #[serde(deny_unknown_fields)]
-struct Files {
+pub(crate) struct Files {
     #[serde(default)]
-    compare: Vec<PathBuf>,
+    pub(crate) compare: Vec<PathBuf>,
     #[serde(default)]
-    ignore: Vec<String>,
+    pub(crate) ignore: Vec<String>,
     #[serde(default)]
-    ignore_permissions: bool,
+    pub(crate) ignore_permissions: bool,
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Case {
-    name: String,
+pub(crate) struct Case {
+    pub(crate) name: String,
     #[serde(default)]
-    args: String,
-    input: Option<PathBuf>,
-    stdin: Option<PathBuf>,
+    pub(crate) args: String,
+    pub(crate) input: Option<PathBuf>,
+    pub(crate) stdin: Option<PathBuf>,
     #[serde(default)]
-    env: BTreeMap<String, String>,
-    timeout: Option<f64>,
+    pub(crate) env: BTreeMap<String, String>,
+    pub(crate) timeout: Option<f64>,
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct AcceptEntry {
-    case: String,
-    reason: String,
-    difference: Option<String>,
+pub(crate) struct AcceptEntry {
+    pub(crate) case: String,
+    pub(crate) reason: String,
+    pub(crate) difference: Option<String>,
 }
 
 /// Read a contract. Commands run, and relative paths start, in the file's directory.
@@ -198,6 +198,11 @@ pub fn load(path: &Path) -> Result<DiffOptions> {
     let dir =
         std::path::absolute(parent).with_context(|| format!("cannot open {}", parent.display()))?;
     parse(&text, dir).with_context(|| format!("in {}", path.display()))
+}
+
+/// The contract as written, for what compares two versions of it (`cargo riir guard`).
+pub(crate) fn raw(text: &str) -> Result<File> {
+    Ok(toml::from_str(text)?)
 }
 
 pub fn parse(text: &str, dir: PathBuf) -> Result<DiffOptions> {
@@ -332,8 +337,8 @@ pub struct Overrides {
 }
 
 /// The options a diff runs with: the contract, if any, with the overrides on top.
-pub fn resolve(o: Overrides) -> Result<DiffOptions> {
-    let config = o.config.or_else(|| {
+pub fn resolve(mut o: Overrides) -> Result<DiffOptions> {
+    let config = o.config.take().or_else(|| {
         (o.old.is_none() || o.new.is_none())
             .then(|| PathBuf::from(FILE))
             .filter(|p| p.is_file())
@@ -342,6 +347,11 @@ pub fn resolve(o: Overrides) -> Result<DiffOptions> {
         Some(path) => load(path)?,
         None => DiffOptions::default(),
     };
+    note_replaced(&mut opts, &o, config.is_some());
+    // With both commands given, `riir.toml` is not read at all: its cases, env and rules are gone.
+    if config.is_none() && o.old.is_some() && o.new.is_some() && Path::new(FILE).is_file() {
+        opts.replaced.extend(["old", "new", "riir.toml (not read)"]);
+    }
     // The contract's paths start at its directory; the command line's at ours.
     let absolute = |p: &PathBuf| std::path::absolute(p).unwrap_or_else(|_| p.clone());
     if let Some(path) = &o.old_recorded {
@@ -387,6 +397,24 @@ pub fn resolve(o: Overrides) -> Result<DiffOptions> {
     opts.known.other_inputs = !o.inputs.is_empty();
     find_known(&mut opts.known, o.known, config.as_deref())?;
     Ok(opts)
+}
+
+/// Record what the command line replaces of the contract, so that the report and the history say
+/// the run is not the contract as written. Without a contract, the command line is all there is.
+fn note_replaced(opts: &mut DiffOptions, o: &Overrides, has_contract: bool) {
+    if !has_contract {
+        return;
+    }
+    let old = !opts.old.is_empty() || opts.old_recorded.is_some();
+    if old && (o.old.is_some() || o.old_recorded.is_some()) {
+        opts.replaced.push("old");
+    }
+    if !opts.new.is_empty() && o.new.is_some() {
+        opts.replaced.push("new");
+    }
+    if !opts.inputs.is_empty() && !o.inputs.is_empty() {
+        opts.replaced.push("inputs");
+    }
 }
 
 /// Read the list of known failures: the one of `--known`, the one the contract names, or the file

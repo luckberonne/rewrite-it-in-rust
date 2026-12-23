@@ -216,6 +216,14 @@ like the first, passes: a list of known failures does not guard the cases on it.
   failures are new: while the list has entries, run `--fuzz` in a job of its own.
 - `--case`, `--failed`, `--fail-fast` and `--inputs` leave the entries of the cases that did not run alone.
 
+### Keep the contract from getting weaker in a pull request
+
+A green `diff` means little if the same pull request widened a `replace`, raised a tolerance or emptied the failing input.
+`cargo riir guard --base origin/main` compares `riir.toml` and `riir-known.toml` with the base: one line per loosening,
+exit 1 if any, exit 2 if it could not compare (never a pass). Input files that still exist with other content print
+"changed, review it". The first pull request that adds `riir.toml` has no base: the CI job runs the guard only when the
+base has the file. The list of what counts, and the GitHub Actions job: [references/guard.md](references/guard.md).
+
 ### Programs that write files
 
 A port can print the right summary and write the wrong file. Tell `diff` where the files go:
@@ -300,6 +308,7 @@ git bisect run sh -c 'cargo build --release || exit 125
   `uses: luckberonne/rewrite-it-in-rust@<tag>` installs the CLI in a job.
 - `cargo riir diff --record` appends the result, with the git commit, to `.riir/history.jsonl`;
   `cargo riir status` shows parity over time and the commit where it broke (`--json` for scripts). A recorded run that did not compare everything (its `unverified` field says what) is no parity.
+  The record also keeps `conditions` (the `LC_ALL`, `LANG` and `TZ` the run saw) and `replaced` (what `--inputs`, `--old` or `--new` replaced of the contract). `status` marks where either changed, with `│` in the trend: runs made under other conditions are not one series. A verdict under the machine's locale may differ elsewhere: fix it with `clean_env` or `[diff.env]`.
   Commit the history to share it (but not `.riir/failed.json`), or add `.riir/` to `.gitignore`. A CI runner starts without it:
   the example workflow keeps it in the Actions cache.
 - `cargo riir diff --fuzz 200` also runs 200 inputs made by mutating the corpus (bit flips, unicode

@@ -550,6 +550,8 @@ case "$1" in *b.txt) kill -SEGV $$;; esac
             fields.retain(|name, _| !name.contains("speed") && !name.ends_with("_ms"));
             fields.remove("slower_cases");
             fields.remove("old_recorded");
+            // How it was asked is not part of the verdict.
+            fields.remove("conditions");
             for case in report["cases"].as_array_mut().unwrap() {
                 case.as_object_mut()
                     .unwrap()

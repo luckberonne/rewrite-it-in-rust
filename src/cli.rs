@@ -190,7 +190,8 @@ pub enum Command {
         after_help = "Exit status of --check-old:\n  0  the recording says what the original does\n  1  the original changed\n  2  the check could not run"
     )]
     Status {
-        /// Project directory (with .riir/history.jsonl) or a history file.
+        /// Project directory (with .riir/history.jsonl) or a history file. A `│` in the trend and a
+        /// `↳` line mark where the locale, the time zone or the replaced inputs and commands changed.
         #[arg(default_value = ".")]
         path: PathBuf,
         /// How many recent runs to list.
@@ -200,6 +201,28 @@ pub enum Command {
         /// (`old_recorded` in PATH/riir.toml).
         #[arg(long, conflicts_with = "last")]
         check_old: bool,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Fail when a change makes the parity contract weaker than a base version of it.
+    #[command(
+        after_help = "Compares riir.toml (and the known failures) with the base: wider or new replace, higher tolerance,\nnew accept/ignore/unordered/compare entries, lower stderr level, fewer inputs or files, a longer list of\nknown failures, a changed original or recording. Tightening passes; what it cannot judge is reported\nas \"changed, review it\" and fails.\n\nExit status:\n  0  no weaker than the base\n  1  loosened, or changed in a way to review\n  2  could not compare: no such ref, shallow clone, base without a contract"
+    )]
+    Guard {
+        /// Contract to check, or the directory that has it.
+        #[arg(default_value = "riir.toml")]
+        path: PathBuf,
+        /// A branch, tag or commit, such as origin/main. The base is where this branch left it.
+        #[arg(
+            long,
+            value_name = "REF",
+            required_unless_present = "base_file",
+            conflicts_with = "base_file"
+        )]
+        base: Option<String>,
+        /// A copy of the base contract (its riir-known.toml is read from beside it).
+        #[arg(long, value_name = "FILE")]
+        base_file: Option<PathBuf>,
         #[arg(long)]
         json: bool,
     },
@@ -539,6 +562,12 @@ pub fn run(cmd: Command) -> Result<ExitCode> {
             }
             Ok(ExitCode::SUCCESS)
         }
+        Command::Guard {
+            path,
+            base,
+            base_file,
+            json,
+        } => crate::guard::run(&path, base, base_file, json),
         Command::Audit {
             path,
             json,
@@ -1254,7 +1283,14 @@ fn print_status(records: &[Record], last: usize) {
         dim("Differ"),
         dim("Speed")
     );
-    for r in &records[records.len().saturating_sub(last)..] {
+    let shown = records.len().saturating_sub(last);
+    for (i, r) in records.iter().enumerate().skip(shown) {
+        if let Some(what) = i
+            .checked_sub(1)
+            .and_then(|j| status::changed(&records[j], r))
+        {
+            println!("  {}", yellow(&format!("↳ conditions changed: {what}")));
+        }
         let matched = format!("{}/{}", r.matched, r.total);
         let failed = format!("{:>6}", r.differing());
         println!(
@@ -1274,6 +1310,14 @@ fn print_status(records: &[Record], last: usize) {
         );
     }
     println!();
+    if records.iter().any(|r| !r.replaced.is_empty()) {
+        println!(
+            "  {}",
+            dim(
+                "Runs with inputs or commands replaced on the command line are not runs of the contract."
+            )
+        );
+    }
     match status::standing(records) {
         status::Standing::Holds => println!("  {}", green("Parity holds in the latest run. 🦀")),
         status::Standing::Unverified(why) => println!("  {}", yellow(&why)),
