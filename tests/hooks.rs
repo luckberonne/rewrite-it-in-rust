@@ -1,0 +1,264 @@
+//! End-to-end: `cargo riir hooks` prints, and `hooks check` fences a migration without hampering anyone else.
+#![cfg(unix)]
+
+use serde_json::{Value, json};
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+
+fn riir(dir: &Path, args: &[&str], stdin: &str) -> (i32, String, String) {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_cargo-riir"))
+        .args(args)
+        .current_dir(dir)
+        .env("NO_COLOR", "1")
+        .env_remove("CARGO_TARGET_DIR")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(stdin.as_bytes())
+        .unwrap();
+    let out = child.wait_with_output().unwrap();
+    (
+        out.status.code().unwrap(),
+        String::from_utf8_lossy(&out.stdout).into_owned(),
+        String::from_utf8_lossy(&out.stderr).into_owned(),
+    )
+}
+
+fn git(dir: &Path, args: &[&str]) -> String {
+    let out = Command::new("git")
+        .args([
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@t",
+            "-c",
+            "commit.gpgsign=false",
+        ])
+        .args(args)
+        .current_dir(dir)
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_SYSTEM", "/dev/null")
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "git {args:?}");
+    String::from_utf8_lossy(&out.stdout).trim().to_string()
+}
+
+const RIGHT: &str = "use std::io::Write;\n\nfn main() {\n    let path = std::env::args().nth(1).unwrap_or_default();\n    match std::fs::read(&path) {\n        Ok(bytes) => std::io::stdout().write_all(&bytes).unwrap(),\n        Err(_) => std::process::exit(1),\n    }\n}\n";
+
+/// A project with the cases committed. `status` is the state of the unit `x`, or none for no state file.
+fn project(name: &str, status: Option<&str>) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("riir-hooks-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    for sub in ["corpus", "legacy", "src"] {
+        std::fs::create_dir_all(dir.join(sub)).unwrap();
+    }
+    std::fs::write(dir.join("corpus/a.txt"), "a line of text\n".repeat(20)).unwrap();
+    std::fs::write(
+        dir.join("legacy/show.py"),
+        "import sys\n\n\ndef show(path):\n    with open(path) as handle:\n        for number, line in enumerate(handle):\n            sys.stdout.write(line)\n\n\nshow(sys.argv[1])\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("Cargo.toml"),
+        "[package]\nname = \"port\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[workspace]\n",
+    )
+    .unwrap();
+    std::fs::write(dir.join("src/main.rs"), "fn main() {}\n").unwrap();
+    std::fs::write(
+        dir.join("riir.toml"),
+        "[diff]\nold = \"cat {}\"\nnew = \"./target/debug/port {}\"\ninputs = [\"corpus\"]\nruns = 1\n\n[gate]\noriginal = \"legacy\"\n",
+    )
+    .unwrap();
+    std::fs::write(dir.join(".gitignore"), "target/\n").unwrap();
+    git(&dir, &["init", "-q", "-b", "main"]);
+    git(&dir, &["add", "-A"]);
+    git(&dir, &["commit", "-q", "-m", "pin"]);
+    if let Some(s) = status {
+        let pin = git(&dir, &["rev-parse", "HEAD"]);
+        let text = format!("[unit.x]\nstatus = \"{s}\"\npin = \"{pin}\"\n");
+        std::fs::write(dir.join("riir.migrate.toml"), text).unwrap();
+    }
+    dir
+}
+
+fn tool(dir: &Path, name: &str, input: Value) -> String {
+    let event = json!({"cwd": dir, "tool_name": name, "tool_input": input});
+    let (code, out, _) = riir(dir, &["hooks", "check", "pre-tool-use"], &event.to_string());
+    assert_eq!(code, 0, "a check never exits with a blocking status");
+    out
+}
+
+fn denied(out: &str) -> bool {
+    out.contains("\"permissionDecision\":\"deny\"")
+}
+
+fn bash(dir: &Path, command: &str) -> String {
+    tool(dir, "Bash", json!({"command": command}))
+}
+
+fn event(dir: &Path, name: &str, active: bool) -> (i32, String) {
+    let input = json!({"cwd": dir, "stop_hook_active": active}).to_string();
+    let (code, out, _) = riir(dir, &["hooks", "check", name], &input);
+    (code, out)
+}
+
+#[test]
+fn prints_settings_and_the_plugin_file_without_writing() {
+    let dir = project("print", None);
+    let (code, out, err) = riir(&dir, &["hooks"], "");
+    assert_eq!(code, 0);
+    let v: Value = serde_json::from_str(&out).unwrap();
+    for e in ["PreToolUse", "Stop", "SessionStart"] {
+        assert!(v["hooks"][e].is_array(), "{e}");
+    }
+    assert!(
+        out.contains("git stash") && out.contains("--no-verify"),
+        "{out}"
+    );
+    assert!(err.contains("What these cannot stop"), "{err}");
+    let (_, plugin, _) = riir(&dir, &["hooks", "--plugin"], "");
+    let shipped =
+        std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("hooks/hooks.json"))
+            .unwrap();
+    assert_eq!(
+        plugin.trim(),
+        shipped.trim(),
+        "hooks/hooks.json is stale: run `cargo riir hooks --plugin > hooks/hooks.json`"
+    );
+    let plugin: Value = serde_json::from_str(&plugin).unwrap();
+    assert!(plugin.get("permissions").is_none());
+    assert_eq!(git(&dir, &["status", "--porcelain"]), "");
+}
+
+#[test]
+fn does_nothing_when_no_migration_is_under_way() {
+    for (name, status) in [
+        ("none", None),
+        ("passed", Some("passed")),
+        ("parked", Some("parked")),
+    ] {
+        let dir = project(&format!("idle-{name}"), status);
+        assert_eq!(bash(&dir, "git stash && git push --force"), "", "{name}");
+        let write = json!({"file_path": dir.join("riir.toml")});
+        assert_eq!(tool(&dir, "Write", write), "", "{name}");
+        for e in ["session-start", "stop"] {
+            assert_eq!(event(&dir, e, false), (0, String::new()), "{name} {e}");
+        }
+    }
+    // Garbage on stdin, or no state file at all, never blocks.
+    let dir = project("garbage", None);
+    assert_eq!(
+        riir(&dir, &["hooks", "check", "pre-tool-use"], "not json").0,
+        0
+    );
+}
+
+#[test]
+fn refuses_edits_to_the_rules_and_allows_new_cases() {
+    let dir = project("edits", Some("pinned"));
+    for file in [
+        "riir.toml",
+        "riir.migrate.toml",
+        "legacy/show.py",
+        "corpus/a.txt",
+        "./corpus/../riir.toml",
+    ] {
+        for t in ["Edit", "Write", "MultiEdit"] {
+            let out = tool(&dir, t, json!({"file_path": dir.join(file)}));
+            assert!(denied(&out), "{t} {file}: {out}");
+        }
+    }
+    // A relative path counts too.
+    assert!(denied(&tool(
+        &dir,
+        "Edit",
+        json!({"file_path": "riir.toml"})
+    )));
+    // A new case may be added, one that exists may not be rewritten, and the port is free.
+    let new_case = json!({"file_path": dir.join("corpus/new.txt")});
+    assert_eq!(tool(&dir, "Write", new_case), "");
+    let old_case = json!({"file_path": dir.join("corpus/a.txt")});
+    assert!(denied(&tool(&dir, "Write", old_case)));
+    let port = json!({"file_path": dir.join("src/main.rs")});
+    assert_eq!(tool(&dir, "Edit", port), "");
+    let read = json!({"file_path": dir.join("riir.toml")});
+    assert_eq!(tool(&dir, "Read", read), "");
+}
+
+#[test]
+fn refuses_the_shell_commands_that_loosen_the_rules() {
+    let dir = project("shell", Some("porting"));
+    for cmd in [
+        "git stash",
+        "git -C . stash pop",
+        "git reset --hard HEAD~1",
+        "git commit -m x --no-verify",
+        "git push origin main",
+        "git push --force",
+        "git clean -fd",
+        "git checkout -- riir.toml",
+        "git restore .",
+        "echo 'x' >> riir.toml",
+        "echo x >riir.migrate.toml",
+        "sed -i 's/a/b/' riir.toml",
+        "rm corpus/a.txt",
+        "mv legacy/show.py /tmp/x",
+        "cargo test && rm -rf legacy",
+        "cargo riir accept .",
+        "cargo-riir ported add x",
+        "cargo riir diff --update-known",
+    ] {
+        assert!(denied(&bash(&dir, cmd)), "{cmd}");
+    }
+    for cmd in [
+        "cargo test",
+        "git status",
+        "git add -A && git commit -m 'port x'",
+        "git checkout -b other",
+        "git reset HEAD~0",
+        "cat riir.toml",
+        "echo hi > src/new.rs",
+        "cp corpus/a.txt corpus/b.txt",
+        "cargo riir gate --unit x",
+        "cargo riir unit park x --reason slow",
+        "grep -rn stash src",
+    ] {
+        assert_eq!(bash(&dir, cmd), "", "{cmd}");
+    }
+}
+
+#[test]
+fn session_start_says_where_the_work_stands() {
+    let dir = project("resume", Some("porting"));
+    let (code, out) = event(&dir, "session-start", false);
+    assert_eq!(code, 0);
+    assert!(out.contains("Invariants") && out.contains("x"), "{out}");
+}
+
+#[test]
+fn stop_runs_the_gate_once_and_lets_a_passing_unit_stop() {
+    let dir = project("stop", Some("pinned"));
+    let (code, out) = event(&dir, "stop", false);
+    let v: Value = serde_json::from_str(&out).unwrap_or_else(|_| panic!("{out}"));
+    assert_eq!(code, 0);
+    assert_eq!(v["decision"], "block");
+    let reason = v["reason"].as_str().unwrap();
+    assert!(reason.contains("cargo riir gate --unit x"), "{out}");
+    // The second try, after the hook already held the agent once, is let through.
+    assert_eq!(event(&dir, "stop", true), (0, String::new()));
+    // A port that is right makes the unit `passed`, and then nothing holds the agent.
+    std::fs::write(dir.join("src/main.rs"), RIGHT).unwrap();
+    git(&dir, &["add", "-A"]);
+    git(&dir, &["commit", "-q", "-m", "port x"]);
+    assert_eq!(event(&dir, "stop", false), (0, String::new()));
+    let state = std::fs::read_to_string(dir.join("riir.migrate.toml")).unwrap();
+    assert!(state.contains("status = \"passed\""), "{state}");
+}

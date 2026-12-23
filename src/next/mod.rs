@@ -56,6 +56,11 @@ pub struct Answer {
     pub resume: Option<resume::Resume>,
 }
 
+/// Units pinned or being ported, for the hooks. Empty when there is no state or it cannot be read.
+pub fn in_flight(dir: &Path) -> Vec<String> {
+    state::load(dir).map(|s| s.in_flight()).unwrap_or_default()
+}
+
 pub(crate) fn progress(st: &State, plan: Option<&str>) -> Progress {
     let mut p = Progress::default();
     p.done.extend(st.passed().map(String::from));
