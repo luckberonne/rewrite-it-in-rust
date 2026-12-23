@@ -343,6 +343,10 @@ pub fn resolve(mut o: Overrides) -> Result<DiffOptions> {
         None => DiffOptions::default(),
     };
     note_replaced(&mut opts, &o, config.is_some());
+    // With both commands given, `riir.toml` is not read at all: its cases, env and rules are gone.
+    if config.is_none() && o.old.is_some() && o.new.is_some() && Path::new(FILE).is_file() {
+        opts.replaced.extend(["old", "new", "riir.toml (not read)"]);
+    }
     // The contract's paths start at its directory; the command line's at ours.
     let absolute = |p: &PathBuf| std::path::absolute(p).unwrap_or_else(|_| p.clone());
     if let Some(path) = &o.old_recorded {

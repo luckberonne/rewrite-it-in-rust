@@ -123,3 +123,28 @@ fn replaced_inputs_and_commands_are_marked() {
     );
     assert!(!text.contains("replaced on the command line"), "{text}");
 }
+
+/// With `--old` and `--new` the contract is not even read: the run must not look like one of it.
+#[test]
+fn both_commands_on_the_line_leave_the_contract_unread() {
+    let dir = project("unread", "");
+    let (text, _) = run(
+        &dir,
+        "C",
+        &["diff", "--old", "cat", "--new", "cat", "--inputs", "other"],
+    );
+    assert!(
+        text.contains("riir.toml (not read) replaced on the command line"),
+        "{text}"
+    );
+    let (text, _) = run(
+        &dir,
+        "C",
+        &[
+            "diff", "--record", "--old", "cat", "--new", "cat", "--inputs", "other",
+        ],
+    );
+    assert!(text.contains("not read"), "{text}");
+    let history = std::fs::read_to_string(dir.join(".riir/history.jsonl")).unwrap();
+    assert!(history.contains("riir.toml (not read)"), "{history}");
+}
