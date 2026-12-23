@@ -296,6 +296,14 @@ are. The same seed makes the same arguments, and a failure is shrunk to the fewe
 way. It is saved with `fuzz-S-N.ext.case.toml`: a `[[diff.case]]` that replays it, also for a case of your own with `args`.
 Options choose what the programs do: one that writes files or changes state will do it on every generated case, so list
 only options you are happy to run hundreds of times (or give the programs a scratch directory with `[diff.env]`).
+Which options does no case run? With `help = "--help"` in `[diff]` (or `help = { old = "-h", new = "--help" }`),
+`cargo riir options` runs both programs' help and reads the options out of it: the ones the original documents and
+the port does not, the other way round, and the ones no `[[diff.case]]` and no `[diff.fuzz] args` runs (a port that
+accepts a flag and ignores it is what a case list misses). It prints a `[diff.fuzz] args` list to paste, with a warning
+on options that write or delete. Help text has no standard, so it counts the lines that start like an option and could
+not be read, and says so when it found none. It is a report; `--fail-on-untested-options` makes it a gate.
+Set `LC_ALL=C` in `[diff.env]` first if the original translates its help.
+
 If the original can't run in CI, or is about to be retired, record it once: `cargo riir diff --save-old
 tests/original.jsonl` runs only the original, and `old_recorded = "tests/original.jsonl"` in `riir.toml`
 compares the port with that file. It is text, one line per line of output, so a git diff shows what changed. A

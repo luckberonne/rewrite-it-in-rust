@@ -4,8 +4,8 @@ use super::parse::Opt;
 use regex::Regex;
 use std::sync::OnceLock;
 
-/// Words in an option or its description that mean it changes something outside the output.
-const DANGEROUS: [&str; 22] = [
+/// Words in a description that mean the option changes something outside the output.
+const TEXT_WORDS: [&str; 19] = [
     "write",
     "writes",
     "delete",
@@ -24,10 +24,28 @@ const DANGEROUS: [&str; 22] = [
     "kill",
     "wipe",
     "purge",
-    "output",
-    "save",
     "rename",
+];
+
+/// Words in a name (`--output`, `--in-place`, `-w`) that mean the same.
+const NAME_WORDS: [&str; 17] = [
+    "output",
+    "out",
+    "write",
+    "delete",
+    "remove",
+    "rm",
+    "force",
+    "overwrite",
+    "in-place",
+    "inplace",
+    "truncate",
     "install",
+    "move",
+    "rename",
+    "update",
+    "clean",
+    "fix",
 ];
 
 /// Options that only print help or the version: their text differs on purpose.
@@ -35,9 +53,17 @@ pub const INFORMATION: [&str; 6] = ["--help", "-h", "-?", "--usage", "--version"
 
 /// The option may write or delete files: running it on the corpus could damage it.
 pub fn may_write(opt: &Opt) -> bool {
-    let text = format!("{} {}", opt.names.join(" "), opt.text).to_lowercase();
-    text.split(|c: char| !c.is_alphanumeric() && c != '-')
-        .any(|word| DANGEROUS.contains(&word))
+    let named = opt
+        .names
+        .iter()
+        .any(|n| NAME_WORDS.contains(&n.trim_start_matches('-')));
+    let words = |word: &str| TEXT_WORDS.contains(&word);
+    named
+        || opt
+            .text
+            .to_lowercase()
+            .split(|c: char| !c.is_alphanumeric() && c != '-')
+            .any(words)
 }
 
 fn number() -> &'static Regex {

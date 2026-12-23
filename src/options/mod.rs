@@ -252,7 +252,6 @@ impl Report {
                 "left out: {} (their text differs on purpose)\n",
                 self.information_skipped.join(" ")
             )));
-            out.push('\n');
         }
         if let Some(list) = &self.suggestion {
             out.push_str(

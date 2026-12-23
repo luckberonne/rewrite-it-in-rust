@@ -69,6 +69,16 @@ fn fuzzing_fewer_options_loosens() {
 }
 
 #[test]
+fn the_help_option_is_only_for_a_report() {
+    passes("", "help = \"--help\"\n");
+    passes("help = \"--help\"\n", "");
+    passes(
+        "help = \"--help\"\n",
+        "help = { old = \"-h\", new = \"--help\" }\n",
+    );
+}
+
+#[test]
 fn same_contract_holds() {
     passes("float_tolerance = 1e-9\n", "float_tolerance = 1e-9\n");
 }

@@ -532,6 +532,20 @@ mod tests {
     }
 
     #[test]
+    fn help_is_one_option_or_one_per_program() {
+        let text = |help: &str| format!("[diff]\nold = \"o\"\nnew = \"n\"\nhelp = {help}\n");
+        let read = |help: &str| parse(&text(help), PathBuf::from(".")).map(|o| o.help);
+        let both = read(r#""--help""#).unwrap().unwrap();
+        assert_eq!((both.old.as_str(), both.new.as_str()), ("--help", "--help"));
+        let each = read(r#"{ old = "-h", new = "--help" }"#).unwrap().unwrap();
+        assert_eq!((each.old.as_str(), each.new.as_str()), ("-h", "--help"));
+        assert!(read(r#""  ""#).unwrap_err().to_string().contains("empty"));
+        assert!(read(r#"{ old = "-h" }"#).is_err());
+        let none = parse("[diff]\nold = \"o\"\n", PathBuf::from(".")).unwrap();
+        assert!(none.help.is_none());
+    }
+
+    #[test]
     fn reads_every_field() {
         let opts = parse(
             r#"

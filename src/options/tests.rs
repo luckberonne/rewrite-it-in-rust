@@ -117,6 +117,13 @@ fn colors_are_ignored() {
 }
 
 #[test]
+fn terminal_links_are_ignored() {
+    let help =
+        "  \u{1b}]8;;https://x.org/#a\u{1b}\\\u{1b}[1m-a, --all\u{1b}[0m\u{1b}]8;;\u{1b}\\   all\n";
+    assert_eq!(names(help), ["-a", "--all"]);
+}
+
+#[test]
 fn a_help_without_options_gives_none() {
     let parsed = parse("This program has no options.\n");
     assert!(parsed.options.is_empty() && parsed.unread.is_empty());

@@ -46,9 +46,13 @@ const SLACK: usize = 4;
 /// The longest description kept for an option: what is needed to tell what it does.
 const TEXT_LINES: usize = 4;
 
+/// Colors and the links that GNU programs write on a terminal (`ESC ] 8 ;; url ESC \\`).
 fn ansi() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
-    RE.get_or_init(|| Regex::new("\u{1b}\\[[0-9;?]*[A-Za-z]").expect("a fixed pattern"))
+    RE.get_or_init(|| {
+        Regex::new("\u{1b}\\[[0-9;?]*[A-Za-z]|\u{1b}\\][^\u{7}\u{1b}]*(\u{7}|\u{1b}\\\\)")
+            .expect("a fixed pattern")
+    })
 }
 
 pub fn parse(help: &str) -> Parsed {
