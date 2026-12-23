@@ -215,6 +215,7 @@ fn refuses_the_shell_commands_that_loosen_the_rules() {
         "cargo riir accept .",
         "cargo-riir ported add x",
         "cargo riir diff --update-known",
+        "cargo riir diff --accept tests/parity/a.txt --reason slow",
     ] {
         assert!(denied(&bash(&dir, cmd)), "{cmd}");
     }

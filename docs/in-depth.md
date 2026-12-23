@@ -292,6 +292,25 @@ $ cargo riir next --resume                  # state, the rules that hold, and th
 same fingerprint twice means "start with a fresh context", three times "split the unit", four times "park it and go on" (five attempts also say
 split, six park). A pinned cases commit cannot be changed once the port started; `unit forget` is for a person to start over.
 
+### `/riir:migrate`: one round per unit
+
+`/riir:migrate [N | wave]` in Claude Code, and the `semi-automatic-migration` skill in any agent, run this round and pause after it:
+`next` → cases written by a separate role (`case-pinner`; each case runs twice on the original with `diff --save-old --runs 2`, and the person
+sees the contract the first time) and committed → `unit pin` → port behind the existing interface (`rust-porter`) → `gate --unit` → fix from its
+reasons, with its fresh-context / park ladder → independent check in a new context (`parity-checker`, which may only add cases) → one local commit →
+summary → pause. Start anywhere with `next --resume` and `git status`: the skill says which step each state is. Nothing is pushed or deleted; what
+always asks the person is in the skill's third rule. It costs at least three agent contexts per unit plus a build and fuzz per attempt; try one unit.
+
+`cargo riir hooks` prints the settings that fence the agent while a unit is pinned, and writes nothing. `--plugin` prints `hooks/hooks.json`, which the
+plugin ships. The hooks run `cargo-riir hooks check <event>`: `PreToolUse` refuses edits of `riir.toml`, `riir-known.toml`, `riir.migrate.toml`,
+`riir.ported.toml`, the original (`[gate] original`, `old_sources`, `old_recorded` and files named in `old`) and existing cases (new case files are
+allowed: cases are append-only), and shell commands that write them or run `git stash`, `reset --hard`, `clean`, `push`, `--no-verify`, `checkout` of
+them, `riir accept`, `riir ported`, `--update-known`, `--accept`; `Stop` runs `gate --unit` once (a second stop goes through, so the agent can stop to ask
+you something); `SessionStart` prints `next --resume`. They act only when `riir.migrate.toml` has a unit that is `pinned` or `porting`, so they do nothing
+for a user who is not migrating. A refusal is a JSON answer with exit 0, because exit 2 blocks and a failing check must never block: if `cargo-riir` is
+missing or too old, the printed command exits 0. Not covered: a path built at run time, a script that writes a frozen file, `claude --bare`, other agents.
+The `permissions.deny` rules that `cargo riir hooks` also prints (not `--plugin`) hold even where hooks do not run. The gate judges either way.
+
 Before the verdict, the report says what the run had: cases, largest input, options run when the contract has `help`, and what `clean_env` fixed (`TZ=UTC`, `LANG=C`). It adds up to three hints when something is evidently thin (inputs all under 64 KiB, one time zone, options no case runs, no `--fuzz`), and never changes the exit code. `--json` has it as `coverage`.
 `--markdown` prints a summary for the PR. `--record` saves each run, and `cargo riir status` shows
 parity over time and the commit where it broke. A run that left something

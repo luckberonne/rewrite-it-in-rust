@@ -122,11 +122,17 @@ fn redirect_verdict(words: &[String], cwd: &Path, p: &Protected) -> Option<Strin
 fn riir_verdict(words: &[String]) -> Option<String> {
     let sub = riir_sub(words)?;
     let denied = matches!(sub, "accept" | "ported");
-    let updates = words.iter().any(|w| w == "--update-known");
+    let updates = words
+        .iter()
+        .any(|w| w == "--update-known" || w == "--accept" || w.starts_with("--accept="));
     if denied || updates {
         return Some(format!(
             "`riir {}` changes what the gate compares or marks work as done: only the gate does that, and a difference is accepted by the person",
-            if updates { "diff --update-known" } else { sub }
+            if updates {
+                "diff --update-known/--accept"
+            } else {
+                sub
+            }
         ));
     }
     None

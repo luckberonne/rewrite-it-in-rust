@@ -98,7 +98,7 @@ fn skills_follow_the_agent_skills_spec() {
             assert!(dir.join(target).exists(), "{name}: broken link {target}");
         }
     }
-    assert_eq!(count, 13, "README advertises 13 skills");
+    assert_eq!(count, 14, "README advertises 14 skills");
 }
 
 #[test]
@@ -645,4 +645,33 @@ fn plan_for_a_rust_project_does_not_suggest_migrating() {
     assert!(md.contains("(Python)"), "{md}");
     assert!(!md.contains("Migration waves"), "{md}");
     assert!(!md.contains("pyo3"), "{md}");
+}
+
+#[test]
+fn readme_counts_match_the_plugin_and_the_plugin_ships_its_hooks() {
+    let readme = fs::read_to_string(root().join("README.md")).unwrap();
+    let skills = fs::read_dir(root().join("skills")).unwrap().count();
+    let (commands, agents) = (md_files("commands").len(), md_files("agents").len());
+    let line = format!("{skills} skills, {commands} `/riir:*` commands, {agents} agents");
+    assert!(readme.contains(&line), "README should say: {line}");
+    for name in ["README.es.md", "README.zh-CN.md"] {
+        let text = fs::read_to_string(root().join(name)).unwrap();
+        assert!(
+            text.contains(&format!("{skills}")) && text.contains(&format!("{commands}")),
+            "{name}: counts"
+        );
+    }
+    for file in [
+        "commands/migrate.md",
+        "agents/case-pinner.md",
+        "skills/semi-automatic-migration/SKILL.md",
+    ] {
+        assert!(root().join(file).is_file(), "{file}");
+    }
+    let hooks: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(root().join("hooks/hooks.json")).unwrap())
+            .unwrap();
+    for event in ["PreToolUse", "Stop", "SessionStart"] {
+        assert!(hooks["hooks"][event].is_array(), "{event}");
+    }
 }

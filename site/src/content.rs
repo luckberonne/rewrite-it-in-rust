@@ -739,7 +739,7 @@ pub static EN: Page = Page {
     },
     stats: &[
         Stat {
-            value: "13",
+            value: "14",
             label: "agent skills",
         },
         Stat {
@@ -1002,7 +1002,7 @@ pub static EN: Page = Page {
             Card {
                 tag: "Claude Code",
                 title: "Plugin: skills, commands and agents",
-                body: "13 skills, 9 <code>/riir:*</code> commands and 3 subagents. Start with <code>/riir:scan</code>.",
+                body: "14 skills, 10 <code>/riir:*</code> commands and 4 subagents. Start with <code>/riir:scan</code>.",
                 code: PLUGIN_CMD,
                 note: "Inside a Claude Code session.",
             },
@@ -1011,7 +1011,7 @@ pub static EN: Page = Page {
                 title: "skills.sh",
                 body: "Claude Code, Codex, Cursor, Gemini CLI, Copilot, OpenCode, Windsurf and anything that reads <code>SKILL.md</code>. Skills only.",
                 code: INSTALL_CMD,
-                note: "Installs the 13 skills where your agent looks for them.",
+                note: "Installs the 14 skills where your agent looks for them.",
             },
         ],
     },
@@ -1125,7 +1125,7 @@ pub static ES: Page = Page {
     },
     stats: &[
         Stat {
-            value: "13",
+            value: "14",
             label: "agent skills",
         },
         Stat {
@@ -1388,7 +1388,7 @@ pub static ES: Page = Page {
             Card {
                 tag: "Claude Code",
                 title: "Plugin: skills, comandos y agentes",
-                body: "13 skills, 9 comandos <code>/riir:*</code> y 3 subagentes. Empezá con <code>/riir:scan</code>.",
+                body: "14 skills, 10 comandos <code>/riir:*</code> y 4 subagentes. Empezá con <code>/riir:scan</code>.",
                 code: PLUGIN_CMD,
                 note: "Dentro de una sesión de Claude Code.",
             },
@@ -1397,7 +1397,7 @@ pub static ES: Page = Page {
                 title: "skills.sh",
                 body: "Claude Code, Codex, Cursor, Gemini CLI, Copilot, OpenCode, Windsurf y todo lo que lea <code>SKILL.md</code>. Solo las skills.",
                 code: INSTALL_CMD,
-                note: "Instala las 13 skills donde tu agente las busca.",
+                note: "Instala las 14 skills donde tu agente las busca.",
             },
         ],
     },
@@ -1511,7 +1511,7 @@ pub static ZH: Page = Page {
     },
     stats: &[
         Stat {
-            value: "13",
+            value: "14",
             label: "个 agent skills",
         },
         Stat {
@@ -1771,7 +1771,7 @@ pub static ZH: Page = Page {
             Card {
                 tag: "Claude Code",
                 title: "插件：技能、命令和代理",
-                body: "13 个技能、9 个 <code>/riir:*</code> 命令和 3 个子代理。从 <code>/riir:scan</code> 开始。",
+                body: "14 个技能、10 个 <code>/riir:*</code> 命令和 4 个子代理。从 <code>/riir:scan</code> 开始。",
                 code: PLUGIN_CMD,
                 note: "在 Claude Code 会话里执行。",
             },
@@ -1780,7 +1780,7 @@ pub static ZH: Page = Page {
                 title: "skills.sh",
                 body: "Claude Code、Codex、Cursor、Gemini CLI、Copilot、OpenCode、Windsurf，以及任何能读 <code>SKILL.md</code> 的工具。只安装技能。",
                 code: INSTALL_CMD,
-                note: "把 13 个技能安装到你的代理查找它们的位置。",
+                note: "把 14 个技能安装到你的代理查找它们的位置。",
             },
         ],
     },

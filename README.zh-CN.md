@@ -7,7 +7,7 @@
   <a href="https://luckberonne.github.io/rewrite-it-in-rust/"><img src="https://img.shields.io/badge/%E7%BD%91%E7%AB%99-%E5%9C%A8%E7%BA%BF-f74c00" alt="网站"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT"></a>
   <img src="https://img.shields.io/badge/Claude_Code-plugin-f74c00" alt="Claude Code 插件">
-  <img src="https://img.shields.io/badge/Agent_Skills-13-f74c00" alt="13 个 Agent Skills">
+  <img src="https://img.shields.io/badge/Agent_Skills-14-f74c00" alt="14 个 Agent Skills">
   <img src="https://img.shields.io/badge/unsafe-forbidden-success" alt="禁止 unsafe">
 </p>
 
@@ -31,7 +31,7 @@
 - **它帮你决定。** `cargo riir scan` 能识别 36 种语言，找出应该先迁移的叶子模块，并给出做或不做的结论。一个测试充分、结构清晰的 Go 服务，**不会**因为"不是 Rust"就拿到绿灯。
 - **它帮你规划。** `cargo riir plan` 按波次写出迁移计划，包含边界、要用的 crate（已映射 1,200 多个库名）和检查清单。
 - **它检查每一步。** `cargo riir diff` 在相同输入（外加生成的输入）上运行新旧程序并比较结果。
-- **它不翻译代码。** 那是你的 Agent、[c2rust](https://github.com/immunant/c2rust) 或你自己的事。13 个技能按语言说明怎么做。
+- **它不翻译代码。** 那是你的 Agent、[c2rust](https://github.com/immunant/c2rust) 或你自己的事。14 个技能按语言说明怎么做。
 - **绿色只代表"在运行过的输入上一致"。** 这些输入上退出码和 stdout 相同是证据，不是证明，报告也会列出没有比较的内容。请读[什么时候不该用它](#什么时候不该用它)。
 - **离线。** 没有网络，没有遥测；只读文件、输出文本。
 
@@ -61,7 +61,7 @@ cargo binstall cargo-riir                                   # 同一个二进制
 cargo riir --help
 ```
 
-没有命令行工具技能也能用，有它会更快。插件包含 13 个技能、9 个 `/riir:*` 命令和 3 个 Agent（从 `/riir:scan` 开始）；`npx skills add` 只安装技能。预编译二进制、checksum 与签名校验、MCP 服务器和手动安装见 [docs/install.zh-CN.md](https://github.com/luckberonne/rewrite-it-in-rust/blob/main/docs/install.zh-CN.md)（最新的英文版是 [docs/install.md](https://github.com/luckberonne/rewrite-it-in-rust/blob/main/docs/install.md)）。
+没有命令行工具技能也能用，有它会更快。插件包含 14 个技能、10 个 `/riir:*` 命令、4 个 Agent，以及只在迁移期间生效的 hooks（从 `/riir:scan` 开始）；`npx skills add` 只安装技能。预编译二进制、checksum 与签名校验、MCP 服务器和手动安装见 [docs/install.zh-CN.md](https://github.com/luckberonne/rewrite-it-in-rust/blob/main/docs/install.zh-CN.md)（最新的英文版是 [docs/install.md](https://github.com/luckberonne/rewrite-it-in-rust/blob/main/docs/install.md)）。
 
 ## 第一条命令
 
@@ -140,12 +140,18 @@ $ cargo riir diff --new './target/release/wordfreq-naive {}'
 
 技能：`rewrite-it-in-rust`（总调度）、`should-i-rewrite-it-in-rust`、`rust-ffi-boundary`、
 `rust-parity-testing`、`idiomatic-rust-cleanup`、`rust-crate-equivalents`、`c-to-rust`、`cpp-to-rust`、
-`python-to-rust`、`js-ts-to-rust`、`go-to-rust`、`java-kotlin-to-rust`、`other-languages-to-rust`。
+`python-to-rust`、`js-ts-to-rust`、`go-to-rust`、`java-kotlin-to-rust`、`other-languages-to-rust`、`semi-automatic-migration`。
 详细说明见[英文 README](README.md#whats-inside)。
 
-命令：`/riir:scan`、`/riir:plan`、`/riir:port`、`/riir:verify`、`/riir:audit`、`/riir:crates`、
+命令：`/riir:scan`、`/riir:plan`、`/riir:port`、`/riir:migrate`、`/riir:verify`、`/riir:audit`、`/riir:crates`、
 `/riir:should-i`、`/riir:convince-my-boss`，以及 `/riir:evangelize`（"Rust 布道突击队"先入戏点评你的
 仓库……然后告诉你真话）。
+
+### 半自动迁移
+
+`/riir:migrate`（或任何 Agent 里的 `semi-automatic-migration` 技能）每一轮迁移一个单元，然后暂停；`/riir:migrate 3` 连做三个，`wave` 做完计划中的一波。Agent 负责翻译，由 `cargo riir gate --unit` 裁决。任何时刻都可以续上（`cargo riir next --resume`）。接受差异、放宽契约、在没有明确替代品时选 crate、改公共接口、在边界之外使用 `unsafe`、推送或删除原代码之前，它一定会先问你；它从不推送，也从不删除。成本：每个单元至少三个 Agent 上下文，每次尝试还要构建和模糊测试，是一次性移植的数倍；先跑一个单元看看。
+
+`cargo riir hooks` 只打印、不写入 Claude Code 配置：拒绝修改 `riir.toml`、已固定的用例、`riir-known.toml`、`riir.migrate.toml`、`riir.ported.toml` 和原代码，拒绝 `git stash`、`reset --hard`、`clean`、`push` 和 `--no-verify`；在 Agent 停下前运行 `gate --unit`，压缩上下文后打印 `next --resume`。插件自带这些 hooks（`hooks/hooks.json`），只在有单元被固定或正在移植时生效。它们是围栏，不是裁判：`--bare` 和其他 Agent 不会运行它们，脚本也能写入 hook 看不到的文件。无论 hooks 是否运行，`gate` 都会与固定的提交比较。Codex、Cursor、Gemini CLI 和 aider 没有本工具提供的 hooks：用技能加 gate。详见英文文档 [docs/in-depth.md](docs/in-depth.md)。
 
 ## 规则
 
