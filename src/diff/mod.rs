@@ -15,24 +15,31 @@ mod env;
 mod exec;
 mod files;
 mod findings;
+mod fresh;
 mod fuzz_args;
 mod gaps;
 mod generator;
 mod groups;
+mod help;
 mod input;
 mod known;
+mod mask;
 mod masked;
 mod notes;
 mod panics;
+mod parallel;
 mod process;
 mod progress;
 mod quiet;
+mod reaper;
 mod recorded;
 mod report;
+mod scope;
 mod select;
 mod show;
 mod signature;
 mod spelling;
+mod steps;
 mod suggest;
 #[cfg(test)]
 mod tests;
@@ -60,16 +67,21 @@ pub use fuzz_args::check_options;
 pub use gaps::unverified;
 pub use generator::FuzzGenerator;
 pub use groups::{Failure, FailureGroup};
+pub use help::{Help, Side, run_help};
 pub use known::{
     Known, KnownAs, KnownFailures, KnownList, Update, save_known, verdict as known_verdict,
 };
+pub use mask::Mask;
 pub(crate) use masked::fully_masked;
+pub use parallel::Parallel;
 pub use quiet::{ExitCodeOnly, QuietMatch};
+pub(crate) use recorded::same_but_line_endings;
 pub use recorded::{Drift, DriftedCase, OldRecorded, Saved, drift, save_old};
 pub use report::{
     ALL_BLIND, MOSTLY_EXIT_CODES, NOTHING_COMPARED, ONLY_EXIT_CODES, UNSTABLE, junit, markdown,
     skipped_seeds, speed_text,
 };
+pub use scope::Scope;
 pub use select::{Partial, Selection, remember};
 pub use suggest::SuggestedReplace;
 pub use time::{SlowerCase, slower_text};
@@ -83,11 +95,11 @@ use anyhow::{Result, bail};
 use cases::{build_cases, fuzz_cases};
 use compare::{leaves_nothing, silent_failure};
 use compare_as::Notes;
-use exec::{quoted_placeholder, run_case};
+use exec::{CaseRun, quoted_placeholder, run_case};
 use files::Files;
 use findings::Failures;
 use groups::Sizes;
-use regex::bytes::Regex;
+use parallel::{Plan, run_ordered};
 use serde::{Deserialize, Serialize};
 use signature::Signature;
 use std::borrow::Cow;
@@ -111,6 +123,16 @@ pub struct CaseSpec {
     pub env: Vec<(String, String)>,
     /// Instead of [`DiffOptions::timeout`].
     pub timeout: Option<Duration>,
+    /// Never runs at the same time as another case: it shares something the contract can't see.
+    pub serial: bool,
+    /// Copied into the directory of every run of this case, instead of the one of the contract.
+    pub fixture: Option<PathBuf>,
+    /// Run in the directory before the program, instead of the `before` of the contract. An empty
+    /// line: none.
+    pub before: Option<String>,
+    /// Arguments of the commands that run one after the other in the same directory, instead of
+    /// `args`. Each one is compared.
+    pub steps: Vec<String>,
 }
 
 /// A difference kept on purpose. It is counted apart, never hidden.
@@ -151,7 +173,9 @@ pub struct DiffOptions {
     /// same. The old/new comparison uses the first run.
     pub runs: usize,
     /// Applied to both outputs before comparing (a timestamp, a temp path…).
-    pub replace: Vec<(Regex, String)>,
+    pub replace: Vec<Mask>,
+    /// What the numbered masks have counted in the case that ran (see [`DiffOptions::numbered`]).
+    pub(crate) numbers: Option<std::sync::Arc<mask::Numbers>>,
     /// Numbers that differ by at most this much are equal (relative; absolute below 1).
     pub float_tolerance: Option<f64>,
     /// Outputs that are not compared byte for byte, but as JSON or in any order.
@@ -165,15 +189,28 @@ pub struct DiffOptions {
     pub fuzz: usize,
     /// Options to combine in generated cases (`[diff.fuzz] args`), each one a list of words.
     pub fuzz_args: Vec<Vec<String>>,
+    /// How to ask each program for its options (`[diff] help`), for `cargo riir options`.
+    pub help: Option<Help>,
     /// A program that prints one input for the seed in `RIIR_SEED` (`[diff.fuzz] generator`).
     pub fuzz_generator: Option<String>,
     /// Seed for the mutations; `None` picks one, and the report says which.
     pub seed: Option<u64>,
+    /// Cases that run at the same time. 1: one after the other, the only way to time them.
+    pub jobs: usize,
+    /// No two cases run at the same time, whatever `jobs` says.
+    pub serial: bool,
     /// Shrink the generated inputs that fail and save one example of each failure. Otherwise every
     /// one is saved as it was generated.
     pub shrink: bool,
     /// The files the programs write, besides those in `{out}`.
     pub files: FileRules,
+    /// Every run of every program starts in a new, empty directory (`cwd = "fresh"`).
+    pub fresh: bool,
+    /// A directory copied into each of those, which nobody modifies.
+    pub fixture: Option<PathBuf>,
+    /// A command that prepares the directory of each run (`git init`), not timed, the same for
+    /// both programs. When it fails the case fails.
+    pub before: Option<String>,
     /// The part of the contract to run.
     pub select: Selection,
     /// What the command line replaced of the contract (`inputs`, `old`, `new`).
@@ -199,6 +236,7 @@ impl Default for DiffOptions {
             timeout_factor: None,
             runs: 3,
             replace: Vec::new(),
+            numbers: None,
             float_tolerance: None,
             compare: Vec::new(),
             accept: Vec::new(),
@@ -206,10 +244,16 @@ impl Default for DiffOptions {
             dir: None,
             fuzz: 0,
             fuzz_args: Vec::new(),
+            help: None,
             fuzz_generator: None,
             seed: None,
+            jobs: 1,
+            serial: false,
             shrink: true,
             files: FileRules::default(),
+            fresh: false,
+            fixture: None,
+            before: None,
             select: Selection::default(),
             replaced: Vec::new(),
         }
@@ -380,6 +424,8 @@ pub struct FuzzSummary {
     pub seeds: usize,
     /// Accepted cases left out of the seeds: their mutants would repeat the accepted difference.
     pub accepted_skipped: usize,
+    /// Cases with `steps`, which `--fuzz` does not mutate or run.
+    pub steps_skipped: usize,
     pub matched: usize,
     /// Matches where neither program printed anything: most often, both reject the input.
     pub only_exit_code: usize,
@@ -487,6 +533,9 @@ pub struct DiffReport {
     pub conditions: Conditions,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub fuzz: Option<FuzzSummary>,
+    /// Set when `--jobs` asked for more than one: what ran together, and what that means for times.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub parallel: Option<Parallel>,
 }
 
 impl DiffReport {
@@ -577,6 +626,7 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
     if let Some(it) = quoted_placeholder(&opts.old).or_else(|| quoted_placeholder(&opts.new)) {
         bail!("don't put quotes around {it}: the path is already passed safely quoted");
     }
+    let _interrupted = reaper::Session::start();
     let specs = build_cases(opts)?;
     if let Some(recording) = &recording {
         recording.check(opts, &specs)?;
@@ -591,6 +641,7 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
     if let Some(f) = &fuzzed {
         specs.extend(f.cases.iter().map(|c| c.0.clone()));
     }
+    let plan = Plan::new(opts, &specs);
     let mut cases: Vec<CaseResult> = Vec::with_capacity(specs.len());
     // Per case: what to report if it turns out that no case compared anything.
     let mut silent: Vec<Option<(Vec<String>, Judged)>> = Vec::with_capacity(specs.len());
@@ -615,23 +666,36 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
     let mut failures = Failures::default();
     let mut slower_cases = Vec::new();
 
-    for (index, case) in specs.iter().enumerate() {
+    let seed_of = |index: usize| {
+        fuzzed
+            .as_ref()
+            .and_then(|f| f.cases.get(index.checked_sub(corpus)?))
+            .map(|c| c.1.as_str())
+    };
+    // Only this runs at the same time as other cases.
+    let work = |index: usize| {
+        let case = &specs[index];
+        let own = opts.for_case(seed_of(index).unwrap_or(&case.name));
+        let runs = if index >= corpus { 1 } else { runs };
+        run_case(case, index, runs, &own, &files, recording.as_ref())
+    };
+    let mut rechecked = Vec::new();
+    run_ordered(&plan, work, CaseRun::doubtful, |index, ran, again| {
+        let case = &specs[index];
         // Generated cases run once: they are there to find differences, and would skew the speed
         // with odd inputs.
         let generated = index >= corpus;
-        let seed = fuzzed
-            .as_ref()
-            .and_then(|f| f.cases.get(index.checked_sub(corpus)?))
-            .map(|c| c.1.as_str());
+        let seed = seed_of(index);
         let covered_as = seed.unwrap_or(&case.name);
         let own = opts.for_case(covered_as);
         let opts = &*own;
-        let runs = if generated { 1 } else { runs };
-        let ran = run_case(case, index, runs, opts, &files, recording.as_ref());
+        if again {
+            rechecked.push(case.name.clone());
+        }
         let (old, new, times) = (&ran.old, &ran.new, &ran.times);
         let old_time = median(times.iter().map(|t| t.0).collect());
         let new_time = median(times.iter().map(|t| t.1).collect());
-        if ran.complete && !generated {
+        if ran.complete && !generated && plan.alone(index) {
             timed += 1;
             old_total += old_time;
             new_total += new_time;
@@ -662,24 +726,25 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
         let (problems, first_diff) = compare::problems(&ran, &written, opts);
         let ok = problems.is_empty();
         let names = (case.name.as_str(), covered_as);
-        for (stream, old, new) in compare::compared(&ran, opts) {
-            unused.saw(old);
-            unused.saw(new);
-            notes.saw(names, stream, "old", old);
-            notes.saw(names, stream, "new", new);
+        for (stream, old, new) in compare::printed(&ran, opts) {
+            unused.saw((covered_as, stream), &old);
+            unused.saw((covered_as, stream), &new);
+            notes.saw(names, stream, "old", &old);
+            notes.saw(names, stream, "new", &new);
         }
         if unused.any_left() || !notes.idle() {
             written.each_text(|who, file, text| {
-                unused.saw(text);
+                unused.saw((covered_as, &file_output(&file.show())), text);
                 if opts.files.ignored(file, false).is_none() {
                     notes.saw(names, &file_output(&file.show()), who, text);
                 }
             });
         }
         if ok {
-            let streams: Vec<_> = compare::compared(&ran, opts)
-                .into_iter()
-                .map(|(_, old, new)| (old, new))
+            let shown = compare::printed(&ran, opts);
+            let streams: Vec<(&[u8], &[u8])> = shown
+                .iter()
+                .map(|(_, old, new)| (&old[..], &new[..]))
                 .collect();
             evidence.matched(&case.name, &streams, Some(&written), seed);
         }
@@ -761,10 +826,8 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
             silent.push(nothing.map(|problems| (problems, judged)));
         }
         cases.push(result);
-        if opts.select.fail_fast && cases.last().is_some_and(CaseResult::fails) {
-            break;
-        }
-    }
+        !(opts.select.fail_fast && cases.last().is_some_and(CaseResult::fails))
+    });
     let ran = cases.len();
     left_out.extend(specs.iter().take(corpus).skip(ran).map(|c| c.name.clone()));
     let generated_left = specs.len() - ran.max(corpus);
@@ -834,6 +897,7 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
             generated: f.cases.len(),
             seeds: f.seeds,
             accepted_skipped: f.accepted_skipped,
+            steps_skipped: f.steps_skipped,
             matched: generated.iter().filter(|c| c.ok).count(),
             only_exit_code: rejected.matches,
             both_reject: rejected.both_fail,
@@ -918,5 +982,6 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
         cases,
         conditions: Conditions::of(opts),
         fuzz,
+        parallel: (opts.jobs > 1).then(|| Parallel::of(&plan, &specs, rechecked, timed)),
     })
 }

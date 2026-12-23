@@ -13,6 +13,7 @@ use crate::diff::cases::{accept_for, build_cases};
 use crate::diff::compare::{changed_between_runs, leaves_nothing, prepare};
 use crate::diff::exec::{RunOutput, at, broken, exit_name, quoted_placeholder};
 use crate::diff::files::{Files, OUT};
+use crate::diff::mask::Side;
 use crate::diff::notes::{SUGGESTED, suggested_toml};
 use crate::diff::quiet::last_error;
 use crate::diff::report::uncompared;
@@ -61,11 +62,10 @@ pub fn save_old(opts: &DiffOptions, to: &Path) -> Result<Saved> {
     check_target(opts, to, &name)?;
 
     let specs = build_cases(opts)?;
-    let dir = opts.dir.as_deref();
     // Before anything runs: this is what the original is about to read.
     let about: Vec<Case> = specs
         .iter()
-        .map(|case| describe(case, dir))
+        .map(|case| describe(case, opts))
         .collect::<Result<_>>()?;
     let sources = sources(opts)?;
     let watch = Watch::new(opts, &specs);
@@ -127,6 +127,7 @@ fn header(opts: &DiffOptions) -> Header {
         clean_env: opts.clean_env,
         env: opts.env.iter().cloned().collect(),
         files: compared_files(opts),
+        fresh: opts.fresh,
     }
 }
 
@@ -345,12 +346,14 @@ fn notes(opts: &DiffOptions, specs: &[CaseSpec], first: &[RunOutput]) -> Vec<Str
             } else {
                 &[]
             };
-            [&ran.stdout[..], stderr].iter().any(|output| {
-                contains(output, needle.as_bytes())
-                    && prepare(output, opts)
-                        .iter()
-                        .any(|line| contains(line, needle.as_bytes()))
-            })
+            [("stdout", &ran.stdout[..]), ("stderr", stderr)]
+                .iter()
+                .any(|(name, output)| {
+                    contains(output, needle.as_bytes())
+                        && prepare(output, name, Side::Old, opts)
+                            .iter()
+                            .any(|line| contains(line, needle.as_bytes()))
+                })
         };
         let found: Vec<&CaseSpec> = specs
             .iter()

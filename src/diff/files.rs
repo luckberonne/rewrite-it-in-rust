@@ -5,9 +5,12 @@
 //! its files move away, so the next one starts from the same place and can't see them. Both
 //! programs get the same paths, so an output that mentions one doesn't differ because of that.
 
-use super::exec::{CaseRun, RunOutput, at, broken, run_one};
+use super::compare::counted;
+use super::exec::{CaseRun, RunOutput, at, broken};
+use super::fresh;
 use super::input::Original;
 use super::spelling::Spelling;
+use super::steps;
 use super::time::Limit;
 use super::tree::{Kind, Name, OUT_DIR, Scratch, Tree, show_path, take};
 use super::written::{self, Written};
@@ -110,6 +113,12 @@ pub(super) struct Place {
     pub(super) out: Option<PathBuf>,
     /// The files it writes are compared, so it has to be over before they are collected.
     pub(super) collects: bool,
+    /// Where the commands start, when it is not the project (`cwd = "fresh"`).
+    pub(super) cwd: Option<PathBuf>,
+    /// The project, when `{root}` has to name it.
+    pub(super) root: Option<PathBuf>,
+    /// What was copied into `cwd`, to leave out of the comparison what nobody touched.
+    pub(super) fixture: Option<PathBuf>,
 }
 
 pub(super) struct Files<'a> {
@@ -144,7 +153,10 @@ impl<'a> Files<'a> {
                  there is nothing to compare its files with"
             );
         }
-        let uses_out = opts.old.contains(OUT) || cases.iter().any(|c| case_uses_out(c, opts));
+        steps::check(opts, cases)?;
+        fresh::check(opts, cases)?;
+        let uses_out =
+            opts.fresh || opts.old.contains(OUT) || cases.iter().any(|c| case_uses_out(c, opts));
         let dir = opts.dir.as_deref();
         for (i, path) in opts.files.compare.iter().enumerate() {
             if let Some(other) = opts.files.compare[..i]
@@ -191,7 +203,7 @@ impl<'a> Files<'a> {
             Ok(place) => place,
             Err(e) => return RunOutput::failed(format!("{e:#}")),
         };
-        let mut ran = run_one(template, case, limit, self.opts, &place);
+        let mut ran = steps::run(template, case, limit, self.opts, &place);
         if place.collects {
             ran.files = self.collect(label, index, &place);
             ran.spell(self.opts);
@@ -205,8 +217,8 @@ impl<'a> Files<'a> {
     /// An empty `{out}`, and nothing in the places listed in `compare`.
     fn prepare(&self, template: &str, case: &CaseSpec, index: usize) -> Result<Place> {
         let mut place = Place {
-            out: None,
             collects: self.kept.is_some(),
+            ..Place::default()
         };
         for path in &self.opts.files.compare {
             // The run before this one was over, and its files had been moved.
@@ -223,23 +235,42 @@ impl<'a> Files<'a> {
         if let Some(outs) = self
             .outs
             .as_ref()
-            .filter(|_| template.contains(OUT) || case_uses_out(case, self.opts))
+            .filter(|_| self.opts.fresh || template.contains(OUT) || case_uses_out(case, self.opts))
         {
             let holder = outs.0.join(index.to_string());
             let out = holder.join(OUT_DIR);
             std::fs::create_dir(&holder)
                 .and_then(|()| std::fs::create_dir(&out))
                 .with_context(|| format!("cannot create {}", out.display()))?;
+            if self.opts.fresh {
+                self.start_in(&out, case, &mut place)?;
+            }
             place.out = Some(out);
             place.collects = true;
         }
         Ok(place)
     }
 
+    /// Make `dir` the place where the commands of a run start, with the fixture of the case in it.
+    fn start_in(&self, dir: &Path, case: &CaseSpec, place: &mut Place) -> Result<()> {
+        if let Some(fixture) = fresh::fixture_of(case, self.opts) {
+            let from = at(self.opts.dir.as_deref(), fixture);
+            fresh::copy_tree(&from, dir)
+                .with_context(|| format!("cannot copy the fixture `{}`", fixture.display()))?;
+            place.fixture = Some(from);
+        }
+        place.cwd = Some(dir.to_path_buf());
+        place.root = Some(fresh::root(self.opts));
+        Ok(())
+    }
+
     /// Move the files of a run away, and list them.
     fn collect(&self, label: &str, index: usize, place: &Place) -> Tree {
         let mut tree = Tree::default();
         if let (Some(outs), Some(out)) = (&self.outs, &place.out) {
+            if let Some(fixture) = &place.fixture {
+                fresh::prune_unchanged(out, fixture);
+            }
             tree.spelling = Spelling::new(out, OUT);
             let holder = outs.0.join(index.to_string());
             let home = outs.0.join(format!("{index}-{label}"));
@@ -266,7 +297,8 @@ impl<'a> Files<'a> {
         if !(self.compares() || edited) || !finished(old) || !finished(new) {
             return Written::nothing(&old.files, &new.files);
         }
-        let mut written = written::compare(&old.files, &new.files, ["old", "new"], opts);
+        let seeded = counted(ran, opts);
+        let mut written = written::compare(&old.files, &new.files, ["old", "new"], &seeded);
         let spelling = &old.files.spelling;
         if !spelling.same_form(&new.files.spelling, [&old.spelled, &new.spelled]) {
             written.needs.insert(self.opts.files.spelling_rule());
@@ -276,7 +308,12 @@ impl<'a> Files<'a> {
 
     /// Everything under comparison.
     pub(super) fn outputs(&self) -> Vec<Output<'_>> {
-        let out = self.outs.iter().map(|_| Output::Out);
+        // A fresh directory is there for the isolation too: nothing in it is not a typo.
+        let out = self
+            .outs
+            .iter()
+            .filter(|_| !self.opts.fresh)
+            .map(|_| Output::Out);
         let listed = self.opts.files.compare.iter().map(|p| Output::Listed(p));
         out.chain(listed).collect()
     }

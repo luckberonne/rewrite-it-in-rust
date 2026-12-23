@@ -3,6 +3,8 @@ mod inputs;
 
 use super::compare::{first_diff, normalize, same_line};
 use super::*;
+#[cfg(unix)]
+use regex::bytes::Regex;
 
 #[cfg(unix)]
 mod findings;
@@ -281,7 +283,7 @@ fn a_port_that_is_right_only_sometimes_is_not_parity() {
             timeout: Duration::from_secs(1),
             replace: replace
                 .iter()
-                .map(|(p, w)| (Regex::new(p).unwrap(), (*w).to_string()))
+                .map(|(p, w)| (Regex::new(p).unwrap(), (*w).to_string()).into())
                 .collect(),
             ..DiffOptions::default()
         })
@@ -359,13 +361,13 @@ fn says_what_a_match_means() {
         new: "echo result 2 at 10:31".into(),
         inputs: vec!["a.txt".into()],
         dir: Some(dir.clone()),
-        replace: vec![(Regex::new(r"\d+:\d+").unwrap(), "<time>".into())],
+        replace: vec![(Regex::new(r"\d+:\d+").unwrap(), "<time>".into()).into()],
         runs: 1,
         ..DiffOptions::default()
     };
     assert_eq!(run(&opts).unwrap().failed, 1);
     // The wrong port passes once the mask is wide enough, and the report tells.
-    opts.replace = vec![(Regex::new(".+").unwrap(), "<masked>".into())];
+    opts.replace = vec![(Regex::new(".+").unwrap(), "<masked>".into()).into()];
     let r = run(&opts).unwrap();
     assert_eq!((r.matched, r.comparison.inexact), (1, 1));
     assert!(r.comparison.all_blind());
@@ -521,7 +523,7 @@ fn replace_and_accept_settle_known_differences() {
         old: "echo \"run $$\"; cat".into(),
         new: "echo \"run $$\"; tr x X".into(),
         inputs: vec!["a.txt".into(), "b.txt".into()],
-        replace: vec![(Regex::new(r"run \d+").unwrap(), "run PID".into())],
+        replace: vec![(Regex::new(r"run \d+").unwrap(), "run PID".into()).into()],
         dir: Some(dir.clone()),
         runs: 1,
         ..DiffOptions::default()
@@ -727,6 +729,7 @@ fn junit_counts_escapes_and_splits_fuzz() {
             generated: 1,
             seeds: 3,
             accepted_skipped: 0,
+            steps_skipped: 0,
             matched: 0,
             only_exit_code: 0,
             both_reject: 0,
@@ -739,6 +742,7 @@ fn junit_counts_escapes_and_splits_fuzz() {
             args: None,
             generator: None,
         }),
+        parallel: None,
     };
     let x = junit(&r);
     assert!(x.starts_with("<?xml"));

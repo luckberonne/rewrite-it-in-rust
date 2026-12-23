@@ -81,6 +81,48 @@ fn ask(dir: &Path, args: &[&str]) -> Result<Result<String, String>, Missing> {
     }
 }
 
+/// A name `git` had to quote (it holds a quote, a backslash, a newline or another control
+/// character) is written back as the name it is.
+fn unquote(text: &str) -> String {
+    let Some(inner) = text.strip_prefix('"').and_then(|t| t.strip_suffix('"')) else {
+        return text.to_string();
+    };
+    let b = inner.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] != b'\\' || i + 1 >= b.len() {
+            out.push(b[i]);
+            i += 1;
+            continue;
+        }
+        i += 1;
+        let c = b[i];
+        i += 1;
+        match c {
+            b'a' => out.push(7),
+            b'b' => out.push(8),
+            b'f' => out.push(12),
+            b'n' => out.push(b'\n'),
+            b'r' => out.push(b'\r'),
+            b't' => out.push(b'\t'),
+            b'v' => out.push(11),
+            b'0'..=b'3' => {
+                let mut v = u32::from(c - b'0');
+                let mut n = 1;
+                while n < 3 && i < b.len() && (b'0'..=b'7').contains(&b[i]) {
+                    v = v * 8 + u32::from(b[i] - b'0');
+                    i += 1;
+                    n += 1;
+                }
+                out.push(u8::try_from(v).unwrap_or(b'?'));
+            }
+            other => out.push(other),
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
 pub fn read(dir: &Path) -> Result<Log, Missing> {
     read_within(dir, MAX_COMMITS, MAX_TIME)
 }
@@ -103,6 +145,7 @@ pub fn read_within(dir: &Path, max_commits: usize, max_time: Duration) -> Result
             "--no-merges",
             "--no-renames",
             "--no-color",
+            "--no-show-signature",
             "--name-only",
             "--relative",
             "--format=%x01%ct",
@@ -143,7 +186,7 @@ pub fn read_within(dir: &Path, max_commits: usize, max_time: Duration) -> Result
                 files: Vec::new(),
             });
         } else if let Some(c) = log.commits.last_mut().filter(|_| !text.is_empty()) {
-            c.files.push(text.to_string());
+            c.files.push(unquote(text));
         }
         if started.elapsed() >= max_time {
             log.timed_out = true;
@@ -188,6 +231,34 @@ mod tests {
             git(&["commit", "-q", "-m", "c"]);
         }
         dir
+    }
+
+    #[test]
+    fn a_quoted_name_is_read_back_as_the_name() {
+        assert_eq!(unquote("plain.py"), "plain.py");
+        assert_eq!(unquote(r#""a\"b.py""#), "a\"b.py");
+        assert_eq!(unquote(r#""a\\b.py""#), "a\\b.py");
+        assert_eq!(unquote(r#""a\nb.py""#), "a\nb.py");
+        assert_eq!(unquote(r#""caf\303\251.py""#), "café.py");
+    }
+
+    #[test]
+    fn a_file_with_a_quote_in_its_name_is_listed_by_that_name() {
+        let dir = repo(1);
+        std::fs::write(dir.join("we\"ird.py"), "x = 1\n").unwrap();
+        for args in [["add", "-A"], ["commit", "-qm"]] {
+            let mut c = Command::new("git");
+            c.args(["-c", "user.name=t", "-c", "user.email=t@example.com"])
+                .args(["-c", "commit.gpgsign=false"])
+                .args(args);
+            if args[0] == "commit" {
+                c.arg("two");
+            }
+            assert!(c.current_dir(&dir).output().unwrap().status.success());
+        }
+        let log = read_within(&dir, 10, MAX_TIME).ok().unwrap();
+        assert!(log.commits[0].files.contains(&"we\"ird.py".to_string()));
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

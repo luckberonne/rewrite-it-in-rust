@@ -174,6 +174,11 @@ pub fn print(r: &DiffReport, show: usize) {
             println!("  {} {slower}", yellow("!"));
         }
     }
+    if let Some(parallel) = &r.parallel {
+        for note in parallel.lines() {
+            println!("  {}", dim(&note));
+        }
+    }
     if let Some(f) = &r.fuzz {
         println!();
         let tally = format!(

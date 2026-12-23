@@ -6,7 +6,7 @@
 use super::Verdict;
 use super::base::Source;
 use super::tables;
-use crate::contract::{Section, Stderr, raw};
+use crate::contract::{Cwd, Section, Stderr, raw};
 use anyhow::{Context, Result};
 use std::path::{Path, PathBuf};
 
@@ -62,6 +62,10 @@ fn section(base: &Section, cur: &Section, out: &mut Verdict) {
         timeout,
         timeout_factor,
         runs,
+        serial: _, // only decides which cases run together
+        cwd,
+        fixture,
+        before,
         float_tolerance,
         replace: _, // `tables::all`
         compare: _, // `tables::all`
@@ -70,6 +74,7 @@ fn section(base: &Section, cur: &Section, out: &mut Verdict) {
         fuzz,
         accept: _, // `tables::all`
         known: _,  // `known`
+        help: _,   // only read by `cargo riir options`, a report: no verdict depends on it
     } = cur;
     if *old != base.old {
         out.loosened(
@@ -137,6 +142,10 @@ fn section(base: &Section, cur: &Section, out: &mut Verdict) {
         out.loosened(KEY, format!("timeout raised from {was} s to {is} s"));
     }
     factor(base.timeout_factor, *timeout_factor, out);
+    directory(base, (*cwd, fixture), out);
+    if before != &base.before {
+        out.review("[diff] before", "the command that prepares each run".into());
+    }
     let (was, is) = (base.runs.unwrap_or(RUNS), runs.unwrap_or(RUNS));
     if is < was {
         out.loosened(
@@ -285,4 +294,28 @@ fn recording(
         }
     }
     Ok(())
+}
+
+/// Where the commands start, and what is copied there. Going back to the project's own directory
+/// stops comparing what the programs write in theirs.
+fn directory(base: &Section, (cwd, fixture): (Option<Cwd>, &Option<PathBuf>), out: &mut Verdict) {
+    match (base.cwd, cwd) {
+        (Some(_), None) => out.loosened(
+            KEY,
+            "cwd = \"fresh\" was taken out: the programs run in the project again, and what they \
+             write in their directory is no longer compared"
+                .into(),
+        ),
+        (None, Some(_)) => out.review(
+            KEY,
+            "cwd = \"fresh\" is new: every run starts in an empty directory".into(),
+        ),
+        _ => {}
+    }
+    if *fixture != base.fixture {
+        out.review(
+            "[diff] fixture",
+            "the directory copied into each run".into(),
+        );
+    }
 }

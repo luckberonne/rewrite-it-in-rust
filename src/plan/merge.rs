@@ -159,8 +159,38 @@ fn parse(old: &str) -> Old<'_> {
     Old { lines, base }
 }
 
+/// The whole diagram, from its opening fence to its closing one. A line of it is not enough to say
+/// that nobody touched it: taking an edge out leaves only lines the tool wrote.
+fn diagram_key(lines: &[&str]) -> u32 {
+    let text: Vec<String> = lines.iter().map(|l| normal(l)).collect();
+    hash(&format!("diagram\n{}", text.join("\n")))
+}
+
+/// The diagrams in `lines`, as `(first line, last line)`.
+fn diagrams(lines: &[&str]) -> Vec<(usize, usize)> {
+    let mut found = Vec::new();
+    let mut n = 0;
+    while n < lines.len() {
+        let closing = (lines[n].trim_end() == "```mermaid")
+            .then(|| lines[n + 1..].iter().position(|l| l.trim() == "```"))
+            .flatten();
+        match closing {
+            Some(len) => {
+                found.push((n, n + 1 + len));
+                n += len + 2;
+            }
+            None => n += 1,
+        }
+    }
+    found
+}
+
 fn hashes(fresh: &str) -> BTreeSet<u32> {
     let mut set = BTreeSet::new();
+    let all: Vec<&str> = fresh.lines().collect();
+    for (first, last) in diagrams(&all) {
+        set.insert(diagram_key(&all[first..=last]));
+    }
     for line in fresh.lines().filter(|l| !l.trim().is_empty()) {
         set.insert(hash(&normal(line)));
         for c in cells(line).unwrap_or_default() {
@@ -411,10 +441,9 @@ impl<'a> Merger<'a> {
         }
         let len = lines[n + 1..].iter().position(|l| l.trim() == "```")?;
         let end = n + 1 + len;
-        let own = lines[n..=end]
-            .iter()
-            .all(|l| l.trim().is_empty() || self.is_known(l));
-        if !own {
+        // Only a diagram that is exactly what the tool wrote. One with a line taken out or put in,
+        // or one a person wrote, is theirs, even if every line of it is also in the tool's.
+        if !self.known.contains(&diagram_key(&lines[n..=end])) {
             return None;
         }
         // Whatever follows the old diagram goes after the new one, not inside it.

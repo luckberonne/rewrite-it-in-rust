@@ -13,6 +13,7 @@ mod save;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use check::same_but_line_endings;
 pub use drift::{Drift, DriftedCase, drift};
 pub use save::{Saved, save_old};
 
@@ -165,6 +166,7 @@ impl Recording {
             code: recorded.case.exit,
             signal: recorded.case.signal,
             spawn_error: None,
+            stepped: !case.steps.is_empty(),
             ..RunOutput::failed(String::new())
         };
         if let Some(original) = original {

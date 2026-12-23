@@ -43,6 +43,9 @@ pub(super) struct Header {
     /// `[diff.files] compare`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(super) files: Vec<String>,
+    /// `cwd = "fresh"`: the original ran in a directory of its own.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(super) fresh: bool,
 }
 
 /// A file as it was: the input of a case, or part of the original.
@@ -64,6 +67,14 @@ pub(super) struct Case {
     pub(super) input: Option<Source>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) stdin: Option<Source>,
+    /// What the directory of each run started with: the SHA-256 of the fixture's files.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) fixture: Option<String>,
+    /// The command that prepared the directory, and the steps that ran in it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) before: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(super) steps: Vec<String>,
     /// Besides the one of the header.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(super) env: BTreeMap<String, String>,

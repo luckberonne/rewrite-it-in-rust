@@ -9,11 +9,24 @@
 //! old_sources = ["legacy"]           # optional: a recording made before these changed is an error
 //! inputs = ["tests/parity"]          # one case per file
 //! clean_env = true                   # optional: the same environment on every machine
+//! cwd = "fresh"                     # optional: every run starts in a new, empty directory, compared
+//!                                    # afterwards; {root} is the project in the commands
+//! fixture = "tests/repo"             # optional: copied into each of those first, never modified
+//! before = "git init -q"            # optional: prepares each of those, not timed; a failure is an error
 //! known = "riir-known.toml"          # optional: cases that fail for now (this is the default)
+//! serial = true                      # optional: never run two cases at the same time
+//! help = "--help"                    # optional, for `cargo riir options`: or { old = "-h", new = "--help" }
 //! timeout_factor = 10                # optional: the port gets 10 times the original's time
 //! stderr = "strict"                  # "warn" (default) reports a difference, "ignore" allows it
 //! float_tolerance = 1e-9             # optional
 //! replace = [{ pattern = '\d+ ms', with = "<time>" }]
+//!
+//! [[diff.replace]]                   # the same, for some cases or outputs, or keeping ids apart
+//! pattern = 'id-\d+'
+//! with = "<id>"                      # `numbered`: <id-1>, <id-2> by order of appearance in the case
+//! case = "tests/parity/api"          # optional, as in [[diff.compare]]
+//! output = "stdout"                  # optional
+//! numbered = true                    # optional
 //!
 //! [diff.env]                         # variables for every case
 //! TZ = "America/Argentina/Buenos_Aires"
@@ -33,7 +46,13 @@
 //! [[diff.case]]                      # cases with their own arguments, stdin or environment
 //! name = "usage"
 //! args = "--help"
+//! steps = ["add x", "list"]          # optional: commands run one after another in the same directory
 //! timeout = 60                       # optional: seconds, for this case only
+//! serial = true                      # optional: don't run it with other cases (see --jobs)
+//!
+//! [diff.fuzz]                        # what `--fuzz` makes besides mutated files
+//! args = [["-l"], ["--max", "{number}"]]  # options to combine; {number} and {word} take edge values
+//! generator = "python3 gen.py"       # prints one input for the seed in RIIR_SEED; half of --fuzz
 //!
 //! [diff.fuzz]                        # what `--fuzz` makes besides mutated files
 //! args = [["-l"], ["--max", "{number}"]]  # options to combine; {number} and {word} take edge values
@@ -46,8 +65,8 @@
 //! ```
 
 use crate::diff::{
-    Accept, CaseSpec, CompareAs, DiffOptions, FileRules, Format, Ignore, Known, KnownList,
-    Selection, Update, check_options, is_fingerprint,
+    Accept, CaseSpec, CompareAs, DiffOptions, FileRules, Format, Help, Ignore, Known, KnownList,
+    Mask, Scope, Selection, Update, check_options, is_fingerprint,
 };
 use anyhow::{Context, Result, bail};
 use regex::bytes::Regex;
@@ -88,6 +107,15 @@ pub(crate) struct Section {
     pub(crate) timeout: Option<f64>,
     pub(crate) timeout_factor: Option<f64>,
     pub(crate) runs: Option<usize>,
+    /// Never run two cases at the same time (`--jobs` then changes nothing).
+    #[serde(default)]
+    pub(crate) serial: bool,
+    /// Where the commands start: `fresh` is a new, empty directory for every run.
+    pub(crate) cwd: Option<Cwd>,
+    /// Copied into each of those directories first.
+    pub(crate) fixture: Option<PathBuf>,
+    /// Run in the directory of each run before the program; needs `cwd = "fresh"`.
+    pub(crate) before: Option<String>,
     pub(crate) float_tolerance: Option<f64>,
     #[serde(default)]
     pub(crate) replace: Vec<Replace>,
@@ -102,6 +130,38 @@ pub(crate) struct Section {
     #[serde(default)]
     pub(crate) accept: Vec<AcceptEntry>,
     pub(crate) known: Option<PathBuf>,
+    pub(crate) help: Option<HelpKeys>,
+}
+
+/// How to ask for the options: one word for both programs, or one for each.
+#[derive(Deserialize)]
+#[serde(untagged)]
+pub(crate) enum HelpKeys {
+    Both(String),
+    Each { old: String, new: String },
+}
+
+impl HelpKeys {
+    fn read(self) -> Result<Help> {
+        let (old, new) = match self {
+            HelpKeys::Both(both) => (both.clone(), both),
+            HelpKeys::Each { old, new } => (old, new),
+        };
+        for (who, flag) in [("old", &old), ("new", &new)] {
+            if flag.trim().is_empty() {
+                bail!("[diff] help: the option for `{who}` is empty; it is such as \"--help\"");
+            }
+        }
+        Ok(Help { old, new })
+    }
+}
+
+/// Where the commands of a run start.
+#[derive(Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum Cwd {
+    /// A new, empty directory for every run of every program.
+    Fresh,
 }
 
 /// What to do when stderr differs. `Strict` is `compare_stderr = true` by another name.
@@ -121,6 +181,12 @@ pub(crate) enum Stderr {
 pub(crate) struct Replace {
     pub(crate) pattern: String,
     pub(crate) with: String,
+    /// The cases and outputs it covers, as in `[[diff.compare]]`. Without them: all.
+    pub(crate) case: Option<String>,
+    pub(crate) output: Option<String>,
+    /// Each distinct match becomes `with` and a number, by order of appearance in the case.
+    #[serde(default)]
+    pub(crate) numbered: bool,
 }
 
 #[derive(Deserialize)]
@@ -181,6 +247,16 @@ pub(crate) struct Case {
     #[serde(default)]
     pub(crate) env: BTreeMap<String, String>,
     pub(crate) timeout: Option<f64>,
+    /// Instead of the `fixture` of `[diff]`.
+    pub(crate) fixture: Option<PathBuf>,
+    /// Instead of the `before` of `[diff]`; empty: none.
+    pub(crate) before: Option<String>,
+    /// Arguments of commands that run one after the other in the same directory.
+    #[serde(default)]
+    pub(crate) steps: Vec<String>,
+    /// Shares something with other cases that the contract can't tell: runs alone.
+    #[serde(default)]
+    pub(crate) serial: bool,
 }
 
 /// What `--fuzz` makes besides mutated files.
@@ -240,6 +316,10 @@ pub fn parse(text: &str, dir: PathBuf) -> Result<DiffOptions> {
         ignore_stderr: d.stderr == Some(Stderr::Ignore),
         ignore_trailing_whitespace: d.ignore_trailing_whitespace,
         ignore_crlf: d.ignore_crlf,
+        serial: d.serial,
+        fresh: d.cwd == Some(Cwd::Fresh),
+        fixture: d.fixture,
+        before: d.before,
         known: Known {
             file: d.known.map(|k| dir.join(k)),
             ..Known::default()
@@ -278,10 +358,21 @@ pub fn parse(text: &str, dir: PathBuf) -> Result<DiffOptions> {
     for r in d.replace {
         let pattern = Regex::new(&r.pattern)
             .with_context(|| format!("invalid replace pattern `{}`", r.pattern))?;
-        opts.replace.push((pattern, r.with));
+        if r.numbered && r.with.contains('$') {
+            bail!(
+                "replace `{}` is numbered: `with` is a name (`<id>` gives `<id-1>`), and `$` has no group to bring back",
+                r.pattern
+            );
+        }
+        let scope = Scope::new(r.case.as_deref(), r.output.as_deref())
+            .with_context(|| format!("replace `{}`", r.pattern))?;
+        let mask = Mask::new(pattern, r.with).within(scope);
+        opts.replace
+            .push(if r.numbered { mask.numbered() } else { mask });
     }
     check_options(&d.fuzz.args)?;
     opts.fuzz_args = d.fuzz.args;
+    opts.help = d.help.map(HelpKeys::read).transpose()?;
     if d.fuzz
         .generator
         .as_deref()
@@ -303,6 +394,10 @@ pub fn parse(text: &str, dir: PathBuf) -> Result<DiffOptions> {
             stdin: c.stdin,
             env: c.env.into_iter().collect(),
             timeout,
+            serial: c.serial,
+            fixture: c.fixture,
+            before: c.before,
+            steps: c.steps,
         });
     }
     for a in d.accept {
@@ -351,6 +446,8 @@ pub struct Overrides {
     pub ignore_crlf: bool,
     pub timeout: Option<f64>,
     pub runs: Option<usize>,
+    /// Cases that run at the same time (`--jobs`). Default: one.
+    pub jobs: Option<usize>,
     /// Generated cases to add (`--fuzz`), and their seed.
     pub fuzz: usize,
     pub seed: Option<u64>,
@@ -412,6 +509,12 @@ pub fn resolve(mut o: Overrides) -> Result<DiffOptions> {
     }
     if let Some(runs) = o.runs {
         opts.runs = runs;
+    }
+    if let Some(jobs) = o.jobs {
+        if jobs == 0 {
+            bail!("--jobs takes a number of cases to run at the same time, 1 or more");
+        }
+        opts.jobs = jobs;
     }
     opts.fuzz = o.fuzz;
     opts.seed = o.seed;
@@ -526,6 +629,20 @@ mod tests {
         assert!(!err.to_string().is_empty());
         let unknown = "[diff]\nold = \"o\"\n[diff.fuzz]\nargz = []\n";
         assert!(parse(unknown, PathBuf::from(".")).is_err());
+    }
+
+    #[test]
+    fn help_is_one_option_or_one_per_program() {
+        let text = |help: &str| format!("[diff]\nold = \"o\"\nnew = \"n\"\nhelp = {help}\n");
+        let read = |help: &str| parse(&text(help), PathBuf::from(".")).map(|o| o.help);
+        let both = read(r#""--help""#).unwrap().unwrap();
+        assert_eq!((both.old.as_str(), both.new.as_str()), ("--help", "--help"));
+        let each = read(r#"{ old = "-h", new = "--help" }"#).unwrap().unwrap();
+        assert_eq!((each.old.as_str(), each.new.as_str()), ("-h", "--help"));
+        assert!(read(r#""  ""#).unwrap_err().to_string().contains("empty"));
+        assert!(read(r#"{ old = "-h" }"#).is_err());
+        let none = parse("[diff]\nold = \"o\"\n", PathBuf::from(".")).unwrap();
+        assert!(none.help.is_none());
     }
 
     #[test]

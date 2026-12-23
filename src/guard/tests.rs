@@ -69,6 +69,16 @@ fn fuzzing_fewer_options_loosens() {
 }
 
 #[test]
+fn the_help_option_is_only_for_a_report() {
+    passes("", "help = \"--help\"\n");
+    passes("help = \"--help\"\n", "");
+    passes(
+        "help = \"--help\"\n",
+        "help = { old = \"-h\", new = \"--help\" }\n",
+    );
+}
+
+#[test]
 fn removing_the_generator_loosens() {
     let with = "[diff.fuzz]\ngenerator = \"python3 gen.py\"\n";
     loosens(with, "", "generator");
@@ -107,6 +117,17 @@ fn scalar_keys_loosen_one_way() {
     );
     loosens("clean_env = true\n", "", "clean_env");
     passes("", "clean_env = true\n");
+}
+
+#[test]
+fn the_directory_the_programs_run_in_is_classified() {
+    loosens("cwd = \"fresh\"\n", "", "cwd");
+    reviews("", "cwd = \"fresh\"\n");
+    reviews("cwd = \"fresh\"\n", "cwd = \"fresh\"\nfixture = \"a\"\n");
+    reviews(
+        "cwd = \"fresh\"\nfixture = \"a\"\n",
+        "cwd = \"fresh\"\nfixture = \"b\"\n",
+    );
 }
 
 #[test]
@@ -307,4 +328,19 @@ fn unreadable_contracts_are_errors() {
     let e = check(&ok, &Base::File(root.join("missing.toml"))).unwrap_err();
     assert!(format!("{e:#}").contains("does not exist"));
     let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn steps_and_the_preparation_are_classified() {
+    let case = |extra: &str| format!("[[diff.case]]\nname = \"x\"\n{extra}\n");
+    let two = case("steps = [\"add a\", \"list\"]");
+    loosens(&two, &case("steps = [\"list\"]"), "add a");
+    loosens(&two, &case(""), "add a");
+    reviews(&two, &case("steps = [\"add a\", \"list\", \"list\"]"));
+    reviews(&case(""), &two);
+    reviews(
+        &two,
+        &case("before = \"git init\"\nsteps = [\"add a\", \"list\"]"),
+    );
+    reviews("", "before = \"git init\"\n");
 }

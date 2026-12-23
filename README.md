@@ -274,10 +274,12 @@ of the file is left as it was. It refuses a case that matches, is unknown, did n
 accepted, and takes one case at a time. It is not offered through MCP: a person decides.
 
 It also takes `[diff.env]` variables for every case, `[[diff.replace]]` regexes for timestamps and temp
-paths, `float_tolerance`, and `[[diff.compare]]` to compare JSON by its values or lines in any order.
+paths (for some `case`s or `output`s only, and with `numbered = true` to keep ids apart), `float_tolerance`, and `[[diff.compare]]` to compare JSON by its values or lines in any order.
 Programs that write files: `{out}` in the commands is a new, empty directory for each run
 (`tool {} {out}/report.json`), and `files = { compare = ["out.json"] }` covers the ones written where the
-commands run. Missing, extra and different files fail like any other output, with the file and the line.
+commands run. `cwd = "fresh"` starts every run of every program in its own empty directory (`{root}` is the
+project; `fixture = "dir"` is copied in first and never modified) and compares what is left there. `before = "git init -q"` and `steps = ["add x", "list"]` in a case run a program that remembers state step by
+step, comparing every step and naming the one that differs. Missing, extra and different files fail like any other output, with the file and the line.
 If both programs fail without output on every input, the run fails too: agreeing on nothing is not parity.
 The report says what a match means: `byte for byte`, or which rules the matches needed. It also plants
 one-character changes in the outputs, in memory, to check that your masks still let `diff` notice a wrong port.
@@ -323,6 +325,14 @@ With a generator, `--fuzz N` is N inputs in all: half from the generator, half m
 corpus has nothing to mutate), and the report counts both. The same seed gives the same inputs if the generator is
 deterministic. A generator that fails, takes longer than `timeout`, prints nothing, prints more than 1 MiB or repeats an
 input stops the run with the seed to try it by hand: less would be covered than the run says.
+Which options does no case run? With `help = "--help"` in `[diff]` (or `help = { old = "-h", new = "--help" }`),
+`cargo riir options` runs both programs' help and reads the options out of it: the ones the original documents and
+the port does not, the other way round, and the ones no `[[diff.case]]` and no `[diff.fuzz] args` runs (a port that
+accepts a flag and ignores it is what a case list misses). It prints a `[diff.fuzz] args` list to paste, with a warning
+on options that write or delete. Help text has no standard, so it counts the lines that start like an option and could
+not be read, and says so when it found none. It is a report; `--fail-on-untested-options` makes it a gate.
+Set `LC_ALL=C` in `[diff.env]` first if the original translates its help.
+
 If the original can't run in CI, or is about to be retired, record it once: `cargo riir diff --save-old
 tests/original.jsonl` runs only the original, and `old_recorded = "tests/original.jsonl"` in `riir.toml`
 compares the port with that file. It is text, one line per line of output, so a git diff shows what changed. A
@@ -330,8 +340,20 @@ recording made for another command, input, argument or variable is an error, nev
 says when and where the original ran. With `old_sources = ["legacy"]`, so is one made before the original changed;
 `cargo riir status --check-old` runs the original again and shows what it answers now.
 
+A port takes months and the original keeps changing. `cargo riir ported add legacy/lex.c --to src/lex.rs` records which
+originals a Rust unit came from (`riir.ported.toml`, committed), and `cargo riir status --drift` exits 1 when one changed
+since, naming the files and the Rust side to review. After porting the change, run `ported add` again.
+
 While you fix the port, `--case 'tests/parity/gen-*'`, `--failed` and `--fail-fast` run less. A partial run never
 passes for a full one: the report says `12 of 340 inputs`, `--record` refuses it, and it exits with 3, not 0.
+
+A big corpus can run `--jobs 4`: four cases at a time, and a report, JSON, JUnit, history and exit status that are
+those of `--jobs 1` for the same `--seed`, apart from times. The default stays at one case at a time, because the
+tool can't know that your programs share nothing: a port that writes `./out.txt` would race with itself. What it can
+see it keeps apart: cases with the same input file never run together, and neither does anything when
+`[diff.files] compare` lists paths (every case may write them). For the rest, say `serial = true` under `[diff]` or in a
+`[[diff.case]]`. A load can cause a timeout, so a case that times out, dies or answers differently while others run is
+run again alone before it is reported, and no speed is claimed from cases that ran together. `--fail-fast` runs in order.
 
 In CI, `--junit riir-junit.xml` writes a report any JUnit viewer shows, and the action installs
 the prebuilt binary (checksum verified). [`examples/github-actions/riir.yml`](examples/github-actions/riir.yml)

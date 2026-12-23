@@ -2,6 +2,7 @@
 
 use super::compare::changed_between_runs;
 use super::files::{Files, OUT, Place};
+use super::fresh;
 use super::input::Original;
 use super::process::{group_is_alive, kill_tree};
 use super::recorded::Recording;
@@ -36,6 +37,8 @@ pub(super) struct RunOutput {
     pub(super) files: Tree,
     /// The forms in which its outputs wrote the path of `{out}`.
     pub(super) spelled: BTreeSet<usize>,
+    /// The output is that of several steps, each after a line of ours (see `steps`).
+    pub(super) stepped: bool,
 }
 
 impl RunOutput {
@@ -53,7 +56,18 @@ impl RunOutput {
             lingers: None,
             files: Tree::default(),
             spelled: BTreeSet::new(),
+            stepped: false,
         }
+    }
+
+    /// What the program printed to stdout: without the lines that say which step is which.
+    pub(super) fn printed(&self) -> std::borrow::Cow<'_, [u8]> {
+        super::steps::printed(&self.stdout, self.stepped)
+    }
+
+    /// The same for stderr.
+    pub(super) fn printed_err(&self) -> std::borrow::Cow<'_, [u8]> {
+        super::steps::printed(&self.stderr, self.stepped)
     }
 
     /// Write `{out}` in the outputs instead of its path.
@@ -148,9 +162,13 @@ pub(super) fn shell(line: &str) -> Command {
 }
 
 fn shell_command(line: &str, case: &CaseSpec, opts: &DiffOptions, place: &Place) -> Command {
-    let mut command = shell(line);
-    env::apply(&mut command, case, opts, place.out.as_deref());
-    if let Some(dir) = &opts.dir {
+    let line = match &place.root {
+        Some(_) => line.replace(fresh::ROOT, fresh::ROOT_VAR),
+        None => line.to_string(),
+    };
+    let mut command = shell(&line);
+    env::apply(&mut command, case, opts, place);
+    if let Some(dir) = place.cwd.as_ref().or(opts.dir.as_ref()) {
         command.current_dir(dir);
     }
     // A group of its own, so a timeout can kill grandchildren too.
@@ -245,6 +263,8 @@ pub(super) fn run_one(
         Ok(c) => c,
         Err(e) => return RunOutput::failed(e.to_string()),
     };
+    // Ended with the run, also if we are interrupted.
+    let _listed = super::reaper::group(child.id());
     if let (Some(data), Some(mut stdin)) = (stdin_data, child.stdin.take()) {
         thread::spawn(move || {
             let _ = stdin.write_all(&data);
@@ -303,6 +323,7 @@ pub(super) fn run_one(
         lingers,
         files: Tree::default(),
         spelled: BTreeSet::new(),
+        stepped: false,
     }
 }
 
@@ -338,7 +359,7 @@ pub(super) fn broken(who: &str, r: &RunOutput) -> Option<String> {
 }
 
 /// What happened when a case ran.
-pub(super) struct CaseRun {
+pub(crate) struct CaseRun {
     /// The first run of each program: the ones that get compared.
     pub(super) old: RunOutput,
     pub(super) new: RunOutput,
@@ -350,6 +371,22 @@ pub(super) struct CaseRun {
     pub(super) changes: Vec<String>,
     /// What would hide those changes, when they are of a known kind.
     pub(super) masks: Vec<Mask>,
+    /// The arguments of the case's steps, to name the one that differs.
+    pub(super) steps: Vec<String>,
+}
+
+impl CaseRun {
+    /// It has what a loaded machine causes: a timeout, a program that could not start or was
+    /// killed, or an answer that changed between runs. Before it counts, it runs again alone.
+    pub(super) fn doubtful(&self) -> bool {
+        let strained = |r: &RunOutput| {
+            r.timed_out.is_some()
+                || r.lingers.is_some()
+                || r.spawn_error.is_some()
+                || r.signal == Some(9)
+        };
+        strained(&self.old) || strained(&self.new) || !self.changes.is_empty()
+    }
 }
 
 /// Run both programs on a case, `runs` times when the first one completes. `index` decides who
@@ -370,6 +407,7 @@ pub(super) fn run_case(
         .as_ref()
         .and_then(|input| Original::read(input, at(opts.dir.as_deref(), input)).ok());
     let original = original.as_ref();
+    let _protected = original.and_then(Original::protect);
     let mut limits = Limits::new(case, opts);
     let mut pair = |round: usize| {
         let old = |limit| match recording {
@@ -440,5 +478,6 @@ pub(super) fn run_case(
         complete,
         changes: changes.into_iter().flatten().collect(),
         masks,
+        steps: case.steps.clone(),
     }
 }

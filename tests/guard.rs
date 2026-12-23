@@ -250,3 +250,55 @@ fn an_input_with_other_content_is_for_a_person_to_review() {
     );
     assert!(out.contains("changed, review it"), "{out}");
 }
+
+const MASK: &str = "[[diff.replace]]\npattern = 'id-\\d+'\nwith = '<id>'\n";
+
+#[test]
+fn a_replace_that_covers_less_is_tighter_and_more_is_looser() {
+    let dir = repo("scoped");
+    let at = |extra: &str| format!("{CONTRACT}{MASK}{extra}");
+    edit(&dir, &at("case = 'corpus/a'\n"));
+    git(&dir, &["commit", "-q", "-am", "scoped"]);
+    git(&dir, &["checkout", "-q", "-b", "next"]);
+    // Narrower: one output of one case.
+    edit(&dir, &at("case = 'corpus/a'\noutput = 'stdout'\n"));
+    assert_eq!(guard(&dir, &["--base", "change"]).0, 0);
+    // Wider: every case.
+    edit(&dir, &at(""));
+    let (code, out) = guard(&dir, &["--base", "change"]);
+    assert_eq!(code, 1, "{out}");
+    assert!(
+        out.contains("no longer limited to case `corpus/a`"),
+        "{out}"
+    );
+    // Another case: to review, not to wave through.
+    edit(&dir, &at("case = 'corpus/b'\n"));
+    let (code, out) = guard(&dir, &["--base", "change"]);
+    assert_eq!(code, 1, "{out}");
+    assert!(
+        out.contains("case `corpus/b` instead of `corpus/a`"),
+        "{out}"
+    );
+}
+
+#[test]
+fn a_replace_that_stops_telling_ids_apart_is_looser() {
+    let dir = repo("numbered");
+    edit(&dir, &format!("{CONTRACT}{MASK}numbered = true\n"));
+    git(&dir, &["commit", "-q", "-am", "numbered"]);
+    git(&dir, &["checkout", "-q", "-b", "next"]);
+    edit(&dir, &format!("{CONTRACT}{MASK}"));
+    let (code, out) = guard(&dir, &["--base", "change"]);
+    assert_eq!(code, 1, "{out}");
+    assert!(out.contains("no longer numbered"), "{out}");
+}
+
+#[test]
+fn numbering_a_replace_is_tighter() {
+    let dir = repo("numbering");
+    edit(&dir, &format!("{CONTRACT}{MASK}"));
+    git(&dir, &["commit", "-q", "-am", "plain"]);
+    git(&dir, &["checkout", "-q", "-b", "next"]);
+    edit(&dir, &format!("{CONTRACT}{MASK}numbered = true\n"));
+    assert_eq!(guard(&dir, &["--base", "change"]).0, 0);
+}

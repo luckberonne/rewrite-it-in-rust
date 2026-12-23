@@ -156,6 +156,14 @@ pub enum Command {
         /// Stop at the first difference.
         #[arg(long)]
         fail_fast: bool,
+        /// Run N cases at the same time [default: 1]. The report, the exit code and the history are
+        /// those of a run in order; times are not: no speed is claimed from cases that ran together,
+        /// and a timeout or an unstable answer seen under load is confirmed by running the case
+        /// alone. Cases that share an input file never run together; `serial = true` in riir.toml
+        /// (for the contract or a case) keeps the ones that share something else apart. With
+        /// --fail-fast the cases run in order.
+        #[arg(long, value_name = "N")]
+        jobs: Option<usize>,
         /// How many failing cases to print. First comes the shortest example of each way to fail.
         #[arg(long, default_value_t = 5)]
         show: usize,
@@ -203,7 +211,7 @@ pub enum Command {
     },
     /// Parity over time, from the runs saved by `cargo riir diff --record`.
     #[command(
-        after_help = "Exit status of --check-old:\n  0  the recording says what the original does\n  1  the original changed\n  2  the check could not run"
+        after_help = "Exit status of --check-old:\n  0  the recording says what the original does\n  1  the original changed\n  2  the check could not run\n\nExit status of --drift:\n  0  every ported original is as it was\n  1  one changed or is gone, or its Rust side is\n  2  nothing registered, or the file cannot be read"
     )]
     Status {
         /// Project directory (with .riir/history.jsonl) or a history file. A `│` in the trend and a
@@ -217,8 +225,21 @@ pub enum Command {
         /// (`old_recorded` in PATH/riir.toml).
         #[arg(long, conflicts_with = "last")]
         check_old: bool,
+        /// Instead of the history: fail (exit 1) when an original registered with `cargo riir ported
+        /// add` changed since it was ported, and say which Rust side to review. Exit 2 when
+        /// nothing is registered.
+        #[arg(long, conflicts_with_all = ["last", "check_old"])]
+        drift: bool,
         #[arg(long)]
         json: bool,
+    },
+    /// Remember which original files each Rust unit was ported from, to tell when they change.
+    Ported {
+        /// Project directory, where riir.ported.toml lives.
+        #[arg(long, default_value = ".", global = true)]
+        dir: PathBuf,
+        #[command(subcommand)]
+        action: crate::ported::Action,
     },
     /// Fail when a change makes the parity contract weaker than a base version of it.
     #[command(
@@ -241,6 +262,20 @@ pub enum Command {
         base_file: Option<PathBuf>,
         #[arg(long)]
         json: bool,
+    },
+    /// Read the options both programs document: which the port lacks, and which nothing tests.
+    #[command(
+        after_help = "Needs `help = \"--help\"` in [diff] (or `help = { old = \"-h\", new = \"--help\" }`). Help text has no standard: lines that\nstart like an option and could not be read are counted and shown.\n\nExit status:\n  0  the report was made (it is not a gate)\n  1  --fail-on-untested-options, and an option of the original is run by no case and no [diff.fuzz] args,\n     or no option could be read from its help\n  2  the help could not be run"
+    )]
+    Options {
+        /// Contract to read, or the directory that has it.
+        #[arg(default_value = "riir.toml")]
+        path: PathBuf,
+        #[arg(long)]
+        json: bool,
+        /// Exit 1 when an option of the original is run by no case and no `[diff.fuzz] args`.
+        #[arg(long)]
+        fail_on_untested_options: bool,
     },
     /// Audit Rust code for unsafe, unwrap, clone and transliterated-C smells.
     Audit {
@@ -448,6 +483,7 @@ pub fn run(cmd: Command) -> Result<ExitCode> {
             cases,
             failed,
             fail_fast,
+            jobs,
             show,
             json,
             markdown,
@@ -484,6 +520,7 @@ pub fn run(cmd: Command) -> Result<ExitCode> {
                 ignore_crlf,
                 timeout,
                 runs,
+                jobs,
                 fuzz,
                 seed,
                 no_shrink,
@@ -555,6 +592,13 @@ pub fn run(cmd: Command) -> Result<ExitCode> {
         }
         Command::Status {
             path,
+            drift: true,
+            json,
+            ..
+        } => crate::ported::status(&path, json),
+        Command::Ported { dir, action } => crate::ported::run(&dir, action),
+        Command::Status {
+            path,
             check_old: true,
             json,
             ..
@@ -596,6 +640,11 @@ pub fn run(cmd: Command) -> Result<ExitCode> {
             base_file,
             json,
         } => crate::guard::run(&path, base, base_file, json),
+        Command::Options {
+            path,
+            json,
+            fail_on_untested_options,
+        } => crate::options::run(&path, json, fail_on_untested_options),
         Command::Audit {
             path,
             json,

@@ -56,7 +56,7 @@ fn hot(md: &mut String, r: &ScanReport, h: &HistoryReport) {
     }
     let _ = writeln!(
         md,
-        "\nThe count says how often a file was touched, not why. A file touched often is likely to collide with a branch that ports it.\n"
+        "\nThe count says how often a file was touched, not why. Files touched often are where a branch that ports them has the most chance of meeting other changes.\n"
     );
 }
 

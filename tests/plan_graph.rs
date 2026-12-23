@@ -160,3 +160,41 @@ fn a_graph_the_user_edited_is_kept() {
         "the user's line is not lost"
     );
 }
+
+/// Taking a line out leaves a diagram made only of lines the tool wrote: it is still an edit.
+#[test]
+fn a_graph_with_a_line_taken_out_is_kept() {
+    let p = Project::new("pruned");
+    p.source("a.py", "import b\nimport c\n");
+    p.source("b.py", "x = 1\n");
+    p.source("c.py", "y = 1\n");
+    let file = p.0.join("PLAN.md");
+    write_plan(&p, &file);
+    let text = std::fs::read_to_string(&file).unwrap();
+    let edges: Vec<&str> = text.lines().filter(|l| l.contains(" --> ")).collect();
+    assert_eq!(edges.len(), 2, "{text}");
+    let pruned = text.replacen(&format!("{}\n", edges[0]), "", 1);
+    std::fs::write(&file, pruned).unwrap();
+    write_plan(&p, &file);
+    let text = std::fs::read_to_string(&file).unwrap();
+    // Their diagram with one edge, and the tool's with both.
+    assert_eq!(text.matches("```mermaid").count(), 2, "{text}");
+    assert_eq!(text.matches(edges[0]).count(), 1, "{text}");
+    assert_eq!(text.matches(edges[1]).count(), 2, "{text}");
+}
+
+/// A diagram of the user's that happens to hold only lines the tool writes is not the tool's.
+#[test]
+fn a_diagram_the_user_wrote_is_kept_even_with_tool_lines() {
+    let p = Project::new("theirs");
+    p.source("a.py", "import b\n");
+    p.source("b.py", "x = 1\n");
+    let file = p.0.join("PLAN.md");
+    write_plan(&p, &file);
+    let mut text = std::fs::read_to_string(&file).unwrap();
+    text.push_str("\n```mermaid\nflowchart LR\n```\n");
+    std::fs::write(&file, text).unwrap();
+    write_plan(&p, &file);
+    let text = std::fs::read_to_string(&file).unwrap();
+    assert_eq!(text.matches("```mermaid").count(), 2, "{text}");
+}
