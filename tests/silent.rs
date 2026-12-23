@@ -155,7 +155,7 @@ fn the_recipe_for_written_files_works() {
         .split('`')
         .find(|part| part.contains("tool {}"))
         .unwrap_or_else(|| panic!("no recipe: {shown}"));
-    for text in ["README.md", "skills/rust-parity-testing/SKILL.md"] {
+    for text in ["docs/in-depth.md", "skills/rust-parity-testing/SKILL.md"] {
         let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(text);
         let text = std::fs::read_to_string(path).unwrap();
         assert!(text.contains(recipe), "{recipe} is not what the docs say");

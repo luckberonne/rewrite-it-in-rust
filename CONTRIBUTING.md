@@ -61,7 +61,7 @@ The CLI must keep `#![forbid(unsafe_code)]` and must not use the network.
    creates the GitHub release with all of them, then **Publish to npm and the MCP Registry** starts.
    **Publish to crates.io** starts with the tag and waits up to an hour for the GitHub release, so
    nothing is published if a build or the signing fails. When they finish, download an archive and check
-   it with the `gh attestation verify` command of the README.
+   it with the `gh attestation verify` command of docs/install.md.
 4. If a job fails because of the network, re-run the failed jobs, those of **Publish to crates.io** too.
    If the code or a workflow needs a change, release the next version: crates.io and npm never accept the
    same number twice.
