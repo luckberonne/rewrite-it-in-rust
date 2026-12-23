@@ -35,6 +35,9 @@
 //! args = "--help"
 //! timeout = 60                       # optional: seconds, for this case only
 //!
+//! [diff.fuzz]                        # what `--fuzz` makes besides mutated files
+//! args = [["-l"], ["--max", "{number}"]]  # options to combine; {number} and {word} take edge values
+//!
 //! [[diff.accept]]                    # differences kept on purpose, always shown
 //! case = "tests/parity/legacy-bug.txt"
 //! reason = "the original double-counts hyphens; fixed on purpose"
@@ -43,7 +46,7 @@
 
 use crate::diff::{
     Accept, CaseSpec, CompareAs, DiffOptions, FileRules, Format, Ignore, Known, KnownList,
-    Selection, Update, is_fingerprint,
+    Selection, Update, check_options, is_fingerprint,
 };
 use anyhow::{Context, Result, bail};
 use regex::bytes::Regex;
@@ -93,6 +96,8 @@ struct Section {
     files: Files,
     #[serde(default, rename = "case")]
     cases: Vec<Case>,
+    #[serde(default)]
+    fuzz: FuzzKeys,
     #[serde(default)]
     accept: Vec<AcceptEntry>,
     known: Option<PathBuf>,
@@ -177,6 +182,15 @@ struct Case {
     timeout: Option<f64>,
 }
 
+/// What `--fuzz` makes besides mutated files.
+#[derive(Deserialize, Default)]
+#[serde(deny_unknown_fields)]
+struct FuzzKeys {
+    /// Options to combine in generated cases, each one a list of words: `["--max", "{number}"]`.
+    #[serde(default)]
+    args: Vec<Vec<String>>,
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct AcceptEntry {
@@ -258,6 +272,8 @@ pub fn parse(text: &str, dir: PathBuf) -> Result<DiffOptions> {
             .with_context(|| format!("invalid replace pattern `{}`", r.pattern))?;
         opts.replace.push((pattern, r.with));
     }
+    check_options(&d.fuzz.args)?;
+    opts.fuzz_args = d.fuzz.args;
     for c in d.cases {
         let timeout = c
             .timeout
@@ -436,6 +452,30 @@ pub fn positive_seconds(seconds: f64) -> Result<Duration> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fuzz_args_are_options_made_of_words() {
+        let text =
+            |args: &str| format!("[diff]\nold = \"o\"\nnew = \"n\"\n[diff.fuzz]\nargs = {args}\n");
+        let opts = parse(
+            &text(r#"[["-l"], ["--max", "{number}"]]"#),
+            PathBuf::from("."),
+        )
+        .unwrap();
+        assert_eq!(opts.fuzz_args, vec![vec!["-l"], vec!["--max", "{number}"]]);
+        assert!(
+            parse("[diff]\nold = \"o\"\n", PathBuf::from("."))
+                .unwrap()
+                .fuzz_args
+                .is_empty()
+        );
+        let err = parse(&text(r#"[["--max", "{numbr}"]]"#), PathBuf::from(".")).unwrap_err();
+        assert!(err.to_string().contains("unknown placeholder"), "{err}");
+        let err = parse(&text(r#"["-l"]"#), PathBuf::from(".")).unwrap_err();
+        assert!(!err.to_string().is_empty());
+        let unknown = "[diff]\nold = \"o\"\n[diff.fuzz]\nargz = []\n";
+        assert!(parse(unknown, PathBuf::from(".")).is_err());
+    }
 
     #[test]
     fn reads_every_field() {

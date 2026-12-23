@@ -277,6 +277,20 @@ Each kind of failure is shrunk to the few bytes that matter, still failing for t
      old:       1 aéa
      new:       2 a
 ```
+Mutated files never reach the code that reads options, so `riir.toml` can list the ones to combine:
+
+```toml
+[diff.fuzz]
+args = [["-l"], ["--max", "{number}"], ["--sep", "{word}"]]
+```
+
+Each generated input also gets some of those options, in that order, and about one in ten gets one wrong on
+purpose (an unknown option, a missing value, an odd value, an option twice). `{number}` and `{word}` take
+edge values; any other word is literal. Values never go through the shell, so `$HOME` or an apostrophe arrive as they
+are. The same seed makes the same arguments, and a failure is shrunk to the fewest options that still fail the same
+way. It is saved with `fuzz-S-N.ext.case.toml`: a `[[diff.case]]` that replays it, also for a case of your own with `args`.
+Options choose what the programs do: one that writes files or changes state will do it on every generated case, so list
+only options you are happy to run hundreds of times (or give the programs a scratch directory with `[diff.env]`).
 If the original can't run in CI, or is about to be retired, record it once: `cargo riir diff --save-old
 tests/original.jsonl` runs only the original, and `old_recorded = "tests/original.jsonl"` in `riir.toml`
 compares the port with that file. It is text, one line per line of output, so a git diff shows what changed. A
