@@ -21,8 +21,10 @@ fn unquote(cell: &str) -> Option<String> {
     }
     let body = &inner[fence..inner.len() - fence];
     // `code` pads with one space a span that starts or ends with a backtick.
-    let padded = body.starts_with(' ') && body.ends_with(' ') && body.trim().starts_with('`')
-        || body.starts_with(' ') && body.ends_with(' ') && body.trim().ends_with('`');
+    let edge = body.trim();
+    let padded = body.starts_with(' ')
+        && body.ends_with(' ')
+        && (edge.starts_with('`') || edge.ends_with('`'));
     let body = if padded {
         &body[1..body.len() - 1]
     } else {
@@ -53,10 +55,10 @@ mod tests {
     #[test]
     fn reads_order_ticks_and_escaped_names() {
         let plan = "### Wave 0\n\n| | Module | Files | Lines |\n|---|---|---|---:|\n\
-| [x] | `a` | `a.py` | 3 |\n| [ ] | `b\\|c` | `b.py` | 4 |\n| [ ] | `` we`ird `` | x | 1 |\ntext | [ ] | no\n";
+| [x] | `a` | `a.py` | 3 |\n| [ ] | `b\\|c` | `b.py` | 4 |\n| [ ] | `` `we`ird `` | x | 1 |\ntext | [ ] | no\n";
         let r = rows(plan);
         let ids: Vec<_> = r.iter().map(|r| r.id.as_str()).collect();
-        assert_eq!(ids, ["a", "b|c", "we`ird"]);
+        assert_eq!(ids, ["a", "b|c", "`we`ird"]);
         assert!(r[0].ticked && !r[1].ticked);
     }
 }

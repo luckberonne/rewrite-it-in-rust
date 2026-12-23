@@ -79,7 +79,8 @@ fn crates(lang: Lang, r: &ScanReport, files: &[(String, String)]) -> Vec<Crate> 
     let mut seen = BTreeSet::new();
     let mut out = Vec::new();
     let mut add = |eco: &str, key: &str, shown: String| {
-        if let Some(e) = map.lookup(eco, key)
+        // `typing` and the like have a row but no crate: nothing to tell.
+        if let Some(e) = map.lookup(eco, key).filter(|e| !e.crates.is_empty())
             && seen.insert(shown.clone())
         {
             out.push(Crate {

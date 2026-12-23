@@ -262,8 +262,35 @@ check = "audit"
 reason = "the original is a service we cannot ship"
 ```
 
-It writes nothing, except `--record <original files> --to <rust path>`, which registers the unit (as `ported add`) when it passes. It keeps the unpacked base in the
+It writes nothing, except `--record <original files> --to <rust path>`, which registers the unit (as `ported add`) when it passes, and `--unit <id>` (next section). It keeps the unpacked base in the
 temporary folder only while it runs, and its build of the base in `target/riir-gate-base`.
+
+### `cargo riir next`: the next unit, and where the migration stands
+
+For an agent that may lose its context at any moment. `cargo riir next [path] [--json]` picks the unit to port: nothing internal missing
+(a cycle counts as one unit, offered when small enough to port whole, otherwise the plan's cuts come first), units whose imports were all
+followed before those that may hide a dependency, then the order of `RIIR_PLAN.md` (rows you moved count, rows you ticked are done), skipping what
+`riir.ported.toml` has and what is parked. It prints the files, lines and an estimate of tokens, who uses the unit, the names it exports as far as a
+line reader can tell (Python, JS/TS, C/C++, Go, Java/Kotlin/Scala; other languages say so), its dependencies and the crates the crate map knows
+for its imports, the skill to follow, the traps of the language, "split first" over about 1,000 lines, types of other units to define first, and the
+commands to run. When nothing can be ported it says why (a cycle too big, a parked unit others wait for). It works without `RIIR_PLAN.md` and without
+`riir.toml`, and says what is missing.
+
+The state is `riir.migrate.toml`, next to `riir.toml`. Commit it, like `riir.ported.toml` and for the same reason: it is a fact about the project that
+CI, a colleague and the agent after a crash need (`.riir/` holds what one machine measured). Only the tool writes it, under a lock file and through
+a rename, so two runs at once do not lose each other's change. A unit with no entry is pending; the others are `pinned` (with the commit of its cases),
+`porting` (attempts, the fingerprint of the last failure), `passed` or `parked` (with its reason).
+
+```console
+$ cargo riir unit pin <id>                  # after committing the cases; refuses a unit that waits on unported ones
+$ cargo riir gate --unit <id>               # compares with the pin, records the attempt; the only way to `passed`
+$ cargo riir unit park <id> --reason "…"    # `unpark` and `forget` (a unit that was split) undo it
+$ cargo riir next --resume                  # state, the rules that hold, and the brief of the unit in progress
+```
+
+`gate --unit` refuses a unit with no pin, a parked or a passed one, and a `--base` that is not the pin. After a failure it says what to do: the
+same fingerprint twice means "start with a fresh context", three times "split the unit", four times "park it and go on" (five attempts also say
+split, six park). A pinned cases commit cannot be changed once the port started; `unit forget` is for a person to start over.
 
 Before the verdict, the report says what the run had: cases, largest input, options run when the contract has `help`, and what `clean_env` fixed (`TZ=UTC`, `LANG=C`). It adds up to three hints when something is evidently thin (inputs all under 64 KiB, one time zone, options no case runs, no `--fuzz`), and never changes the exit code. `--json` has it as `coverage`.
 `--markdown` prints a summary for the PR. `--record` saves each run, and `cargo riir status` shows

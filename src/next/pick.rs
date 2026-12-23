@@ -112,7 +112,7 @@ fn blocked(g: &Group, all: &[Group], p: &Progress) -> Option<Block> {
             format!("; cheapest cut: {} stops importing {}", c.from, c.to)
         });
         return Some(Block::BigCycle(format!(
-            "{} modules, {} lines: too big to port whole{cut}",
+            "is a cycle of {} modules ({} lines), too big to port whole{cut}",
             g.members.len(),
             a.code
         )));

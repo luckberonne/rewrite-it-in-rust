@@ -25,16 +25,36 @@ fn clip(line: &str) -> String {
     format!("{cut}…")
 }
 
+/// A signature that goes on over several lines, joined into one.
+fn joined(lines: &[&str], at: usize) -> String {
+    let first = lines[at].trim_end();
+    if !first.ends_with(['(', ',']) {
+        return first.trim_end_matches(':').to_string();
+    }
+    let mut text = first.to_string();
+    for next in lines.iter().skip(at + 1).take(8) {
+        text.push(' ');
+        text.push_str(next.trim());
+        if next.trim_start().starts_with(')') || next.trim_end().ends_with(':') {
+            break;
+        }
+    }
+    text.trim_end_matches(':')
+        .replace("( ", "(")
+        .replace(", )", ")")
+}
+
 fn python(text: &str) -> Vec<String> {
+    let lines: Vec<&str> = text.lines().collect();
     let mut out = Vec::new();
-    for line in text.lines() {
+    for (i, line) in lines.iter().enumerate() {
         let rest = line
             .strip_prefix("async def ")
             .or_else(|| line.strip_prefix("def "))
             .or_else(|| line.strip_prefix("class "));
         let Some(rest) = rest else { continue };
         if !rest.starts_with('_') {
-            out.push(clip(line.trim_end_matches(':')));
+            out.push(clip(&joined(&lines, i)));
         }
     }
     out
