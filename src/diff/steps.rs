@@ -15,11 +15,29 @@ use super::quiet::last_error;
 use super::time::Limit;
 use super::{CaseSpec, DiffOptions, FirstDiff};
 use anyhow::{Result, bail};
+use std::borrow::Cow;
 use std::collections::BTreeSet;
 use std::time::Duration;
 
 /// Starts the line before what a step printed.
 const MARK: &[u8] = b"== step ";
+
+/// What the programs printed, without our lines: the step markers and the note about a missing
+/// newline. Everything that asks whether anything was compared has to look at this.
+pub(super) fn printed(output: &[u8], stepped: bool) -> Cow<'_, [u8]> {
+    if !stepped {
+        return Cow::Borrowed(output);
+    }
+    let ours = |line: &[u8]| {
+        (line.starts_with(MARK) && line.ends_with(b" =="))
+            || line == b"\\ no newline at the end of the output"
+    };
+    let kept: Vec<&[u8]> = output
+        .split_inclusive(|b| *b == b'\n')
+        .filter(|l| !ours(l.strip_suffix(b"\n").unwrap_or(l)))
+        .collect();
+    Cow::Owned(kept.concat())
+}
 
 /// What is wrong with `before` and `steps` before anything runs.
 pub(super) fn check(opts: &DiffOptions, cases: &[CaseSpec]) -> Result<()> {
@@ -32,6 +50,18 @@ pub(super) fn check(opts: &DiffOptions, cases: &[CaseSpec]) -> Result<()> {
             "`before` and `steps` need `cwd = \"fresh\"`: they run in the directory of each run, \
              and in the project they would change it for everything that comes after"
         );
+    }
+    for case in cases.iter().filter(|c| !c.steps.is_empty()) {
+        let own = opts.for_case(&case.name);
+        let outputs = ["stdout", "stderr"];
+        if let Some(output) = outputs.into_iter().find(|o| own.compare_as(o).is_some()) {
+            bail!(
+                "case `{}`: a `[[diff.compare]]` rule for {output} can't apply to a case with steps: \
+                 the output holds the lines that name the steps, so it is not JSON, and the rule would \
+                 quietly compare text instead. Limit the rule to other cases with `case = \"…\"`",
+                case.name
+            );
+        }
     }
     for case in cases {
         let name = &case.name;
@@ -149,6 +179,7 @@ fn run_steps(
         lingers: None,
         files: super::tree::Tree::default(),
         spelled: BTreeSet::new(),
+        stepped: true,
     };
     for (i, step) in case.steps.iter().enumerate() {
         let own = CaseSpec {
@@ -209,6 +240,9 @@ fn exit_of(line: &[u8]) -> String {
 pub(super) fn problems(run: &CaseRun, opts: &DiffOptions) -> (Vec<String>, Option<FirstDiff>) {
     let mut problems = Vec::new();
     let mut first = None;
+    // Read before any mask: a pattern such as `\d+` would hide the exit status of every step.
+    let exit_problem = exit_difference(run);
+    problems.extend(exit_problem.clone());
     for (stream, old, new) in compared(run, opts) {
         let Some(mut d) = difference(stream, old, new, opts) else {
             continue;
@@ -224,6 +258,12 @@ pub(super) fn problems(run: &CaseRun, opts: &DiffOptions) -> (Vec<String>, Optio
         let label = format!("step {n} `{name}`");
         let marks = |lines: &[Vec<u8>]| lines.get(index).is_some_and(|l| l.starts_with(MARK));
         if line == 0 && stream == "stdout" && marks(&lines_old) && marks(&lines_new) {
+            if exit_problem.is_some() {
+                // Said already, from the raw output.
+                d.stream = format!("{label} exit status");
+                first.get_or_insert(d);
+                continue;
+            }
             let exits = |lines: &[Vec<u8>]| exit_of(&lines[index]);
             problems.push(format!(
                 "{label} exit status differs: old {}, new {}",
@@ -239,4 +279,24 @@ pub(super) fn problems(run: &CaseRun, opts: &DiffOptions) -> (Vec<String>, Optio
         first.get_or_insert(d);
     }
     (problems, first)
+}
+
+/// The first step that exits differently in the two programs, from the output as it was printed.
+fn exit_difference(run: &CaseRun) -> Option<String> {
+    let exits = |out: &[u8]| -> Vec<String> {
+        out.split(|b| *b == b'\n')
+            .filter(|l| l.starts_with(MARK))
+            .map(exit_of)
+            .collect()
+    };
+    let (old, new) = (exits(&run.old.stdout), exits(&run.new.stdout));
+    let at = (0..old.len().max(new.len())).find(|i| old.get(*i) != new.get(*i))?;
+    let name = run.steps.get(at).map_or("?", String::as_str);
+    let shown = |e: &[String]| e.get(at).cloned().unwrap_or_else(|| "not run".to_string());
+    Some(format!(
+        "step {} `{name}` exit status differs: old {}, new {}",
+        at + 1,
+        shown(&old),
+        shown(&new)
+    ))
 }

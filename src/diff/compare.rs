@@ -8,6 +8,7 @@ use super::written::{self, Written, is_blank};
 use super::{DiffOptions, FirstDiff};
 use regex::bytes::{Match, Regex};
 use serde::Serialize;
+use std::borrow::Cow;
 use std::sync::LazyLock;
 
 /// Lines as raw bytes: lossy UTF-8 decoding would make different invalid bytes look equal.
@@ -39,8 +40,8 @@ pub(super) fn show_line(line: Option<&Vec<u8>>) -> String {
 
 /// Nothing in the streams and files that get compared.
 pub(super) fn leaves_nothing(r: &RunOutput, opts: &DiffOptions) -> bool {
-    r.stdout.trim_ascii().is_empty()
-        && !(opts.compare_stderr && !r.stderr.trim_ascii().is_empty())
+    r.printed().trim_ascii().is_empty()
+        && !(opts.compare_stderr && !r.printed_err().trim_ascii().is_empty())
         && is_blank(&r.files, &opts.files)
 }
 
@@ -436,6 +437,19 @@ pub(super) fn compared<'a>(
     let mut streams = vec![("stdout", &run.old.stdout[..], &run.new.stdout[..])];
     if opts.compare_stderr {
         streams.push(("stderr", &run.old.stderr[..], &run.new.stderr[..]));
+    }
+    streams
+}
+
+/// One output under comparison: name, old, new.
+pub(super) type Printed<'a> = (&'static str, Cow<'a, [u8]>, Cow<'a, [u8]>);
+
+/// The outputs under comparison as the programs printed them, for what asks whether anything was
+/// compared: the lines that name the steps are ours, and prove nothing.
+pub(super) fn printed<'a>(run: &'a CaseRun, opts: &DiffOptions) -> Vec<Printed<'a>> {
+    let mut streams = vec![("stdout", run.old.printed(), run.new.printed())];
+    if opts.compare_stderr {
+        streams.push(("stderr", run.old.printed_err(), run.new.printed_err()));
     }
     streams
 }

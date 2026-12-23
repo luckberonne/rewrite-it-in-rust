@@ -714,11 +714,11 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
         let (problems, first_diff) = compare::problems(&ran, &written, opts);
         let ok = problems.is_empty();
         let names = (case.name.as_str(), covered_as);
-        for (stream, old, new) in compare::compared(&ran, opts) {
-            unused.saw(old);
-            unused.saw(new);
-            notes.saw(names, stream, "old", old);
-            notes.saw(names, stream, "new", new);
+        for (stream, old, new) in compare::printed(&ran, opts) {
+            unused.saw(&old);
+            unused.saw(&new);
+            notes.saw(names, stream, "old", &old);
+            notes.saw(names, stream, "new", &new);
         }
         if unused.any_left() || !notes.idle() {
             written.each_text(|who, file, text| {
@@ -729,9 +729,10 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
             });
         }
         if ok {
-            let streams: Vec<_> = compare::compared(&ran, opts)
-                .into_iter()
-                .map(|(_, old, new)| (old, new))
+            let shown = compare::printed(&ran, opts);
+            let streams: Vec<(&[u8], &[u8])> = shown
+                .iter()
+                .map(|(_, old, new)| (&old[..], &new[..]))
                 .collect();
             evidence.matched(&case.name, &streams, Some(&written), seed);
         }

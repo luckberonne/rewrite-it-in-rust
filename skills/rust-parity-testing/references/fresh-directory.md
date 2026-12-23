@@ -16,3 +16,6 @@
   stop the rest; one that times out, can't start or isn't found does. Each step gets the case's timeout; `steps`
   replaces `args` and can't have `input` or `stdin` (use a `fixture`). `--fuzz` skips these cases and says so.
   Files the programs write that differ by nature (`.git/index` keeps timestamps) go in `[diff.files] ignore`.
+  The lines that name the steps are never counted as output: "nothing compared", "only exit codes" and the planted
+  changes look at what the programs printed. The exit status of each step is read before any `replace`. A
+  `[[diff.compare]]` rule for stdout or stderr that reaches a case with steps is an error.

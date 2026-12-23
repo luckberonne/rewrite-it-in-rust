@@ -37,6 +37,8 @@ pub(super) struct RunOutput {
     pub(super) files: Tree,
     /// The forms in which its outputs wrote the path of `{out}`.
     pub(super) spelled: BTreeSet<usize>,
+    /// The output is that of several steps, each after a line of ours (see `steps`).
+    pub(super) stepped: bool,
 }
 
 impl RunOutput {
@@ -54,7 +56,18 @@ impl RunOutput {
             lingers: None,
             files: Tree::default(),
             spelled: BTreeSet::new(),
+            stepped: false,
         }
+    }
+
+    /// What the program printed to stdout: without the lines that say which step is which.
+    pub(super) fn printed(&self) -> std::borrow::Cow<'_, [u8]> {
+        super::steps::printed(&self.stdout, self.stepped)
+    }
+
+    /// The same for stderr.
+    pub(super) fn printed_err(&self) -> std::borrow::Cow<'_, [u8]> {
+        super::steps::printed(&self.stderr, self.stepped)
     }
 
     /// Write `{out}` in the outputs instead of its path.
@@ -310,6 +323,7 @@ pub(super) fn run_one(
         lingers,
         files: Tree::default(),
         spelled: BTreeSet::new(),
+        stepped: false,
     }
 }
 

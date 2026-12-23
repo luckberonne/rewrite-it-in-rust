@@ -32,12 +32,16 @@ const OLD: &str = "case \"$1\" in
   add) echo \"$2\" >> db ;;
   list) cat db 2>/dev/null ;;
   boom) exit 0 ;;
+  fail) exit 3 ;;
+  quiet) ;;
 esac
 ";
 const NEW: &str = "case \"$1\" in
   add) [ -f db ] && [ \"$(wc -l < db)\" -ge 2 ] || echo \"$2\" >> db ;;
   list) cat db 2>/dev/null ;;
   boom) exit 1 ;;
+  fail) exit 3 ;;
+  quiet) ;;
 esac
 ";
 
@@ -204,4 +208,66 @@ fn fuzz_says_it_does_not_run_steps() {
     assert!(shown.contains("1 case(s) with steps not fuzzed"), "{shown}");
     let json = json(&dir, &["--fuzz", "5", "--seed", "1"]);
     assert_eq!(json["fuzz"]["steps_skipped"], 1, "{json}");
+}
+
+#[test]
+fn steps_that_all_fail_without_output_are_not_parity() {
+    let dir = project("allfail", &contract("steps = [\"fail\", \"fail\"]"));
+    let out = json(&dir, &[]);
+    assert_eq!(out["nothing_compared"], true, "{out}");
+    assert_eq!(out["failed"], 1, "{out}");
+}
+
+#[test]
+fn steps_that_all_succeed_without_output_say_only_exit_codes_were_compared() {
+    let dir = project("allquiet", &contract("steps = [\"quiet\", \"quiet\"]"));
+    let out = json(&dir, &[]);
+    assert_eq!(out["only_exit_codes"], true, "{out}");
+    assert_eq!(out["exit_code_only"]["matches"], 1, "{out}");
+}
+
+#[test]
+fn a_mask_that_hides_everything_but_the_markers_is_not_a_comparison() {
+    let c = contract("steps = [\"add a\", \"list\"]").replace(
+        "cwd = \"fresh\"",
+        "cwd = \"fresh\"\nreplace = [{ pattern = '(?m)^[a-z]+$', with = \"X\" }]",
+    );
+    let dir = project("masked", &c);
+    let out = json(&dir, &[]);
+    // Nothing a program printed is left to compare, whatever the step lines say.
+    let planted = &out["comparison"]["planted"];
+    assert_eq!(planted["noticed"], 0, "{out}");
+    assert_eq!(planted["blind"][0], "kv", "{out}");
+}
+
+#[test]
+fn a_mask_over_digits_does_not_hide_the_exit_status_of_a_step() {
+    let c = contract("steps = [\"add a\", \"boom\", \"list\"]").replace(
+        "cwd = \"fresh\"",
+        "cwd = \"fresh\"\nreplace = [{ pattern = '\\d+', with = \"N\" }]",
+    );
+    let dir = project("digits", &c);
+    let out = json(&dir, &[]);
+    assert_eq!(out["failed"], 1, "{out}");
+    let problems = out["cases"][0]["problems"].to_string();
+    assert!(
+        problems.contains("step 2 `boom` exit status differs"),
+        "{problems}"
+    );
+}
+
+#[test]
+fn a_json_rule_for_a_case_with_steps_is_an_error() {
+    let c = format!(
+        "{}\n[[diff.compare]]\noutput = \"stdout\"\nas = \"json\"\n",
+        contract("steps = [\"list\"]")
+    );
+    let dir = project("json", &c);
+    let out = riir(&dir, &["diff"]);
+    assert!(!out.status.success());
+    assert!(
+        text(&out).contains("can't apply to a case with steps"),
+        "{}",
+        text(&out)
+    );
 }
