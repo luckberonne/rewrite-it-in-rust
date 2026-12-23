@@ -17,6 +17,7 @@
 - `[[diff.replace]]` accepts `case` and `output`, and `numbered = true` to keep ids apart (`<id-1>`, `<id-2>`).
 - Suggested masks cover only the case and output where the change was seen.
 - `cargo riir guard`: a narrower or numbered replace is tighter, a wider or un-numbered one is looser.
+- `plan` draws the import graph as a Mermaid diagram, collapsed by directory when it is big, always under 40,000 characters. A diagram you edited, or wrote, stays when the plan is written again.
 
 ## 0.6.1 — 2026-12-22
 

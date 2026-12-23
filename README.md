@@ -172,6 +172,10 @@ modules of over 1,000 lines "split first" and starts with a "Resume here" sectio
 holds and the most a port of it could speed the program up: a ceiling, not a promise. Time that cannot be put on a
 module is listed, not dropped.
 
+`plan` draws the import graph as a Mermaid diagram that GitHub shows in place: modules in their waves, or, when the
+project is too big for that (over 60 modules or 150 imports), directories, or the most connected part of it. The text above
+the diagram says which. It stays under 40,000 characters, GitHub's limit being 50,000.
+
 ```console
 $ cargo riir plan ./jq -o RIIR_PLAN.md          # waves, boundaries, crate map, checklist
 $ cargo riir crates requests express github.com/spf13/cobra libcurl
