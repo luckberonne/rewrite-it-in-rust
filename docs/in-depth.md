@@ -281,6 +281,9 @@ CI, a colleague and the agent after a crash need (`.riir/` holds what one machin
 a rename, so two runs at once do not lose each other's change. A unit with no entry is pending; the others are `pinned` (with the commit of its cases),
 `porting` (attempts, the fingerprint of the last failure), `passed` or `parked` (with its reason).
 
+Limit: the gate does not compare `riir.migrate.toml` with a base. A file edited by hand (a later `pin`, a unit set to `passed`) is believed, so
+only the tool should write it: keep it out of the agent's reach with a hook, and read it in review like any rule of the project.
+
 ```console
 $ cargo riir unit pin <id>                  # after committing the cases; refuses a unit that waits on unported ones
 $ cargo riir gate --unit <id>               # compares with the pin, records the attempt; the only way to `passed`
