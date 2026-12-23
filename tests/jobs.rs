@@ -566,3 +566,34 @@ fn jobs_takes_a_positive_number() {
     assert!(!out.status.success());
     assert!(text(&out).contains("1 or more"), "{}", text(&out));
 }
+
+/// The folder of `{out}` is named after the process: it must not reach the report, or two equal
+/// runs would differ.
+#[test]
+fn the_scratch_folder_is_written_as_out() {
+    let dir = fresh("scratch");
+    std::fs::write(dir.join("corpus/a.txt"), "a\n").unwrap();
+    std::fs::write(
+        dir.join("old.sh"),
+        "echo \"old at $1\" >&2\necho 1 > \"$1/f\"\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("new.sh"),
+        "echo \"new at $1\" >&2\necho 2 > \"$1/f\"\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("riir.toml"),
+        "[diff]\nold = \"sh old.sh {out}\"\nnew = \"sh new.sh {out}\"\ninputs = [\"corpus\"]\nruns = 1\n",
+    )
+    .unwrap();
+    let out = riir(&dir, &["diff"]);
+    let all = text(&out);
+    assert!(!all.contains("riir-files-"), "{all}");
+    assert!(all.contains("{out}"), "{all}");
+    let (_, one) = json(&dir, &[]);
+    let (_, two) = json(&dir, &["--jobs", "2"]);
+    assert!(!one.to_string().contains("riir-files-"), "{one}");
+    assert!(!two.to_string().contains("riir-files-"), "{two}");
+}

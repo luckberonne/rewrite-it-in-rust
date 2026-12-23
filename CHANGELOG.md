@@ -12,6 +12,7 @@
 - `plan` and `scan` accept `--profile FILE` (`file,function,seconds` rows, or py-spy `--format raw`): time per module, and the most a port could speed the program up, as a ceiling. Time that cannot be put on a module is shown.
 - Added `cargo riir ported add|list|remove` and `cargo riir status --drift`: tell when an original changed after it was ported.
 - Added `cargo riir options` and the `[diff] help` key: lists the options the port does not document, and those no case or `[diff.fuzz] args` entry runs, with a ready-to-paste `[diff.fuzz] args` list.
+- `cargo riir diff --jobs N` runs N cases at a time with the report, exit status and history of a run in order; cases that share an input never run together, `serial = true` keeps others apart, a timeout under load is confirmed alone, and no speed is claimed from cases that ran together. An interrupted run now ends the programs it started and puts back the inputs they edited (Unix).
 
 ## 0.6.1 — 2026-12-22
 
