@@ -49,7 +49,11 @@ fn odd_names_links_modes_and_a_subfolder_come_out_as_stored() {
     std::fs::write(sub.join("tab\there.txt"), "t").unwrap();
     std::fs::write(sub.join("new\nline.txt"), "n").unwrap();
     let raw = std::ffi::OsStr::from_bytes(b"bad-\xff-name.txt");
-    std::fs::write(sub.join(raw), "bytes").unwrap();
+    // macOS refuses names that are not UTF-8.
+    let raw_names = cfg!(target_os = "linux");
+    if raw_names {
+        std::fs::write(sub.join(raw), "bytes").unwrap();
+    }
     std::fs::write(sub.join("run.sh"), "#!/bin/sh\n").unwrap();
     std::fs::set_permissions(sub.join("run.sh"), std::fs::Permissions::from_mode(0o755)).unwrap();
     std::os::unix::fs::symlink("riir.toml", sub.join("link")).unwrap();
@@ -65,7 +69,9 @@ fn odd_names_links_modes_and_a_subfolder_come_out_as_stored() {
     );
     assert_eq!(std::fs::read(out.join("tab\there.txt")).unwrap(), b"t");
     assert_eq!(std::fs::read(out.join("new\nline.txt")).unwrap(), b"n");
-    assert_eq!(std::fs::read(out.join(raw)).unwrap(), b"bytes");
+    if raw_names {
+        assert_eq!(std::fs::read(out.join(raw)).unwrap(), b"bytes");
+    }
     assert!(!out.join("outside.txt").exists());
     let mode = std::fs::metadata(out.join("run.sh"))
         .unwrap()
