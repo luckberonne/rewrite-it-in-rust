@@ -3,7 +3,7 @@ name: rust-parity-testing
 description: Prove that a Rust port behaves exactly like the program it replaces - characterization and golden tests, differential testing (cargo riir diff and a riir.toml parity contract for CLIs, proptest/hypothesis/fast-check for libraries), mutation testing with cargo-mutants, differential fuzzing with cargo-fuzz, snapshot tests with insta, shadow traffic, float tolerances, normalising non-determinism, and performance parity with hyperfine/criterion. Use whenever porting code to Rust, reviewing a port, or when someone claims a port "works" without evidence.
 license: MIT
 metadata:
-  version: "0.6.1"
+  version: "0.7.0"
   repository: "https://github.com/luckberonne/rewrite-it-in-rust"
 ---
 

@@ -369,7 +369,7 @@ the prebuilt binary (checksum verified). [`examples/github-actions/riir.yml`](ex
 is a ready workflow: scan, parity with generated inputs, status, audit, and the reports as an artifact.
 
 ```yaml
-- uses: luckberonne/rewrite-it-in-rust@v0.6.1   # puts cargo-riir on the PATH
+- uses: luckberonne/rewrite-it-in-rust@v0.7.0   # puts cargo-riir on the PATH
 - run: cargo riir diff --fuzz 200 --seed 1 --junit riir-junit.xml --markdown >> "$GITHUB_STEP_SUMMARY"
 ```
 `cargo riir guard --base origin/main` fails a pull request that makes the contract weaker (wider `replace`, higher tolerance,

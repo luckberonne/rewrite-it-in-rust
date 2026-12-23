@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.7.0 — 2026-12-23
 
 - The report and the history record the locale and time zone of a run, and whether the command line replaced the contract's inputs or commands; `status` marks where they changed.
 - JSON: `conditions` in the report; `conditions` and `replaced` in history lines.
