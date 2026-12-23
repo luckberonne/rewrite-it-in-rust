@@ -136,6 +136,35 @@ fn a_right_port_passes_every_check() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A `CARGO_TARGET_DIR` in the shell sends `cargo build` away from the `./target` the contract runs.
+#[test]
+fn a_target_folder_set_in_the_shell_does_not_break_the_contract() {
+    let (dir, base) = pinned("target-env");
+    port(&dir, RIGHT);
+    let elsewhere = dir.join("elsewhere");
+    let out = Command::new(env!("CARGO_BIN_EXE_cargo-riir"))
+        .args([
+            "gate",
+            "--fuzz",
+            "10",
+            "--json",
+            "--seed",
+            "1",
+            "--original",
+            "legacy",
+        ])
+        .args(["--base", &base])
+        .current_dir(&dir)
+        .env("NO_COLOR", "1")
+        .env("CARGO_TARGET_DIR", &elsewhere)
+        .output()
+        .unwrap();
+    let r: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(out.status.code(), Some(0), "{r:#}");
+    assert_eq!(status(&r, "diff"), "pass", "{r:#}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn a_wrong_port_keeps_its_fingerprint_until_the_problem_changes() {
     let (dir, base) = pinned("fingerprint");
