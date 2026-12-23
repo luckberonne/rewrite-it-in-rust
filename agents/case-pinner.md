@@ -11,7 +11,7 @@ porter who writes their own cases writes the ones their port passes. Follow the 
 
 - The original's code: read only. The Rust port, if there is one: do not open it.
 - Write: new files in the corpus folder of `riir.toml` (`inputs`), and `[diff]` / `[[diff.case]]` entries of
-  `riir.toml` (create the file if it is missing; the skill says what goes in it).
+  `riir.toml` (create the file if it is missing; the skill says what goes in it). Set `[gate] original` to the original's folder.
 - Never `[[diff.accept]]`, `riir-known.toml`, `riir.ported.toml`, `riir.migrate.toml`: those are decisions.
 
 ## Procedure
@@ -23,7 +23,8 @@ porter who writes their own cases writes the ones their port passes. Follow the 
 2. Write the cases. Every branch of the original, each error path, and the edges: empty, one byte, huge,
    unicode, invalid encoding, CRLF, negative and overflowing numbers, ties, duplicates, a missing file, no
    arguments. Take real inputs from the repository's own tests and data first. A case is a file in the
-   corpus, or a `[[diff.case]]` for arguments with no file. Keep the corpus small enough to read.
+   corpus, or a `[[diff.case]]` for arguments with no file. Keep the corpus small enough to read, but with one file of at least 40
+   characters of text: the gate's audit cannot look for copied answers in shorter ones, and fails.
 3. Prove them on the original alone: `cargo riir diff --save-old .riir/pinned.json --runs 2`. It runs only the
    original, twice per case, and refuses a case whose answer changes (a date, a random number, a map order, a
    path). Make such a case steady with `clean_env`, `[diff.env]`, `replace` masks or by changing the input; if

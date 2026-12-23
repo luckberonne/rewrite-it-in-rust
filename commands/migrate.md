@@ -15,15 +15,15 @@ Read and follow the **semi-automatic-migration** skill, step by step. It is resu
   builds and fuzzes at every attempt, so it costs several times a single-shot port; one unit first is
   the way to see the cost. The person can stop at any pause.
 - Hooks: if `riir.migrate.toml` exists and the project has no `cargo riir hooks` settings and the plugin's
-  hooks are not on (`/hooks` lists them), say that the rules are then held by the gate alone, and offer to show
-  `cargo riir hooks`. Print, never write, the settings.
-- Step 2: delegate to the **case-pinner** agent (give it the unit, its brief, the original's path). Show the
-  person the contract and the cases the first time, and wait.
+  hooks are not on (`/hooks` lists them), say once that the rules are then held by the gate alone, and that
+  `cargo riir hooks` prints the settings. Do not wait for an answer; print, never write, the settings.
+- Step 2: delegate to the **case-pinner** agent (give it the unit, its brief, the original's path). Do not
+  wait for the person: the contract and the cases of the first unit go in the summary.
 - Step 3 and 5: delegate to the **rust-porter** agent in a new context for each fresh start (give it the unit,
   `cargo riir next` brief, the failure and the three lines of what was tried). It runs the gate itself.
 - Step 6: delegate to the **parity-checker** agent, not the one that ported.
 - Only you commit, and only locally. Never push, never open a PR, never delete the original.
-- Ask the person (and wait) for exactly what the skill's third rule lists, nothing else. Between units, show
-  the summary and ask whether to go on, unless `N` or `wave` was given.
+- Ask the person (and wait) for exactly what the skill's third rule lists, and whether to go on between
+  units (unless `N` or `wave` was given). Nothing else: not the plan, not the hooks, not the cases.
 
 Finish with the summary of the last round and the output of `cargo riir next` (what is left).

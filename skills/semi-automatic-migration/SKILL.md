@@ -51,8 +51,8 @@ start, a crash, a compaction or another agent. Find the line and go to that step
 and says what to read: files, size, what it exports (keep these names), crates, traps of the language, the
 skill to follow. A cycle is one unit. If it says "split first" (about 1,000 lines or more), or nothing can be
 ported (a cycle too big, a parked unit others wait for), stop and tell the person: splitting changes the
-original or the plan, and that is theirs to decide. No `RIIR_PLAN.md`? Offer `cargo riir plan . -o RIIR_PLAN.md`,
-and go on without it if declined.
+original or the plan, and that is theirs to decide. No `RIIR_PLAN.md`? Write one (`cargo riir plan . -o RIIR_PLAN.md`:
+it only adds a file; say so) and go on. Do not ask.
 
 **2. Pin.** A role that will not port writes the cases (in Claude Code: the `case-pinner` agent; elsewhere, a
 fresh session told to read only the original and the skill `rust-parity-testing`). It writes `riir.toml` if
@@ -65,9 +65,20 @@ $ cargo riir diff --save-old .riir/pinned.json --runs 2
 Every case runs twice on the original and must answer the same; a case that changes is made steady (masks,
 `clean_env`) or removed, and an original that is unstable by itself is a stop for the person. Also check the
 cases cover each option and branch (`cargo riir options`, when the contract has `help`). `[diff] new` must
-point where `cargo build` puts the binary (`./target/release/<name>`), and `.gitignore` must have `target/` and
-`.riir/` (what one machine measured; it is not committed). **The first unit of a project: show the person the
-contract and the list of cases, and wait for a yes** (later units show only a one-line count). Then:
+point where `cargo build` puts the binary (`./target/release/<name>`; the gate builds into `./target` even if
+`CARGO_TARGET_DIR` is set, `cargo riir diff` alone does not), and `.gitignore` must have `target/` and
+`.riir/` (what one machine measured; it is not committed), and for Python `__pycache__/`. The gate needs three
+things from the contract, or it fails for a reason that is not the port:
+
+- a corpus file with at least 40 characters of text (the audit looks for answers copied from the corpus, and
+  cannot with shorter files);
+- `[gate] original = "<the original's folder>"`, so the hooks and the gate both watch it;
+- for a unit that is one module of a program (not its entry point), a small driver that calls only that unit,
+  in both languages, kept outside the original's folders (or `next` lists it as a unit): the whole program
+  cannot run on Rust until every unit exists.
+
+Do not stop to ask: the contract and the count of cases go in the summary of step 8, where the person can say
+the cases are wrong. Then:
 
 ```console
 $ git add riir.toml .gitignore <cases> && git commit -m "Pin the cases of <unit>"
@@ -120,8 +131,11 @@ unstable, a unit is too big, or something above needs a person.
 
 Each round runs at least three separate agent contexts (cases, port, check) and builds and fuzzes at every gate
 attempt, so it costs several times what one single-shot port would. `cargo riir next` prints the unit's size in
-tokens to read and write; that is a floor, not the bill. Published migrations of similar scale report roughly
-$0.15-0.20 per ported line in agent usage; that is not measured with this tool. Run one unit, look at the usage
+tokens to read and write; that is a floor, not the bill. Two published projects, much larger and run by their own
+teams, work out to about $0.16 per added line (Bun's move from Zig to Rust, about $165,000 at API prices for about
+1.0 million lines, bun.com/blog/bun-in-rust) and $0.20 per line (Anthropic's C compiler, just under $20,000 for
+100,000 lines, anthropic.com/engineering/building-c-compiler). The division is ours, from the figures in those
+posts; it is not measured with this tool and not a prediction for your project. Run one unit, look at the usage
 your agent reports, and only then ask for several. A wave is the sum of its units.
 
 ## Outside Claude Code

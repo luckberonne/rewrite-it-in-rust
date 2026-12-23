@@ -263,7 +263,7 @@ pub enum Command {
     },
     /// Print the Claude Code settings that keep the rules while a unit is being ported. Writes nothing.
     #[command(
-        after_help = "Prints JSON for .claude/settings.json: hooks that refuse writes to riir.toml, the cases, riir-known.toml,\nriir.migrate.toml, riir.ported.toml and the original's files, and `git stash`, `reset --hard`, `clean`, `push`, `--no-verify`;\nthat run `gate --unit` once before the agent stops; and that print `next --resume` in a new or compacted context.\nThey act only while a unit is pinned or being ported. With --plugin: the hooks/hooks.json form the plugin ships.\nThey are a fence; the gate is the judge: it compares with the pinned commit whether the hooks ran or not."
+        after_help = "Prints JSON for .claude/settings.json: hooks that refuse writes to riir.toml, the cases, riir-known.toml,\nriir.migrate.toml, riir.ported.toml and the original's files, and `git stash`, `reset --hard`, `clean`, `push`, `--no-verify`;\nthat run `gate --unit` once before the agent stops; and that print `next --resume` in a new or compacted context.\nThe hooks act only while a unit is pinned or being ported; the permission rules printed with them hold always, so keep them in the settings of the project being migrated. With --plugin: the hooks/hooks.json form the plugin ships (hooks only).\nThey are a fence; the gate is the judge: it compares with the pinned commit whether the hooks ran or not."
     )]
     Hooks {
         /// Print the file the plugin ships (hooks only), instead of settings with permission rules.
