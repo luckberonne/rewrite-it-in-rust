@@ -157,8 +157,38 @@ fn parse(old: &str) -> Old<'_> {
     Old { lines, base }
 }
 
+/// The whole diagram, from its opening fence to its closing one. A line of it is not enough to say
+/// that nobody touched it: taking an edge out leaves only lines the tool wrote.
+fn diagram_key(lines: &[&str]) -> u32 {
+    let text: Vec<String> = lines.iter().map(|l| normal(l)).collect();
+    hash(&format!("diagram\n{}", text.join("\n")))
+}
+
+/// The diagrams in `lines`, as `(first line, last line)`.
+fn diagrams(lines: &[&str]) -> Vec<(usize, usize)> {
+    let mut found = Vec::new();
+    let mut n = 0;
+    while n < lines.len() {
+        let closing = (lines[n].trim_end() == "```mermaid")
+            .then(|| lines[n + 1..].iter().position(|l| l.trim() == "```"))
+            .flatten();
+        match closing {
+            Some(len) => {
+                found.push((n, n + 1 + len));
+                n += len + 2;
+            }
+            None => n += 1,
+        }
+    }
+    found
+}
+
 fn hashes(fresh: &str) -> BTreeSet<u32> {
     let mut set = BTreeSet::new();
+    let all: Vec<&str> = fresh.lines().collect();
+    for (first, last) in diagrams(&all) {
+        set.insert(diagram_key(&all[first..=last]));
+    }
     for line in fresh.lines().filter(|l| !l.trim().is_empty()) {
         set.insert(hash(&normal(line)));
         for c in cells(line).unwrap_or_default() {
@@ -400,11 +430,51 @@ impl<'a> Merger<'a> {
         self.found(i);
     }
 
+    /// If the old line `n` opens the diagram the tool wrote, untouched, the line that closes it:
+    /// the new plan has its own, and a diagram somebody edited is theirs and goes the other way.
+    fn tool_diagram(&mut self, n: usize, section: &str) -> Option<usize> {
+        let lines = &self.old.lines;
+        if lines[n].trim_end() != "```mermaid" {
+            return None;
+        }
+        let len = lines[n + 1..].iter().position(|l| l.trim() == "```")?;
+        let end = n + 1 + len;
+        // Only a diagram that is exactly what the tool wrote. One with a line taken out or put in,
+        // or one a person wrote, is theirs, even if every line of it is also in the tool's.
+        if !self.known.contains(&diagram_key(&lines[n..=end])) {
+            return None;
+        }
+        // Whatever follows the old diagram goes after the new one, not inside it.
+        let open = self
+            .index
+            .exact
+            .get(&(section.to_string(), "```mermaid".to_string()));
+        let close = open.and_then(|&i| {
+            self.lines[i..]
+                .iter()
+                .position(|l| l.trim() == "```")
+                .map(|k| i + k)
+        });
+        match close {
+            Some(j) => self.found(j),
+            None => self.flush(),
+        }
+        Some(end)
+    }
+
     fn read(&mut self) {
         let old = self.old;
         let mut section = "";
         let mut fenced = false;
-        for &line in &old.lines {
+        let mut skip = 0;
+        for (n, &line) in old.lines.iter().enumerate() {
+            if skip > n {
+                continue;
+            }
+            if let Some(end) = self.tool_diagram(n, section) {
+                skip = end + 1;
+                continue;
+            }
             let fence = line.trim_start().starts_with("```");
             if fenced || fence {
                 // The tool writes no code blocks: everything in one is the user's.
