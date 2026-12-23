@@ -234,3 +234,84 @@ fn the_file_does_not_depend_on_the_order_of_the_arguments() {
         |d: &tempdir::Dir| std::fs::read_to_string(d.path().join("riir.ported.toml")).unwrap();
     assert_eq!(read(&one), read(&two));
 }
+
+#[test]
+fn plan_shows_a_ported_unit_as_done_without_calling_it_an_edit() {
+    let dir = project();
+    let p = dir.path();
+    let row = |plan: &str, unit: &str| {
+        plan.lines()
+            .find(|l| l.starts_with("| [") && l.contains(unit))
+            .map(|l| l.chars().take(7).collect::<String>())
+            .unwrap_or_default()
+    };
+    let (code, text) = riir(p, &["plan", ".", "-o", "PLAN.md"]);
+    assert_eq!(code, 0, "{text}");
+    let plan = std::fs::read_to_string(p.join("PLAN.md")).unwrap();
+    assert_eq!(row(&plan, "`legacy/a/util`"), "| [ ] |");
+
+    let (code, text) = riir(
+        p,
+        &["ported", "add", "legacy/a/util.c", "--to", "src/util.rs"],
+    );
+    assert_eq!(code, 0, "{text}");
+    let (code, text) = riir(p, &["plan", ".", "-o", "PLAN.md"]);
+    assert_eq!(code, 0, "{text}");
+    assert!(text.contains("1 ticked box(es), 0 edit(s)"), "{text}");
+    let plan = std::fs::read_to_string(p.join("PLAN.md")).unwrap();
+    assert_eq!(row(&plan, "`legacy/a/util`"), "| [x] |");
+    assert_eq!(row(&plan, "`legacy/b/util`"), "| [ ] |", "the other file");
+
+    // The original changed after it was ported: the unit needs a look, so it is not done.
+    std::fs::write(p.join("legacy/a/util.c"), "int changed;\n").unwrap();
+    let (code, text) = riir(p, &["plan", ".", "-o", "PLAN.md"]);
+    assert_eq!(code, 0, "{text}");
+    let plan = std::fs::read_to_string(p.join("PLAN.md")).unwrap();
+    assert_eq!(row(&plan, "`legacy/a/util`"), "| [ ] |");
+}
+
+#[test]
+fn a_box_ticked_by_the_user_survives_when_the_tool_unticks_its_own() {
+    let dir = project();
+    let p = dir.path();
+    let tick = |unit: &str, to: &str| {
+        let plan = std::fs::read_to_string(p.join("PLAN.md")).unwrap();
+        let out: Vec<String> = plan
+            .lines()
+            .map(
+                |l| match (l.starts_with("| [ ] |") && l.contains(unit), to) {
+                    (true, to) => l.replacen("[ ]", to, 1),
+                    _ => l.to_string(),
+                },
+            )
+            .collect();
+        std::fs::write(p.join("PLAN.md"), out.join("\n") + "\n").unwrap();
+    };
+    let row = |unit: &str| {
+        let plan = std::fs::read_to_string(p.join("PLAN.md")).unwrap();
+        plan.lines()
+            .find(|l| l.starts_with("| [") && l.contains(unit))
+            .map(|l| l.chars().take(7).collect::<String>())
+            .unwrap_or_default()
+    };
+    let plan = || riir(p, &["plan", ".", "-o", "PLAN.md"]);
+    assert_eq!(plan().0, 0);
+    let (code, text) = riir(
+        p,
+        &["ported", "add", "legacy/a/util.c", "--to", "src/util.rs"],
+    );
+    assert_eq!(code, 0, "{text}");
+    assert_eq!(plan().0, 0);
+    assert_eq!(row("`legacy/a/util`"), "| [x] |");
+    // The user ticks the other unit by hand, then the original of the first one changes.
+    tick("`legacy/b/util`", "[x]");
+    std::fs::write(p.join("legacy/a/util.c"), "int changed;\n").unwrap();
+    let (code, text) = plan();
+    assert_eq!(code, 0, "{text}");
+    assert_eq!(
+        row("`legacy/a/util`"),
+        "| [ ] |",
+        "the tool's own tick goes"
+    );
+    assert_eq!(row("`legacy/b/util`"), "| [x] |", "the user's tick stays");
+}

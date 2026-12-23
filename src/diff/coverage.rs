@@ -151,8 +151,12 @@ impl Coverage {
         }
         let mut lines = vec![format!("ran {}", parts.join(" · "))];
         if !self.fixed_by_clean_env.is_empty() {
+            let them = match self.fixed_by_clean_env.len() {
+                1 => "it",
+                _ => "them",
+            };
             lines.push(format!(
-                "clean_env fixed {}: a port that depends on them passes",
+                "clean_env fixed {}: a port that depends on {them} passes",
                 self.fixed_by_clean_env.join(" ")
             ));
         }
@@ -226,5 +230,23 @@ mod tests {
             "ran 22 case(s), 20 of them generated · largest input 293 B"
         );
         assert!(lines[1].contains("LANG=C TZ=UTC"), "{lines:?}");
+    }
+
+    #[test]
+    fn one_fixed_variable_is_called_it() {
+        let one = Coverage {
+            cases: 3,
+            fixed_by_clean_env: vec!["TZ=UTC".into()],
+            ..Coverage::default()
+        };
+        assert_eq!(
+            one.lines()[1],
+            "clean_env fixed TZ=UTC: a port that depends on it passes"
+        );
+        let two = Coverage {
+            fixed_by_clean_env: vec!["TZ=UTC".into(), "LANG=C".into()],
+            ..one
+        };
+        assert!(two.lines()[1].ends_with("depends on them passes"));
     }
 }

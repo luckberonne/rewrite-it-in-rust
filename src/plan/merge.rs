@@ -193,8 +193,12 @@ fn hashes(fresh: &str) -> BTreeSet<u32> {
     }
     for line in fresh.lines().filter(|l| !l.trim().is_empty()) {
         set.insert(hash(&normal(line)));
-        for c in cells(line).unwrap_or_default() {
-            set.insert(hash(c));
+        let row = cells(line).unwrap_or_default();
+        for (i, c) in row.iter().enumerate() {
+            match row.get(1) {
+                Some(module) if i == 0 && *c == "[x]" => set.insert(tick_hash(module)),
+                _ => set.insert(hash(c)),
+            };
         }
     }
     set
@@ -216,7 +220,10 @@ pub fn is_plan(old: &str) -> bool {
 
 /// Which of the old cells a person wrote. A plan without a record (written by an older version)
 /// is compared with the new one, where counts are expected to differ.
-fn is_users(old: &Old, known: &HashSet<u32>, column: usize, value: &str) -> bool {
+fn is_users(old: &Old, known: &HashSet<u32>, row: &[&str], column: usize, value: &str) -> bool {
+    if is_tool_tick(known, row, column, value) {
+        return false;
+    }
     let count = old.base.is_none()
         && column > 0
         && !value.is_empty()
@@ -224,6 +231,19 @@ fn is_users(old: &Old, known: &HashSet<u32>, column: usize, value: &str) -> bool
             .chars()
             .all(|c| c.is_ascii_digit() || ",.%".contains(c));
     !value.is_empty() && !count && !known.contains(&hash(value))
+}
+
+/// The record of a box the tool ticked itself (its unit is ported): per module, because a bare
+/// `[x]` would make every tick of the user look like the tool's.
+fn tick_hash(module: &str) -> u32 {
+    hash(&format!("tick {module}"))
+}
+
+/// Is this cell the `[x]` of a unit row that the tool ticked, as the old plan's record says?
+fn is_tool_tick(known: &HashSet<u32>, row: &[&str], column: usize, value: &str) -> bool {
+    column == 0
+        && value.eq_ignore_ascii_case("[x]")
+        && row.get(1).is_some_and(|m| known.contains(&tick_hash(m)))
 }
 
 fn known_hashes(old: &Old, fresh: &str) -> HashSet<u32> {
@@ -254,7 +274,7 @@ pub fn touched(old: &str, fresh: &str) -> HashSet<String> {
             c.len() > 6
                 || c.iter()
                     .enumerate()
-                    .any(|(i, v)| is_users(&old, &known, i, v))
+                    .any(|(i, v)| is_users(&old, &known, c, i, v))
         })
         .map(|c| c[1].to_string())
         .collect()
@@ -378,7 +398,7 @@ impl<'a> Merger<'a> {
             let users = c.len() > 6
                 || c.iter()
                     .enumerate()
-                    .any(|(i, v)| is_users(self.old, &self.known, i, v));
+                    .any(|(i, v)| is_users(self.old, &self.known, c, i, v));
             if unit && key.is_some() {
                 if users {
                     self.gone_rows.push(row(c));
@@ -395,7 +415,7 @@ impl<'a> Merger<'a> {
             if column >= merged.len() {
                 merged.push(value);
                 changed += 1;
-            } else if value != new[column] && is_users(self.old, &self.known, column, value) {
+            } else if value != new[column] && is_users(self.old, &self.known, c, column, value) {
                 merged[column] = value;
                 // A tick is counted as a tick, not as an edit.
                 changed += usize::from(!value.eq_ignore_ascii_case("[x]"));
