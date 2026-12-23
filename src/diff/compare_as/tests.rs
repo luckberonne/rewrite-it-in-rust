@@ -375,7 +375,7 @@ fn what_is_not_json_is_compared_as_text() {
 fn replacements_come_first() {
     let mut opts = json(&[], &[]);
     let id = regex::bytes::Regex::new("id-[0-9]+").unwrap();
-    opts.replace.push((id, "<id>".to_string()));
+    opts.replace.push((id, "<id>".to_string()).into());
     same(&opts, r#"{"a":"id-1","b":1}"#, r#"{"b":1,"a":"id-23"}"#);
 }
 

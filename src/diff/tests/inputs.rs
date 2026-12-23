@@ -3,6 +3,7 @@
 
 use super::files::Project;
 use super::*;
+use regex::bytes::Regex;
 use std::os::unix::fs::{PermissionsExt, symlink};
 
 const INPUT: &str = "one\ntwo\nthree\n";
@@ -84,7 +85,7 @@ fn an_edited_input_is_an_output() {
 fn edits_follow_the_rules_of_the_contract() {
     let mut p = Project::new("rules", "echo at 1 >> {}", "echo at 2 >> {}");
     assert_eq!(p.report().failed, 1);
-    p.opts.replace = vec![(Regex::new(r"at \d").unwrap(), "<at>".into())];
+    p.opts.replace = vec![(Regex::new(r"at \d").unwrap(), "<at>".into()).into()];
     let r = p.report();
     assert_eq!((r.matched, r.comparison.inexact), (1, 1), "{r:?}");
     assert_eq!(r.comparison.planted_files.as_ref().unwrap().cases, 1);

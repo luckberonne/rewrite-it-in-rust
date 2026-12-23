@@ -5,6 +5,7 @@
 //! its files move away, so the next one starts from the same place and can't see them. Both
 //! programs get the same paths, so an output that mentions one doesn't differ because of that.
 
+use super::compare::counted;
 use super::exec::{CaseRun, RunOutput, at, broken, run_one};
 use super::input::Original;
 use super::spelling::Spelling;
@@ -266,7 +267,8 @@ impl<'a> Files<'a> {
         if !(self.compares() || edited) || !finished(old) || !finished(new) {
             return Written::nothing(&old.files, &new.files);
         }
-        let mut written = written::compare(&old.files, &new.files, ["old", "new"], opts);
+        let seeded = counted(ran, opts);
+        let mut written = written::compare(&old.files, &new.files, ["old", "new"], &seeded);
         let spelling = &old.files.spelling;
         if !spelling.same_form(&new.files.spelling, [&old.spelled, &new.spelled]) {
             written.needs.insert(self.opts.files.spelling_rule());
