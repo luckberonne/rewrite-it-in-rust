@@ -129,21 +129,22 @@ $ cargo riir scan ./jq
 🦀 cargo riir scan — ./jq
 
   Language         Files       Code      Tests
-  C                   49     22,183        719
+  C                   45     15,866        719
+  Shell               14        110      1,184
   C++                  2          0        319
   Python               5        315          0
-  Shell                2         74          2
   JavaScript           1         34          0
+  ! Not counted, language unknown: 1 .prebuilt file (130 kB), 7 .test files (92 kB), 8 .m4 files (34 kB), 1 .y file (23 kB), 6 .j2 files (17 kB), 23 .jq files (11 kB)
 
   Build:  Autotools, Pipenv
   Deps:   0 runtime, 0 with known Rust equivalents (0%) · 6 dev-only, 6 seen in imports
   Route:  C → bindgen, cbindgen, cc, corrosion (CMake), c2rust (first draft only)
 
-  Crab score: 84/100 🦀🦀🦀 BLAZINGLY JUSTIFIED
+  Crab score: 94/100 🦀🦀🦀 BLAZINGLY JUSTIFIED
   Strong case for Rust. Go incremental anyway: seam first, leaf modules, parity at every step.
-   + 98% of the code is C/C++/Objective-C: memory-safety bugs are the textbook reason to rewrite it in Rust
-   + Some tests (4%): grow them into characterization tests before porting
-   − Large (22,606 lines): incremental only, no big-bang rewrite
+   + 97% of the code is C/C++/Objective-C: memory-safety bugs are the textbook reason to rewrite it in Rust
+   + Tests are 12% of all lines: you already have a parity oracle
+   + Medium (16,325 lines): a few incremental iterations
 
   First targets (leaf-first):
     1. src/iso8601 wave 0 · 239 lines · used by 1
@@ -151,8 +152,11 @@ $ cargo riir scan ./jq
     3. scripts/gen_utf8_tables wave 0 · 20 lines · used by 0
     …
 
-  ! 2 dependency cycle(s) to break first, e.g. src/jq ↔ src/jv ↔ src/jv_alloc ↔ src/jv_dtoa ↔ src/jv_dtoa_tsd ↔ src/util
+  ! 1 dependency cycle(s) to break first, e.g. src/jq ↔ src/jv ↔ src/jv_alloc ↔ src/jv_dtoa ↔ src/jv_dtoa_tsd ↔ src/util
 
+  ! 3 imports in 3 modules are missing from the graph: the modules above them may depend on more than it shows.
+
+  4 generated files left out (--all-dirs counts them); port src/lexer.l, src/parser.y instead.
   Next: cargo riir plan -o RIIR_PLAN.md  · the /riir:plan command does this inside Claude Code
 ```
 
@@ -317,7 +321,7 @@ From `🦀 CERTIFIED CRAB` to `☢️ C WITH EXTRA STEPS`. Yes, we ran it on our
 $ cargo riir scan ./jq --card crab.svg --badge crab-badge.svg
 ```
 
-<p align="center"><img src="assets/card-example.svg" alt="Crab score card for jq: 84 out of 100, blazingly justified" width="600"></p>
+<p align="center"><img src="assets/card-example.svg" alt="Crab score card for jq: 94 out of 100, blazingly justified" width="600"></p>
 
 Both images are drawn on your machine (no image service). `audit` takes the same two flags.
 
@@ -329,42 +333,43 @@ defendants to court: a shallow clone of each default branch, one `cargo riir sca
 
 | Defendant | Charges filed | Commit | Code | Verdict |
 |---|---|---|---|---|
-| GNU coreutils | [#156](https://github.com/ansuz/RIIR/issues/156) | `a817979` | 72k lines · C 99% | 🦀🦀🦀 BLAZINGLY JUSTIFIED (90) |
-| xz | [#123](https://github.com/ansuz/RIIR/issues/123) | `59fe283` | 31k · C 98% | 🦀🦀 STRIKE FORCE APPROVED (79) |
-| atop | [#155](https://github.com/ansuz/RIIR/issues/155) | `2d4efb8` | 38k · C 100%, no test suite found | 🦀🦀 STRIKE FORCE APPROVED (65) |
-| Linux | [#51](https://github.com/ansuz/RIIR/issues/51) | `93204efc9` | 24.4M · C 99%, 109k lines of Rust | 🦀🦀 STRIKE FORCE APPROVED (65) |
-| Git | [#174](https://github.com/ansuz/RIIR/issues/174) | `2b8f67c` | 336k · C 91% | 🦀🦀 STRIKE FORCE APPROVED (62) |
-| CPython | [#178](https://github.com/ansuz/RIIR/issues/178) | `fd72cec` | 1.1M · C 69%, Python 30% | 🦀🦀 STRIKE FORCE APPROVED (61) |
-| Bitcoin Core | [#23](https://github.com/ansuz/RIIR/issues/23) | `8889a69` | 225k · C++ 79%, C 18% | 🦀 HOT PATHS ONLY (59) |
-| Neovim | [#173](https://github.com/ansuz/RIIR/issues/173) | `f56f10f` | 367k · C 76%, Lua 23% | 🦀 HOT PATHS ONLY (58) |
-| Blender | [#29](https://github.com/ansuz/RIIR/issues/29) | `df07f4f9` | 3.07M · C++ 88%, Python 8% | 🦀 HOT PATHS ONLY (52) |
-| pytest | [#176](https://github.com/ansuz/RIIR/issues/176) | `49ea458` | 32k · Python 100% | 🦀 HOT PATHS ONLY (50) |
-| Homebrew | [#157](https://github.com/ansuz/RIIR/issues/157) | `7aec2e5` | 135k · Ruby 96% | 🦀 HOT PATHS ONLY (40) |
-| Kubernetes | [#168](https://github.com/ansuz/RIIR/issues/168) | `0e296041` | 1.05M · Go 98% | 🛑 PLEASE DON'T (yet) (30) |
-| TypeScript | [#150](https://github.com/ansuz/RIIR/issues/150) | `936387e23` | 282k · Go 83%, TypeScript 16% | 🛑 PLEASE DON'T (yet) (20) |
-| mold | [#192](https://github.com/ansuz/RIIR/issues/192) | `84882dc` | 67k · mostly Rust | ✅ ALREADY RUST |
-| pnpm | [#191](https://github.com/ansuz/RIIR/issues/191) | `a58cffb` | 846k · mostly Rust | ✅ ALREADY RUST |
-| Codex CLI | [#166](https://github.com/ansuz/RIIR/issues/166) | `16dc7ef` | 1.27M · mostly Rust | ✅ ALREADY RUST |
+| GNU coreutils | [#156](https://github.com/ansuz/RIIR/issues/156) | `e7ac33c` | 74k lines · C 98% | 🦀🦀🦀 BLAZINGLY JUSTIFIED (89) |
+| xz | [#123](https://github.com/ansuz/RIIR/issues/123) | `59fe283` | 31k · C 97% | 🦀🦀🦀 BLAZINGLY JUSTIFIED (89) |
+| atop | [#155](https://github.com/ansuz/RIIR/issues/155) | `2d4efb8` | 39k · C 99%, no test suite found | 🦀🦀 STRIKE FORCE APPROVED (65) |
+| Linux | [#51](https://github.com/ansuz/RIIR/issues/51) | `204d9a620` | 28.3M · C 99%, 116k lines of Rust | 🦀🦀 STRIKE FORCE APPROVED (65) |
+| CPython | [#178](https://github.com/ansuz/RIIR/issues/178) | `35585a0` | 1.06M · C 70%, Python 29% | 🦀🦀 STRIKE FORCE APPROVED (61) |
+| Git | [#174](https://github.com/ansuz/RIIR/issues/174) | `dec13ab` | 375k · C 81% | 🦀 HOT PATHS ONLY (59) |
+| Neovim | [#173](https://github.com/ansuz/RIIR/issues/173) | `d30edbe` | 367k · C 76%, Lua 23% | 🦀 HOT PATHS ONLY (58) |
+| Bitcoin Core | [#23](https://github.com/ansuz/RIIR/issues/23) | `8261ea5` | 221k · C++ 80%, C 16% | 🦀 HOT PATHS ONLY (54) |
+| Blender | [#29](https://github.com/ansuz/RIIR/issues/29) | `c424b0da` | 3.26M · C++ 85%, Python 11% | 🦀 HOT PATHS ONLY (52) |
+| pytest | [#176](https://github.com/ansuz/RIIR/issues/176) | `35ace93` | 33k · Python 100% | 🦀 HOT PATHS ONLY (50) |
+| Homebrew | [#157](https://github.com/ansuz/RIIR/issues/157) | `56fb96c` | 137k · Ruby 96% | 🦀 HOT PATHS ONLY (40) |
+| Kubernetes | [#168](https://github.com/ansuz/RIIR/issues/168) | `be76cbd3` | 680k · Go 97% | 🛑 PLEASE DON'T (yet) (30) |
+| TypeScript | [#150](https://github.com/ansuz/RIIR/issues/150) | `fa381208a` | 282k · Go 83%, TypeScript 16% | 🛑 PLEASE DON'T (yet) (30) |
+| Bun | [#187](https://github.com/ansuz/RIIR/issues/187) | `eb769f9e4` | 2.61M · mostly Rust | ✅ ALREADY RUST |
+| mold | [#192](https://github.com/ansuz/RIIR/issues/192) | `9b7bdb2` | 72k · mostly Rust | ✅ ALREADY RUST |
+| pnpm | [#191](https://github.com/ansuz/RIIR/issues/191) | `d9e57c5` | 853k · mostly Rust | ✅ ALREADY RUST |
+| Codex CLI | [#166](https://github.com/ansuz/RIIR/issues/166) | `7012841` | 1.29M · mostly Rust | ✅ ALREADY RUST |
 | librsvg | [#146](https://github.com/ansuz/RIIR/issues/146) | `96cfcc3` | 40k · mostly Rust | ✅ ALREADY RUST |
-| fish | [#94](https://github.com/ansuz/RIIR/issues/94) | `329cd69` | 86k · mostly Rust | ✅ ALREADY RUST |
-| Bun | [#187](https://github.com/ansuz/RIIR/issues/187) | `9749a871a` | 2.6M · mostly Rust | ✅ ALREADY RUST |
+| fish | [#94](https://github.com/ansuz/RIIR/issues/94) | `c2fefc1` | 86k · mostly Rust | ✅ ALREADY RUST |
 | ansuz/RIIR itself | [#165](https://github.com/ansuz/RIIR/issues/165) | `202710a` | a README and a PNG | 🤷 NOTHING TO OXIDIZE |
 
 Findings of the court:
 
-- Being written in C is not a crime, but it is a motive. coreutils has the strongest case, and
-  [uutils](https://github.com/uutils/coreutils) is already rewriting it.
+- Being written in C is not a crime, but it is a motive. coreutils and xz share the
+  strongest case (89), and [uutils](https://github.com/uutils/coreutils) is already rewriting coreutils.
 - Git didn't wait for the verdict: there is Rust in its tree, and
   [gitoxide](https://github.com/GitoxideLabs/gitoxide) reimplements it separately.
-- A 38k-line C program with no test suite should start by writing tests, not Rust.
-- xz scores high: small, tested C. Its 2024 backdoor hid in build scripts and test files, though,
+- A 39k-line C program with no test suite should start by writing tests, not Rust.
+- xz is small, tested C. Its 2024 backdoor hid in build scripts and test files, though,
   and no rewrite would have caught that.
-- Linux has 24 million lines of C and already 109k of Rust: the Strike Force is inside the building.
-- A well-tested Go monolith with 145 declared dependencies is not improved by a rewrite. Case dismissed.
+- Linux has 28 million lines of C and already 116k of Rust: the Strike Force is inside the building.
+- A well-tested Go monolith with 112 declared runtime dependencies is not improved by a rewrite. Case dismissed.
 - TypeScript was rewritten after all: in Go. The court has no jurisdiction over Go.
-- Six defendants had already confessed, fish and Bun among them. ansuz/RIIR itself could not be tried: there is nothing to oxidize.
+- Six defendants had already confessed, Bun, fish and pnpm among them. ansuz/RIIR itself could not be tried: there is nothing to oxidize.
 
-Scanned on 2026-12-18 with cargo-riir 0.5.3; 0.6.0 counts differently, so some figures change. Verdicts are a heuristic over languages, tests, size, dependencies and the
+Scanned on 2026-12-22 with cargo-riir from `main`, which is newer than 0.6.0: it leaves out
+amalgamations and bundled scripts. Verdicts are a heuristic over languages, tests, size, dependencies and the
 import graph: a conversation starter, not legal advice. Reproduce any of them:
 
 ```bash

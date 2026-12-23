@@ -2,11 +2,11 @@
 <rect width="800" height="420" rx="20" fill="#0f1117"/>
 <text x="48" y="68" font-size="30" font-weight="700" fill="#ffffff">jq</text>
 <text x="48" y="100" font-size="18" fill="#9da7b3">Crab score</text>
-<text x="48" y="184" font-size="84" font-weight="800" fill="#2ea043">84<tspan font-size="32" fill="#9da7b3">/100</tspan></text>
+<text x="48" y="184" font-size="84" font-weight="800" fill="#2ea043">94<tspan font-size="32" fill="#9da7b3">/100</tspan></text>
 <text x="48" y="228" font-size="28" font-weight="700" fill="#f74c00">BLAZINGLY JUSTIFIED</text>
-<text x="48" y="272" font-size="20" fill="#9da7b3">22,606 lines of code</text>
-<text x="48" y="306" font-size="20" fill="#9da7b3">98% of the code is C/C++/Objective-C</text>
-<text x="48" y="340" font-size="20" fill="#9da7b3">Some tests (4%)</text>
+<text x="48" y="272" font-size="20" fill="#9da7b3">16,325 lines of code</text>
+<text x="48" y="306" font-size="20" fill="#9da7b3">97% of the code is C/C++/Objective-C</text>
+<text x="48" y="340" font-size="20" fill="#9da7b3">Tests are 12% of all lines</text>
 <text x="48" y="392" font-size="16" fill="#6e7681">cargo riir · github.com/luckberonne/rewrite-it-in-rust</text>
 <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" x="600" y="40" width="160" height="160" viewBox="0 0 512 512">
   <defs>
