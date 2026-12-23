@@ -161,9 +161,11 @@ fn print_report(report: &Report, with_next: bool) {
                     .map(|f| f.path.as_str())
                     .collect();
                 if files.is_empty() {
+                    // Renamed in git is the usual reason: the unit is not gone, its original moved.
                     println!(
-                        "    cargo riir ported remove {}   (every original is gone)",
-                        unit.rust
+                        "    cargo riir ported add <new path of the original> --to {}   {}",
+                        unit.rust,
+                        dim("(every original moved; if they were deleted: `ported remove`)")
                     );
                 } else {
                     println!(
