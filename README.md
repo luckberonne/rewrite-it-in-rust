@@ -166,6 +166,12 @@ service will *not* get a green light just because it's not Rust.
 `scan` and `plan` also state the licence of the original (from LICENSE/COPYING files, package manifests or
 SPDX headers): a port may count as a derivative work, so settle that before starting.
 
+`plan` also names the cheapest edge to cut in each dependency cycle (or says to port a small cycle whole), marks
+modules of over 1,000 lines "split first" and starts with a "Resume here" section. `--profile FILE` (rows of
+`file,function,seconds`, for example a cProfile table exported to CSV, or py-spy's `--format raw`) adds how much of the time each module
+holds and the most a port of it could speed the program up: a ceiling, not a promise. Time that cannot be put on a
+module is listed, not dropped.
+
 ```console
 $ cargo riir plan ./jq -o RIIR_PLAN.md          # waves, boundaries, crate map, checklist
 $ cargo riir crates requests express github.com/spf13/cobra libcurl
@@ -282,6 +288,33 @@ Each kind of failure is shrunk to the few bytes that matter, still failing for t
      old:       1 aéa
      new:       2 a
 ```
+Mutated files never reach the code that reads options, so `riir.toml` can list the ones to combine:
+
+```toml
+[diff.fuzz]
+args = [["-l"], ["--max", "{number}"], ["--sep", "{word}"]]
+```
+
+Each generated input also gets some of those options, in that order, and about one in ten gets one wrong on
+purpose (an unknown option, a missing value, an odd value, an option twice). `{number}` and `{word}` take
+edge values; any other word is literal. Values never go through the shell, so `$HOME` or an apostrophe arrive as they
+are. The same seed makes the same arguments, and a failure is shrunk to the fewest options that still fail the same
+way. It is saved with `fuzz-S-N.ext.case.toml`: a `[[diff.case]]` that replays it, also for a case of your own with `args`.
+Options choose what the programs do: one that writes files or changes state will do it on every generated case, so list
+only options you are happy to run hundreds of times (or give the programs a scratch directory with `[diff.env]`).
+Values can't be empty or have a `"`, a line break or a final backslash, and `{word}` never makes a `%`: cmd and sh read those differently.
+
+For inputs with a format that mutations rarely keep valid, give a program that prints one for a seed:
+
+```toml
+[diff.fuzz]
+generator = "python3 tests/gen.py"   # prints one input; the seed is in $RIIR_SEED (%RIIR_SEED% on Windows)
+```
+
+With a generator, `--fuzz N` is N inputs in all: half from the generator, half mutated (all from the generator if the
+corpus has nothing to mutate), and the report counts both. The same seed gives the same inputs if the generator is
+deterministic. A generator that fails, takes longer than `timeout`, prints nothing, prints more than 1 MiB or repeats an
+input stops the run with the seed to try it by hand: less would be covered than the run says.
 If the original can't run in CI, or is about to be retired, record it once: `cargo riir diff --save-old
 tests/original.jsonl` runs only the original, and `old_recorded = "tests/original.jsonl"` in `riir.toml`
 compares the port with that file. It is text, one line per line of output, so a git diff shows what changed. A

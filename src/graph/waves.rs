@@ -50,7 +50,7 @@ pub(super) fn assign(units: &mut [UnitNode]) -> Vec<Vec<usize>> {
 
 /// Iterative Tarjan SCC. Components come out in reverse topological order
 /// (a component is emitted after every component it can reach).
-fn tarjan(adj: &[Vec<usize>]) -> Vec<Vec<usize>> {
+pub(super) fn tarjan(adj: &[Vec<usize>]) -> Vec<Vec<usize>> {
     const UNVISITED: usize = usize::MAX;
     let n = adj.len();
     let mut next_index = 0;

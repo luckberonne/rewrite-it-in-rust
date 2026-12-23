@@ -35,6 +35,10 @@
 //! args = "--help"
 //! timeout = 60                       # optional: seconds, for this case only
 //!
+//! [diff.fuzz]                        # what `--fuzz` makes besides mutated files
+//! args = [["-l"], ["--max", "{number}"]]  # options to combine; {number} and {word} take edge values
+//! generator = "python3 gen.py"       # prints one input for the seed in RIIR_SEED; half of --fuzz
+//!
 //! [[diff.accept]]                    # differences kept on purpose, always shown
 //! case = "tests/parity/legacy-bug.txt"
 //! reason = "the original double-counts hyphens; fixed on purpose"
@@ -43,7 +47,7 @@
 
 use crate::diff::{
     Accept, CaseSpec, CompareAs, DiffOptions, FileRules, Format, Ignore, Known, KnownList,
-    Selection, Update, is_fingerprint,
+    Selection, Update, check_options, is_fingerprint,
 };
 use anyhow::{Context, Result, bail};
 use regex::bytes::Regex;
@@ -93,6 +97,8 @@ pub(crate) struct Section {
     pub(crate) files: Files,
     #[serde(default, rename = "case")]
     pub(crate) cases: Vec<Case>,
+    #[serde(default)]
+    pub(crate) fuzz: FuzzKeys,
     #[serde(default)]
     pub(crate) accept: Vec<AcceptEntry>,
     pub(crate) known: Option<PathBuf>,
@@ -175,6 +181,17 @@ pub(crate) struct Case {
     #[serde(default)]
     pub(crate) env: BTreeMap<String, String>,
     pub(crate) timeout: Option<f64>,
+}
+
+/// What `--fuzz` makes besides mutated files.
+#[derive(Deserialize, Default)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct FuzzKeys {
+    /// Options to combine in generated cases, each one a list of words: `["--max", "{number}"]`.
+    #[serde(default)]
+    pub(crate) args: Vec<Vec<String>>,
+    /// A program that prints one input for the seed in `RIIR_SEED`.
+    pub(crate) generator: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -263,6 +280,16 @@ pub fn parse(text: &str, dir: PathBuf) -> Result<DiffOptions> {
             .with_context(|| format!("invalid replace pattern `{}`", r.pattern))?;
         opts.replace.push((pattern, r.with));
     }
+    check_options(&d.fuzz.args)?;
+    opts.fuzz_args = d.fuzz.args;
+    if d.fuzz
+        .generator
+        .as_deref()
+        .is_some_and(|g| g.trim().is_empty())
+    {
+        bail!("[diff.fuzz] generator is empty: give the command that prints an input");
+    }
+    opts.fuzz_generator = d.fuzz.generator;
     for c in d.cases {
         let timeout = c
             .timeout
@@ -464,6 +491,42 @@ pub fn positive_seconds(seconds: f64) -> Result<Duration> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fuzz_generator_is_a_command() {
+        let opts = parse(
+            "[diff]\nold = \"o\"\n[diff.fuzz]\ngenerator = \"python3 gen.py\"\n",
+            PathBuf::from("."),
+        )
+        .unwrap();
+        assert_eq!(opts.fuzz_generator.as_deref(), Some("python3 gen.py"));
+        let empty = "[diff]\nold = \"o\"\n[diff.fuzz]\ngenerator = \" \"\n";
+        assert!(parse(empty, PathBuf::from(".")).is_err());
+    }
+
+    #[test]
+    fn fuzz_args_are_options_made_of_words() {
+        let text =
+            |args: &str| format!("[diff]\nold = \"o\"\nnew = \"n\"\n[diff.fuzz]\nargs = {args}\n");
+        let opts = parse(
+            &text(r#"[["-l"], ["--max", "{number}"]]"#),
+            PathBuf::from("."),
+        )
+        .unwrap();
+        assert_eq!(opts.fuzz_args, vec![vec!["-l"], vec!["--max", "{number}"]]);
+        assert!(
+            parse("[diff]\nold = \"o\"\n", PathBuf::from("."))
+                .unwrap()
+                .fuzz_args
+                .is_empty()
+        );
+        let err = parse(&text(r#"[["--max", "{numbr}"]]"#), PathBuf::from(".")).unwrap_err();
+        assert!(err.to_string().contains("unknown placeholder"), "{err}");
+        let err = parse(&text(r#"["-l"]"#), PathBuf::from(".")).unwrap_err();
+        assert!(!err.to_string().is_empty());
+        let unknown = "[diff]\nold = \"o\"\n[diff.fuzz]\nargz = []\n";
+        assert!(parse(unknown, PathBuf::from(".")).is_err());
+    }
 
     #[test]
     fn reads_every_field() {

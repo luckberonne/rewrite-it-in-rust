@@ -332,8 +332,19 @@ git bisect run sh -c 'cargo build --release || exit 125
   it was generated instead. Accepted cases are not mutated, since most of
   their mutants would repeat the accepted difference. The report prints the seed; `--seed N` replays
   the same inputs. A pass covers the inputs that ran, not every input, so keep the corpus and the
-  mutants check too. It mutates corpus files and the `stdin` files of cases, never `args`: give every
-  option of the program a case of its own.
+  mutants check too. It mutates corpus files and the `stdin` files of cases, not their `args`.
+  To reach the option parser list the options in `riir.toml`, `[diff.fuzz] args = [["-l"], ["--max", "{number}"]]`:
+  each generated input gets some of them in the order given, about one in ten with something wrong on purpose
+  (unknown option, missing value, odd value, repeated option). `{number}` and `{word}` take edge values, every
+  other word is literal, and values never go through the shell (also on Windows), so they arrive as written.
+  Failures are shrunk to the fewest options that still fail the same way, and saved with a
+  `.case.toml` next to the input: a `[[diff.case]]` that replays it, also for cases of your own that have
+  `args`. Options that write files or change state run on every generated case: list only what is safe to repeat
+  hundreds of times. A port that only differs in what an option does is invisible to `--fuzz` without this key.
+  Values can't be empty or have `"`, a line break or a final backslash, and `{word}` never makes a `%`.
+  `[diff.fuzz] generator = "python3 gen.py"` adds inputs from a program that prints one input for the seed in
+  `RIIR_SEED`: `--fuzz N` is then N in all, half from it and half mutated. A generator that fails, hangs, prints
+  nothing or repeats an input stops the run with the seed, since less would be covered than the report says.
 
 ## Library-level differential property test (Rust calling both)
 
