@@ -25,6 +25,10 @@ pub fn speed_text(speedup: Option<f64>, speed: Option<Speed>) -> Option<String> 
 pub const NOTHING_COMPARED: &str = "Nothing was compared: both programs fail without output on every input. \
 Check the commands and paths, add an input that succeeds, or use --compare-stderr if the error text is the contract.";
 
+/// When the only cases that differ are the ones where a command could not run.
+pub const CANT_RUN: &str = "Not compared: the differing cases are ones where a command can't run, so nothing shows \
+the port wrong. Fix the commands, `before` or paths first; the times are not shown.";
+
 /// What a match without any output means.
 pub const ONLY_EXIT_CODES: &str = "Only exit codes were compared: no matching case printed anything, nor \
 wrote anything in the files under comparison. If the programs write files, let them write to {out} \
@@ -303,6 +307,9 @@ pub fn markdown(r: &DiffReport, show: usize) -> String {
             r.runs
         );
     }
+    if let Some(note) = &r.speed_note {
+        let _ = writeln!(md, "- {note}");
+    }
     if let Some(slower) = slower_text(&r.slower_cases) {
         let _ = writeln!(md, "- {slower}");
     }
@@ -329,6 +336,15 @@ pub fn markdown(r: &DiffReport, show: usize) -> String {
         {
             let _ = writeln!(md, "- fuzz: {line}");
         }
+    }
+    for line in r.coverage.lines() {
+        let _ = writeln!(md, "- {line}");
+    }
+    for hint in &r.coverage.hints {
+        let _ = writeln!(md, "- hint: {hint}");
+    }
+    if r.only_setup_failures() && !r.nothing_compared {
+        let _ = writeln!(md, "\n**{CANT_RUN}**");
     }
     if r.nothing_compared && !r.passed() {
         let _ = writeln!(md, "\n**{NOTHING_COMPARED}**");

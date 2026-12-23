@@ -142,6 +142,8 @@ primera palabra con tilde:
        old:      16 錆
        new: total: 0 words, 0 unique
 
+  ran 45 case(s) · largest input 49 KiB
+
   Blazingly fast and blazingly wrong. Fix the diffs before you post the benchmark.
 ```
 
