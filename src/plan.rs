@@ -68,6 +68,11 @@ fn list_all_command(opts: &PlanOptions) -> String {
     plan_command(opts) + " --per-wave 0"
 }
 
+/// Every file of the unit is an original that `riir.ported.toml` has ported and that is unchanged.
+fn is_ported(u: &Unit, ported: &HashSet<String>) -> bool {
+    !u.files.is_empty() && u.files.iter().all(|f| ported.contains(f))
+}
+
 fn files_cell(u: &Unit) -> String {
     u.files
         .iter()
@@ -161,6 +166,7 @@ pub fn render(r: &ScanReport, opts: &PlanOptions) -> String {
 /// [`render`], listing the modules in `keep` (as code spans) even beyond `per_wave`.
 fn render_keeping(r: &ScanReport, opts: &PlanOptions, keep: &HashSet<String>) -> String {
     let mut md = String::new();
+    let ported = crate::ported::finished(opts.path);
     let v = &r.verdict;
     let _ = writeln!(md, "# 🦀 RIIR plan: {}\n", r.project);
     let _ = writeln!(
@@ -342,7 +348,8 @@ is below.\n"
             for u in &listed {
                 let _ = writeln!(
                     md,
-                    "| [ ] | {} | {} | {} | {} | {} |",
+                    "| {} | {} | {} | {} | {} | {} |",
+                    if is_ported(u, &ported) { "[x]" } else { "[ ]" },
                     cell(&u.id),
                     files_cell(u),
                     thousands(u.code),
