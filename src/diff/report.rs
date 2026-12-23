@@ -304,6 +304,10 @@ pub fn markdown(r: &DiffReport, show: usize) -> String {
     if let Some(stderr) = r.stderr_text() {
         let _ = writeln!(md, "- {stderr}");
     }
+    if let Some(text) = r.by_name_text() {
+        let (sentence, entry) = text.split_once('\n').unwrap_or((&text, ""));
+        let _ = writeln!(md, "- {sentence}\n\n```toml\n{entry}\n```\n");
+    }
     for line in quiet_lines(r) {
         let _ = writeln!(md, "- {line}");
     }
@@ -605,6 +609,7 @@ pub fn junit(r: &DiffReport) -> String {
             .chain(r.compare_texts())
             .chain(r.comparison.deviation_text())
             .chain(r.stderr_text())
+            .chain(r.by_name_text())
             .chain(
                 r.suggested_toml()
                     .map(|toml| format!("{SUGGESTED}\n\n{toml}")),

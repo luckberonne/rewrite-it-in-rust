@@ -21,6 +21,7 @@ fn never_written(output: &files::Output<'_>) -> CaseResult {
         first_diff: None,
         files: Vec::new(),
         stderr_diff: None,
+        by_name: None,
         old_ms: 0.0,
         new_ms: 0.0,
         fuzz: None,
@@ -217,6 +218,12 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
             failures.add(opts, f, failure);
         }
         let stderr_diff = compare::stderr_left_out(&ran, opts);
+        let named = limit.is_none() && (!ok || stderr_diff.is_some()) && written.diffs.is_empty();
+        let by_name = if named {
+            NameOnly::of(by_name::of_case(&ran, opts))
+        } else {
+            None
+        };
         if judged.accepted.is_none() && limit.is_none() {
             masks.extend(ran.masks.iter().cloned());
         }
@@ -235,6 +242,7 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
             first_diff,
             files: written.diffs,
             stderr_diff,
+            by_name,
             old_ms: old_time.as_secs_f64() * 1000.0,
             new_ms: new_time.as_secs_f64() * 1000.0,
             fuzz,
@@ -407,6 +415,7 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
         new_beside_inputs: changes.new_beside_inputs,
         changed_inputs: changes.inputs,
         stderr_differs: cases.iter().filter(|c| c.stderr_diff.is_some()).count(),
+        by_name: ByName::of(&cases),
         stderr_ignored: opts.ignore_stderr && !opts.compare_stderr,
         suggested_replace: suggest::collect(masks),
         stale_accepts,

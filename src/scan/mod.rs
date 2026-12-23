@@ -2,6 +2,7 @@
 
 mod classify;
 mod count;
+mod frameworks;
 mod gui;
 mod left_out;
 mod license;
@@ -178,7 +179,8 @@ impl ScanReport {
                 out.push(u);
             }
         }
-        out.sort_by_key(|u| !u.certain);
+        // A unit that is only headers has little to port on its own: the modules come first.
+        out.sort_by_key(|u| (!u.certain, score::header_only(&u.files)));
         out.truncate(n);
         out
     }
@@ -316,6 +318,7 @@ pub fn scan(root: &Path, opts: &ScanOptions) -> Result<ScanReport> {
         manifests.extend(one.manifest);
     }
     files.sort_by(|a, b| a.rel.cmp(&b.rel));
+    frameworks::leave_out(&mut files, &mut left_out);
     // The walk lists files in an order of its own on each system.
     left_out.sort_by(|a: &LeftOut, b| a.file.cmp(&b.file));
     let not_counted = unknown.report(files.iter().map(|f| f.bytes).sum());
@@ -672,6 +675,18 @@ fn imported(files: &[FileRec], modules: &graph::Project) -> Vec<DepHit> {
                 let known = |key: &String| map.lookup("c", key).is_some();
                 if let Some(key) = deps::include_keys(inc).into_iter().find(known) {
                     hits.push(DepHit::from_import("c", key, format!("#include <{inc}>")));
+                }
+            }
+            // A vendored stb library is left out of the units, but the program still depends on
+            // it: it is a library to replace, like the one it would be if it were a system header.
+            RawImport::Include(inc) => {
+                if let Some(key) = frameworks::stb_key(inc).filter(|k| map.lookup("c", k).is_some())
+                {
+                    hits.push(DepHit::from_import(
+                        "c",
+                        key,
+                        format!("#include \"{inc}\" (vendored)"),
+                    ));
                 }
             }
             RawImport::Py {

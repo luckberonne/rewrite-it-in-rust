@@ -118,12 +118,7 @@ pub(super) fn score_unit(u: &graph::UnitNode, units: &[graph::UnitNode]) -> (i32
             if u.used_by == 1 { "" } else { "s" }
         ));
     }
-    let header_only = u.files.iter().all(|f| {
-        matches!(
-            f.rsplit('.').next(),
-            Some("h" | "hpp" | "hh" | "hxx" | "inl")
-        )
-    });
+    let header_only = header_only(&u.files);
     if header_only {
         score -= 40;
         reasons.insert(0, "header only: little to port on its own".to_string());
@@ -161,4 +156,14 @@ pub(super) fn score_unit(u: &graph::UnitNode, units: &[graph::UnitNode]) -> (i32
         reasons.push("entry point: cut it over last".to_string());
     }
     (score, reasons)
+}
+
+/// Every file is a header: the unit holds declarations, and the code that uses them is somewhere else.
+pub(super) fn header_only(files: &[String]) -> bool {
+    files.iter().all(|f| {
+        matches!(
+            f.rsplit('.').next(),
+            Some("h" | "hpp" | "hh" | "hxx" | "inl")
+        )
+    })
 }

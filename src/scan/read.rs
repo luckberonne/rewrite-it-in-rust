@@ -33,6 +33,8 @@ pub(super) struct FileRec {
     pub bytes: u64,
     pub code: usize,
     pub is_test: bool,
+    /// The header of a test framework, as its own text says. Left out if only tests include it.
+    pub framework: bool,
     pub imports: Vec<RawImport>,
 }
 
@@ -208,6 +210,7 @@ fn read_one(path: &Path, rel: String, opts: &ScanOptions) -> Seen {
     }
     if !opts.all_dirs
         && let Some(reason) = vendored::reason(&rel, lang, content)
+            .or_else(|| super::frameworks::single_header(&rel, lang, content))
     {
         seen.web_ui = None;
         seen.left_out = Some(LeftOut {
@@ -218,6 +221,7 @@ fn read_one(path: &Path, rel: String, opts: &ScanOptions) -> Seen {
         return seen;
     }
     seen.source = Some(FileRec {
+        framework: !opts.all_dirs && super::frameworks::is_test_framework(&rel, lang, content),
         cpp_header: lang == Lang::C && rel.ends_with(".h") && classify::CPP_ONLY.is_match(content),
         bytes: size,
         code: count_code(lang, content),

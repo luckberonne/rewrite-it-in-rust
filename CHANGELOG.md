@@ -13,6 +13,8 @@
 - docs: the `c-to-rust` skill explains the header check (a `cbindgen.toml` that works on a header you did not write), mixed builds and what the command-line diff cannot see, with the `free(NULL)` trap.
 - `diff`: cases where both programs hit the same limit (timeout, more than 16 MiB of output) are reported as not compared, not as differences; exit status 3. `--fuzz` does not blame them on the port nor shrink them, and `status` does not call such a run parity.
 - `options`: BITS, LEVEL, LEN, THREADS… and "Number of …" help lines give `{number}`.
+- `scan` leaves out vendored test frameworks (greatest, munit, unity, catch, doctest, acutest) and `stb_*.h` libraries, names them, and lists the stb ones as dependencies to replace. Headers without code come after the modules in the first targets.
+- `diff` says when outputs differ only in the name the program was called by, and suggests the narrowest mask.
 
 ## 0.7.0 — 2026-12-23
 
