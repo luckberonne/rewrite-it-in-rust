@@ -264,7 +264,7 @@ check = "audit"
 reason = "the original is a service we cannot ship"
 ```
 
-XX the unit (as `ported add`) when it passes. Over MCP it
+It writes nothing, except `--record <original files> --to <rust path>`, which registers the unit (as `ported add`) when it passes. Over MCP it
 is the `gate` tool, offered only with `--allow-diff`, since it runs the contract's commands and cargo. It keeps the unpacked base in the
 temporary folder only while it runs, and its build of the base in `target/riir-gate-base`.
 
