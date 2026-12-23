@@ -158,6 +158,14 @@ fn section(base: &Section, cur: &Section, out: &mut Verdict) {
             "the generator was removed: --fuzz no longer makes its inputs".into(),
         );
     }
+    if let (Some(was), Some(is)) = (&base.fuzz.generator, &fuzz.generator)
+        && was != is
+    {
+        out.review(
+            "[diff.fuzz] generator",
+            format!("the generator now runs `{is}` (was `{was}`)"),
+        );
+    }
 }
 
 /// `--fuzz` reaches the options the contract lists, and no others: dropping one stops it.

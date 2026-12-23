@@ -6,6 +6,8 @@
 - JSON: `conditions` in the report; `conditions` and `replaced` in history lines.
 - `cargo riir guard --base <ref>`: fails a pull request that makes the parity contract weaker (wider replace, higher tolerance, fewer inputs or files, input files with other content, new accept/ignore/unordered/compare, lower stderr level, longer known-failures list, changed old command or recording). CI example in the parity skill.
 - `cargo riir diff --accept CASE --reason "…"` adds the `[[diff.accept]]` entry, pinned to the difference it just ran, without touching the rest of riir.toml. It refuses a read-only file; `cargo riir guard` reports the entry it adds.
+- `[diff.fuzz] args` in `riir.toml` lists options that `--fuzz` combines with the generated inputs (some of them wrong on purpose); failures are shrunk to the fewest options and saved with a `.case.toml` that replays them. Without the key the generated inputs are the same as before. JSON: `fuzz.args`, `fuzz.invalid_args` and `fuzz.shrunk.args`.
+- `[diff.fuzz] generator = "cmd"`: a program that prints one input for the seed in `RIIR_SEED`. `--fuzz N` takes half of its inputs from it; a generator that fails, hangs, prints nothing or repeats an input stops the run and names the seed.
 
 ## 0.6.1 — 2026-12-22
 
