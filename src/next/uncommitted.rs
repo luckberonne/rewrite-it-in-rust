@@ -31,14 +31,22 @@ fn committed(dir: &Path) -> Option<State> {
     Some(toml::from_str(&String::from_utf8_lossy(&shown.stdout)).unwrap_or_default())
 }
 
-/// The units that passed in the working tree and did not in `HEAD`.
+/// The units that passed in the working tree and did not in `HEAD`, and `riir.ported.toml` when it
+/// differs from `HEAD` while something passed: the record of what was ported is lost the same way.
 pub fn passed_not_committed(dir: &Path, st: &State) -> Vec<String> {
     let Some(head) = committed(dir) else {
         return Vec::new();
     };
-    st.unit
+    let mut out: Vec<String> = st
+        .unit
         .iter()
         .filter(|(id, e)| e.status == Status::Passed && head.status(id) != Status::Passed)
         .map(|(id, _)| id.clone())
-        .collect()
+        .collect();
+    let ported = git(dir, &["status", "--porcelain", "--", "riir.ported.toml"]);
+    let any_passed = st.unit.values().any(|e| e.status == Status::Passed);
+    if any_passed && ported.is_some_and(|o| o.status.success() && !o.stdout.is_empty()) {
+        out.push("riir.ported.toml".to_string());
+    }
+    out
 }

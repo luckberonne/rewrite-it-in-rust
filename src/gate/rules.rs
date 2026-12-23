@@ -167,7 +167,8 @@ fn changed(ctx: &Context, rel: &Path) -> Result<Option<String>, String> {
 
 /// `original = "."`: the original's folder is the project's.
 fn is_root(rel: &Path) -> bool {
-    rel.components().all(|c| matches!(c, std::path::Component::CurDir))
+    rel.components()
+        .all(|c| matches!(c, std::path::Component::CurDir))
 }
 
 /// What a port writes in the project's own folder, which an original kept there does not own: Rust
@@ -175,9 +176,15 @@ fn is_root(rel: &Path) -> bool {
 fn port_owned(file: &Path) -> bool {
     let name = file.file_name().and_then(|n| n.to_str()).unwrap_or("");
     file.extension().is_some_and(|e| e == "rs")
-        || matches!(name, "Cargo.toml" | "Cargo.lock" | "RIIR_PLAN.md" | ".gitignore")
+        || matches!(
+            name,
+            "Cargo.toml" | "Cargo.lock" | "RIIR_PLAN.md" | ".gitignore"
+        )
         || (name.starts_with("riir") && name.ends_with(".toml"))
-        || file.components().next().is_some_and(|c| c.as_os_str() == "target")
+        || file
+            .components()
+            .next()
+            .is_some_and(|c| c.as_os_str() == "target")
 }
 
 /// Caches that the original's own tools fill when anyone runs it.

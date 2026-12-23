@@ -428,7 +428,11 @@ fn an_original_that_is_the_whole_project_does_not_list_the_port() {
         .unwrap();
     assert_eq!(sources["status"], "pass", "{sources:#}");
     // The port's own files are not new files of the original; a note is.
-    assert_eq!(sources["listed"], serde_json::json!(["notes.md"]), "{sources:#}");
+    assert_eq!(
+        sources["listed"],
+        serde_json::json!(["notes.md"]),
+        "{sources:#}"
+    );
     let _ = std::fs::remove_dir_all(&dir);
 }
 

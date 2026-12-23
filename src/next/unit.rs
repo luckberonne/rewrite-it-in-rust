@@ -72,6 +72,8 @@ fn check_pin(dir: &Path, commit: &str, typed: &str) -> Result<()> {
             );
         }
         super::pin_files::check(dir)?;
+    } else {
+        super::pin_files::in_commit(dir, commit)?;
     }
     Ok(())
 }

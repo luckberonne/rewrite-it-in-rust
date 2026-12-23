@@ -296,16 +296,20 @@ fn resume_says_which_unit_passed_and_needs_a_commit() {
         "[unit.x]\nstatus = \"passed\"\nattempts = 1\n",
     );
     let (_, text) = riir(&d.0, &["next", "--resume"]);
-    assert!(
-        text.contains("x passed the gate and is not committed yet"),
-        "{text}"
-    );
+    assert!(text.contains("a pass is not committed yet (x)"), "{text}");
     assert!(!text.contains("Nothing in progress.\n"), "{text}");
     assert_eq!(json(&d.0, &["--resume"])["uncommitted"][0], "x");
     d.commit();
     let (_, text) = riir(&d.0, &["next", "--resume"]);
     assert!(text.contains("Nothing in progress."), "{text}");
     assert!(!text.contains("not committed"), "{text}");
+    // The record of what was ported is part of the pass.
+    d.write("riir.ported.toml", "[[unit]]\nrust = \"x\"\n");
+    let (_, text) = riir(&d.0, &["next", "--resume"]);
+    assert!(
+        text.contains("not committed yet (riir.ported.toml)"),
+        "{text}"
+    );
 }
 
 fn corpus_contract(d: &Dir, extra: &str) {
@@ -354,4 +358,30 @@ fn pin_says_when_a_case_is_ignored_and_allows_inputs_the_contract_generates() {
         text.contains("ignored by git") && text.contains("cases/secret.txt"),
         "{text}"
     );
+}
+
+#[test]
+fn pin_at_another_commit_still_needs_the_cases_to_be_in_it() {
+    let d = project();
+    corpus_contract(&d, "");
+    let hash = String::from_utf8(
+        std::process::Command::new("git")
+            .args(["rev-parse", "HEAD"])
+            .current_dir(&d.0)
+            .output()
+            .unwrap()
+            .stdout,
+    )
+    .unwrap();
+    let hash = hash.trim();
+    // A case the commit does not have: pinned at HEAD it is refused, and not any less here.
+    d.write("cases/two.txt", "new\n");
+    let (code, text) = riir(&d.0, &["unit", "pin", "x", "--commit", hash]);
+    assert_ne!(code, 0, "{text}");
+    assert!(
+        text.contains("not in commit") && text.contains("cases/two.txt"),
+        "{text}"
+    );
+    std::fs::remove_file(d.0.join("cases/two.txt")).unwrap();
+    assert_eq!(riir(&d.0, &["unit", "pin", "x", "--commit", hash]).0, 0);
 }

@@ -124,7 +124,7 @@ pub fn text(a: &Answer) -> String {
             ));
         } else if !a.uncommitted.is_empty() {
             out.push_str(&format!(
-                "\nNothing in progress, but {} passed the gate and is not committed yet: commit it \
+                "\nNothing in progress, but a pass is not committed yet ({}): commit it \
                  (with {FILE} and riir.ported.toml) before the next unit.\n",
                 a.uncommitted.join(", ")
             ));
