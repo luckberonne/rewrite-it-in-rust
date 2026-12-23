@@ -45,6 +45,11 @@ fn git(dir: &Path, args: &[&str]) {
     );
 }
 
+fn git_out(dir: &Path, args: &[&str]) -> String {
+    let out = run(dir, "git", args);
+    String::from_utf8_lossy(&out.stdout).trim().to_string()
+}
+
 fn head(dir: &Path) -> String {
     String::from_utf8(run(dir, "git", &["rev-parse", "HEAD"]).stdout)
         .unwrap()
@@ -425,6 +430,47 @@ fn the_run_that_passes_a_unit_draws_its_inputs() {
         serde_json::from_str::<Value>(&text).unwrap()["unit"]["status"],
         "passed"
     );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_pin_moved_by_hand_is_said_next_to_the_verdict() {
+    if !python3() {
+        return;
+    }
+    let dir = pinned_unit("moved-pin");
+    let unit = [
+        "gate",
+        "--unit",
+        "legacy/tool",
+        "--original",
+        "legacy",
+        "--json",
+        "--fuzz",
+        "100",
+    ];
+    write(&dir, "src/main.rs", "fn main() {}\n");
+    let (_, text) = riir(&dir, &unit);
+    let said = |text: &str| {
+        serde_json::from_str::<Value>(text).unwrap_or_else(|e| panic!("{e}: {text}"))["caveats"]
+            .to_string()
+    };
+    assert!(!said(&text).contains("moved by hand"), "{text}");
+    let head = git_out(&dir, &["rev-parse", "HEAD"]);
+    let file = std::fs::read_to_string(dir.join("riir.migrate.toml")).unwrap();
+    let pin = file
+        .lines()
+        .find(|l| l.starts_with("pin"))
+        .unwrap()
+        .to_string();
+    write(
+        &dir,
+        "riir.migrate.toml",
+        &file.replace(&pin, &format!("pin = \"{head}\"")),
+    );
+    write(&dir, "src/main.rs", &honest());
+    let (_, text) = riir(&dir, &unit);
+    assert!(said(&text).contains("moved by hand"), "{text}");
     let _ = std::fs::remove_dir_all(&dir);
 }
 

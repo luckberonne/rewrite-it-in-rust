@@ -170,3 +170,31 @@ pub fn start_gate(dir: &Path, id: &str, base: Option<&str>) -> Result<String> {
 pub fn finish_gate(dir: &Path, id: &str, passed: bool, fingerprint: &str) -> Result<Note> {
     state::update(dir, |s: &mut State| s.record(id, passed, fingerprint))
 }
+
+/// A word of warning when the pin of the unit is not what the committed history of
+/// `riir.migrate.toml` says it was: the file is believed, so a pin moved by hand shows here.
+/// `None` when the file has no history (not committed yet) or never said anything else.
+pub fn pin_caveat(dir: &Path, id: &str) -> Option<String> {
+    let now = state::load(dir).ok()?.unit.get(id)?.pin.clone()?;
+    let log = git(dir, &["log", "--format=%H", "--", state::FILE])?;
+    for commit in String::from_utf8_lossy(&log.stdout).lines() {
+        let spec = format!("{commit}:./{}", state::FILE);
+        let shown = git(dir, &["show", &spec])?;
+        let Ok(old) = toml::from_str::<State>(&String::from_utf8_lossy(&shown.stdout)) else {
+            continue;
+        };
+        if let Some(was) = old.unit.get(id).and_then(|e| e.pin.as_deref())
+            && was != now
+        {
+            let short = |h: &str| h.chars().take(10).collect::<String>();
+            return Some(format!(
+                "the pin of {id} is {}, and {} said {} in the history of {}: was it moved by hand? Read the history of that file",
+                short(&now),
+                short(commit),
+                short(was),
+                state::FILE
+            ));
+        }
+    }
+    None
+}

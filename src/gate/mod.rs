@@ -250,6 +250,7 @@ pub fn run(req: &Request, json: bool, unit: Option<&str>) -> Result<ExitCode> {
     record::validate(req)?;
     let mut report = judge_for(req, unit.is_some())?;
     if let Some(id) = unit {
+        report.caveats.extend(crate::next::pin_caveat(&req.dir, id));
         report.unit = Some(crate::next::finish_gate(
             &req.dir,
             id,
