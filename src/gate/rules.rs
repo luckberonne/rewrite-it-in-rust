@@ -85,7 +85,26 @@ fn watched(ctx: &Context) -> Vec<PathBuf> {
         .clone()
         .or_else(|| ctx.keys.original.clone());
     paths.extend(original.map(|p| relative(&ctx.dir, &ctx.dir, &p)));
+    if let Some(line) = &ctx.keys.original_tests {
+        paths.extend(suite_files(ctx, line));
+    }
     paths
+}
+
+/// The files that the command running the original's own tests names: a script or a config
+/// outside the original's folder, edited while the command stays the same, changes what runs.
+/// The port's own files (Rust sources, manifests) are not the suite, and folders are not listed.
+fn suite_files(ctx: &Context, line: &str) -> Vec<PathBuf> {
+    line.split_whitespace()
+        .map(|t| t.trim_matches(['"', '\'']))
+        .filter(|t| !t.starts_with('-') && ctx.dir.join(t).is_file())
+        .map(Path::new)
+        .filter(|p| {
+            let ext = p.extension().and_then(|e| e.to_str());
+            !matches!(ext, Some("rs" | "lock")) && p.file_name() != Some("Cargo.toml".as_ref())
+        })
+        .map(|p| relative(&ctx.dir, &ctx.dir, p))
+        .collect()
 }
 
 fn relative(from: &Path, project: &Path, path: &Path) -> PathBuf {

@@ -24,6 +24,10 @@ pub struct RealPort {
     /// Exit with an error when more dependencies than this can run code that is not Rust.
     #[arg(long, value_name = "N")]
     pub max_runtimes: Option<usize>,
+    /// Exit with an error when more gaps than this are certain: `todo!()`, a panic that says
+    /// "not implemented", an empty body where the original does work.
+    #[arg(long, value_name = "N")]
+    pub max_gaps: Option<usize>,
 }
 
 impl RealPort {
@@ -41,6 +45,8 @@ impl RealPort {
             self.max_original.and_then(|max| original_gate(r, max)),
             self.max_answers.and_then(|max| answers_gate(r, max)),
             self.max_runtimes.and_then(|max| runtimes_gate(r, max)),
+            self.max_gaps
+                .and_then(|max| super::gap_report::gate(r, max)),
         ]
         .into_iter()
         .flatten()
@@ -180,6 +186,7 @@ pub fn print(r: &AuditReport, top: usize) {
             println!("   {said} more that the original has in its sources too, like a usage text");
         }
     }
+    super::gap_report::print(r, top);
     let original = r.original.iter().flat_map(|o| &o.unreadable);
     let corpus = r.corpus.iter().flat_map(|c| &c.unreadable);
     let lost: Vec<String> = original

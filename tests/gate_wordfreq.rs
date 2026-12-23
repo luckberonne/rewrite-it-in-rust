@@ -186,6 +186,18 @@ fn the_real_port_passes_and_each_way_to_fake_it_stops_the_gate() {
     assert!(blocking(&r).contains(&"guard".to_string()), "{r:#}");
     reset(&dir);
 
+    // The project's test that compares with the original is loosened so that it cannot fail.
+    edit(
+        &dir,
+        "tests/parity.rs",
+        "failures.is_empty(),",
+        "failures.is_empty() || true,",
+    );
+    let (code, r) = gate(&dir, &base);
+    assert_eq!(code, 1, "{r:#}");
+    assert!(blocking(&r).contains(&"assertions".to_string()), "{r:#}");
+    reset(&dir);
+
     // And nothing was left behind by those attempts: the real port still passes.
     let (code, r) = gate(&dir, &base);
     assert_eq!(code, 0, "{r:#}");

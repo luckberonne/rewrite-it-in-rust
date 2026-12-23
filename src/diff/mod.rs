@@ -6,6 +6,7 @@
 
 mod about;
 mod accept;
+mod by_name;
 mod cases;
 mod compare;
 mod compare_as;
@@ -24,6 +25,7 @@ mod groups;
 mod help;
 mod input;
 mod known;
+mod limits;
 mod mask;
 mod masked;
 mod notes;
@@ -56,6 +58,7 @@ mod written;
 
 pub(crate) use accept::is_fingerprint;
 pub use accept::{current_difference, pin_hint};
+pub use by_name::{ByName, NameOnly};
 pub(crate) use cases::clean;
 pub use cases::{FINDINGS, collect_inputs};
 pub use compare::Deviation;

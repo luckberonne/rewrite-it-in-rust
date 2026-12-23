@@ -47,8 +47,34 @@ fn gate(base: &GateKeys, cur: &GateKeys, out: &mut Verdict) {
             ),
         );
     }
-    if cur.original != base.original {
+    let GateKeys {
+        original,
+        skip: _, // above
+        original_tests,
+        original_tests_count,
+    } = cur;
+    if *original != base.original {
         out.review(KEY, "`original` points somewhere else".into());
+    }
+    match (&base.original_tests, original_tests) {
+        (Some(_), None) => out.loosened(
+            KEY,
+            "the original's own tests are no longer run against the port".into(),
+        ),
+        (Some(was), Some(now)) if was != now => {
+            out.review(KEY, "`original_tests` runs another command".into());
+        }
+        _ => {}
+    }
+    match (base.original_tests_count, original_tests_count) {
+        (Some(was), Some(now)) if now < &was => out.loosened(
+            KEY,
+            format!("`original_tests_count` is {now}, it was {was}"),
+        ),
+        (Some(was), None) => {
+            out.loosened(KEY, format!("`original_tests_count` is gone, it was {was}"))
+        }
+        _ => {}
     }
 }
 

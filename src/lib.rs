@@ -29,6 +29,7 @@ pub mod deps;
 pub mod diff;
 pub mod evidence;
 pub mod fuzz;
+pub mod gaps;
 pub mod gate;
 pub mod graph;
 pub mod guard;
