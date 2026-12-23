@@ -18,8 +18,8 @@ pub const AGENT_SKILLS: &str = "https://agentskills.io";
 pub const INSTALL_CMD: &str = "npx skills add luckberonne/rewrite-it-in-rust";
 pub const PLUGIN_CMD: &str =
     "/plugin marketplace add luckberonne/rewrite-it-in-rust\n/plugin install riir@riir";
-pub const CLI_CMD: &str =
-    "cargo install --locked --git https://github.com/luckberonne/rewrite-it-in-rust cargo-riir";
+pub const NPM_CMD: &str = "npm install -g cargo-riir";
+pub const CLI_CMD: &str = "npm install -g cargo-riir\ncargo binstall cargo-riir\ncargo install --locked --git https://github.com/luckberonne/rewrite-it-in-rust cargo-riir";
 
 pub struct Page {
     pub code: &'static str,
@@ -212,7 +212,7 @@ pub mod shared {
         "  C++                  2          0        319",
         "  Python               5        315          0",
         "  JavaScript           1         34          0",
-        "  ! Not counted, language unknown: 1 .prebuilt file (130 kB), 7 .test files (92 kB), 8 .m4 files (34 kB), 1 .y file (23 kB), 6 .j2 files (17 kB), 23 .jq files (11 kB)",
+        "  ! Not counted, language unknown: 1 .prebuilt file (130 kB), 7 .test files (92 kB), 8 .m4 files (34 kB), 1 .y file (23…",
         "",
         "  Build:  Autotools, Pipenv",
         "  Deps:   0 runtime, 0 with known Rust equivalents (0%) · 6 dev-only, 6 seen in imports",
@@ -224,15 +224,21 @@ pub mod shared {
         "   + Tests are 12% of all lines: you already have a parity oracle",
         "   + Medium (16,325 lines): a few incremental iterations",
         "",
+        "  Original licence: MIT (COPYING). A port may count as a derivative work of the original: settle which licence the new…",
+        "",
         "  First targets (leaf-first):",
         "    1. src/iso8601 wave 0 · 239 lines · used by 1",
+        "       leaf: depends on nothing internal",
         "    2. src/inject_errors wave 0 · 97 lines · used by 0",
+        "       leaf: depends on nothing internal",
         "    3. scripts/gen_utf8_tables wave 0 · 20 lines · used by 0",
+        "       leaf: depends on nothing internal",
         "    …",
         "",
         "  ! 1 dependency cycle(s) to break first, e.g. src/jq ↔ src/jv ↔ src/jv_alloc ↔ src/jv_dtoa ↔ src/jv_dtoa_tsd ↔ src/util",
         "",
         "  ! 3 imports in 3 modules are missing from the graph: the modules above them may depend on more than it shows.",
+        "    `cargo riir plan` lists them, and `--json` has them for every module.",
         "",
         "  4 generated files left out (--all-dirs counts them); port src/lexer.l, src/parser.y instead.",
         "  Next: cargo riir plan -o RIIR_PLAN.md  · the /riir:plan command does this inside Claude Code",
@@ -244,9 +250,10 @@ pub mod shared {
         "🦀 cargo riir diff — 45 inputs",
         "",
         "  ✓ 45 match   ✗ 0 differ",
+        "  ≈ locale and time zone: LC_ALL=unset LANG=C.UTF-8 TZ=UTC (from this machine)",
         "  compared: exit code and stdout, byte for byte",
         "",
-        "  ⏱  old 0.67s · new 0.12s → 🚀 5.5x faster",
+        "  ⏱  old 0.77s · new 0.11s → 🚀 6.7x faster",
         "  (median of 3 run(s), wall time incl. process start-up; use hyperfine/criterion for real benchmarks)",
         "",
         "  ran 45 case(s) · largest input 49 KiB",
@@ -262,6 +269,7 @@ pub mod shared {
         "🦀 cargo riir diff — 45 inputs",
         "",
         "  ✓ 10 match   ✗ 35 differ, in 2 ways",
+        "  ≈ locale and time zone: LC_ALL=unset LANG=C.UTF-8 TZ=UTC (from this machine)",
         "  compared: exit code and stdout, byte for byte",
         "",
         "  ✗ tests/parity/sigma-marks.txt",
@@ -275,8 +283,10 @@ pub mod shared {
         "     stdout differs at line 1",
         "       old:      16 錆",
         "       new: total: 0 words, 0 unique",
+        "",
         "  …",
-        "  ⏱  old 0.67s · new 0.10s → 🚀 6.5x faster",
+        "",
+        "  ⏱  old 0.80s · new 0.11s → 🚀 7.3x faster",
         "  (median of 3 run(s), wall time incl. process start-up; use hyperfine/criterion for real benchmarks)",
         "",
         "  ran 45 case(s) · largest input 49 KiB",
@@ -286,9 +296,9 @@ pub mod shared {
 
     pub const AUDIT: &[&str] = &[
         "$ cargo riir audit --fail-under 90",
-        "🦀 cargo riir audit — 20 files, 7,988 lines",
+        "🦀 cargo riir audit — 164 files, 35,662 lines",
         "",
-        "  Crab purity: 95/100 🦀 CERTIFIED CRAB",
+        "  Crab purity: 96/100 🦀 CERTIFIED CRAB",
         "",
         "  unsafe                      0",
         "    … outside FFI files       0",
@@ -296,20 +306,27 @@ pub mod shared {
         "  transmute                   0",
         "  raw pointers                0",
         "  libc::                      0",
-        "  unwrap/expect              10",
-        "  .clone()                   30",
-        "  `as` casts                 34",
+        "  unwrap/expect              22",
+        "  .clone()                  192",
+        "  `as` casts                 77",
         "  panic!/todo!                0",
         "  Rc<RefCell<…>>              0",
+        "  process spawns              8",
+        "  other runtimes              0",
         "",
         "  Hotspots:",
-        "   src/graph.rs    unsafe 0 · unwrap 4 · clone 6 · as 0 · raw ptr 0",
-        "   src/scan.rs     unsafe 0 · unwrap 1 · clone 9 · as 2 · raw ptr 0",
-        "   src/deps.rs     unsafe 0 · unwrap 4 · clone 1 · as 0 · raw ptr 0",
-        "   …",
+        "   src/audit/mod.rs     unsafe 0 · unwrap 0 · clone 2 · as 12 · raw ptr 0",
+        "   src/diff/run.rs      unsafe 0 · unwrap 0 · clone 10 · as 0 · raw ptr 0",
+        "   src/diff/cases.rs    unsafe 0 · unwrap 0 · clone 9 · as 1 · raw ptr 0",
+        "   src/scan/mod.rs      unsafe 0 · unwrap 0 · clone 9 · as 0 · raw ptr 0",
+        "   src/mcp.rs           unsafe 0 · unwrap 0 · clone 9 · as 0 · raw ptr 0",
+        "   src/verdict.rs       unsafe 0 · unwrap 0 · clone 0 · as 12 · raw ptr 0",
+        "   src/deps/jvm.rs      unsafe 0 · unwrap 3 · clone 0 · as 0 · raw ptr 0",
+        "   src/graph/jvm/mod.rs unsafe 0 · unwrap 3 · clone 0 · as 0 · raw ptr 0",
         "",
+        "  • 8 place(s) start another process (src/diff/exec.rs:142, src/diff/exec.rs:159, src/diff/process.rs:18, src/diff/process.rs:9, src/diff/reaper.rs:96, 3 more). In a por…",
         "  • Next: `cargo clippy --all-targets -- -W clippy::pedantic`, `cargo +nightly miri test` for FFI code, `cargo fuzz` for parsers.",
-        "  (5 files under tests/benches/examples skipped)",
+        "  (63 files that only build for tests, benches or examples skipped)",
     ];
 
     pub const CONTRACT: &[&str] = &[
@@ -319,6 +336,8 @@ pub mod shared {
         "old = \"python3 legacy/wordfreq.py {}\"",
         "new = \"./target/release/wordfreq {}\"",
         "inputs = [\"tests/parity\"]",
+        "clean_env = true               # same time zone, language and width on every machine",
+        "stderr = \"ignore\"              # the original prints a traceback on errors, the port a message",
         "",
         "# Cases that are not a corpus file. Without an input, `{}` is dropped and `args` follow the command.",
         "[[diff.case]]",
@@ -340,8 +359,9 @@ pub mod shared {
         "  ≈ 2 of 47 matches compare only the exit code: both programs fail without output",
         "  ≈ stderr is not compared, e.g. no arguments: exit 1, old: IndexError: list index out of range, new: usage: wordfreq <file>",
         "  compared: exit code and stdout, byte for byte",
+        "  stderr differs in 2 of 47 case(s), ignored by the contract",
         "",
-        "  ⏱  old 0.79s · new 0.13s → 🚀 5.9x faster",
+        "  ⏱  old 0.84s · new 0.12s → 🚀 6.8x faster",
         "  (median of 3 run(s), wall time incl. process start-up; use hyperfine/criterion for real benchmarks)",
         "",
         "  ran 47 case(s) · largest input 49 KiB",
@@ -381,6 +401,83 @@ pub mod shared {
         "✓ libcurl (C / C++ libraries)",
         "  → reqwest, ureq, curl",
         "  curl crate if you must keep libcurl behaviour",
+    ];
+
+    pub const STEPS: &[&str] = &[
+        "$ cat riir.toml",
+        "[diff]",
+        "old = \"{root}/old.sh\"",
+        "new = \"{root}/new.sh\"",
+        "cwd = \"fresh\"      # every run starts in its own empty directory",
+        "help = \"--help\"",
+        "",
+        "[[diff.case]]",
+        "name = \"done removes the item\"",
+        "steps = [\"add milk\", \"add bread\", \"add tea\", \"done 2\", \"list\"]",
+        "",
+        "$ cargo riir diff",
+        "",
+        "  ✓ 2 match   ✗ 1 differ",
+        "  ≈ locale and time zone: LC_ALL=unset LANG=C.UTF-8 TZ=UTC (from this machine)",
+        "  ≈ 1 of 2 matches compare only the exit code: both programs fail without output",
+        "  ≈ stderr is not compared, e.g. no command: exit 2, old: usage: todo COMMAND, new: usage: todo COMMAND",
+        "  compared: exit code, stdout and files, byte for byte",
+        "  · files: 2 compared, in 2 of 3 cases",
+        "",
+        "  ✗ done removes the item",
+        "     17569c8e · stdout: text; files: contents, text",
+        "     step 5 `list` stdout differs at line 1",
+        "     `{out}/items.txt` differs at line 1",
+        "       old: 1. milk",
+        "       new: 1. bread",
+        "",
+        "  ⏱  old 0.03s · new 0.03s → inconclusive: the difference is within the noise",
+        "  (median of 3 run(s), wall time incl. process start-up; use hyperfine/criterion for real benchmarks)",
+        "",
+        "  ! Only 3 inputs. Parity over a handful of cases proves very little: add edge cases, real-world samples, and generated inputs (--fuzz 200).",
+        "",
+        "  ran 3 case(s) · 0 of 1 options run",
+        "",
+        "  Not a port yet: fix the diffs (or mark intended quirks with // PARITY:).",
+    ];
+
+    pub const OPTIONS: &[&str] = &[
+        "$ cargo riir options",
+        "options: 2 documented by the original, 1 by the port",
+        "documented by the original and not by the port (is it implemented?):",
+        "    --reverse",
+        "1 option(s) of the original that no case and no `[diff.fuzz] args` runs:",
+        "    --reverse  list newest first",
+        "left out: --help (their text differs on purpose)",
+        "",
+        "to run them with `--fuzz`, add to the `[diff.fuzz] args` you have (a case is stronger: it always runs):",
+        "",
+        "[diff.fuzz]",
+        "args = [",
+        "  [\"--reverse\"],",
+        "]",
+    ];
+
+    pub const GUARD: &[&str] = &[
+        "# a pull request raises float_tolerance in riir.toml, from 0 to 0.5",
+        "$ cargo riir guard --base origin/main",
+        "loosened  [diff]: float_tolerance raised from 0 to 0.5",
+        "1 change to the contract since `origin/main`: it may check less than it did.",
+        "$ echo $?",
+        "1",
+    ];
+
+    pub const JSON: &[&str] = &[
+        "$ cargo riir diff --jobs 4 --json | head -9",
+        "{",
+        "  \"old\": \"python3 legacy/wordfreq.py {}\",",
+        "  \"new\": \"./target/release/wordfreq {}\",",
+        "  \"total\": 45,",
+        "  \"matched\": 45,",
+        "  \"accepted\": 0,",
+        "  \"known\": 0,",
+        "  \"failed\": 0,",
+        "  \"groups\": [],",
     ];
 
     pub const MCP: &[&str] = &[
@@ -600,7 +697,10 @@ pub mod shared {
     ];
 }
 
-use shared::{AUDIT, CONTRACT, CRATES, DIFF_BAD, DIFF_OK, LANG_ROWS, MCP, SCAN, STATUS};
+use shared::{
+    AUDIT, CONTRACT, CRATES, DIFF_BAD, DIFF_OK, GUARD, JSON, LANG_ROWS, MCP, OPTIONS, SCAN, STATUS,
+    STEPS,
+};
 
 pub static EN: Page = Page {
     code: "en",
@@ -609,7 +709,7 @@ pub static EN: Page = Page {
     name: "English",
     short: "EN",
     title: "rewrite-it-in-rust — have you considered rewriting it in Rust?",
-    description: "Agent Skills, a Claude Code plugin and a `cargo riir` CLI to migrate any codebase to Rust one module at a time, with proof that nothing broke — and an honest answer when you shouldn't.",
+    description: "A CLI, Agent Skills and a Claude Code plugin to decide whether to move a codebase to Rust, plan it one module at a time and check the port against the original on the inputs you run. It does not translate code.",
     nav: Nav {
         method: "Method",
         tour: "Tour",
@@ -624,11 +724,11 @@ pub static EN: Page = Page {
         top: "Back to top",
     },
     hero: Hero {
-        kicker: r##"Agent Skills · Claude Code plugin · <code>cargo riir</code>"##,
+        kicker: r##"<code>cargo riir</code> CLI · Agent Skills · Claude Code plugin"##,
         title_a: "Have you considered",
         title_b: "rewriting it in Rust?",
-        lede: "Now your coding agent can say it too. Except this one brings a plan, a parity test suite and an exit strategy.",
-        body: "A field kit for moving any codebase to Rust — C, C++, Python, JavaScript/TypeScript, Go, Java/Kotlin, C#, Ruby, PHP, Elixir, shell, even COBOL — one module at a time, with proof that nothing broke. It also tells you when not to.",
+        lede: "It does not translate your code. It tells you whether a rewrite is worth it, plans it one module at a time, and checks the Rust port against the original on the inputs you run.",
+        body: "Point <code>cargo riir</code> at a codebase in C, C++, Python, JavaScript/TypeScript, Go, Java/Kotlin, C#, Ruby, PHP, Elixir, shell or COBOL. It scores the case for Rust and picks the first modules to port. Then it runs the old and the new program on the same inputs and fails the build when they differ. You, or your coding agent, write the Rust. And it tells you when not to.",
         cta_primary: "Install in 60 seconds",
         cta_secondary: "See it scan jq",
         github: "Star on GitHub",
@@ -661,6 +761,10 @@ pub static EN: Page = Page {
         col_meme: "The meme",
         col_real: "What this repo actually does",
         rows: &[
+            (
+                "“Auto-convert my codebase”",
+                "Nothing here translates code. It decides, plans and checks; you or your coding agent write the Rust.",
+            ),
             (
                 "“Rewrite it in Rust” 🦀",
                 "Rewrite <em>the right parts</em>, leaf-first, behind the existing interface.",
@@ -698,7 +802,7 @@ pub static EN: Page = Page {
             Tab {
                 id: "scan",
                 label: "scan",
-                caption: "Languages, dependencies, a verdict and the first leaf modules worth porting. The CLI writes the plan; the skill executes it.",
+                caption: "Languages, dependencies, licence, a verdict and the first leaf modules worth porting. It writes the plan, not the Rust: the port is yours.",
                 lines: SCAN,
             },
             Tab {
@@ -716,19 +820,43 @@ pub static EN: Page = Page {
             Tab {
                 id: "contract",
                 label: "riir.toml",
-                caption: "The check, written down once: commands, corpus and cases that are not files. CI, the PR and every laptop run the same thing; <code>--markdown</code> writes the PR summary.",
+                caption: "The check, written down once: commands, corpus, cases that are not files, differences you accept with a reason and failures you already know (<code>--known</code>). CI, the PR and every laptop run the same thing; <code>--markdown</code> writes the PR summary and <code>--record</code> keeps the run.",
                 lines: CONTRACT,
+            },
+            Tab {
+                id: "steps",
+                label: "steps",
+                caption: "A program that remembers state: each case runs in its own empty directory, every step is compared, and the report names the step that differs. Files the programs write are compared too.",
+                lines: STEPS,
+            },
+            Tab {
+                id: "options",
+                label: "options",
+                caption: "Reads both programs' help: the options the port lacks, and the ones no case runs, with the <code>[diff.fuzz] args</code> to paste. A port that accepts a flag and ignores it is what a list of cases misses.",
+                lines: OPTIONS,
+            },
+            Tab {
+                id: "guard",
+                label: "guard",
+                caption: "A pull request that makes the check easier (a higher tolerance, fewer inputs, a wider mask, a new accepted difference) fails <code>cargo riir guard</code>. A green run keeps the meaning it had yesterday.",
+                lines: GUARD,
+            },
+            Tab {
+                id: "json",
+                label: "json",
+                caption: "For CI: <code>--json</code> (fields are added, never renamed), <code>--markdown</code>, <code>--junit FILE</code>, <code>--jobs N</code> to run cases in parallel with the same report, and <code>--save-old</code> to record an original that cannot run in CI.",
+                lines: JSON,
             },
             Tab {
                 id: "status",
                 label: "status",
-                caption: "Each <code>diff --record</code> adds a line to <code>.riir/history.jsonl</code>. This history comes from a scratch copy of the example, where two “speed-ups” brought the ASCII bug back. <code>status</code> names the commit.",
+                caption: "Each <code>diff --record</code> adds a line to <code>.riir/history.jsonl</code>. This history comes from a scratch copy of the example, where two “speed-ups” brought the ASCII bug back. <code>status</code> names the commit. <code>status --drift</code> also says when an original changed after its unit was ported (<code>ported add</code>).",
                 lines: STATUS,
             },
             Tab {
                 id: "audit",
                 label: "audit",
-                caption: "Crab purity score, unsafe hotspots and a CI gate. Yes, we ran it on ourselves: 95/100, zero unsafe.",
+                caption: "Crab purity score, unsafe hotspots, the code that starts other processes (a port that runs the original passes every test) and a CI gate. We ran it on ourselves: 96/100, zero unsafe.",
                 lines: AUDIT,
             },
             Tab {
@@ -811,7 +939,7 @@ pub static EN: Page = Page {
     },
     method: Method {
         title: "The method",
-        intro: "Six rules the skills enforce, and the loop every port follows.",
+        intro: "Eight rules the skills and the CLI enforce, and the loop every port follows.",
         flow: &[
             "Should I?",
             "Scan &amp; plan waves",
@@ -819,6 +947,7 @@ pub static EN: Page = Page {
             "Seam / boundary",
             "Port one leaf unit",
             "Parity?",
+            "Guard the contract",
             "Ship behind a switch",
             "Clean up &amp; audit",
         ],
@@ -827,7 +956,7 @@ pub static EN: Page = Page {
         rules: &[
             (
                 "Never a big-bang rewrite",
-                "The old system keeps running until each piece is proven.",
+                "The old system keeps running until each piece has been checked.",
             ),
             (
                 "Leaf-first",
@@ -849,12 +978,27 @@ pub static EN: Page = Page {
                 "Know when to stop",
                 "“Hot paths only” and “don't” are valid outcomes.",
             ),
+            (
+                "A weaker check is a failure",
+                "<code>cargo riir guard</code> fails a pull request that makes the parity contract easier to pass.",
+            ),
+            (
+                "Say what was not compared",
+                "Every report states what the run covered. A green one never hides a hole.",
+            ),
         ],
     },
     install: Install {
         title: "Install",
-        intro: "Pick your agent. The skills work without the CLI — they are just faster with it.",
+        intro: "Start with the CLI: it needs no agent. The skills and the plugin teach your coding agent to use it, and they work without it.",
         cards: &[
+            Card {
+                tag: "CLI",
+                title: "cargo riir",
+                body: "Scans, plans, maps crates, diffs behaviour, guards the contract and grades <code>unsafe</code>. No network, no telemetry. A prebuilt binary: no Rust toolchain needed.",
+                code: CLI_CMD,
+                note: r##"Or grab a prebuilt binary for Linux, macOS or Windows from <a href="https://github.com/luckberonne/rewrite-it-in-rust/releases/latest">Releases</a>."##,
+            },
             Card {
                 tag: "Claude Code",
                 title: "Plugin: skills, commands and agents",
@@ -868,13 +1012,6 @@ pub static EN: Page = Page {
                 body: "Claude Code, Codex, Cursor, Gemini CLI, Copilot, OpenCode, Windsurf and anything that reads <code>SKILL.md</code>. Skills only.",
                 code: INSTALL_CMD,
                 note: "Installs the 13 skills where your agent looks for them.",
-            },
-            Card {
-                tag: "CLI",
-                title: "cargo riir",
-                body: "Scans, plans, maps crates, diffs behaviour and grades <code>unsafe</code>. No network, no telemetry.",
-                code: CLI_CMD,
-                note: r##"Or grab a prebuilt binary for Linux, macOS or Windows from <a href="https://github.com/luckberonne/rewrite-it-in-rust/releases/latest">Releases</a>."##,
             },
         ],
     },
@@ -892,11 +1029,15 @@ pub static EN: Page = Page {
         items: &[
             (
                 "Is this a joke?",
-                "The README is. The skills are not: they cover incremental replacement, FFI ownership rules, differential testing and c2rust cleanup — and they tell you when not to migrate.",
+                "The README is. The skills are not: they cover incremental replacement, FFI ownership rules, differential testing and cleanup of machine-translated Rust — and they tell you when not to migrate.",
+            ),
+            (
+                "Does it translate my code?",
+                "No. It decides, plans and checks. <code>cargo riir diff</code> runs the old and the new program on the same inputs and shows where they differ; the skills guide you or your coding agent while you write the Rust. For C, the skill points to tools that write a first draft, and the same check applies to it.",
             ),
             (
                 "Will it rewrite my whole project automatically?",
-                "No, and you should not want that. It helps you and your agent decide, plan, port one unit at a time and prove each step.",
+                "No, and you should not want that. It helps you and your agent decide, plan, port one unit at a time and check each step.",
             ),
             (
                 "What is it for, then?",
@@ -904,7 +1045,7 @@ pub static EN: Page = Page {
             ),
             (
                 "When should I not use it?",
-                "When you want a translator (for C, c2rust writes a first draft). When you need proof for every input: <code>diff</code> compares exit codes and output on the inputs it runs, generated ones included, and that is evidence, not a proof. When what matters is a side effect (HTTP, a database, a GUI) that never reaches the output. When the slowness is the algorithm or the I/O: profile first. When nobody will maintain the Rust. And when you want the crab score to decide for you: it is a heuristic that starts the conversation.",
+                "When you want a translator (for C there are tools that write a first draft). When you need proof for every input: <code>diff</code> compares exit codes and output on the inputs it runs, generated ones included, and that is evidence, not a proof. When what matters is a side effect (HTTP, a database, a GUI) that never reaches the output. When the slowness is the algorithm or the I/O: profile first. When nobody will maintain the Rust. And when you want the crab score to decide for you: it is a heuristic that starts the conversation.",
             ),
             (
                 "Does <code>cargo riir</code> send my code anywhere?",
@@ -954,7 +1095,7 @@ pub static ES: Page = Page {
     name: "Español",
     short: "ES",
     title: "rewrite-it-in-rust — ¿has considerado reescribirlo en Rust?",
-    description: "Agent Skills, un plugin de Claude Code y un CLI `cargo riir` para migrar cualquier código a Rust módulo a módulo, con pruebas de que nada se rompió — y una respuesta honesta cuando no conviene.",
+    description: "Un CLI, Agent Skills y un plugin de Claude Code para decidir si conviene llevar un código a Rust, planificarlo módulo a módulo y comprobar el port contra el original con las entradas que corrés. No traduce código.",
     nav: Nav {
         method: "Método",
         tour: "Tour",
@@ -969,11 +1110,11 @@ pub static ES: Page = Page {
         top: "Volver arriba",
     },
     hero: Hero {
-        kicker: r##"Agent Skills · plugin de Claude Code · <code>cargo riir</code>"##,
+        kicker: r##"CLI <code>cargo riir</code> · Agent Skills · plugin de Claude Code"##,
         title_a: "¿Has considerado",
         title_b: "reescribirlo en Rust?",
-        lede: "Ahora tu agente de código puede decirlo también. Solo que este trae un plan, una suite de paridad y una estrategia de salida.",
-        body: "Un kit de campo para mover cualquier código a Rust — C, C++, Python, JavaScript/TypeScript, Go, Java/Kotlin, C#, Ruby, PHP, Elixir, shell, incluso COBOL — módulo a módulo, con pruebas de que nada se rompió. Y te dice cuándo no hacerlo.",
+        lede: "No traduce tu código. Te dice si vale la pena reescribirlo, lo planifica módulo a módulo y compara el port en Rust con el original con las entradas que corrés.",
+        body: "Apuntá <code>cargo riir</code> a un código en C, C++, Python, JavaScript/TypeScript, Go, Java/Kotlin, C#, Ruby, PHP, Elixir, shell o COBOL. Puntúa el caso para Rust y elige los primeros módulos a portar. Después corre el programa viejo y el nuevo con las mismas entradas y rompe el build si difieren. El Rust lo escribís vos, o tu agente de código. Y te dice cuándo no hacerlo.",
         cta_primary: "Instalar en 60 segundos",
         cta_secondary: "Verlo escanear jq",
         github: "Estrella en GitHub",
@@ -1006,6 +1147,10 @@ pub static ES: Page = Page {
         col_meme: "El meme",
         col_real: "Lo que este repo hace de verdad",
         rows: &[
+            (
+                "“Convertí mi código automáticamente”",
+                "Nada acá traduce código. Decide, planifica y verifica; el Rust lo escribís vos o tu agente de código.",
+            ),
             (
                 "“Reescríbelo en Rust” 🦀",
                 "Reescribe <em>las partes correctas</em>, hoja primero, detrás de la interfaz existente.",
@@ -1043,7 +1188,7 @@ pub static ES: Page = Page {
             Tab {
                 id: "scan",
                 label: "scan",
-                caption: "Lenguajes, dependencias, un veredicto y los primeros módulos hoja que vale la pena portar. El CLI escribe el plan; la skill lo ejecuta.",
+                caption: "Lenguajes, dependencias, licencia, un veredicto y los primeros módulos hoja que vale la pena portar. Escribe el plan, no el Rust: el port es tuyo.",
                 lines: SCAN,
             },
             Tab {
@@ -1061,19 +1206,43 @@ pub static ES: Page = Page {
             Tab {
                 id: "contract",
                 label: "riir.toml",
-                caption: "El chequeo, escrito una vez: comandos, corpus y casos que no son archivos. CI, el PR y cada máquina corren lo mismo; <code>--markdown</code> arma el resumen para el PR.",
+                caption: "El chequeo, escrito una vez: comandos, corpus, casos que no son archivos, diferencias que aceptás con su motivo y fallas que ya conocés (<code>--known</code>). CI, el PR y cada máquina corren lo mismo; <code>--markdown</code> arma el resumen para el PR y <code>--record</code> guarda la corrida.",
                 lines: CONTRACT,
+            },
+            Tab {
+                id: "steps",
+                label: "steps",
+                caption: "Un programa que recuerda estado: cada caso corre en su propio directorio vacío, se compara cada paso y el reporte nombra el paso que difiere. También se comparan los archivos que escriben los programas.",
+                lines: STEPS,
+            },
+            Tab {
+                id: "options",
+                label: "options",
+                caption: "Lee la ayuda de ambos programas: las opciones que le faltan al port y las que ningún caso corre, con el <code>[diff.fuzz] args</code> para pegar. Un port que acepta un flag y lo ignora es lo que se le escapa a una lista de casos.",
+                lines: OPTIONS,
+            },
+            Tab {
+                id: "guard",
+                label: "guard",
+                caption: "Un PR que vuelve más fácil el chequeo (más tolerancia, menos entradas, una máscara más ancha, una diferencia aceptada nueva) falla en <code>cargo riir guard</code>. Un verde sigue significando lo que significaba ayer.",
+                lines: GUARD,
+            },
+            Tab {
+                id: "json",
+                label: "json",
+                caption: "Para CI: <code>--json</code> (se agregan campos, nunca se renombran), <code>--markdown</code>, <code>--junit ARCHIVO</code>, <code>--jobs N</code> para correr casos en paralelo con el mismo reporte y <code>--save-old</code> para grabar un original que no puede correr en CI.",
+                lines: JSON,
             },
             Tab {
                 id: "status",
                 label: "status",
-                caption: "Cada <code>diff --record</code> agrega una línea a <code>.riir/history.jsonl</code>. Este historial sale de una copia de prueba del ejemplo, donde dos “optimizaciones” trajeron de vuelta el bug de ASCII. <code>status</code> señala el commit.",
+                caption: "Cada <code>diff --record</code> agrega una línea a <code>.riir/history.jsonl</code>. Este historial sale de una copia de prueba del ejemplo, donde dos “optimizaciones” trajeron de vuelta el bug de ASCII. <code>status</code> señala el commit. <code>status --drift</code> también avisa cuando un original cambió después de portarlo (<code>ported add</code>).",
                 lines: STATUS,
             },
             Tab {
                 id: "audit",
                 label: "audit",
-                caption: "Puntaje de pureza, hotspots de unsafe y un gate para CI. Sí, lo corrimos sobre nosotros: 95/100, cero unsafe.",
+                caption: "Puntaje de pureza, hotspots de unsafe, el código que lanza otros procesos (un port que corre el original pasa todos los tests) y un gate para CI. Lo corrimos sobre nosotros: 96/100, cero unsafe.",
                 lines: AUDIT,
             },
             Tab {
@@ -1156,7 +1325,7 @@ pub static ES: Page = Page {
     },
     method: Method {
         title: "El método",
-        intro: "Seis reglas que aplican las skills, y el ciclo que sigue cada port.",
+        intro: "Ocho reglas que aplican las skills y el CLI, y el ciclo que sigue cada port.",
         flow: &[
             "¿Debería?",
             "Escanear y planificar olas",
@@ -1164,6 +1333,7 @@ pub static ES: Page = Page {
             "Costura / límite",
             "Portar una unidad hoja",
             "¿Paridad?",
+            "Proteger el contrato",
             "Publicar detrás de un switch",
             "Limpiar y auditar",
         ],
@@ -1172,7 +1342,7 @@ pub static ES: Page = Page {
         rules: &[
             (
                 "Nunca una reescritura big-bang",
-                "El sistema viejo sigue corriendo hasta que cada pieza esté probada.",
+                "El sistema viejo sigue corriendo hasta que cada pieza esté comprobada.",
             ),
             (
                 "Hoja primero",
@@ -1194,12 +1364,27 @@ pub static ES: Page = Page {
                 "Saber cuándo parar",
                 "“Solo hot paths” y “no” son resultados válidos.",
             ),
+            (
+                "Un chequeo más flojo es una falla",
+                "<code>cargo riir guard</code> falla un PR que vuelve más fácil pasar el contrato de paridad.",
+            ),
+            (
+                "Decir qué no se comparó",
+                "Cada reporte dice qué cubrió la corrida. Un verde nunca esconde un hueco.",
+            ),
         ],
     },
     install: Install {
         title: "Instalar",
-        intro: "Elegí tu agente. Las skills funcionan sin el CLI; con el CLI son más rápidas.",
+        intro: "Empezá por el CLI: no necesita ningún agente. Las skills y el plugin le enseñan a tu agente de código a usarlo, y funcionan sin él.",
         cards: &[
+            Card {
+                tag: "CLI",
+                title: "cargo riir",
+                body: "Escanea, planifica, mapea crates, compara comportamiento, cuida el contrato y puntúa el <code>unsafe</code>. Sin red, sin telemetría. Binario ya compilado: no hace falta Rust.",
+                code: CLI_CMD,
+                note: r##"O bajá un binario ya compilado para Linux, macOS o Windows desde <a href="https://github.com/luckberonne/rewrite-it-in-rust/releases/latest">Releases</a>."##,
+            },
             Card {
                 tag: "Claude Code",
                 title: "Plugin: skills, comandos y agentes",
@@ -1213,13 +1398,6 @@ pub static ES: Page = Page {
                 body: "Claude Code, Codex, Cursor, Gemini CLI, Copilot, OpenCode, Windsurf y todo lo que lea <code>SKILL.md</code>. Solo las skills.",
                 code: INSTALL_CMD,
                 note: "Instala las 13 skills donde tu agente las busca.",
-            },
-            Card {
-                tag: "CLI",
-                title: "cargo riir",
-                body: "Escanea, planifica, mapea crates, compara comportamiento y puntúa el <code>unsafe</code>. Sin red, sin telemetría.",
-                code: CLI_CMD,
-                note: r##"O bajá un binario ya compilado para Linux, macOS o Windows desde <a href="https://github.com/luckberonne/rewrite-it-in-rust/releases/latest">Releases</a>."##,
             },
         ],
     },
@@ -1237,11 +1415,15 @@ pub static ES: Page = Page {
         items: &[
             (
                 "¿Es un chiste?",
-                "El README sí. Las skills no: cubren reemplazo incremental, reglas de ownership en FFI, pruebas diferenciales y limpieza de c2rust — y te dicen cuándo no migrar.",
+                "El README sí. Las skills no: cubren reemplazo incremental, reglas de ownership en FFI, pruebas diferenciales y limpieza de Rust traducido a máquina — y te dicen cuándo no migrar.",
+            ),
+            (
+                "¿Traduce mi código?",
+                "No. Decide, planifica y verifica. <code>cargo riir diff</code> corre el programa viejo y el nuevo con las mismas entradas y muestra dónde difieren; las skills te guían a vos o a tu agente de código mientras escribís el Rust. Para C, la skill señala herramientas que escriben un primer borrador, y el mismo chequeo se les aplica.",
             ),
             (
                 "¿Reescribe todo mi proyecto automáticamente?",
-                "No, y no deberías quererlo. Te ayuda a vos y a tu agente a decidir, planificar, portar una unidad a la vez y probar cada paso.",
+                "No, y no deberías quererlo. Te ayuda a vos y a tu agente a decidir, planificar, portar una unidad a la vez y comprobar cada paso.",
             ),
             (
                 "Entonces, ¿para qué sirve?",
@@ -1249,7 +1431,7 @@ pub static ES: Page = Page {
             ),
             (
                 "¿Cuándo no conviene usarlo?",
-                "Cuando querés un traductor (para C, c2rust escribe un primer borrador). Cuando necesitás una prueba para toda entrada posible: <code>diff</code> compara códigos de salida y salidas en las entradas que corre, generadas incluidas, y eso es evidencia, no una demostración. Cuando lo que importa es un efecto (HTTP, una base de datos, una interfaz gráfica) que nunca llega a la salida. Cuando la lentitud es del algoritmo o de la E/S: perfilá primero. Cuando nadie va a mantener el Rust. Y cuando querés que el crab score decida por vos: es una heurística que abre la conversación.",
+                "Cuando querés un traductor (para C hay herramientas que escriben un primer borrador). Cuando necesitás una prueba para toda entrada posible: <code>diff</code> compara códigos de salida y salidas en las entradas que corre, generadas incluidas, y eso es evidencia, no una demostración. Cuando lo que importa es un efecto (HTTP, una base de datos, una interfaz gráfica) que nunca llega a la salida. Cuando la lentitud es del algoritmo o de la E/S: perfilá primero. Cuando nadie va a mantener el Rust. Y cuando querés que el crab score decida por vos: es una heurística que abre la conversación.",
             ),
             (
                 "¿<code>cargo riir</code> manda mi código a algún lado?",
@@ -1299,7 +1481,7 @@ pub static ZH: Page = Page {
     name: "中文",
     short: "中文",
     title: "rewrite-it-in-rust — 你有没有考虑过用 Rust 重写它？",
-    description: "Agent Skills、Claude Code 插件和 `cargo riir` 命令行工具：把任何代码库一次一个模块地迁移到 Rust，并证明什么都没坏 —— 也会在你不该迁移时说实话。",
+    description: "命令行工具、Agent Skills 和 Claude Code 插件：判断是否该迁移到 Rust，一次一个模块地规划，并在你运行的输入上对照检查移植版与原版。它不翻译代码。",
     nav: Nav {
         method: "方法",
         tour: "导览",
@@ -1314,11 +1496,11 @@ pub static ZH: Page = Page {
         top: "回到顶部",
     },
     hero: Hero {
-        kicker: r##"Agent Skills · Claude Code 插件 · <code>cargo riir</code>"##,
+        kicker: r##"<code>cargo riir</code> 命令行 · Agent Skills · Claude Code 插件"##,
         title_a: "你有没有考虑过",
         title_b: "用 Rust 重写它？",
-        lede: "现在你的编码代理也可以这么说了。只不过这一位会带来计划、一致性测试套件和退出策略。",
-        body: "一套把任何代码库迁移到 Rust 的工具箱 —— C、C++、Python、JavaScript/TypeScript、Go、Java/Kotlin、C#、Ruby、PHP、Elixir、shell，甚至 COBOL —— 一次一个模块，并证明什么都没坏。它也会告诉你什么时候不该做。",
+        lede: "它不翻译你的代码。它判断重写是否值得，一次一个模块地做计划，并在你运行的输入上对照检查 Rust 版本与原版。",
+        body: "把 <code>cargo riir</code> 指向 C、C++、Python、JavaScript/TypeScript、Go、Java/Kotlin、C#、Ruby、PHP、Elixir、shell 或 COBOL 的代码库。它评估用 Rust 重写的理由，并挑出最先该移植的模块；然后用相同的输入运行旧程序和新程序，输出不一致就让构建失败。Rust 由你或你的编码代理来写。它也会告诉你什么时候不该做。",
         cta_primary: "60 秒安装",
         cta_secondary: "看它扫描 jq",
         github: "在 GitHub 上加星",
@@ -1351,6 +1533,10 @@ pub static ZH: Page = Page {
         col_meme: "梗",
         col_real: "这个仓库实际做的事",
         rows: &[
+            (
+                "“自动转换我的代码库”",
+                "这里没有任何东西会翻译代码。它负责判断、规划和检查；Rust 由你或你的编码代理来写。",
+            ),
             (
                 "“用 Rust 重写它” 🦀",
                 "只重写<em>该重写的部分</em>，从叶子模块开始，藏在现有接口后面。",
@@ -1388,7 +1574,7 @@ pub static ZH: Page = Page {
             Tab {
                 id: "scan",
                 label: "scan",
-                caption: "语言、依赖、结论，以及最该先移植的叶子模块。CLI 写计划，skill 执行计划。",
+                caption: "语言、依赖、许可证、结论，以及最先值得移植的叶子模块。它写计划，不写 Rust：移植由你来做。",
                 lines: SCAN,
             },
             Tab {
@@ -1406,19 +1592,43 @@ pub static ZH: Page = Page {
             Tab {
                 id: "contract",
                 label: "riir.toml",
-                caption: "把检查写下来一次：命令、语料，以及不是文件的用例。CI、PR 和每台机器运行的都是同一个检查；<code>--markdown</code> 生成 PR 摘要。",
+                caption: "把检查一次写下来：命令、语料、不是文件的用例、带理由接受的差异，以及已知的失败（<code>--known</code>）。CI、PR 和每台电脑运行的是同一件事；<code>--markdown</code> 生成 PR 摘要，<code>--record</code> 保存这次运行。",
                 lines: CONTRACT,
+            },
+            Tab {
+                id: "steps",
+                label: "steps",
+                caption: "会记住状态的程序：每个用例在自己的空目录里运行，每一步都会比较，报告会指出是哪一步不同。程序写出的文件也会比较。",
+                lines: STEPS,
+            },
+            Tab {
+                id: "options",
+                label: "options",
+                caption: "读取两个程序的帮助：移植版缺少的选项，以及没有任何用例运行过的选项，并给出可直接粘贴的 <code>[diff.fuzz] args</code>。接受某个参数却忽略它的移植，正是用例列表会漏掉的。",
+                lines: OPTIONS,
+            },
+            Tab {
+                id: "guard",
+                label: "guard",
+                caption: "让检查变宽松的 PR（更高的容差、更少的输入、更宽的掩码、新增的已接受差异）会让 <code>cargo riir guard</code> 失败。绿色的含义不会悄悄改变。",
+                lines: GUARD,
+            },
+            Tab {
+                id: "json",
+                label: "json",
+                caption: "给 CI 用：<code>--json</code>（只增加字段，不改名）、<code>--markdown</code>、<code>--junit FILE</code>、<code>--jobs N</code>（并行运行用例，报告不变），以及 <code>--save-old</code>（录下无法在 CI 里运行的原程序）。",
+                lines: JSON,
             },
             Tab {
                 id: "status",
                 label: "status",
-                caption: "每次 <code>diff --record</code> 都会在 <code>.riir/history.jsonl</code> 里追加一行。这段历史来自示例的一个测试副本：两次“提速”把 ASCII 错误又带了回来，<code>status</code> 指出是哪个提交。",
+                caption: "每次 <code>diff --record</code> 都会在 <code>.riir/history.jsonl</code> 里追加一行。这段历史来自示例的一个测试副本：两次“提速”把 ASCII 错误又带了回来，<code>status</code> 指出是哪个提交。 <code>status --drift</code> 还会指出某个原文件在被移植之后又改动了（<code>ported add</code>）。",
                 lines: STATUS,
             },
             Tab {
                 id: "audit",
                 label: "audit",
-                caption: "螃蟹纯度评分、unsafe 热点和 CI 门禁。是的，我们把它跑在了自己身上：95/100，零 unsafe。",
+                caption: "纯度评分、unsafe 热点、启动其他进程的代码（直接运行原程序的“移植”能通过所有测试）和 CI 关卡。我们对自己跑了一遍：96/100，零 unsafe。",
                 lines: AUDIT,
             },
             Tab {
@@ -1501,7 +1711,7 @@ pub static ZH: Page = Page {
     },
     method: Method {
         title: "方法",
-        intro: "技能强制执行的六条规则，以及每次移植遵循的循环。",
+        intro: "技能和命令行强制执行的八条规则，以及每次移植遵循的循环。",
         flow: &[
             "该不该？",
             "扫描并规划波次",
@@ -1509,13 +1719,17 @@ pub static ZH: Page = Page {
             "接缝 / 边界",
             "移植一个叶子单元",
             "一致吗？",
+            "守住检查约定",
             "藏在开关后发布",
             "清理与审计",
         ],
         flow_title: "一次一个单元",
         rules_title: "基本规则",
         rules: &[
-            ("绝不搞大爆炸式重写", "旧系统一直运行，直到每一块都被证明。"),
+            (
+                "绝不搞大爆炸式重写",
+                "旧系统一直运行，直到每一块都经过检查。",
+            ),
             (
                 "叶子优先",
                 "先移植没有别人依赖的模块，让每一步都小且可回滚。",
@@ -1533,12 +1747,27 @@ pub static ZH: Page = Page {
                 "每块分配只有一个所有者，跨 FFI 不 panic，头文件生成。",
             ),
             ("知道何时停下", "“只做热点路径”和“不做”都是有效结果。"),
+            (
+                "检查变宽松就是失败",
+                "<code>cargo riir guard</code> 会让把一致性约定放宽的 PR 失败。",
+            ),
+            (
+                "说明没比较什么",
+                "每份报告都会写明这次运行覆盖了什么。绿色不会掩盖漏洞。",
+            ),
         ],
     },
     install: Install {
         title: "安装",
-        intro: "选你的代理。没有 CLI 也能用这些技能 —— 有 CLI 只是更快。",
+        intro: "先装命令行：它不需要任何代理。技能和插件教你的编码代理使用它，没有它也能用。",
         cards: &[
+            Card {
+                tag: "CLI",
+                title: "cargo riir",
+                body: "扫描、规划、映射 crate、比较行为、守住检查约定，并给 <code>unsafe</code> 打分。不联网，无遥测。预编译二进制，无需 Rust 工具链。",
+                code: CLI_CMD,
+                note: r##"或者从 <a href="https://github.com/luckberonne/rewrite-it-in-rust/releases/latest">Releases</a> 下载 Linux、macOS 或 Windows 的预编译二进制。"##,
+            },
             Card {
                 tag: "Claude Code",
                 title: "插件：技能、命令和代理",
@@ -1552,13 +1781,6 @@ pub static ZH: Page = Page {
                 body: "Claude Code、Codex、Cursor、Gemini CLI、Copilot、OpenCode、Windsurf，以及任何能读 <code>SKILL.md</code> 的工具。只安装技能。",
                 code: INSTALL_CMD,
                 note: "把 13 个技能安装到你的代理查找它们的位置。",
-            },
-            Card {
-                tag: "CLI",
-                title: "cargo riir",
-                body: "扫描、规划、映射 crate、比较行为，并给 <code>unsafe</code> 打分。不联网，无遥测。",
-                code: CLI_CMD,
-                note: r##"或者从 <a href="https://github.com/luckberonne/rewrite-it-in-rust/releases/latest">Releases</a> 下载 Linux、macOS 或 Windows 的预编译二进制。"##,
             },
         ],
     },
@@ -1576,11 +1798,15 @@ pub static ZH: Page = Page {
         items: &[
             (
                 "这是个玩笑吗？",
-                "README 是。技能不是：它们涵盖增量替换、FFI 所有权规则、差分测试和 c2rust 清理 —— 并且会告诉你什么时候不该迁移。",
+                "README 是。技能不是：它们涵盖增量替换、FFI 所有权规则、差分测试和 机器翻译所得 Rust 的清理 —— 并且会告诉你什么时候不该迁移。",
+            ),
+            (
+                "它会翻译我的代码吗？",
+                "不会。它负责判断、规划和检查。<code>cargo riir diff</code> 用相同的输入运行旧程序和新程序，并指出差异所在；技能在你或你的编码代理编写 Rust 时给予指导。对于 C，技能会指向能生成初稿的工具，同样的检查也适用于它们。",
             ),
             (
                 "它会自动重写我的整个项目吗？",
-                "不会，你也不该希望如此。它帮你和你的代理做决定、做计划、一次移植一个单元，并证明每一步。",
+                "不会，你也不该希望如此。它帮你和你的代理做决定、做计划、一次移植一个单元，并检查每一步。",
             ),
             (
                 "那它到底是做什么用的？",
@@ -1588,7 +1814,7 @@ pub static ZH: Page = Page {
             ),
             (
                 "什么时候不该用它？",
-                "当你想要一个翻译器时（C 项目可以先用 c2rust 生成初稿）。当你需要对所有输入的证明时：<code>diff</code> 只比较它运行过的输入（包括生成的输入）上的退出码和输出，这是证据，不是证明。当你关心的是到不了输出的副作用时（HTTP、数据库、图形界面）。当慢是因为算法或 I/O 时：先做性能分析。当没人会维护这份 Rust 时。还有，当你想让螃蟹分数替你做决定时：它只是开启讨论的启发式判断。",
+                "当你想要一个翻译器时（C 项目有工具可以生成初稿）。当你需要对所有输入的证明时：<code>diff</code> 只比较它运行过的输入（包括生成的输入）上的退出码和输出，这是证据，不是证明。当你关心的是到不了输出的副作用时（HTTP、数据库、图形界面）。当慢是因为算法或 I/O 时：先做性能分析。当没人会维护这份 Rust 时。还有，当你想让螃蟹分数替你做决定时：它只是开启讨论的启发式判断。",
             ),
             (
                 "<code>cargo riir</code> 会把我的代码发到哪里吗？",

@@ -263,9 +263,9 @@ fn hero(p: &Page, prefix: &str) -> String {
     h.push_str(" <span aria-hidden=\"true\">↗</span></a>\n      </div>\n");
 
     h.push_str("      <div class=\"install-line\">\n        <code>");
-    h.push_str(&escape(content::INSTALL_CMD));
+    h.push_str(&escape(content::NPM_CMD));
     h.push_str("</code>\n        <button class=\"copy\" type=\"button\" data-copy=\"");
-    h.push_str(&escape(content::INSTALL_CMD));
+    h.push_str(&escape(content::NPM_CMD));
     h.push_str("\" data-copied=\"");
     h.push_str(&escape(p.hero.copied));
     h.push_str("\">");
@@ -668,8 +668,8 @@ fn closing(p: &Page) -> String {
         "<section class=\"closing\">\n  <div class=\"wrap closing-inner\">\n    <h2>{} <span class=\"accent\">{}</span></h2>\n    <div class=\"install-line\">\n      <code>{}</code>\n      <button class=\"copy\" type=\"button\" data-copy=\"{}\" data-copied=\"{}\">{}</button>\n    </div>\n    <div class=\"cta-row\">\n      <a class=\"btn primary\" href=\"#install\">{}</a>\n      <a class=\"btn ghost\" href=\"{}\" rel=\"noopener\">{} <span aria-hidden=\"true\">↗</span></a>\n    </div>\n  </div>\n</section>\n",
         p.hero.title_a,
         p.hero.title_b,
-        escape(content::INSTALL_CMD),
-        escape(content::INSTALL_CMD),
+        escape(content::NPM_CMD),
+        escape(content::NPM_CMD),
         escape(p.hero.copied),
         p.hero.copy,
         p.hero.cta_primary,
@@ -890,6 +890,59 @@ mod tests {
                 content::shared::TRIBUNAL.len()
             );
         }
+        fs::remove_dir_all(&out).ok();
+    }
+
+    #[test]
+    fn pages_share_tabs_and_load_nothing_from_outside() {
+        let (out, _) = build_sample();
+        for page in content::PAGES {
+            let html = fs::read_to_string(out.join(page.dir).join("index.html")).expect("page");
+            assert_eq!(html.matches("role=\"tab\"").count(), 12, "{}", page.code);
+            for id in ["steps", "options", "guard", "json"] {
+                assert!(
+                    html.contains(&format!("id=\"tab-{id}\"")),
+                    "{} {id}",
+                    page.code
+                );
+            }
+            // The first screen says what the tool does, and what it does not.
+            assert!(html.contains(page.hero.lede), "{}", page.code);
+            // Fonts, scripts and styles all come from the site itself.
+            for tag in ["<script src=\"http", "rel=\"stylesheet\" href=\"http"] {
+                assert!(!html.contains(tag), "{} {tag}", page.code);
+            }
+        }
+        fs::remove_dir_all(&out).ok();
+    }
+
+    #[test]
+    fn nothing_claims_a_proof_of_equivalence() {
+        // `diff` compares the inputs that were run: that is evidence, not a proof.
+        let banned = [
+            "prove the port",
+            "proves the Rust port",
+            "probar que el port",
+            "prueba que el port",
+            "证明移植版",
+            "证明 Rust 版本",
+        ];
+        for page in crate::content::PAGES {
+            for text in [page.description, page.hero.lede] {
+                for phrase in banned {
+                    assert!(!text.contains(phrase), "{}: {phrase}", page.code);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn phones_keep_the_menu_and_the_copy_button_usable() {
+        let (out, _) = build_sample();
+        let css = fs::read_to_string(out.join("assets/style.css")).expect("css");
+        // Without JavaScript the toggle never shows, so the links must stay visible.
+        assert!(css.contains(".js .site-nav {\n    display: none;"));
+        assert!(css.contains("flex-direction: column-reverse;"));
         fs::remove_dir_all(&out).ok();
     }
 
