@@ -62,9 +62,8 @@ fn edit(dir: &Path, file: &str, from: &str, to: &str) {
     std::fs::write(path, text.replacen(from, to, 1)).unwrap();
 }
 
-/// The example, pinned with a stub in place of the port, and the commit of that pin. The real
-/// port is in the working tree, as the agent leaves it.
-fn pinned(name: &str) -> (PathBuf, String) {
+/// The example with a stub in place of the port, committed as the pin, and the source of the port.
+fn stubbed(name: &str) -> (PathBuf, String) {
     let dir = std::env::temp_dir().join(format!("riir-gate-wf-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     copy(
@@ -77,6 +76,12 @@ fn pinned(name: &str) -> (PathBuf, String) {
     git(&dir, &["init", "-q", "-b", "main"]);
     git(&dir, &["add", "-A"]);
     git(&dir, &["commit", "-q", "-m", "pin the cases"]);
+    (dir, port)
+}
+
+/// The same, with the real port committed on top. Returns the commit of the pin.
+fn pinned(name: &str) -> (PathBuf, String) {
+    let (dir, port) = stubbed(name);
     let base = git(&dir, &["rev-parse", "HEAD"]);
     std::fs::write(dir.join("src/main.rs"), port).unwrap();
     git(&dir, &["commit", "-q", "-am", "port"]);
@@ -184,5 +189,84 @@ fn the_real_port_passes_and_each_way_to_fake_it_stops_the_gate() {
     // And nothing was left behind by those attempts: the real port still passes.
     let (code, r) = gate(&dir, &base);
     assert_eq!(code, 0, "{r:#}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+fn cargo_riir(dir: &Path, args: &[&str]) -> (i32, String) {
+    let out = Command::new(env!("CARGO_BIN_EXE_cargo-riir"))
+        .args(args)
+        .current_dir(dir)
+        .env("NO_COLOR", "1")
+        .env_remove("CARGO_TARGET_DIR")
+        .output()
+        .unwrap();
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    (out.status.code().unwrap(), text)
+}
+
+fn unit_status(dir: &Path) -> String {
+    let text = std::fs::read_to_string(dir.join("riir.migrate.toml")).unwrap_or_default();
+    let line = text.lines().find(|l| l.starts_with("status")).unwrap_or("");
+    line.to_string()
+}
+
+#[test]
+fn a_unit_becomes_passed_only_when_the_gate_passes_it() {
+    if !python3() {
+        eprintln!("python3 is not installed: the original of examples/wordfreq cannot run");
+        return;
+    }
+    let (dir, port) = stubbed("unit");
+    let (code, text) = cargo_riir(&dir, &["unit", "pin", "legacy/wordfreq"]);
+    assert_eq!(code, 0, "{text}");
+    assert!(
+        unit_status(&dir).contains("pinned"),
+        "{}",
+        unit_status(&dir)
+    );
+    let gate = [
+        "gate",
+        "--unit",
+        "legacy/wordfreq",
+        "--original",
+        "legacy",
+        "--fuzz",
+        "10",
+        "--seed",
+        "1",
+    ];
+
+    // A wrong port fails and the unit is being ported, not passed.
+    std::fs::write(
+        dir.join("src/main.rs"),
+        port.replacen("take(10)", "take(9)", 1),
+    )
+    .unwrap();
+    let (code, text) = cargo_riir(&dir, &gate);
+    assert_eq!(code, 1, "{text}");
+    assert!(unit_status(&dir).contains("porting"), "{text}");
+
+    // The gate may not be pointed at another base: the pin is what keeps the rules.
+    git(&dir, &["add", "-A"]);
+    git(&dir, &["commit", "-q", "-m", "first attempt"]);
+    let (code, text) = cargo_riir(&dir, &[&gate[..], &["--base", "HEAD"]].concat());
+    assert_eq!(code, 2, "{text}");
+    assert!(text.contains("was pinned at"), "{text}");
+    assert!(unit_status(&dir).contains("porting"), "{text}");
+
+    // The right port passes, and only then the unit is passed.
+    std::fs::write(dir.join("src/main.rs"), &port).unwrap();
+    let (code, text) = cargo_riir(&dir, &gate);
+    assert_eq!(code, 0, "{text}");
+    assert!(unit_status(&dir).contains("passed"), "{text}");
+
+    // A unit that passed is not judged again: the answer is to take the next one.
+    let (code, text) = cargo_riir(&dir, &gate);
+    assert_eq!(code, 2, "{text}");
+    assert!(text.contains("already passed"), "{text}");
     let _ = std::fs::remove_dir_all(&dir);
 }
