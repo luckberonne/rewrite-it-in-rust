@@ -142,11 +142,11 @@ fn a_missing_script_means_the_help_could_not_be_run() {
     let dir = setup("broken", &contract("help = \"--help\"\n"));
     std::fs::write(
         dir.join("riir.toml"),
-        "[diff]\nold = \"sh nothing.sh {}\"\nnew = \"sh new.sh {}\"\nhelp = \"--help\"\n",
+        "[diff]\nold = \"./nothing-here {}\"\nnew = \"sh new.sh {}\"\nhelp = \"--help\"\n",
     )
     .unwrap();
     let out = riir(&dir, &["options"]);
-    // `sh` says 127 for a script it can't open: the help could not be run, and no help text was read.
+    // the shell says 127 for a command it can't find: the help could not be run, and no help text was read.
     assert_eq!(out.status.code(), Some(2), "{}", text(&out));
     assert!(text(&out).contains("help command failed"), "{}", text(&out));
 }
