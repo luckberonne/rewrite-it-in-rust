@@ -11,6 +11,7 @@ use crate::ui::{bold, dim, green, orange, red, yellow};
 use anyhow::{Result, bail};
 use clap::Subcommand;
 use drift::{Report, State, UnitState};
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use store::{FILE, Ported, Unit, relative, relative_or_typed};
@@ -100,19 +101,40 @@ fn remove(dir: &Path, to: &Path) -> Result<()> {
     Ok(())
 }
 
-/// `cargo riir status --drift`. Exit 0 when every original is as it was, 1 when one changed or is
-/// gone, 2 when nothing is registered (a check that checks nothing must not pass).
-pub fn status(path: &Path, json: bool) -> Result<ExitCode> {
+/// The originals of the units that are ported and still as they were (relative to the project,
+/// with `/`): what `plan` shows as done. A file that cannot be read counts as nothing ported, so
+/// the plan never claims more than the check would.
+pub fn finished(path: &Path) -> HashSet<String> {
+    let dir = project_dir(path);
+    let Ok(ported) = Ported::load(dir) else {
+        return HashSet::new();
+    };
+    drift::check(dir, &ported)
+        .units
+        .into_iter()
+        .filter(|u| !u.needs_review())
+        .flat_map(|u| u.originals.into_iter().map(|f| f.path))
+        .collect()
+}
+
+/// The folder that has `riir.ported.toml`: the path itself, or the one that holds it.
+fn project_dir(path: &Path) -> &Path {
     let dir = if path.is_file() {
         path.parent().unwrap_or(Path::new("."))
     } else {
         path
     };
-    let dir = if dir.as_os_str().is_empty() {
+    if dir.as_os_str().is_empty() {
         Path::new(".")
     } else {
         dir
-    };
+    }
+}
+
+/// `cargo riir status --drift`. Exit 0 when every original is as it was, 1 when one changed or is
+/// gone, 2 when nothing is registered (a check that checks nothing must not pass).
+pub fn status(path: &Path, json: bool) -> Result<ExitCode> {
+    let dir = project_dir(path);
     let ported = Ported::load(dir)?;
     if ported.units.is_empty() {
         bail!(
