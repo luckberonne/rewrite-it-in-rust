@@ -122,6 +122,12 @@ pub fn text(a: &Answer) -> String {
                     p.chars().take(10).collect::<String>()
                 )),
             ));
+        } else if !a.uncommitted.is_empty() {
+            out.push_str(&format!(
+                "\nNothing in progress, but a pass is not committed yet ({}): commit it \
+                 (with {FILE} and riir.ported.toml) before the next unit.\n",
+                a.uncommitted.join(", ")
+            ));
         } else {
             out.push_str("\nNothing in progress.\n");
         }

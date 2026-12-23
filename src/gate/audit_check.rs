@@ -37,6 +37,8 @@ fn steady(text: &str) -> String {
         .collect()
 }
 
+const REWRITE: &str = "write the behaviour in Rust: no text of the original, no stored answers, no other program to run";
+
 pub(super) fn audit(ctx: &Context) -> Check {
     let Some(original) = ctx
         .req
@@ -92,8 +94,17 @@ pub(super) fn audit(ctx: &Context) -> Check {
             ),
         );
     }
+    // A check that could not look is not a copy: say what to add, not to rewrite the port.
+    let blind: Vec<&str> = found
+        .iter()
+        .filter_map(|f| audit::blind_spot_fix(f))
+        .collect();
+    let fix = match blind.first() {
+        Some(first) if blind.len() == found.len() => first,
+        _ => REWRITE,
+    };
     Check::fail("audit", format!("{}: {}", found.len(), found[0]))
-        .fix("write the behaviour in Rust: no text of the original, no stored answers, no other program to run")
+        .fix(fix)
         .facts(found.iter().map(|f| steady(f)))
         .details(found)
 }

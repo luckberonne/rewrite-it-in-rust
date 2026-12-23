@@ -63,10 +63,18 @@ pub(super) fn sources(ctx: &Context) -> Check {
     problems.extend(lints(ctx));
     problems.extend(super::manifest::changes(ctx));
     if problems.is_empty() {
-        return Check::pass(
-            "sources",
-            "the original, riir.ported.toml and the build rules are as at the base".to_string(),
-        );
+        let new = new_files(ctx);
+        let mut reason =
+            "the original, riir.ported.toml and the build rules are as at the base".to_string();
+        if !new.is_empty() {
+            // Not a failure: a port may keep notes next to the original. But a file there can be
+            // read by the original's code, so somebody should look.
+            reason.push_str(&format!(
+                "; {} new file(s) in the original's folder, listed",
+                new.len()
+            ));
+        }
+        return Check::pass("sources", reason).listed(new);
     }
     Check::fail("sources", format!("{} change(s) to what the verdict leans on: {}", problems.len(), problems[0]))
         .fix("put them back with `git checkout <base> -- <path>`; the original and the rules do not change in a port")
@@ -248,11 +256,16 @@ fn changed(ctx: &Context, rel: &Path) -> Result<Option<String>, String> {
         Some(files) => files,
         None => vec![rel.to_path_buf()],
     };
+    let root = is_root(rel);
     for file in files {
+        // An original that is the whole project shares it with the port.
+        if root && port_owned(&file) {
+            continue;
+        }
         let was = ctx.base.read(&file).map_err(said)?;
         let now = std::fs::read(ctx.dir.join(&file)).ok();
         match (was, now) {
-            (Some(was), Some(now)) if was == now => {}
+            (Some(was), Some(now)) if guard::same_content(&was, &now) => {}
             (Some(_), Some(_)) => {
                 return Ok(Some(format!(
                     "{} was edited since the base",
@@ -271,6 +284,73 @@ fn changed(ctx: &Context, rel: &Path) -> Result<Option<String>, String> {
         }
     }
     Ok(None)
+}
+
+/// `original = "."`: the original's folder is the project's.
+fn is_root(rel: &Path) -> bool {
+    rel.components()
+        .all(|c| matches!(c, std::path::Component::CurDir))
+}
+
+/// What a port writes in the project's own folder, which an original kept there does not own: Rust
+/// sources, the manifest, the rules and the state.
+fn port_owned(file: &Path) -> bool {
+    let name = file.file_name().and_then(|n| n.to_str()).unwrap_or("");
+    file.extension().is_some_and(|e| e == "rs")
+        || matches!(
+            name,
+            "Cargo.toml" | "Cargo.lock" | "RIIR_PLAN.md" | ".gitignore"
+        )
+        || (name.starts_with("riir") && name.ends_with(".toml"))
+        || file
+            .components()
+            .next()
+            .is_some_and(|c| c.as_os_str() == "target")
+}
+
+/// Caches that the original's own tools fill when anyone runs it.
+const CACHES: &[&str] = &["__pycache__", "node_modules", "target"];
+
+/// Files in the original's folders that the base did not have: not a change of what it was, but
+/// the original may load them, so the report lists them. Hidden files and caches are not new files.
+fn new_files(ctx: &Context) -> Vec<String> {
+    let mut found = Vec::new();
+    for rel in watched(ctx) {
+        let mut files = Vec::new();
+        walk(&ctx.dir.join(&rel), &mut files);
+        for file in files {
+            let rel_file = file
+                .strip_prefix(&ctx.dir)
+                .map(Path::to_path_buf)
+                .unwrap_or(file);
+            let own = is_root(&rel) && port_owned(&rel_file);
+            if !own && matches!(ctx.base.read(&rel_file), Ok(None)) {
+                found.push(rel_file.display().to_string());
+            }
+        }
+    }
+    found.sort();
+    found.dedup();
+    found
+}
+
+/// The files under a folder, not the hidden ones nor the caches. A file path gives nothing.
+fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if name.starts_with('.') || CACHES.contains(&name.as_str()) || name.ends_with(".pyc") {
+            continue;
+        }
+        let path = entry.path();
+        if path.is_dir() {
+            walk(&path, out);
+        } else {
+            out.push(path);
+        }
+    }
 }
 
 fn is_rule(path: &Path) -> bool {

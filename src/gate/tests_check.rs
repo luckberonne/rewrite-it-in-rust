@@ -97,6 +97,11 @@ pub(super) fn tests(ctx: &Context) -> Check {
         return Check::fail("tests", format!("`cargo test` fails: {last}"))
             .facts(["cargo test does not build".to_string()]);
     }
+    compare(&before, &after)
+}
+
+/// The counts of the base against the counts now, once the tests build and pass.
+pub(super) fn compare(before: &Counts, after: &Counts) -> Check {
     if after.run() < before.run() {
         return Check::fail(
             "tests",
@@ -119,6 +124,13 @@ pub(super) fn tests(ctx: &Context) -> Check {
         )
         .fix("remove the new `#[ignore]`: an ignored test checks nothing")
         .facts(["newly ignored tests".to_string()]);
+    }
+    if after.run() == 0 {
+        // Both ends ran nothing: green, but no test held the port, and the report must not read as a protection.
+        return Check::pass(
+            "tests",
+            "NOTHING WAS PROTECTED: no test ran, at the base or now (0 tests); add tests of the behaviour",
+        );
     }
     if before.run() == 0 {
         return Check::pass(

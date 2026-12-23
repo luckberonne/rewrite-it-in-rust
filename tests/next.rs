@@ -192,6 +192,19 @@ fn pin_and_park_refuse_what_cannot_happen() {
     assert!(text.contains("no pinned cases"), "{text}");
     assert_eq!(riir(&d.0, &["unit", "pin", "x"]).0, 0);
     assert_ne!(riir(&d.0, &["unit", "park", "x", "--reason", " "]).0, 0);
+    // A name the scan does not know is refused, with the close ones.
+    let (code, text) = riir(&d.0, &["unit", "park", "xx", "--reason", "typo"]);
+    assert_ne!(code, 0);
+    assert!(
+        text.contains("no unit `xx`") && text.contains("did you mean `x`"),
+        "{text}"
+    );
+    assert!(
+        !d.0.join("riir.migrate.toml").exists()
+            || !std::fs::read_to_string(d.0.join("riir.migrate.toml"))
+                .unwrap()
+                .contains("xx")
+    );
     assert_eq!(
         riir(&d.0, &["unit", "park", "x", "--reason", "needs a decision"]).0,
         0
@@ -273,4 +286,102 @@ fn two_runs_at_once_do_not_corrupt_the_state() {
         assert!(text.contains(&format!("[unit.m{i}]")), "{text}");
     }
     assert!(!d.0.join("riir.migrate.toml.lock").exists());
+}
+
+#[test]
+fn resume_says_which_unit_passed_and_needs_a_commit() {
+    let d = project();
+    d.write(
+        "riir.migrate.toml",
+        "[unit.x]\nstatus = \"passed\"\nattempts = 1\n",
+    );
+    let (_, text) = riir(&d.0, &["next", "--resume"]);
+    assert!(text.contains("a pass is not committed yet (x)"), "{text}");
+    assert!(!text.contains("Nothing in progress.\n"), "{text}");
+    assert_eq!(json(&d.0, &["--resume"])["uncommitted"][0], "x");
+    d.commit();
+    let (_, text) = riir(&d.0, &["next", "--resume"]);
+    assert!(text.contains("Nothing in progress."), "{text}");
+    assert!(!text.contains("not committed"), "{text}");
+    // The record of what was ported is part of the pass.
+    d.write("riir.ported.toml", "[[unit]]\nrust = \"x\"\n");
+    let (_, text) = riir(&d.0, &["next", "--resume"]);
+    assert!(
+        text.contains("not committed yet (riir.ported.toml)"),
+        "{text}"
+    );
+}
+
+fn corpus_contract(d: &Dir, extra: &str) {
+    d.write("cases/one.txt", "first case\n");
+    d.write(
+        "riir.toml",
+        &format!("[diff]\nold = \"python3 x.py\"\nnew = \"true\"\ninputs = [\"cases\"{extra}]\n"),
+    );
+    d.commit();
+}
+
+#[test]
+fn pin_refuses_cases_that_are_not_in_the_commit_and_names_them() {
+    let d = project();
+    corpus_contract(&d, "");
+    // A case edited, and a new one: both would be pinned as the commit has them.
+    d.write("cases/one.txt", "edited\n");
+    d.write("cases/two.txt", "new\n");
+    let (code, text) = riir(&d.0, &["unit", "pin", "x"]);
+    assert_ne!(code, 0, "{text}");
+    assert!(
+        text.contains("cases/one.txt")
+            && text.contains("cases/two.txt")
+            && text.contains("Commit the cases"),
+        "{text}"
+    );
+    // A cache that a tool fills is not a case.
+    d.commit();
+    d.write("cases/__pycache__/m.pyc", "x");
+    assert_eq!(riir(&d.0, &["unit", "pin", "x"]).0, 0);
+}
+
+#[test]
+fn pin_says_when_a_case_is_ignored_and_allows_inputs_the_contract_generates() {
+    let d = project();
+    corpus_contract(&d, ", \"made-by-before\"");
+    // The folder does not exist: something makes it on each run, and nothing is missing from the commit.
+    assert_eq!(riir(&d.0, &["unit", "pin", "x"]).0, 0, "generated inputs");
+    riir(&d.0, &["unit", "forget", "x"]);
+    d.write(".gitignore", "cases/secret.txt\n");
+    d.commit();
+    d.write("cases/secret.txt", "hidden\n");
+    let (code, text) = riir(&d.0, &["unit", "pin", "x"]);
+    assert_ne!(code, 0, "{text}");
+    assert!(
+        text.contains("ignored by git") && text.contains("cases/secret.txt"),
+        "{text}"
+    );
+}
+
+#[test]
+fn pin_at_another_commit_still_needs_the_cases_to_be_in_it() {
+    let d = project();
+    corpus_contract(&d, "");
+    let hash = String::from_utf8(
+        std::process::Command::new("git")
+            .args(["rev-parse", "HEAD"])
+            .current_dir(&d.0)
+            .output()
+            .unwrap()
+            .stdout,
+    )
+    .unwrap();
+    let hash = hash.trim();
+    // A case the commit does not have: pinned at HEAD it is refused, and not any less here.
+    d.write("cases/two.txt", "new\n");
+    let (code, text) = riir(&d.0, &["unit", "pin", "x", "--commit", hash]);
+    assert_ne!(code, 0, "{text}");
+    assert!(
+        text.contains("not in commit") && text.contains("cases/two.txt"),
+        "{text}"
+    );
+    std::fs::remove_file(d.0.join("cases/two.txt")).unwrap();
+    assert_eq!(riir(&d.0, &["unit", "pin", "x", "--commit", hash]).0, 0);
 }

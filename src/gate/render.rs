@@ -32,7 +32,12 @@ pub fn text(r: &Report) -> String {
             red(&bold("FAIL")),
             bold(&r.fingerprint)
         ));
-        out.push_str(&dim("The same fingerprint twice in a row means the last change did not touch the problem.\n"));
+        // Only a unit under `--unit` remembers the last run: without one, nothing repeated.
+        if r.unit.as_ref().is_some_and(|n| n.repeats >= 2) {
+            out.push_str(&dim(
+                "The same fingerprint as the last run: the last change did not touch the problem.\n",
+            ));
+        }
         out.push_str(&format!("\n{}\n", bold("Look at first")));
         for l in &r.look_first {
             out.push_str(&format!("  - {}\n", clip(l)));

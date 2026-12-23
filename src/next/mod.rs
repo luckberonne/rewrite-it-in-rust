@@ -9,9 +9,11 @@ mod brief;
 mod interface;
 mod lock;
 mod pick;
+mod pin_files;
 mod resume;
 mod state;
 mod traps;
+mod uncommitted;
 mod unit;
 
 pub use brief::Brief;
@@ -52,6 +54,8 @@ pub struct Answer {
     /// Why nothing can be ported, when so.
     pub nothing: Vec<String>,
     pub parked: Vec<(String, String)>,
+    /// Units that passed the gate and whose pass is not committed yet.
+    pub uncommitted: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub resume: Option<resume::Resume>,
 }
@@ -169,6 +173,7 @@ pub fn answer(
             "{id} is in {FILE} but the scan no longer finds it (renamed or split?): `cargo riir unit forget {id}`"
         ));
     }
+    let uncommitted = uncommitted::passed_not_committed(dir, &st);
     let resume = want_resume.then(|| resume::build(&st, in_progress.as_deref()));
     Ok(Answer {
         project: r.project.clone(),
@@ -182,6 +187,7 @@ pub fn answer(
             .iter()
             .map(|(k, v)| (k.clone(), v.clone()))
             .collect(),
+        uncommitted,
         resume,
     })
 }

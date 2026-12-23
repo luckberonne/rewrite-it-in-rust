@@ -283,18 +283,12 @@ impl Snapshot {
         let Some(spot) = self.spot(rel) else {
             bail!("`{}` is outside the repository", rel.display());
         };
-        let out = git(
-            &self.top,
-            &[
-                "ls-tree",
-                "-r",
-                "--name-only",
-                "-z",
-                &self.commit,
-                "--",
-                &spot,
-            ],
-        )?;
+        // The project's own folder has no path to name: an empty pathspec is an error for git.
+        let mut args = vec!["ls-tree", "-r", "--name-only", "-z", &self.commit];
+        if !spot.is_empty() {
+            args.extend(["--", &spot]);
+        }
+        let out = git(&self.top, &args)?;
         if !out.status.success() {
             bail!("git cannot list {spot} in {}", self.commit);
         }

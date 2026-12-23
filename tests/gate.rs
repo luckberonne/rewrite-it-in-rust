@@ -363,3 +363,139 @@ fn a_target_folder_in_the_environment_does_not_hide_a_broken_port() {
     assert_eq!(status(&r, "diff"), "fail", "{r:#}");
     let _ = std::fs::remove_dir_all(&elsewhere);
 }
+
+#[test]
+fn a_corpus_too_short_to_recognise_says_what_to_add_not_to_rewrite_the_port() {
+    let (dir, _) = pinned("short");
+    for n in ["a", "b", "c"] {
+        std::fs::write(dir.join("corpus").join(format!("{n}.txt")), "tiny\n").unwrap();
+    }
+    let base = commit(&dir, "short cases");
+    port(&dir, RIGHT);
+    let (code, r) = gate(&dir, &base, &[]);
+    assert_eq!(code, 1, "{r:#}");
+    let audit = r["checks"]
+        .as_array()
+        .and_then(|c| c.iter().find(|c| c["id"] == "audit"))
+        .unwrap();
+    assert_eq!(audit["status"], "fail", "{r:#}");
+    let fix = audit["fix"].as_str().unwrap();
+    assert!(fix.contains("40 or more characters"), "{fix}");
+    assert!(!fix.contains("write the behaviour"), "{fix}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_new_file_in_the_original_folder_is_listed_without_failing() {
+    let (dir, base) = pinned("newfile");
+    port(&dir, RIGHT);
+    std::fs::write(dir.join("legacy/notes.txt"), "VALUE = 1\n").unwrap();
+    std::fs::create_dir_all(dir.join("legacy/__pycache__")).unwrap();
+    std::fs::write(dir.join("legacy/__pycache__/show.cpython-312.pyc"), "x").unwrap();
+    let (code, r) = gate(&dir, &base, &[]);
+    assert_eq!(code, 0, "{r:#}");
+    let sources = r["checks"]
+        .as_array()
+        .and_then(|c| c.iter().find(|c| c["id"] == "sources"))
+        .unwrap();
+    assert_eq!(sources["status"], "pass");
+    assert_eq!(sources["listed"], serde_json::json!(["legacy/notes.txt"]));
+    assert!(
+        sources["reason"]
+            .as_str()
+            .unwrap()
+            .contains("1 new file(s)")
+    );
+    // Editing the original is still a failure.
+    std::fs::write(dir.join("legacy/show.py"), "print(1)\n").unwrap();
+    let (code, r) = gate(&dir, &base, &[]);
+    assert_eq!(code, 1, "{r:#}");
+    assert_eq!(status(&r, "sources"), "fail");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn an_original_that_is_the_whole_project_does_not_list_the_port() {
+    let (dir, base) = pinned("rootoriginal");
+    port(&dir, RIGHT);
+    std::fs::write(dir.join("src/extra.rs"), "pub fn f() {}\n").unwrap();
+    std::fs::write(dir.join("notes.md"), "notes\n").unwrap();
+    let args = ["--base", &base, "--seed", "1", "--original", "."];
+    let (_, r) = gate_with(&dir, &args);
+    let sources = r["checks"]
+        .as_array()
+        .and_then(|c| c.iter().find(|c| c["id"] == "sources"))
+        .unwrap();
+    assert_eq!(sources["status"], "pass", "{sources:#}");
+    // The port's own files are not new files of the original; a note is.
+    assert_eq!(
+        sources["listed"],
+        serde_json::json!(["notes.md"]),
+        "{sources:#}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A clone made the way Git for Windows does it: text comes out with CRLF.
+fn crlf_clone(dir: &Path, name: &str) -> PathBuf {
+    let to = std::env::temp_dir().join(format!("riir-gate-crlf-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&to);
+    let out = Command::new("git")
+        .args(["clone", "-q", "-c", "core.autocrlf=true"])
+        .arg(dir)
+        .arg(&to)
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_SYSTEM", "/dev/null")
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    to
+}
+
+#[test]
+fn a_crlf_checkout_is_not_an_edit_of_the_original_or_the_cases() {
+    let (dir, base) = pinned("crlf-src");
+    let copy = crlf_clone(&dir, "a");
+    let show = std::fs::read(copy.join("legacy/show.py")).unwrap();
+    assert!(show.contains(&b'\r'), "the clone has CRLF");
+    port(&copy, RIGHT);
+    let (code, r) = gate(&copy, &base, &[]);
+    assert_eq!(code, 0, "{r:#}");
+    assert_eq!(status(&r, "sources"), "pass");
+    assert_eq!(status(&r, "guard"), "pass");
+    for n in ["a", "b", "c"] {
+        assert!(
+            std::fs::read(copy.join(format!("corpus/{n}.txt")))
+                .unwrap()
+                .contains(&b'\r')
+        );
+    }
+    let out = run(
+        &copy,
+        env!("CARGO_BIN_EXE_cargo-riir"),
+        &["guard", "--base", &base],
+    );
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stdout)
+    );
+    // A real edit still fails, in the original and in a case.
+    std::fs::write(copy.join("legacy/show.py"), "print(1)\r\n").unwrap();
+    let (code, r) = gate(&copy, &base, &[]);
+    assert_eq!(code, 1, "{r:#}");
+    assert_eq!(status(&r, "sources"), "fail");
+    let _ = std::fs::remove_dir_all(&copy);
+    let copy = crlf_clone(&dir, "b");
+    port(&copy, RIGHT);
+    std::fs::write(copy.join("corpus/a.txt"), "other\r\n".repeat(20)).unwrap();
+    let (code, r) = gate(&copy, &base, &[]);
+    assert_eq!(code, 1, "{r:#}");
+    assert_eq!(status(&r, "guard"), "fail");
+    let _ = std::fs::remove_dir_all(&copy);
+    let _ = std::fs::remove_dir_all(&dir);
+}

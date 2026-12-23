@@ -353,3 +353,16 @@ fn steps_and_the_preparation_are_classified() {
     );
     reviews("", "before = \"git init\"\n");
 }
+
+#[test]
+fn crlf_is_the_same_text_only_when_the_commit_has_none() {
+    use super::same_content;
+    assert!(same_content(b"a\nb\n", b"a\r\nb\n"));
+    assert!(same_content(b"a\nb", b"a\nb"));
+    assert!(!same_content(b"a\nb\n", b"a\r\nc\n"));
+    // The commit has a CR of its own: byte for byte.
+    assert!(!same_content(b"a\r\nb\n", b"a\nb\n"));
+    // Binary content, and a lone CR.
+    assert!(!same_content(b"a\0\nb", b"a\0\r\nb"));
+    assert!(!same_content(b"a\nb", b"a\rb"));
+}

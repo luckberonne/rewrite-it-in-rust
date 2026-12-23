@@ -23,7 +23,7 @@ mod source;
 mod test_code;
 
 pub use corpus::{Answer, CorpusReport};
-pub use gates::{RealPort, print};
+pub use gates::{RealPort, blind_spot_fix, print};
 pub use original::{Kind, OriginalReport, Piece};
 use processes::Names;
 pub use runtimes::Runtime;
