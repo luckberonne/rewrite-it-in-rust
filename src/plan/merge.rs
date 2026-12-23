@@ -128,7 +128,9 @@ fn row_key(section: &str, c: &[&str]) -> Option<String> {
         return module.starts_with('`').then(|| format!("unit {module}"));
     }
     // One file can have several imports that were not followed.
-    let second = if section.starts_with("### Imports") {
+    let second = if section.starts_with("### Imports")
+        || section.starts_with("### Files that change together")
+    {
         c.get(1).copied().unwrap_or_default()
     } else {
         ""

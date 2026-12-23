@@ -1,5 +1,6 @@
 //! `cargo riir plan`: turn a scan into a leaf-first migration plan (Markdown).
 
+mod changes;
 mod graph;
 mod insight;
 mod merge;
@@ -384,6 +385,7 @@ is below.\n"
     }
 
     time::section(&mut md, r, opts);
+    changes::section(&mut md, r);
 
     // ── Dependencies ──
     let _ = writeln!(md, "## Dependencies → crates\n");
