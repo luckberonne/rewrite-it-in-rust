@@ -166,6 +166,12 @@ service will *not* get a green light just because it's not Rust.
 `scan` and `plan` also state the licence of the original (from LICENSE/COPYING files, package manifests or
 SPDX headers): a port may count as a derivative work, so settle that before starting.
 
+`plan` also names the cheapest edge to cut in each dependency cycle (or says to port a small cycle whole), marks
+modules of over 1,000 lines "split first" and starts with a "Resume here" section. `--profile FILE` (rows of
+`file,function,seconds`, for example a cProfile table exported to CSV, or py-spy's `--format raw`) adds how much of the time each module
+holds and the most a port of it could speed the program up: a ceiling, not a promise. Time that cannot be put on a
+module is listed, not dropped.
+
 ```console
 $ cargo riir plan ./jq -o RIIR_PLAN.md          # waves, boundaries, crate map, checklist
 $ cargo riir crates requests express github.com/spf13/cobra libcurl

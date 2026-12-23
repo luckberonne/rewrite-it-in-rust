@@ -9,6 +9,7 @@
 - `[diff.fuzz] args` in `riir.toml` lists options that `--fuzz` combines with the generated inputs (some of them wrong on purpose); failures are shrunk to the fewest options and saved with a `.case.toml` that replays them. Without the key the generated inputs are the same as before. JSON: `fuzz.args`, `fuzz.invalid_args` and `fuzz.shrunk.args`.
 - `[diff.fuzz] generator = "cmd"`: a program that prints one input for the seed in `RIIR_SEED`. `--fuzz N` takes half of its inputs from it; a generator that fails, hangs, prints nothing or repeats an input stops the run and names the seed.
 - `plan`: names the cheapest cut for each dependency cycle (or says to port a small one whole), marks units over 1,000 lines as "split first", and adds a "Resume here" section. `scan --json` gains `cycle_advice`.
+- `plan` and `scan` accept `--profile FILE` (`file,function,seconds` rows, or py-spy `--format raw`): time per module, and the most a port could speed the program up, as a ceiling. Time that cannot be put on a module is shown.
 
 ## 0.6.1 — 2026-12-22
 
