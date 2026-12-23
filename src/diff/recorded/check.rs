@@ -371,8 +371,14 @@ fn line_endings_changed(what: &str) -> String {
 
 /// `data` is what was recorded, but for CRLF where there was LF, or the other way around.
 fn only_line_endings(data: &[u8], then: &Source) -> bool {
+    same_but_line_endings(data, &then.sha256)
+}
+
+/// `data` hashes to `sha256` once its line endings are made LF or CRLF. `cargo riir ported` tells
+/// that change from a real one with it.
+pub(crate) fn same_but_line_endings(data: &[u8], sha256_then: &str) -> bool {
     let (lf, crlf) = line_endings(data);
-    [lf, crlf].iter().any(|text| sha256(text) == then.sha256)
+    [lf, crlf].iter().any(|text| sha256(text) == sha256_then)
 }
 
 /// The same text with LF and with CRLF.

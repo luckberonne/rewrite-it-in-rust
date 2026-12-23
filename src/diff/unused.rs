@@ -1,7 +1,6 @@
 //! `replace` patterns that match nothing.
 
 use super::DiffOptions;
-use regex::bytes::Regex;
 
 /// The patterns that have not matched any output yet.
 pub(super) struct Unused<'a> {
@@ -26,30 +25,35 @@ impl<'a> Unused<'a> {
         !self.pending.is_empty()
     }
 
-    /// Look at an output that gets compared, whether its case matches or not.
-    pub(super) fn saw(&mut self, output: &[u8]) {
-        self.printed |= !output.is_empty();
+    /// Look at an output that gets compared, whether its case matches or not. `case` is the name
+    /// that entries go by, and `output` is `stdout`, `stderr` or `file <path>`.
+    pub(super) fn saw(&mut self, (case, output): (&str, &str), bytes: &[u8]) {
+        self.printed |= !bytes.is_empty();
         let Some(&last) = self.pending.last() else {
             return;
         };
         // Each pattern reads what the ones before it leave.
-        let mut bytes = super::compare::line_endings(output, self.opts);
-        for (i, (pattern, with)) in self.opts.replace.iter().enumerate().take(last + 1) {
-            if pattern.is_match(&bytes) {
+        let mut bytes = super::compare::line_endings(bytes, self.opts);
+        let covering = self.opts.replace.iter().enumerate().take(last + 1);
+        for (i, mask) in covering.filter(|(_, m)| m.covers_case(case) && m.covers(output)) {
+            if mask.pattern.is_match(&bytes) {
                 self.pending.retain(|p| *p != i);
-                bytes = pattern.replace_all(&bytes, with.as_bytes()).into_owned();
+                bytes = mask.blind(&bytes);
             }
         }
     }
 
+    /// What is left, as the entries are written: the pattern, and where it was meant to apply.
     pub(super) fn finish(self) -> Vec<String> {
         if !self.printed {
             return Vec::new();
         }
-        let pattern = |i: usize| -> &Regex { &self.opts.replace[i].0 };
         self.pending
             .iter()
-            .map(|i| pattern(*i).to_string())
+            .map(|i| {
+                let mask = &self.opts.replace[*i];
+                format!("{}{}", mask.pattern, mask.scope())
+            })
             .collect()
     }
 }

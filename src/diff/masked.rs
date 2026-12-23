@@ -4,14 +4,15 @@ use super::DiffOptions;
 
 /// Every letter and digit of `output` is replaced by some pattern, so what gets compared is the
 /// text of the contract and not the program's. `false` when there was nothing to replace.
-pub(crate) fn fully_masked(output: &[u8], opts: &DiffOptions) -> bool {
+pub(crate) fn fully_masked(output: &[u8], stream: &str, opts: &DiffOptions) -> bool {
     let mut text = output.to_vec();
     // For each byte, whether the program printed it.
     let mut own = vec![true; text.len()];
     if !visible(&text, &own) {
         return false;
     }
-    for (pattern, with) in &opts.replace {
+    for mask in opts.replace.iter().filter(|m| m.covers(stream)) {
+        let (pattern, with) = (&mask.pattern, &mask.with);
         // `$1` brings back a piece of the output. Which one doesn't matter: something is left.
         let keeps = with.contains('$');
         let mut next = Vec::with_capacity(text.len());
@@ -44,17 +45,18 @@ fn visible(text: &[u8], own: &[bool]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::diff::Mask;
     use regex::bytes::Regex;
 
     fn masked(output: &str, masks: &[(&str, &str)]) -> bool {
         let opts = DiffOptions {
             replace: masks
                 .iter()
-                .map(|(pattern, with)| (Regex::new(pattern).unwrap(), (*with).to_string()))
+                .map(|(pattern, with)| Mask::new(Regex::new(pattern).unwrap(), (*with).to_string()))
                 .collect(),
             ..DiffOptions::default()
         };
-        fully_masked(output.as_bytes(), &opts)
+        fully_masked(output.as_bytes(), "stdout", &opts)
     }
 
     #[test]
