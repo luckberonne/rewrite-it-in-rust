@@ -74,6 +74,7 @@ fn removing_the_generator_loosens() {
     loosens(with, "", "generator");
     passes("", with);
     passes(with, with);
+    reviews(with, "[diff.fuzz]\ngenerator = \"true\"\n");
 }
 
 #[test]

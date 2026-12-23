@@ -41,6 +41,10 @@
 //! args = [["-l"], ["--max", "{number}"]]  # options to combine; {number} and {word} take edge values
 //! generator = "python3 gen.py"       # prints one input for the seed in RIIR_SEED; half of --fuzz
 //!
+//! [diff.fuzz]                        # what `--fuzz` makes besides mutated files
+//! args = [["-l"], ["--max", "{number}"]]  # options to combine; {number} and {word} take edge values
+//! generator = "python3 gen.py"       # prints one input for the seed in RIIR_SEED; half of --fuzz
+//!
 //! [[diff.accept]]                    # differences kept on purpose, always shown
 //! case = "tests/parity/legacy-bug.txt"
 //! reason = "the original double-counts hyphens; fixed on purpose"
@@ -189,6 +193,17 @@ pub(crate) struct Case {
     /// Shares something with other cases that the contract can't tell: runs alone.
     #[serde(default)]
     pub(crate) serial: bool,
+}
+
+/// What `--fuzz` makes besides mutated files.
+#[derive(Deserialize, Default)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct FuzzKeys {
+    /// Options to combine in generated cases, each one a list of words: `["--max", "{number}"]`.
+    #[serde(default)]
+    pub(crate) args: Vec<Vec<String>>,
+    /// A program that prints one input for the seed in `RIIR_SEED`.
+    pub(crate) generator: Option<String>,
 }
 
 /// What `--fuzz` makes besides mutated files.
