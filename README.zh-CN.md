@@ -134,7 +134,7 @@ workflow：scan、带生成输入的一致性检查、status、audit，并把报
 $ cargo riir scan ./jq --card crab.svg --badge crab-badge.svg
 ```
 
-<p align="center"><img src="assets/card-example.svg" alt="jq 的评分卡：84/100，blazingly justified" width="600"></p>
+<p align="center"><img src="assets/card-example.svg" alt="jq 的评分卡：94/100，blazingly justified" width="600"></p>
 
 两张图片都在本地生成，不依赖任何图片服务。`audit` 也支持这两个参数。
 
@@ -146,28 +146,30 @@ $ cargo riir scan ./jq --card crab.svg --badge crab-badge.svg
 
 | 被告 | 举报 | 提交 | 代码 | 判决 |
 |---|---|---|---|---|
-| GNU coreutils | [#156](https://github.com/ansuz/RIIR/issues/156) | `a817979` | 7.2 万行 · C 99% | 🦀🦀🦀 BLAZINGLY JUSTIFIED (90) |
-| xz | [#123](https://github.com/ansuz/RIIR/issues/123) | `59fe283` | 3.1 万行 · C 98% | 🦀🦀 STRIKE FORCE APPROVED (79) |
-| atop | [#155](https://github.com/ansuz/RIIR/issues/155) | `2d4efb8` | 3.8 万行 · C 100%，没有测试 | 🦀🦀 STRIKE FORCE APPROVED (65) |
-| Linux | [#51](https://github.com/ansuz/RIIR/issues/51) | `93204efc9` | 2440 万行 · C 99%，其中 Rust 10.9 万行 | 🦀🦀 STRIKE FORCE APPROVED (65) |
-| Git | [#174](https://github.com/ansuz/RIIR/issues/174) | `2b8f67c` | 33.6 万行 · C 91% | 🦀🦀 STRIKE FORCE APPROVED (62) |
-| CPython | [#178](https://github.com/ansuz/RIIR/issues/178) | `fd72cec` | 108 万行 · C 69%，Python 30% | 🦀🦀 STRIKE FORCE APPROVED (61) |
-| Bitcoin Core | [#23](https://github.com/ansuz/RIIR/issues/23) | `8889a69` | 22.5 万行 · C++ 79%，C 18% | 🦀 HOT PATHS ONLY (59) |
-| Neovim | [#173](https://github.com/ansuz/RIIR/issues/173) | `f56f10f` | 36.7 万行 · C 76%，Lua 23% | 🦀 HOT PATHS ONLY (58) |
-| Blender | [#29](https://github.com/ansuz/RIIR/issues/29) | `df07f4f9` | 307 万行 · C++ 88%，Python 8% | 🦀 HOT PATHS ONLY (52) |
-| pytest | [#176](https://github.com/ansuz/RIIR/issues/176) | `49ea458` | 3.2 万行 · Python 100% | 🦀 HOT PATHS ONLY (50) |
-| Homebrew | [#157](https://github.com/ansuz/RIIR/issues/157) | `7aec2e5` | 13.5 万行 · Ruby 96% | 🦀 HOT PATHS ONLY (40) |
-| Kubernetes | [#168](https://github.com/ansuz/RIIR/issues/168) | `0e296041` | 105 万行 · Go 98% | 🛑 PLEASE DON'T (yet) (30) |
-| TypeScript | [#150](https://github.com/ansuz/RIIR/issues/150) | `936387e23` | 28.2 万行 · Go 83%，TypeScript 16% | 🛑 PLEASE DON'T (yet) (20) |
-| mold | [#192](https://github.com/ansuz/RIIR/issues/192) | `84882dc` | 6.7 万行 · 主要是 Rust | ✅ ALREADY RUST |
-| pnpm | [#191](https://github.com/ansuz/RIIR/issues/191) | `a58cffb` | 84.6 万行 · 主要是 Rust | ✅ ALREADY RUST |
-| Codex CLI | [#166](https://github.com/ansuz/RIIR/issues/166) | `16dc7ef` | 127 万行 · 主要是 Rust | ✅ ALREADY RUST |
+| GNU coreutils | [#156](https://github.com/ansuz/RIIR/issues/156) | `e7ac33c` | 7.4 万行 · C 98% | 🦀🦀🦀 BLAZINGLY JUSTIFIED (89) |
+| xz | [#123](https://github.com/ansuz/RIIR/issues/123) | `59fe283` | 3.1 万行 · C 97% | 🦀🦀🦀 BLAZINGLY JUSTIFIED (89) |
+| atop | [#155](https://github.com/ansuz/RIIR/issues/155) | `2d4efb8` | 3.9 万行 · C 99%，没有测试 | 🦀🦀 STRIKE FORCE APPROVED (65) |
+| Linux | [#51](https://github.com/ansuz/RIIR/issues/51) | `204d9a620` | 2830 万行 · C 99%，其中 Rust 11.6 万行 | 🦀🦀 STRIKE FORCE APPROVED (65) |
+| CPython | [#178](https://github.com/ansuz/RIIR/issues/178) | `35585a0` | 106 万行 · C 70%，Python 29% | 🦀🦀 STRIKE FORCE APPROVED (61) |
+| Git | [#174](https://github.com/ansuz/RIIR/issues/174) | `dec13ab` | 37.5 万行 · C 81% | 🦀 HOT PATHS ONLY (59) |
+| Neovim | [#173](https://github.com/ansuz/RIIR/issues/173) | `d30edbe` | 36.7 万行 · C 76%，Lua 23% | 🦀 HOT PATHS ONLY (58) |
+| Bitcoin Core | [#23](https://github.com/ansuz/RIIR/issues/23) | `8261ea5` | 22.1 万行 · C++ 80%，C 16% | 🦀 HOT PATHS ONLY (54) |
+| Blender | [#29](https://github.com/ansuz/RIIR/issues/29) | `c424b0da` | 326 万行 · C++ 85%，Python 11% | 🦀 HOT PATHS ONLY (52) |
+| pytest | [#176](https://github.com/ansuz/RIIR/issues/176) | `35ace93` | 3.3 万行 · Python 100% | 🦀 HOT PATHS ONLY (50) |
+| Homebrew | [#157](https://github.com/ansuz/RIIR/issues/157) | `56fb96c` | 13.7 万行 · Ruby 96% | 🦀 HOT PATHS ONLY (40) |
+| Bun | [#187](https://github.com/ansuz/RIIR/issues/187) | `eb769f9e4` | 283 万行 · Rust 75% | 🛑 PLEASE DON'T (yet) (39) |
+| Kubernetes | [#168](https://github.com/ansuz/RIIR/issues/168) | `be76cbd3` | 68 万行 · Go 97% | 🛑 PLEASE DON'T (yet) (30) |
+| TypeScript | [#150](https://github.com/ansuz/RIIR/issues/150) | `fa381208a` | 28.2 万行 · Go 83%，TypeScript 16% | 🛑 PLEASE DON'T (yet) (20) |
+| mold | [#192](https://github.com/ansuz/RIIR/issues/192) | `9b7bdb2` | 7.2 万行 · 主要是 Rust | ✅ ALREADY RUST |
+| pnpm | [#191](https://github.com/ansuz/RIIR/issues/191) | `d9e57c5` | 85.3 万行 · 主要是 Rust | ✅ ALREADY RUST |
+| Codex CLI | [#166](https://github.com/ansuz/RIIR/issues/166) | `7012841` | 129 万行 · 主要是 Rust | ✅ ALREADY RUST |
 | librsvg | [#146](https://github.com/ansuz/RIIR/issues/146) | `96cfcc3` | 4 万行 · 主要是 Rust | ✅ ALREADY RUST |
-| fish | [#94](https://github.com/ansuz/RIIR/issues/94) | `329cd69` | 8.6 万行 · 主要是 Rust | ✅ ALREADY RUST |
-| Bun | [#187](https://github.com/ansuz/RIIR/issues/187) | `9749a871a` | 260 万行 · 主要是 Rust | ✅ ALREADY RUST |
+| fish | [#94](https://github.com/ansuz/RIIR/issues/94) | `c2fefc1` | 8.6 万行 · 主要是 Rust | ✅ ALREADY RUST |
 | ansuz/RIIR 本身 | [#165](https://github.com/ansuz/RIIR/issues/165) | `202710a` | 一个 README 和一张 PNG | 🤷 NOTHING TO OXIDIZE |
 
-扫描日期：2026-12-18（cargo-riir 0.5.3；0.6.0 的统计方式不同，部分数字会有变化）。判决基于语言、测试、规模、依赖和导入关系的启发式规则，只是讨论的起点，
+Bun 有四分之三是 Rust，却仍被判 PLEASE DON'T：扫描把它仓库里的一份 SQLite 副本和一个打包生成的脚本当成了它自己的代码，使 Rust 占比低于判为 ALREADY RUST 所需的 80%。删掉这两个文件就会是 ALREADY RUST。错在本庭，不在 Bun。
+
+扫描日期：2026-12-22（cargo-riir 0.6.0）。判决基于语言、测试、规模、依赖和导入关系的启发式规则，只是讨论的起点，
 不是最终裁决。
 
 ## 包含什么
