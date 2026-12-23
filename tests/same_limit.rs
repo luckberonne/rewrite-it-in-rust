@@ -102,3 +102,19 @@ fn fuzz_does_not_blame_the_port_for_limits() {
     assert_eq!(out.status.code(), Some(3));
     assert!(r["fuzz"]["findings"].is_null(), "{r}");
 }
+
+#[test]
+fn status_does_not_say_parity_holds_after_a_run_that_compared_nothing() {
+    let dir = project("status");
+    let out = diff(&dir, "yes {}", "yes {}", &["--record"]);
+    assert_eq!(out.status.code(), Some(3));
+    let status = Command::new(env!("CARGO_BIN_EXE_cargo-riir"))
+        .arg("status")
+        .current_dir(&dir)
+        .env("NO_COLOR", "1")
+        .output()
+        .unwrap();
+    let text = String::from_utf8_lossy(&status.stdout);
+    assert!(!text.contains("Parity holds"), "{text}");
+    assert!(text.contains("not parity"), "{text}");
+}
