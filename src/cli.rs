@@ -196,6 +196,28 @@ pub enum Command {
         #[arg(long)]
         json: bool,
     },
+    /// Fail when a change makes the parity contract weaker than a base version of it.
+    #[command(
+        after_help = "Compares riir.toml (and the known failures) with the base: wider or new replace, higher tolerance,\nnew accept/ignore/unordered/compare entries, lower stderr level, fewer inputs or files, a longer list of\nknown failures, a changed original or recording. Tightening passes; what it cannot judge is reported\nas \"changed, review it\" and fails.\n\nExit status:\n  0  no weaker than the base\n  1  loosened, or changed in a way to review\n  2  could not compare: no such ref, shallow clone, base without a contract"
+    )]
+    Guard {
+        /// Contract to check, or the directory that has it.
+        #[arg(default_value = "riir.toml")]
+        path: PathBuf,
+        /// A branch, tag or commit, such as origin/main. The base is where this branch left it.
+        #[arg(
+            long,
+            value_name = "REF",
+            required_unless_present = "base_file",
+            conflicts_with = "base_file"
+        )]
+        base: Option<String>,
+        /// A copy of the base contract (its riir-known.toml is read from beside it).
+        #[arg(long, value_name = "FILE")]
+        base_file: Option<PathBuf>,
+        #[arg(long)]
+        json: bool,
+    },
     /// Audit Rust code for unsafe, unwrap, clone and transliterated-C smells.
     Audit {
         #[arg(default_value = ".")]
@@ -521,6 +543,12 @@ pub fn run(cmd: Command) -> Result<ExitCode> {
             }
             Ok(ExitCode::SUCCESS)
         }
+        Command::Guard {
+            path,
+            base,
+            base_file,
+            json,
+        } => crate::guard::run(&path, base, base_file, json),
         Command::Audit {
             path,
             json,

@@ -212,6 +212,14 @@ like the first, passes: a list of known failures does not guard the cases on it.
   failures are new: while the list has entries, run `--fuzz` in a job of its own.
 - `--case`, `--failed`, `--fail-fast` and `--inputs` leave the entries of the cases that did not run alone.
 
+### Keep the contract from getting weaker in a pull request
+
+A green `diff` means little if the same pull request widened a `replace`, raised a tolerance or emptied the failing input.
+`cargo riir guard --base origin/main` compares `riir.toml` and `riir-known.toml` with the base: one line per loosening,
+exit 1 if any, exit 2 if it could not compare (never a pass). Input files that still exist with other content print
+"changed, review it". The first pull request that adds `riir.toml` has no base: the CI job runs the guard only when the
+base has the file. The list of what counts, and the GitHub Actions job: [references/guard.md](references/guard.md).
+
 ### Programs that write files
 
 A port can print the right summary and write the wrong file. Tell `diff` where the files go:

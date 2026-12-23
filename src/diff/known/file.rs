@@ -129,6 +129,17 @@ impl KnownList {
         failing.chain(intermittent).collect()
     }
 
+    /// Every listed case with how it is listed ("fails <id>" or "intermittent"), for what compares
+    /// two versions of the list.
+    pub(crate) fn listed(&self) -> Vec<(String, String)> {
+        let how = |entry| match entry {
+            Entry::Fails(id) => format!("fails {id}"),
+            Entry::Intermittent => "intermittent".to_string(),
+        };
+        let all = self.entries().into_iter();
+        all.map(|(case, entry)| (case, how(entry))).collect()
+    }
+
     pub(crate) fn len(&self) -> usize {
         self.ways.values().map(|w| w.cases.len()).sum::<usize>() + self.intermittent.len()
     }

@@ -295,6 +295,8 @@ is a ready workflow: scan, parity with generated inputs, status, audit, and the 
 - uses: luckberonne/rewrite-it-in-rust@v0.6.1   # puts cargo-riir on the PATH
 - run: cargo riir diff --fuzz 200 --seed 1 --junit riir-junit.xml --markdown >> "$GITHUB_STEP_SUMMARY"
 ```
+`cargo riir guard --base origin/main` fails a pull request that makes the contract weaker (wider `replace`, higher tolerance,
+fewer inputs, a longer list of known failures…); see the parity skill.
 `--markdown` prints a summary for the PR. `--record` saves each run, and `cargo riir status` shows
 parity over time and the commit where it broke. A run that left something
 uncompared is kept as such, and `status` does not call it parity. The report and the history also say the
