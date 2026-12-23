@@ -1,0 +1,70 @@
+//! The report for people. Short: an agent reads it at every attempt.
+
+use super::{Check, Report, Status};
+use crate::ui::{bold, dim, green, orange, red, yellow};
+
+fn mark(s: Status) -> String {
+    match s {
+        Status::Pass => green("pass      "),
+        Status::Fail => red("FAIL      "),
+        Status::NotChecked => yellow("NOT CHECKED"),
+        Status::NotApplicable => dim("n/a       "),
+    }
+}
+
+/// One line per check, then what to look at first.
+pub fn text(r: &Report) -> String {
+    let mut out = format!(
+        "{}  {}\n\n",
+        orange("🦀 cargo riir gate"),
+        dim(&format!("against {}", r.base))
+    );
+    for c in &r.checks {
+        out.push_str(&line(c));
+        if c.status.blocks() {
+            for d in &c.details {
+                out.push_str(&format!(
+                    "{}\n",
+                    dim(&format!("                      {}", clip(d)))
+                ));
+            }
+        }
+    }
+    out.push('\n');
+    if r.passed {
+        out.push_str(&format!("{}\n", green(&bold("PASS: every check passed"))));
+    } else {
+        out.push_str(&format!(
+            "{} fingerprint {}\n",
+            red(&bold("FAIL")),
+            bold(&r.fingerprint)
+        ));
+        out.push_str(&dim("The same fingerprint twice in a row means the last change did not touch the problem.\n"));
+        out.push_str(&format!("\n{}\n", bold("Look at first")));
+        for l in &r.look_first {
+            out.push_str(&format!("  - {}\n", clip(l)));
+        }
+    }
+    if let Some(seed) = r.seed {
+        out.push_str(&dim(&format!("\nfuzz seed {seed}; replay: {}\n", r.replay)));
+    }
+    if let Some(rec) = &r.recorded {
+        out.push_str(&format!("{rec}\n"));
+    }
+    out
+}
+
+fn line(c: &Check) -> String {
+    format!("  {} {:<9} {}\n", mark(c.status), c.id, clip(&c.reason))
+}
+
+/// A line of a report is one line of a screen.
+fn clip(text: &str) -> String {
+    const MAX: usize = 150;
+    let one: String = text.lines().next().unwrap_or("").to_string();
+    if one.chars().count() <= MAX {
+        return one;
+    }
+    let cut: String = one.chars().take(MAX - 1).collect();
+    format!("{cut}…")
+}

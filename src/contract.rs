@@ -81,6 +81,27 @@ pub const FILE: &str = "riir.toml";
 #[serde(deny_unknown_fields)]
 pub(crate) struct File {
     pub(crate) diff: Section,
+    /// What `cargo riir gate` needs to know that the contract's commands do not say.
+    #[serde(default)]
+    pub(crate) gate: GateKeys,
+}
+
+/// `[gate]`: the original's folder, and the checks that do not apply to this project.
+#[derive(Deserialize, Default, Debug, Clone, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct GateKeys {
+    /// The original program, for `audit --original`.
+    pub(crate) original: Option<PathBuf>,
+    /// Checks that cannot apply, each with the reason. They show in the verdict as `n/a`.
+    #[serde(default)]
+    pub(crate) skip: Vec<GateSkip>,
+}
+
+#[derive(Deserialize, Debug, Clone, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct GateSkip {
+    pub(crate) check: String,
+    pub(crate) reason: String,
 }
 
 #[derive(Deserialize)]

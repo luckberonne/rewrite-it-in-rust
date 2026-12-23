@@ -10,6 +10,7 @@
 //! - [`diff`] — differential (old vs new) parity testing
 //! - [`evidence`] — what a `diff` match proves, and what the contract hides
 //! - [`contract`] — the `riir.toml` parity contract
+//! - [`gate`] — one verdict on a ported unit, against the commit where its cases were pinned
 //! - [`status`] — parity over time, from recorded `diff` runs
 //! - [`card`] — shareable SVG card and badge
 //! - [`audit`] — spot `unsafe`, `unwrap` and transliterated-C smells in a Rust port
@@ -27,6 +28,7 @@ pub mod deps;
 pub mod diff;
 pub mod evidence;
 pub mod fuzz;
+pub mod gate;
 pub mod graph;
 pub mod guard;
 pub mod history;

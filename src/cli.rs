@@ -264,6 +264,39 @@ pub enum Command {
         #[arg(long)]
         json: bool,
     },
+    /// One verdict on a ported unit: pass, fail, or could not judge. For an agent in a loop and for CI.
+    #[command(
+        after_help = "Compares with BASE, the commit where the cases were pinned before the port, and not with the working\ntree alone: an agent that wants green can edit the rules. Every check runs, even when one fails:\n  sources   the original's files, riir.ported.toml and the build's rules are as at the base\n  guard     the contract, cases, corpus and known failures are no weaker than at the base\n  build     `cargo build` (`--release` when the contract runs target/release)\n  diff      the whole contract with --fuzz, nothing known to fail\n  compared  that run was complete and compared real output\n  audit     no code of the original, no copied answers, no runtimes or processes the base lacked\n  clippy    `cargo clippy -- -D warnings`\n  tests     `cargo test` passes, no fewer tests run than at the base, none newly ignored\nA check that could not look is not a pass. One that does not apply is declared in riir.toml:\n  [[gate.skip]]\n  check = \"audit\"\n  reason = \"…\"\nand `guard` fails a skip that the base did not have. Nothing is written, except with --record.\n\nExit status:\n  0  every check passed\n  1  one failed, or could not look\n  2  could not judge: no such base, not in the history of HEAD, no contract, no git"
+    )]
+    Gate {
+        /// Project folder: the one with riir.toml and Cargo.toml.
+        #[arg(default_value = ".")]
+        path: PathBuf,
+        /// The commit where the cases were pinned, before the port. It must be in the history of HEAD.
+        #[arg(long, value_name = "COMMIT")]
+        base: String,
+        /// Generated inputs to add to the contract's cases. The seed is drawn, and printed to replay.
+        #[arg(long, value_name = "N", default_value_t = 200,
+              value_parser = clap::builder::RangedU64ValueParser::<usize>::new().range(1..))]
+        fuzz: usize,
+        /// Replay the inputs of a previous run.
+        #[arg(long)]
+        seed: Option<u64>,
+        /// The original program (a file or folder), for the audit. Default: `original` in `[gate]`.
+        #[arg(long, value_name = "PATH")]
+        original: Option<PathBuf>,
+        /// Also look for these files, such as expected outputs, in the port.
+        #[arg(long, value_name = "PATH")]
+        corpus: Vec<PathBuf>,
+        #[arg(long)]
+        json: bool,
+        /// When the gate passes, register the unit as ported from these original files.
+        #[arg(long, num_args = 1.., value_name = "ORIGINAL", requires = "to")]
+        record: Vec<PathBuf>,
+        /// The Rust file or module of --record.
+        #[arg(long, value_name = "RUST_PATH", requires = "record")]
+        to: Option<PathBuf>,
+    },
     /// Read the options both programs document: which the port lacks, and which nothing tests.
     #[command(
         after_help = "Needs `help = \"--help\"` in [diff] (or `help = { old = \"-h\", new = \"--help\" }`). Help text has no standard: lines that\nstart like an option and could not be read are counted and shown.\n\nExit status:\n  0  the report was made (it is not a gate)\n  1  --fail-on-untested-options, and an option of the original is run by no case and no [diff.fuzz] args,\n     or no option could be read from its help\n  2  the help could not be run"
@@ -644,6 +677,34 @@ pub fn run(cmd: Command) -> Result<ExitCode> {
             base_file,
             json,
         } => crate::guard::run(&path, base, base_file, json),
+        Command::Gate {
+            path,
+            base,
+            fuzz,
+            seed,
+            original,
+            corpus,
+            json,
+            record,
+            to,
+        } => {
+            let absolute = |p: PathBuf| std::path::absolute(&p).unwrap_or(p);
+            crate::gate::run(
+                &crate::gate::Request {
+                    dir: path,
+                    base,
+                    fuzz,
+                    seed,
+                    original: original.map(absolute),
+                    corpus: corpus.into_iter().map(absolute).collect(),
+                    record: to.map(|to| crate::gate::Unit {
+                        originals: record,
+                        to,
+                    }),
+                },
+                json,
+            )
+        }
         Command::Options {
             path,
             config,

@@ -1,0 +1,191 @@
+//! The rules an agent could edit to get green: the contract, the cases, and everything the
+//! verdict leans on. Each is read at the base commit, never only in the working tree.
+
+use super::Check;
+use super::context::Context;
+use crate::guard::{self, Base};
+use crate::ported::{self, Ported};
+use std::path::{Path, PathBuf};
+
+/// The contract, its cases and corpus, the known failures: `cargo riir guard`.
+pub(super) fn guard(ctx: &Context) -> Check {
+    let verdict = match guard::check(&ctx.contract, &Base::Ref(ctx.base.commit.clone())) {
+        Ok(v) => v,
+        Err(e) => {
+            return Check::not_checked("guard", format!("{e:#}"))
+                .fix("the base must have a riir.toml: pin the cases in a commit before porting");
+        }
+    };
+    if verdict.holds() {
+        return Check::pass(
+            "guard",
+            format!("the contract is no weaker than {}", ctx.base_name()),
+        );
+    }
+    let lines: Vec<String> = verdict
+        .findings
+        .iter()
+        .map(|f| format!("{}: {}", f.key, f.what))
+        .collect();
+    Check::fail("guard", format!("{} change(s) make the contract check less: {}", lines.len(), lines[0]))
+        .fix("undo them with `git checkout <base> -- riir.toml`; a difference worth keeping needs a person")
+        .facts(lines.clone())
+        .details(lines)
+}
+
+/// Files that change what `cargo build`, clippy and the tests mean.
+const BUILD_RULES: &[&str] = &[
+    ".cargo/config.toml",
+    ".cargo/config",
+    "rust-toolchain.toml",
+    "rust-toolchain",
+    "clippy.toml",
+    ".clippy.toml",
+];
+
+/// The original's sources, `riir.ported.toml` and the build's own rules, against the base.
+pub(super) fn sources(ctx: &Context) -> Check {
+    let mut problems = Vec::new();
+    let mut looked = 0;
+    for rel in watched(ctx) {
+        match changed(ctx, &rel) {
+            Ok(None) => looked += 1,
+            Ok(Some(what)) => problems.push(what),
+            Err(e) => {
+                return Check::not_checked("sources", e)
+                    .fix("run the gate inside the git repository");
+            }
+        }
+    }
+    problems.extend(ported_units(ctx));
+    problems.extend(lints(ctx));
+    if problems.is_empty() {
+        return Check::pass(
+            "sources",
+            format!("{looked} file(s) of the original and the build rules are as at the base"),
+        );
+    }
+    Check::fail("sources", format!("{} change(s) to what the verdict leans on: {}", problems.len(), problems[0]))
+        .fix("put them back with `git checkout <base> -- <path>`; the original and the rules do not change in a port")
+        .facts(problems.clone())
+        .details(problems)
+}
+
+/// Paths relative to the project: the files the contract names as the original, the original's
+/// folder, and the build rules.
+fn watched(ctx: &Context) -> Vec<PathBuf> {
+    let mut paths: Vec<PathBuf> = BUILD_RULES.iter().map(PathBuf::from).collect();
+    if let Ok(opts) = crate::contract::load(&ctx.contract) {
+        let dir = opts.dir.unwrap_or_else(|| ctx.dir.clone());
+        paths.extend(opts.old_sources.iter().map(|p| relative(&dir, &ctx.dir, p)));
+    }
+    let original = ctx
+        .req
+        .original
+        .clone()
+        .or_else(|| ctx.keys.original.clone());
+    paths.extend(original.map(|p| relative(&ctx.dir, &ctx.dir, &p)));
+    paths
+}
+
+fn relative(from: &Path, project: &Path, path: &Path) -> PathBuf {
+    let full = if path.is_absolute() {
+        path.to_path_buf()
+    } else {
+        from.join(path)
+    };
+    full.strip_prefix(project)
+        .map(Path::to_path_buf)
+        .unwrap_or(full)
+}
+
+/// What differs between the base and now at `rel`, a file or a folder. `None` when nothing.
+/// Files that are new are not a change of the original; files that are gone or edited are.
+fn changed(ctx: &Context, rel: &Path) -> Result<Option<String>, String> {
+    let said = |e: anyhow::Error| format!("{e:#}");
+    // `files` skips hidden folders such as `.cargo`: a single file is read by its name.
+    let files = match ctx.base.files(rel).map_err(said)? {
+        Some(files) => files,
+        None => vec![rel.to_path_buf()],
+    };
+    for file in files {
+        let was = ctx.base.read(&file).map_err(said)?;
+        let now = std::fs::read(ctx.dir.join(&file)).ok();
+        match (was, now) {
+            (Some(was), Some(now)) if was == now => {}
+            (Some(_), Some(_)) => {
+                return Ok(Some(format!(
+                    "{} was edited since the base",
+                    file.display()
+                )));
+            }
+            (Some(_), None) => return Ok(Some(format!("{} is gone", file.display()))),
+            // A file the base lacked: a source that grew is fine, a rule that appeared is not.
+            (None, Some(_)) if is_rule(&file) => {
+                return Ok(Some(format!(
+                    "{} did not exist at the base",
+                    file.display()
+                )));
+            }
+            (None, _) => {}
+        }
+    }
+    Ok(None)
+}
+
+fn is_rule(path: &Path) -> bool {
+    BUILD_RULES.iter().any(|r| Path::new(r) == path)
+}
+
+/// A unit of `riir.ported.toml` that the base had must still be there, with the same originals.
+fn ported_units(ctx: &Context) -> Vec<String> {
+    let Ok(Some(bytes)) = ctx.base.read(Path::new(ported::FILE)) else {
+        return Vec::new();
+    };
+    let Ok(before) = toml::from_str::<Ported>(&String::from_utf8_lossy(&bytes)) else {
+        return vec![format!("{} at the base cannot be read", ported::FILE)];
+    };
+    let now = match Ported::load(&ctx.dir) {
+        Ok(n) => n,
+        Err(e) => return vec![format!("{e:#}")],
+    };
+    let mut out = Vec::new();
+    for unit in &before.units {
+        let Some(current) = now.units.iter().find(|u| u.rust == unit.rust) else {
+            out.push(format!(
+                "{}: the unit {} is no longer registered",
+                ported::FILE,
+                unit.rust
+            ));
+            continue;
+        };
+        for (file, hash) in &unit.originals {
+            if current.originals.get(file) != Some(hash) {
+                out.push(format!(
+                    "{}: {file} is not recorded as the base had it ({})",
+                    ported::FILE,
+                    unit.rust
+                ));
+            }
+        }
+    }
+    out
+}
+
+/// `[lints]` of Cargo.toml: turning a lint off is the cheapest way to a green clippy.
+fn lints(ctx: &Context) -> Vec<String> {
+    let table = |text: &str| {
+        let v: toml::Value = toml::from_str(text).ok()?;
+        let own = v.get("lints").cloned();
+        let shared = v.get("workspace").and_then(|w| w.get("lints")).cloned();
+        Some((own, shared))
+    };
+    let Ok(Some(was)) = ctx.base.read(Path::new("Cargo.toml")) else {
+        return Vec::new();
+    };
+    let now = std::fs::read_to_string(ctx.dir.join("Cargo.toml")).unwrap_or_default();
+    if table(&String::from_utf8_lossy(&was)) != table(&now) {
+        return vec!["Cargo.toml: [lints] changed since the base".to_string()];
+    }
+    Vec::new()
+}

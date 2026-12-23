@@ -12,6 +12,9 @@ pub struct Snapshot {
     /// What the user typed, and the commit it came to.
     pub name: String,
     pub commit: String,
+    /// The commit `name` points at. It differs from `commit` when `name` is not in the history
+    /// of HEAD, and `commit` is where the two meet.
+    pub tip: String,
 }
 
 fn git(dir: &Path, args: &[&str]) -> Result<std::process::Output> {
@@ -64,13 +67,14 @@ impl Snapshot {
                 "this is a shallow clone and the history does not reach `{base}`: fetch more \
                  (in GitHub Actions, `fetch-depth: 0` on actions/checkout)"
             ),
-            _ => tip,
+            _ => tip.clone(),
         };
         Ok(Self {
             top: PathBuf::from(text(&top)),
             prefix,
             name: base.to_string(),
             commit,
+            tip,
         })
     }
 
@@ -112,6 +116,34 @@ impl Snapshot {
             bail!("git cannot show {object}");
         }
         Ok(Some(out.stdout))
+    }
+
+    /// Unpack the contract's folder as the base had it into `into`. `false` when the base had no
+    /// such folder. Needs `tar`, which Linux, macOS and Windows 10 all ship.
+    pub fn unpack(&self, into: &Path) -> Result<bool> {
+        let tree = format!("{}:{}", self.commit, self.prefix);
+        if !git(&self.top, &["cat-file", "-e", &tree])?.status.success() {
+            return Ok(false);
+        }
+        std::fs::create_dir_all(into)?;
+        let archive = git(&self.top, &["archive", "--format=tar", &tree])?;
+        if !archive.status.success() {
+            bail!("git cannot unpack {tree}");
+        }
+        let mut tar = Command::new("tar")
+            .arg("-x")
+            .arg("-C")
+            .arg(into)
+            .stdin(std::process::Stdio::piped())
+            .spawn()
+            .map_err(|e| anyhow::anyhow!("cannot run `tar` to unpack the base: {e}"))?;
+        if let Some(mut stdin) = tar.stdin.take() {
+            std::io::Write::write_all(&mut stdin, &archive.stdout)?;
+        }
+        if !tar.wait()?.success() {
+            bail!("`tar` could not unpack {tree}");
+        }
+        Ok(true)
     }
 
     /// The files the base had at that path (one file, or a folder's, not hidden), relative to the
