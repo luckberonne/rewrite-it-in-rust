@@ -111,3 +111,14 @@ fn options_the_help_lists_and_no_case_runs_are_counted() {
         "{text}"
     );
 }
+
+#[test]
+fn options_run_in_steps_are_counted_too() {
+    let tool = "case \"$1\" in --help) printf 'usage: t\\n  -a  all\\n  -b  brief\\n' ;; *) echo ok ;; esac";
+    let contract = "[diff]\nold = \"sh {root}/tool.sh\"\nnew = \"sh {root}/tool.sh\"\nhelp = \"--help\"\ncwd = \"fresh\"\n\n[[diff.case]]\nname = \"a\"\nsteps = [\"-a\", \"-b\"]\n";
+    let dir = project("options-steps", contract, &[]);
+    std::fs::write(dir.join("tool.sh"), tool).unwrap();
+    let text = out(&riir(&dir, &["diff"]));
+    assert!(text.contains("2 of 2 options run"), "{text}");
+    assert!(!text.contains("run by no case"), "{text}");
+}
