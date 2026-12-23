@@ -26,6 +26,8 @@ static WORDS: LazyLock<Regex> = LazyLock::new(|| {
 static CTEST: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"tests passed, (\d+) tests failed out of (\d+)").expect("a fixed pattern")
 });
+static PLAN: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?m)^1\.\.\d+\s*(#.*)?$").expect("a fixed pattern"));
 static TAP: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?m)^(not ok|ok)\s+\d+(.*)$").expect("a fixed pattern"));
 
@@ -38,6 +40,13 @@ pub(super) fn summarize(text: &str) -> Option<Summary> {
             failed,
             not_run: text.matches("***Not Run").count() + text.matches("***Skipped").count(),
         });
+    }
+    if let Some(node) = node_spec(text) {
+        return Some(node);
+    }
+    // A test name such as "two failed in 2 places" looks like a pytest total: a plan line says TAP.
+    if PLAN.is_match(text) {
+        return tap(text);
     }
     // pytest, jest, vitest and mocha print their totals on a line with these words.
     let line = text.lines().rev().find(|l| {
@@ -68,14 +77,43 @@ pub(super) fn summarize(text: &str) -> Option<Summary> {
                 _ => s.not_run += n,
             }
         }
-        return Some(s);
+        // A line with words but no count is a test name, not a total.
+        if s != Summary::default() {
+            return Some(s);
+        }
     }
-    let tap: Vec<_> = TAP.captures_iter(text).collect();
-    if tap.is_empty() {
+    tap(text)
+}
+
+static NODE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?m)^\u{2139}\s+(pass|fail|cancelled|skipped|todo)\s+(\d+)\s*$")
+        .expect("a fixed pattern")
+});
+
+/// The totals that `node --test` prints under its `spec` reporter: `ℹ pass 2`.
+fn node_spec(text: &str) -> Option<Summary> {
+    let mut found = false;
+    let mut s = Summary::default();
+    for m in NODE.captures_iter(text) {
+        found = true;
+        let n: usize = m[2].parse().ok()?;
+        match &m[1] {
+            "pass" => s.passed += n,
+            "fail" | "cancelled" => s.failed += n,
+            _ => s.not_run += n,
+        }
+    }
+    found.then_some(s)
+}
+
+/// TAP: one `ok` or `not ok` line per test, and a plan `1..N` that says how many there are.
+fn tap(text: &str) -> Option<Summary> {
+    let found: Vec<_> = TAP.captures_iter(text).collect();
+    if found.is_empty() {
         return None;
     }
     let mut s = Summary::default();
-    for t in tap {
+    for t in found {
         let rest = t[2].to_lowercase();
         if rest.contains("# skip") || rest.contains("# todo") {
             s.not_run += 1;
@@ -274,5 +312,18 @@ mod tests {
             s(7, 0, 0)
         );
         assert_eq!(summarize("hello\n"), None);
+    }
+
+    /// Output of `node --test` (Node 22, not a terminal) and of `prove -v`, as they were printed.
+    #[test]
+    fn reads_the_tap_that_node_and_prove_print() {
+        let node = "# Subtest: one\nok 1 - one\n# Subtest: skipped\nok 2 - skipped # SKIP\n# Subtest: todo\nok 3 - todo # TODO\n# Subtest: bad\nnot ok 4 - bad\n1..4\n# tests 4\n# suites 0\n# pass 1\n# fail 1\n# cancelled 0\n# skipped 1\n# todo 1\n";
+        assert_eq!(summarize(node), s(1, 1, 2));
+        let prove = "p/t.t ..\n1..3\nok 1 - one\nok 2 - two failed in 2 places\nnot ok 3 - todo test # TODO later\n#   Failed (TODO) test 'todo test'\nok\nAll tests successful.\nFiles=1, Tests=3,  0 wallclock secs\nResult: PASS\n";
+        assert_eq!(summarize(prove), s(2, 0, 1));
+        let spec = "\u{2714} one (0.6ms)\n\u{fe63} skipped (0.07ms) # SKIP\n\u{2139} tests 3\n\u{2139} suites 0\n\u{2139} pass 1\n\u{2139} fail 1\n\u{2139} cancelled 0\n\u{2139} skipped 1\n\u{2139} todo 0\n";
+        assert_eq!(summarize(spec), s(1, 1, 1));
+        // The word "passed" in a name is not a total either.
+        assert_eq!(summarize("ok 1 - it passed in 3 ms\n"), s(1, 0, 0));
     }
 }
