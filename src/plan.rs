@@ -84,6 +84,9 @@ fn left_out(md: &mut String, r: &ScanReport) {
             r.generated_files
         ));
     }
+    for f in &r.left_out {
+        notes.push(format!("Left out `{}`: {}.", f.file, f.reason));
+    }
     for grammar in &r.generated_from {
         notes.push(format!(
             "Port the grammar `{grammar}`, not the code made from it."

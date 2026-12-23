@@ -180,7 +180,7 @@ const MAX_HEADER: usize = 150;
 
 /// The comments a file starts with, in lower case: all of them up to the first line of code, and
 /// at least the ones in the first ten lines. A licence often comes before "Code generated".
-fn header_comments(content: &str) -> Vec<String> {
+pub(super) fn header_comments(content: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut in_block = false;
     let mut code = false;

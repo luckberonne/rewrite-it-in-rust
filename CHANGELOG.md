@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- `scan` leaves out amalgamations and JavaScript bundles and names them, and no longer holds a small
+  web front end in sub-packages against a whole repository.
+
 ## 0.6.0 — 2026-12-22
 
 - `diff` fails when both programs end in an error with nothing on stdout on every case. It used to

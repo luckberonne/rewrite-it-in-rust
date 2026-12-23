@@ -2,7 +2,8 @@
 
 use super::count::count_code;
 use super::left_out::{self, Skipped};
-use super::{ScanOptions, classify, rust_side};
+use super::vendored::{self, LeftOut};
+use super::{ScanOptions, classify, gui, rust_side};
 use crate::deps::{self, DepHit, OwnPackage};
 use crate::graph::{self, RawImport, dir_of};
 use crate::lang::{self, Lang};
@@ -54,6 +55,10 @@ pub(super) struct Seen {
     pub build_system: Option<&'static str>,
     pub cargo_toml: bool,
     pub ui: bool,
+    /// The path and size of a UI file of the web.
+    pub web_ui: Option<(String, u64)>,
+    /// Other people's code that a tool put into one file.
+    pub left_out: Option<LeftOut>,
     /// The licence its first lines name.
     pub license_header: Option<String>,
     /// The path of a file that a generator wrote.
@@ -160,6 +165,9 @@ fn read_one(path: &Path, rel: String, opts: &ScanOptions) -> Seen {
         (extension.is_none() && !is_manifest).then(|| shebang::sniff(path))?
     });
     let size = path.metadata().map_or(0, |m| m.len());
+    if extension.is_some_and(|e| gui::WEB_UI_EXTS.contains(&e)) {
+        seen.web_ui = Some((rel.clone(), size));
+    }
     let unknown = || left_out::unknown_extension(path).map(|ext| (ext, path.to_path_buf(), size));
     if lang.is_none() && !is_manifest && !maybe_tcl {
         seen.unknown = unknown();
@@ -196,6 +204,17 @@ fn read_one(path: &Path, rel: String, opts: &ScanOptions) -> Seen {
             seen.generated_imports = Some((rel.clone(), imports));
         }
         seen.generated = Some(rel);
+        return seen;
+    }
+    if !opts.all_dirs
+        && let Some(reason) = vendored::reason(&rel, lang, content)
+    {
+        seen.web_ui = None;
+        seen.left_out = Some(LeftOut {
+            code: count_code(lang, content),
+            file: rel,
+            reason,
+        });
         return seen;
     }
     seen.source = Some(FileRec {
