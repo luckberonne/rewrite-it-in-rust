@@ -308,6 +308,8 @@ pub fn scan(root: &Path, opts: &ScanOptions) -> Result<ScanReport> {
         manifests.extend(one.manifest);
     }
     files.sort_by(|a, b| a.rel.cmp(&b.rel));
+    // The walk lists files in an order of its own on each system.
+    left_out.sort_by(|a: &LeftOut, b| a.file.cmp(&b.file));
     let not_counted = unknown.report(files.iter().map(|f| f.bytes).sum());
     let generated_from = grammars_of(&generated, &root, &paths);
 
