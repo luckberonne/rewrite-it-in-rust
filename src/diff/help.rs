@@ -5,6 +5,7 @@
 
 use super::exec::run_one;
 use super::files::{OUT, Place};
+use super::fresh;
 use super::time::Limits;
 use super::{CaseSpec, DiffOptions};
 use anyhow::{Context, Result, bail};
@@ -41,9 +42,9 @@ pub fn run_help(opts: &DiffOptions, side: Side) -> Result<String> {
         args: flag.clone(),
         ..CaseSpec::default()
     };
-    // A command that writes in `{out}` needs a directory to exist, even if help writes nothing.
-    let scratch = template
-        .contains(OUT)
+    // A command that writes in `{out}` needs a directory to exist, even if help writes nothing. With
+    // `cwd = "fresh"` it is also where the command starts, and `{root}` names the project.
+    let scratch = (opts.fresh || template.contains(OUT))
         .then(|| std::env::temp_dir().join(format!("riir-help-{}-{:?}", std::process::id(), side)));
     if let Some(dir) = &scratch {
         std::fs::create_dir_all(dir).with_context(|| format!("cannot create {}", dir.display()))?;
@@ -51,6 +52,8 @@ pub fn run_help(opts: &DiffOptions, side: Side) -> Result<String> {
     let place = Place {
         out: scratch.clone(),
         collects: false,
+        cwd: scratch.clone().filter(|_| opts.fresh),
+        root: opts.fresh.then(|| fresh::root(opts)),
         ..Place::default()
     };
     let limit = Limits::new(&case, opts).original();
@@ -63,6 +66,20 @@ pub fn run_help(opts: &DiffOptions, side: Side) -> Result<String> {
     }
     if let Some(limit) = run.timed_out {
         bail!("`{template} {flag}` took more than {limit}");
+    }
+    // The shell says 126 or 127 when it can't start the program: that is no help text.
+    if matches!(run.code, Some(126 | 127 | 9009)) {
+        let said = String::from_utf8_lossy(&run.stderr);
+        let said = said.trim();
+        bail!(
+            "the help command failed: `{template} {flag}` exited with {}{}",
+            run.code.unwrap_or_default(),
+            if said.is_empty() {
+                String::new()
+            } else {
+                format!(": {said}")
+            }
+        );
     }
     let mut text = String::from_utf8_lossy(&run.stdout).into_owned();
     text.push('\n');

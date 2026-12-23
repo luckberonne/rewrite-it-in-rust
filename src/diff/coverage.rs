@@ -82,10 +82,9 @@ impl Coverage {
         }
     }
 
-    /// The options that cases run, when the help can be read. A case with `steps` runs options in
-    /// ways that this does not follow, so then nothing is said.
+    /// The options that cases run (in `args` or in `steps`), when the help can be read.
     fn read_options(&mut self, opts: &DiffOptions) {
-        if opts.help.is_none() || opts.cases.iter().any(|c| !c.steps.is_empty()) {
+        if opts.help.is_none() {
             return;
         }
         if let Some((run, documented)) = options::tally(opts) {
