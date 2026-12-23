@@ -37,10 +37,39 @@ fn text(out: &std::process::Output) -> String {
     String::from_utf8_lossy(&out.stdout).trim().to_string()
 }
 
+/// A path as git stores it: bytes, which are not always text.
+fn path_of(bytes: &[u8]) -> PathBuf {
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStrExt;
+        PathBuf::from(std::ffi::OsStr::from_bytes(bytes))
+    }
+    #[cfg(not(unix))]
+    {
+        PathBuf::from(String::from_utf8_lossy(bytes).into_owned())
+    }
+}
+
 /// Write a file of the base with what git keeps of it: its bytes, and whether it runs or is a link.
-fn write_file(path: &Path, mode: &str, bytes: &[u8]) -> Result<()> {
+fn write_file(into: &Path, rel: &Path, mode: &str, bytes: &[u8]) -> Result<()> {
+    let path = &into.join(rel);
+    // Nothing is written through a link, nor over what is already there: a tree that lists a link
+    // and then a file below it, or a name twice, is not a base to unpack.
+    if path.symlink_metadata().is_ok() {
+        bail!("the base lists {} twice", path.display());
+    }
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
+        for up in rel
+            .ancestors()
+            .skip(1)
+            .filter(|a| !a.as_os_str().is_empty())
+        {
+            let link = into.join(up).symlink_metadata();
+            if link.is_ok_and(|m| m.file_type().is_symlink()) {
+                bail!("the base has a file below the link {}", up.display());
+            }
+        }
     }
     #[cfg(unix)]
     {
@@ -162,14 +191,14 @@ impl Snapshot {
         }
         let mut files = Vec::new();
         for line in listed.stdout.split(|b| *b == 0).filter(|l| !l.is_empty()) {
-            let line = String::from_utf8_lossy(line);
-            let Some((meta, name)) = line.split_once('\t') else {
+            let Some(tab) = line.iter().position(|b| *b == b'\t') else {
                 bail!("git listed {tree} in a way that cannot be read");
             };
+            let (meta, name) = (String::from_utf8_lossy(&line[..tab]), &line[tab + 1..]);
             let meta: Vec<&str> = meta.split(' ').collect();
             // A submodule is a commit of another repository: its files are not here.
             if let [mode, "blob", id] = meta[..] {
-                files.push((mode.to_string(), id.to_string(), PathBuf::from(name)));
+                files.push((mode.to_string(), id.to_string(), path_of(name)));
             }
         }
         self.write_blobs(&files, into)?;
@@ -191,7 +220,25 @@ impl Snapshot {
         let ids: String = files.iter().map(|(_, id, _)| format!("{id}\n")).collect();
         // Asked from another thread: git answers while it is still being asked.
         let asking = std::thread::spawn(move || stdin.write_all(ids.as_bytes()));
-        let mut answers = BufReader::new(stdout);
+        let done = Self::read_blobs(files, BufReader::new(stdout), into);
+        if done.is_err() {
+            // Not left running, nor as a zombie, when what came back could not be used.
+            let _ = child.kill();
+        }
+        let waited = child.wait();
+        let _ = asking.join();
+        done?;
+        if !waited?.success() {
+            bail!("git could not read the files of the base");
+        }
+        Ok(())
+    }
+
+    fn read_blobs(
+        files: &[(String, String, PathBuf)],
+        mut answers: BufReader<std::process::ChildStdout>,
+        into: &Path,
+    ) -> Result<()> {
         for (mode, id, name) in files {
             let mut head = String::new();
             answers.read_line(&mut head)?;
@@ -208,11 +255,7 @@ impl Snapshot {
                     name.display()
                 );
             }
-            write_file(&into.join(name), mode, &bytes)?;
-        }
-        drop(answers);
-        if asking.join().is_err() || !child.wait()?.success() {
-            bail!("git could not read the files of the base");
+            write_file(into, name, mode, &bytes)?;
         }
         Ok(())
     }

@@ -383,6 +383,13 @@ fn a_planted_or_disguised_base_is_not_believed() {
         home.display()
     );
 
+    // Another run holds the usual folder: this one works in its own and leaves that one alone.
+    let lock = std::env::temp_dir().join(format!("riir-gate-{key}-{}.lock", &base[..10]));
+    std::fs::write(&lock, "another run").unwrap();
+    fails("another run is using the folder");
+    assert_eq!(std::fs::read_to_string(&lock).unwrap(), "another run");
+    std::fs::remove_file(&lock).unwrap();
+
     std::fs::write(dir.join(".git/info/attributes"), "tests export-ignore\n").unwrap();
     fails("export-ignore");
     std::fs::remove_file(dir.join(".git/info/attributes")).unwrap();
