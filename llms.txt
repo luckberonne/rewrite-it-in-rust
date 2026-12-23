@@ -21,6 +21,7 @@ Install: `npx skills add luckberonne/rewrite-it-in-rust` (any agent) or, in Clau
 - [go-to-rust](https://github.com/luckberonne/rewrite-it-in-rust/blob/main/skills/go-to-rust/SKILL.md)
 - [java-kotlin-to-rust](https://github.com/luckberonne/rewrite-it-in-rust/blob/main/skills/java-kotlin-to-rust/SKILL.md)
 - [other-languages-to-rust](https://github.com/luckberonne/rewrite-it-in-rust/blob/main/skills/other-languages-to-rust/SKILL.md)
+- [semi-automatic-migration](https://github.com/luckberonne/rewrite-it-in-rust/blob/main/skills/semi-automatic-migration/SKILL.md): one unit at a time with an agent, `cargo riir gate` decides; resumable, asks the person for the decisions that are theirs
 
 ## Reference
 

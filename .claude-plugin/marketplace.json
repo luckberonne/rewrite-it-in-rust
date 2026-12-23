@@ -10,7 +10,7 @@
     {
       "name": "riir",
       "source": "./",
-      "description": "Migrate any codebase to Rust incrementally: honest go/no-go, wave plans, crate equivalents, FFI boundaries, parity testing and unsafe audits. Have you considered rewriting it in Rust? 🦀",
+      "description": "Migrate any codebase to Rust incrementally: honest go/no-go, wave plans, crate equivalents, FFI boundaries, parity testing and unsafe audits, and /riir:migrate for a gate-judged, resumable migration. Have you considered rewriting it in Rust? 🦀",
       "category": "development",
       "tags": ["rust", "migration", "refactoring", "ffi", "legacy-code"],
       "homepage": "https://luckberonne.github.io/rewrite-it-in-rust/",

@@ -16,8 +16,12 @@ Follow the `rewrite-it-in-rust` skill and the language skill for the source lang
 1. **Understand the unit.** Read every file of the unit, its tests, and its callers. List the public
    interface (functions, types, CLI contract, wire format) that must stay identical. If the unit is
    not in a plan, run `cargo riir scan` (if installed) to see its dependencies and dependents.
-2. **Pin behaviour first.** If tests are thin, add characterization tests against the *original*
-   implementation before porting (inputs from real data, edge cases, every branch).
+2. **Pin behaviour first.** Outside a migration: if tests are thin, add characterization tests against
+   the *original* before porting (real data, edge cases, every branch). In a migration (`/riir:migrate`,
+   `cargo riir next`): the cases were written by someone else and are committed (`cargo riir unit pin`).
+   Do not write, change or delete cases, `riir.toml`, `riir-known.toml`, `riir.migrate.toml`,
+   `riir.ported.toml` or the original's files: the gate compares with the pinned commit and fails if they
+   changed. If a case looks wrong, or a difference looks right, stop and report it: the person decides.
 3. **Port.** Write the Rust core as safe, idiomatic-enough Rust; keep the boundary thin. Translate
    behaviour, not syntax. Keep quirks and bugs of the original, each marked `// PARITY: <why>`.
    Look up dependencies with `cargo riir crates <name>` or the `rust-crate-equivalents` skill.
@@ -25,6 +29,11 @@ Follow the `rewrite-it-in-rust` skill and the language skill for the source lang
    with a switch to fall back to the old implementation while it bakes.
 5. **Prove parity.** Run the original tests against the Rust version, plus differential tests
    (`cargo riir diff` for programs, property tests for libraries). Fix every divergence or document it.
+   In a migration the judge is `cargo riir gate --unit <id>`: run it with the switch on the new code (it
+   fails a port that still calls the original), read `checks`, `look_first` and `fingerprint` of the report,
+   and fix from those reasons. The same fingerprint twice means the last change did not touch the problem:
+   change the approach, not the detail. Follow the advice the gate prints when you are stuck. Only the
+   gate marks a unit done: never run `ported add`, never tick the plan, never accept a difference.
 6. **Check quality.** `cargo fmt`, `cargo clippy --all-targets -- -D warnings`, `cargo test`,
    `cargo riir audit` on the new crate. Every `unsafe` block has a `// SAFETY:` comment.
 
@@ -41,4 +50,6 @@ Open issues: <anything left for a human to decide>
 ```
 
 Never delete the original implementation in the same change unless asked; never touch other units;
-stop and ask if the interface cannot be preserved.
+stop and ask if the interface cannot be preserved. Never `git stash`, `git reset --hard`, `--no-verify`
+or push. No `todo!()`, empty bodies or tests skipped to get a green: the gate looks for them, and so does
+the next reader. Commit nothing yourself in a migration: the caller commits once the unit has passed.

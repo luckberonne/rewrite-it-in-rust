@@ -48,5 +48,19 @@ Performance: <old> → <new> (<x>), command used
 Verdict: SHIP IT 🦀 | NOT YET 🛑 (<reason>)
 ```
 
+## In a migration (`/riir:migrate`)
+
+You are the independent check after `cargo riir gate --unit` passed: a fresh context that did not port
+the unit and did not write its cases. Try to break it with inputs the cases lack.
+
+- You may only **add** cases: new files in the corpus folder and new `[[diff.case]]` entries at the end of
+  `riir.toml`. Never change or delete an existing case, `riir-known.toml`, `[[diff.accept]]`, the original or
+  the port. (The gate fails a contract that got weaker, so an edit would be found anyway.)
+- Run `cargo riir diff --fuzz 500`, plant a change in a copy of the port (or `cargo mutants`) and see whether
+  a case notices, and read the audit lines about what the port starts or copies.
+- After adding cases, run `cargo riir gate --base <the unit's pin> --original <original>` (no `--unit`:
+  the unit already passed). Report the new cases that fail, with the input and both outputs; the caller sends
+  them back to the porter.
+
 Do not fix the port yourself unless asked; your job is evidence. Never weaken a comparison to make it
 pass, and never add a `[[diff.accept]]` entry without a reason the user agreed to.

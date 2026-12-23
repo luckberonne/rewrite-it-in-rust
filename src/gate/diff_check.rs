@@ -69,6 +69,10 @@ pub(super) fn diff(ctx: &Context) -> Check {
         })
         .collect();
     let ways = r.groups.len();
+    let cannot_start = r
+        .groups
+        .iter()
+        .all(|g| g.failure.how.contains("new: can't run"));
     let first = r.groups.first().map_or("", |g| g.failure.how.as_str());
     Check::fail(
         "diff",
@@ -77,10 +81,14 @@ pub(super) fn diff(ctx: &Context) -> Check {
             r.failed, r.total
         ),
     )
-    .fix(format!(
-        "replay with `{}`; the worst way to fail is first",
-        ctx.replay(ctx.seed())
-    ))
+    .fix(if cannot_start {
+        "the port's command does not start in any case: check `new` in riir.toml points at a binary that exists (a `CARGO_TARGET_DIR` or `build.target-dir` puts it somewhere else than ./target)".to_string()
+    } else {
+        format!(
+            "replay with `{}`; the worst way to fail is first",
+            ctx.replay(ctx.seed())
+        )
+    })
     .facts(r.groups.iter().map(|g| format!("failure {}", g.failure.id)))
     .details(how)
 }

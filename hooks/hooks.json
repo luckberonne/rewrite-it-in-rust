@@ -1,0 +1,39 @@
+{
+  "description": "Keep the rules of a cargo-riir migration while a unit is pinned",
+  "hooks": {
+    "PreToolUse": [
+      {
+        "hooks": [
+          {
+            "command": "command -v cargo-riir >/dev/null 2>&1 || exit 0; cargo-riir hooks check pre-tool-use || exit 0",
+            "timeout": 10,
+            "type": "command"
+          }
+        ],
+        "matcher": "Edit|Write|MultiEdit|NotebookEdit|Bash"
+      }
+    ],
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "command": "command -v cargo-riir >/dev/null 2>&1 || exit 0; cargo-riir hooks check session-start || exit 0",
+            "timeout": 30,
+            "type": "command"
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "command": "command -v cargo-riir >/dev/null 2>&1 || exit 0; cargo-riir hooks check stop || exit 0",
+            "timeout": 900,
+            "type": "command"
+          }
+        ]
+      }
+    ]
+  }
+}

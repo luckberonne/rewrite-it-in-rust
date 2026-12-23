@@ -261,6 +261,17 @@ pub enum Command {
         #[arg(long)]
         all_dirs: bool,
     },
+    /// Print the Claude Code settings that keep the rules while a unit is being ported. Writes nothing.
+    #[command(
+        after_help = "Prints JSON for .claude/settings.json: hooks that refuse writes to riir.toml, the cases, riir-known.toml,\nriir.migrate.toml, riir.ported.toml and the original's files, and `git stash`, `reset --hard`, `clean`, `push`, `--no-verify`;\nthat run `gate --unit` once before the agent stops; and that print `next --resume` in a new or compacted context.\nThe hooks act only while a unit is pinned or being ported; the permission rules printed with them hold always, so keep them in the settings of the project being migrated. With --plugin: the hooks/hooks.json form the plugin ships (hooks only).\nThey are a fence; the gate is the judge: it compares with the pinned commit whether the hooks ran or not."
+    )]
+    Hooks {
+        /// Print the file the plugin ships (hooks only), instead of settings with permission rules.
+        #[arg(long)]
+        plugin: bool,
+        #[command(subcommand)]
+        action: Option<crate::hooks::Action>,
+    },
     /// Move a unit between states: pin its cases, park it, unpark it. Refuses what cannot happen.
     Unit {
         /// Project folder, where riir.migrate.toml lives.
@@ -679,6 +690,14 @@ pub fn run(cmd: Command) -> Result<ExitCode> {
             all_dirs,
         } => crate::next::run(&path, plan.as_deref(), all_dirs, json, resume),
         Command::Unit { dir, action } => crate::next::unit(&dir, action),
+        Command::Hooks {
+            action: Some(crate::hooks::Action::Check { event }),
+            ..
+        } => Ok(crate::hooks::check(event)),
+        Command::Hooks {
+            plugin,
+            action: None,
+        } => crate::hooks::print(plugin),
         Command::Status {
             path,
             check_old: true,

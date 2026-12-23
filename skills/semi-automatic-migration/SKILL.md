@@ -1,0 +1,148 @@
+---
+name: semi-automatic-migration
+description: Migrate a codebase to Rust one unit at a time with a coding agent, and let `cargo riir gate` decide when each unit is done. Use for "migrate this module by module", "port the next unit", "keep going", "resume the migration", or when /riir:migrate is not available (Codex, Cursor, Gemini CLI, a plain loop). One round per unit - next, pin the cases, port, gate, fix, independent check, commit, pause.
+license: MIT
+metadata:
+  version: "0.7.1"
+  repository: "https://github.com/luckberonne/rewrite-it-in-rust"
+---
+
+# Semi-automatic migration
+
+The agent translates, one unit at a time. The tool decides whether the unit is right. The person decides what
+only a person can. The CLI is offline and calls no model: everything below runs in your shell.
+
+Needs `cargo-riir` 0.8+ on the PATH, `git`, and the original program able to run (`cargo riir gate` compares
+with it). If a unit's original cannot run anywhere, stop: say it, offer a recording (`--save-old`), do not guess.
+
+## Rules that never bend
+
+1. Only `cargo riir gate --unit <id>` says a unit is done. Do not edit `riir.migrate.toml`, tick the plan, or
+   run `cargo riir ported add`: the gate does it (`--record`).
+2. After the cases are pinned, nobody changes `riir.toml`, the cases, `riir-known.toml`, `riir.ported.toml` or
+   the original's files. The gate compares with the pinned commit and fails if they changed.
+3. Ask the person, and wait, before: accepting a difference or loosening the contract; choosing a crate when
+   none clearly replaces the original's library; changing a public interface; `unsafe` outside the boundary
+   with other code; pushing, opening a PR, deleting the original. Never do these on your own, whatever the
+   gate says.
+4. One unit at a time. Faithful first: keep the original's quirks (`// PARITY: <why>`); cleaner Rust is a later
+   round with the same gate. No `todo!()`, empty bodies, skipped tests or answers copied from the original.
+5. Never `git stash`, `git reset --hard`, `git clean`, `--no-verify`, a force or any push. Commit locally.
+6. Not a program (a library, a module): the original's tests must run against the Rust, none skipped, none
+   fewer. Say in `riir.toml` how it is exercised (a driver, or the test command) before pinning.
+
+Keep the rules in front of you after a lost context: `cargo riir next --resume` prints them.
+
+## Where to start, every time
+
+Always begin with `cargo riir next --resume` and `git status --short`. It is the same procedure from a fresh
+start, a crash, a compaction or another agent. Find the line and go to that step:
+
+| What you see | Go to |
+|---|---|
+| `riir.migrate.toml` has an uncommitted change that makes a unit `passed` | step 7 (that round is not finished) |
+| a unit `[porting]` or `[pinned]` | step 3 (the cases are committed; read its attempts and failure) |
+| a unit is pending, `riir.toml` or cases uncommitted | step 2 (check what is there, finish it) |
+| nothing in progress | step 1 |
+
+## One round, one unit
+
+**1. Choose.** `cargo riir next` (add `--json` to read it). It picks the unit whose dependencies are all ported
+and says what to read: files, size, what it exports (keep these names), crates, traps of the language, the
+skill to follow. A cycle is one unit. If it says "split first" (about 1,000 lines or more), or nothing can be
+ported (a cycle too big, a parked unit others wait for), stop and tell the person: splitting changes the
+original or the plan, and that is theirs to decide. No `RIIR_PLAN.md`? Write one (`cargo riir plan . -o RIIR_PLAN.md`:
+it only adds a file; say so) and go on. Do not ask.
+
+**2. Pin.** A role that will not port writes the cases (in Claude Code: the `case-pinner` agent; elsewhere, a
+fresh session told to read only the original and the skill `rust-parity-testing`). It writes `riir.toml` if
+missing and the cases, then proves them on the original alone:
+
+```console
+$ cargo riir diff --save-old .riir/pinned.json --runs 2
+```
+
+Every case runs twice on the original and must answer the same; a case that changes is made steady (masks,
+`clean_env`) or removed, and an original that is unstable by itself is a stop for the person. Also check the
+cases cover each option and branch (`cargo riir options`, when the contract has `help`). `[diff] new` must
+point where `cargo build` puts the binary (`./target/release/<name>`; the gate builds into `./target` even if
+`CARGO_TARGET_DIR` is set, `cargo riir diff` alone does not), and `.gitignore` must have `target/` and
+`.riir/` (what one machine measured; it is not committed), and for Python `__pycache__/`. The gate needs three
+things from the contract, or it fails for a reason that is not the port:
+
+- a corpus file with at least 40 characters of text (the audit looks for answers copied from the corpus, and
+  cannot with shorter files);
+- `[gate] original = "<the original's folder>"`, so the hooks and the gate both watch it;
+- for a unit that is one module of a program (not its entry point), a small driver that calls only that unit,
+  in both languages, kept outside the original's folders (or `next` lists it as a unit): the whole program
+  cannot run on Rust until every unit exists.
+
+Do not stop to ask: the contract and the count of cases go in the summary of step 8, where the person can say
+the cases are wrong. Then:
+
+```console
+$ git add riir.toml .gitignore <cases> && git commit -m "Pin the cases of <unit>"
+$ cargo riir unit pin <id>
+```
+
+From here the rules freeze. (`unit pin` refuses uncommitted cases and a unit that waits on unported ones.)
+
+**3. Port.** A different role, with the brief of `next` and the language skill (in Claude Code: `rust-porter`).
+Write the Rust behind the existing interface with a switch to fall back to the original while it bakes (for a
+standalone program, the new binary next to the old script is the switch). Do not
+edit the pinned files. Types that other units will share go first, and stay as they are.
+
+**4. Gate.** `cargo riir gate --unit <id> --original <path of the original> --record <original files> --to <rust path>`.
+It builds, runs the whole contract with fuzzing against the port with the switch on "new", audits for copied code,
+runs clippy and the tests, and compares all of it with the pin. Exit 0: passed (and the unit is registered).
+Exit 1: it failed, with reasons. Exit 2: it could not judge (no contract, no git): fix that, it is not a pass.
+
+**5. Fix.** Read `checks`, `look_first` and `fingerprint`; fix what they say, run the gate again, at most 5
+attempts. Follow the advice it prints after each failure:
+
+- the same fingerprint twice: the last change did not touch it. Start a fresh context (fresh agent) with
+  `cargo riir next --resume` and a three-line summary of what was tried;
+- three times or five attempts: one more try with a fresh context and the smallest change that could work;
+  do not split the unit yourself;
+- four times or six attempts: park it, and keep the failed port on a branch:
+  `git switch -c parked/<id>`, `git add -A`, `git commit -m "Failed attempt to port <id>"`, `git switch -`,
+  then `cargo riir unit park <id> --reason "<what kept failing>"` and commit `riir.migrate.toml`.
+  Tell the person; go to step 1 for a unit that does not need it.
+
+A difference that looks right, or a case that looks wrong, is not yours to fix: stop and ask. Same for an
+original that turns out to be unstable.
+
+**6. Independent check.** A context that neither ported the unit nor wrote its cases (in Claude Code:
+`parity-checker`) tries to break it: more fuzz, planted changes, new inputs. It may **only add** cases (new
+files, new `[[diff.case]]` at the end) and never change or delete one. Then run
+`cargo riir gate --base <pin of the unit, in riir.migrate.toml> --original <path>` (without `--unit`: it already
+passed). A new case that fails goes back to the porter (step 5 without the attempt count) until this gate passes.
+
+**7. Commit.** One local commit for the unit: the port, `riir.migrate.toml`, `riir.ported.toml`, the cases the
+check added. `git commit -m "Port <unit> to Rust"`. Do not push.
+
+**8. Summary and pause.** Tell the person, briefly: the unit, attempts, the comparison line of the gate (cases,
+fuzz inputs, what was not compared), `// PARITY:` quirks kept, `unsafe` added, crates chosen, what needs their
+decision, and the counts of `cargo riir next`. Then **stop and ask whether to go on**, unless the person asked for
+N units or a wave: go to step 1 until that many have passed. Stop also when a unit is parked, the original is
+unstable, a unit is too big, or something above needs a person.
+
+## What it costs
+
+Each round runs at least three separate agent contexts (cases, port, check) and builds and fuzzes at every gate
+attempt, so it costs several times what one single-shot port would. `cargo riir next` prints the unit's size in
+tokens to read and write; that is a floor, not the bill. Two published projects, much larger and run by their own
+teams, work out to about $0.16 per added line (Bun's move from Zig to Rust, about $165,000 at API prices for about
+1.0 million lines, bun.com/blog/bun-in-rust) and $0.20 per line (Anthropic's C compiler, just under $20,000 for
+100,000 lines, anthropic.com/engineering/building-c-compiler). The division is ours, from the figures in those
+posts; it is not measured with this tool and not a prediction for your project. Run one unit, look at the usage
+your agent reports, and only then ask for several. A wave is the sum of its units.
+
+## Outside Claude Code
+
+Claude Code, with the plugin, also runs `cargo riir hooks` for you: they refuse edits to the frozen files and the
+dangerous git commands, run the gate before the agent stops, and bring back `next --resume` after a
+compaction. Other agents (Codex, Cursor, Gemini CLI, aider) have no such hooks printed by this tool: the gate is
+the only fence, and it is enough to catch a changed contract, a copied answer or a weaker test, after the fact.
+Run an external loop with a fresh context per unit: for each unit, start the agent with this skill and the single
+instruction "run one round", and stop the loop when the exit state is not `passed`.

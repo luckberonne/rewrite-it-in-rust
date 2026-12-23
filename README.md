@@ -66,7 +66,7 @@ cargo binstall cargo-riir                                   # same binary; or `c
 cargo riir --help
 ```
 
-The skills work without the CLI; they are just faster with it. The plugin adds 13 skills, 9 `/riir:*` commands and 3 agents (start with `/riir:scan`); `npx skills add` installs the skills only.
+The skills work without the CLI; they are just faster with it. The plugin adds 14 skills, 10 `/riir:*` commands, 4 agents and hooks that only act during a migration (start with `/riir:scan`); `npx skills add` installs the skills only.
 Binaries for Linux, macOS (Apple Silicon) and Windows, checksum and attestation checks, the MCP server and the manual
 install are in [docs/install.md](https://github.com/luckberonne/rewrite-it-in-rust/blob/main/docs/install.md).
 
@@ -174,6 +174,7 @@ had already confessed (✅ ALREADY RUST). Table, findings and how to reproduce: 
 | [`go-to-rust`](skills/go-to-rust/SKILL.md) | Strangler fig over gRPC/HTTP, cgo, goroutines/channels mapping, Go traps |
 | [`java-kotlin-to-rust`](skills/java-kotlin-to-rust/SKILL.md) | UniFFI, Panama FFM, JNI, Spring → axum, JVM traps |
 | [`other-languages-to-rust`](skills/other-languages-to-rust/SKILL.md) | C#, Ruby, PHP, Elixir, Swift, Dart, Lua, R, Fortran, shell, COBOL… |
+| [`semi-automatic-migration`](skills/semi-automatic-migration/SKILL.md) | One unit at a time with your agent, `gate` as the judge: pin cases, port, gate, check, commit, pause. For agents without slash commands |
 
 ### Slash commands (Claude Code plugin)
 
@@ -182,12 +183,19 @@ had already confessed (✅ ALREADY RUST). Table, findings and how to reproduce: 
 | `/riir:scan [path]` | Languages, dependencies, verdict, first targets |
 | `/riir:plan [path]` | Writes and refines `RIIR_PLAN.md` (waves, boundaries, crates, parity gates) |
 | `/riir:port <unit>` | Ports one unit with the **rust-porter** agent, verified by the **parity-checker** |
+| `/riir:migrate [N \| wave]` | One round per unit: next unit, cases pinned by a separate agent, port, `gate --unit`, independent check, one local commit, pause. See [below](#semi-automatic-migration) |
 | `/riir:verify <old> <new>` | Differential testing of old vs new |
 | `/riir:audit [path]` | Crab purity score + unsafe review by the **unsafe-auditor** agent |
 | `/riir:crates <libs…>` | Rust equivalents for any library |
 | `/riir:should-i` | The honest answer |
 | `/riir:convince-my-boss` | One-page business case, evidence only |
 | `/riir:evangelize` | The Rust Evangelism Strike Force reviews your repo in character… then tells you the truth |
+
+### Semi-automatic migration
+
+`/riir:migrate` (or the `semi-automatic-migration` skill, in any agent) migrates one unit per round and stops after it; `/riir:migrate 3` does three, `wave` the plan's wave. The agent translates; `cargo riir gate --unit` decides. Resumable at any point (`cargo riir next --resume`). It always asks you before accepting a difference, loosening the contract, picking a crate with no clear replacement, changing a public interface, using `unsafe` outside the boundary, pushing, or deleting the original. It never pushes and never deletes. Cost: at least three agent contexts per unit plus a build and fuzz per attempt, several times a single-shot port; run one unit first.
+
+`cargo riir hooks` prints (never writes) Claude Code settings that refuse edits to `riir.toml`, the pinned cases, `riir-known.toml`, `riir.migrate.toml`, `riir.ported.toml` and the original, refuse `git stash`, `reset --hard`, `clean`, pushes and `--no-verify`, run `gate --unit` before the agent stops and print `next --resume` after a compaction. The plugin ships them (`hooks/hooks.json`); they act only while a unit is pinned or being ported, and do nothing for anyone else (the `permissions.deny` rules that `cargo riir hooks` also prints do hold always: keep them in the project you migrate). They are a fence, not the judge: `--bare` and other agents skip them, and a script file can write a file a hook never sees. `gate` compares with the pinned commit whether they ran or not. Codex, Cursor, Gemini CLI and aider have no hooks from this tool: use the skill and the gate.
 
 ## The method
 

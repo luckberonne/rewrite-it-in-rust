@@ -115,6 +115,15 @@ impl State {
         self.unit.get(id).map_or(Status::Pending, |e| e.status)
     }
 
+    /// The units whose cases are committed and whose port has not passed: the rules are frozen for them.
+    pub fn in_flight(&self) -> Vec<String> {
+        self.unit
+            .iter()
+            .filter(|(_, e)| matches!(e.status, Status::Pinned | Status::Porting))
+            .map(|(id, _)| id.clone())
+            .collect()
+    }
+
     /// Every id that counts as ported through this file, with the members of a cycle.
     pub fn passed(&self) -> impl Iterator<Item = &str> {
         self.unit
