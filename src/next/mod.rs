@@ -9,6 +9,7 @@ mod brief;
 mod interface;
 mod lock;
 mod pick;
+mod pin_files;
 mod resume;
 mod state;
 mod traps;

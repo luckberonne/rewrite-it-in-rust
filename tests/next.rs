@@ -307,3 +307,51 @@ fn resume_says_which_unit_passed_and_needs_a_commit() {
     assert!(text.contains("Nothing in progress."), "{text}");
     assert!(!text.contains("not committed"), "{text}");
 }
+
+fn corpus_contract(d: &Dir, extra: &str) {
+    d.write("cases/one.txt", "first case\n");
+    d.write(
+        "riir.toml",
+        &format!("[diff]\nold = \"python3 x.py\"\nnew = \"true\"\ninputs = [\"cases\"{extra}]\n"),
+    );
+    d.commit();
+}
+
+#[test]
+fn pin_refuses_cases_that_are_not_in_the_commit_and_names_them() {
+    let d = project();
+    corpus_contract(&d, "");
+    // A case edited, and a new one: both would be pinned as the commit has them.
+    d.write("cases/one.txt", "edited\n");
+    d.write("cases/two.txt", "new\n");
+    let (code, text) = riir(&d.0, &["unit", "pin", "x"]);
+    assert_ne!(code, 0, "{text}");
+    assert!(
+        text.contains("cases/one.txt")
+            && text.contains("cases/two.txt")
+            && text.contains("Commit the cases"),
+        "{text}"
+    );
+    // A cache that a tool fills is not a case.
+    d.commit();
+    d.write("cases/__pycache__/m.pyc", "x");
+    assert_eq!(riir(&d.0, &["unit", "pin", "x"]).0, 0);
+}
+
+#[test]
+fn pin_says_when_a_case_is_ignored_and_allows_inputs_the_contract_generates() {
+    let d = project();
+    corpus_contract(&d, ", \"made-by-before\"");
+    // The folder does not exist: something makes it on each run, and nothing is missing from the commit.
+    assert_eq!(riir(&d.0, &["unit", "pin", "x"]).0, 0, "generated inputs");
+    riir(&d.0, &["unit", "forget", "x"]);
+    d.write(".gitignore", "cases/secret.txt\n");
+    d.commit();
+    d.write("cases/secret.txt", "hidden\n");
+    let (code, text) = riir(&d.0, &["unit", "pin", "x"]);
+    assert_ne!(code, 0, "{text}");
+    assert!(
+        text.contains("ignored by git") && text.contains("cases/secret.txt"),
+        "{text}"
+    );
+}

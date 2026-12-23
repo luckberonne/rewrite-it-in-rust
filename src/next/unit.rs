@@ -71,6 +71,7 @@ fn check_pin(dir: &Path, commit: &str, typed: &str) -> Result<()> {
                 "{contract} has uncommitted changes: commit the cases first, the pin is the commit"
             );
         }
+        super::pin_files::check(dir)?;
     }
     Ok(())
 }
