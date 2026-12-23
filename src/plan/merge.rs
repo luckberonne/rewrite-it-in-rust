@@ -33,7 +33,7 @@ fn hash(text: &str) -> u32 {
 }
 
 /// The cells of a table row; an escaped `\|` stays inside its cell.
-fn cells(line: &str) -> Option<Vec<&str>> {
+pub(super) fn cells(line: &str) -> Option<Vec<&str>> {
     let body = line.trim().strip_prefix('|')?;
     let mut out = Vec::new();
     let (mut start, mut escaped) = (0, false);

@@ -96,6 +96,7 @@ fn the_report_stays_short_when_details_are_long() {
         seed: None,
         replay: String::new(),
         recorded: None,
+        unit: None,
     };
     assert!(text(&r).lines().all(|l| l.chars().count() < 200));
 }

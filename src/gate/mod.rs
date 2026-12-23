@@ -168,6 +168,9 @@ pub struct Report {
     pub replay: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub recorded: Option<String>,
+    /// With `--unit`: where the unit stands after this run, and what to do next.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub unit: Option<crate::next::Note>,
 }
 
 /// Run every check. An error means the gate could not judge at all (exit 2): no such base, no
@@ -190,6 +193,7 @@ pub fn judge(req: &Request) -> Result<Report> {
         seed,
         checks,
         recorded: None,
+        unit: None,
     })
 }
 
@@ -223,9 +227,17 @@ fn look_first(checks: &[Check]) -> Vec<String> {
 }
 
 /// `cargo riir gate`.
-pub fn run(req: &Request, json: bool) -> Result<ExitCode> {
+pub fn run(req: &Request, json: bool, unit: Option<&str>) -> Result<ExitCode> {
     record::validate(req)?;
     let mut report = judge(req)?;
+    if let Some(id) = unit {
+        report.unit = Some(crate::next::finish_gate(
+            &req.dir,
+            id,
+            report.passed,
+            &report.fingerprint,
+        )?);
+    }
     if report.passed {
         report.recorded = record::register(req)?;
     } else if req.record.is_some() {

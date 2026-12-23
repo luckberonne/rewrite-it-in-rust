@@ -35,6 +35,7 @@ pub mod guard;
 pub mod history;
 pub mod lang;
 pub mod mcp;
+pub mod next;
 pub mod options;
 pub mod plan;
 pub mod ported;

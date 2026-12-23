@@ -1,0 +1,145 @@
+//! `cargo riir unit`: the moves between states, and the two halves of `gate --unit`.
+
+use super::state::{self, Note, State};
+use super::{PLAN_FILE, mark_ported, pick, progress};
+use crate::scan::{self, ScanOptions};
+use anyhow::{Result, bail};
+use clap::Subcommand;
+use std::path::Path;
+use std::process::{Command, ExitCode};
+
+#[derive(Debug, Subcommand)]
+pub enum Action {
+    /// Fix the cases of a unit at a commit, before porting it. From then on `gate --unit` compares with it.
+    Pin {
+        /// The unit, as `cargo riir next` names it.
+        id: String,
+        /// The commit that has the contract and the cases. Default: HEAD, which must have no uncommitted change to riir.toml.
+        #[arg(long, default_value = "HEAD")]
+        commit: String,
+    },
+    /// Set a unit aside, with the reason. Units that need it wait; the rest go on.
+    Park {
+        id: String,
+        #[arg(long)]
+        reason: String,
+    },
+    /// Take a unit back from the parked ones, to the state it had.
+    Unpark { id: String },
+    /// Drop the entry of a unit that was split or renamed. Never one that passed.
+    Forget { id: String },
+}
+
+fn git(dir: &Path, args: &[&str]) -> Option<std::process::Output> {
+    Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args(args)
+        .output()
+        .ok()
+}
+
+/// The commit `name` points at, as a full hash, if git knows it.
+fn commit_of(dir: &Path, name: &str) -> Result<String> {
+    let spec = format!("{name}^{{commit}}");
+    match git(dir, &["rev-parse", "--verify", "--quiet", &spec]) {
+        Some(o) if o.status.success() => Ok(String::from_utf8_lossy(&o.stdout).trim().to_string()),
+        Some(_) => bail!(
+            "git has no commit `{name}` here: give a commit that exists (`git log` lists them)"
+        ),
+        None => bail!("cannot run `git`: the cases are pinned to a commit"),
+    }
+}
+
+/// The contract is in the commit, and the commit is part of this branch.
+fn check_pin(dir: &Path, commit: &str, typed: &str) -> Result<()> {
+    let contract = crate::contract::FILE;
+    let listed = git(dir, &["ls-tree", "--name-only", commit, "--", contract]);
+    if !listed.is_some_and(|o| !o.stdout.is_empty()) {
+        bail!(
+            "{contract} is not in commit `{typed}`: commit the contract and its cases first, then pin"
+        );
+    }
+    let ancestor = git(dir, &["merge-base", "--is-ancestor", commit, "HEAD"]);
+    if !ancestor.is_some_and(|o| o.status.success()) {
+        bail!("`{typed}` is not in the history of HEAD: pin a commit of this branch");
+    }
+    if typed == "HEAD" {
+        let dirty = git(dir, &["status", "--porcelain", "--", contract]);
+        if dirty.is_some_and(|o| !o.stdout.is_empty()) {
+            bail!(
+                "{contract} has uncommitted changes: commit the cases first, the pin is the commit"
+            );
+        }
+    }
+    Ok(())
+}
+
+pub fn run(dir: &Path, action: Action) -> Result<ExitCode> {
+    match action {
+        Action::Pin { id, commit } => pin(dir, &id, &commit)?,
+        Action::Park { id, reason } => {
+            state::update(dir, |s| s.park(&id, &reason))?;
+            println!(
+                "Parked {id}: {reason}. `cargo riir next` goes on with what does not need it."
+            );
+        }
+        Action::Unpark { id } => {
+            let back = state::update(dir, |s| s.unpark(&id))?;
+            println!("{id} is {back} again.");
+        }
+        Action::Forget { id } => {
+            state::update(dir, |s| s.forget(&id))?;
+            println!("Forgot {id}: it is pending again, as if the tool had never seen it.");
+        }
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+fn pin(dir: &Path, id: &str, typed: &str) -> Result<()> {
+    let commit = commit_of(dir, typed)?;
+    check_pin(dir, &commit, typed)?;
+    let report = scan::scan(dir, &ScanOptions { all_dirs: false })?;
+    let groups = pick::groups(&report);
+    let Some(g) = groups.iter().find(|g| g.includes(id)) else {
+        bail!("no unit `{id}` in the scan: `cargo riir next` names the units");
+    };
+    let st = state::load(dir)?;
+    let plan = std::fs::read_to_string(dir.join(PLAN_FILE)).ok();
+    let mut p = progress(&st, plan.as_deref());
+    mark_ported(&mut p, &report, dir);
+    if g.members.iter().all(|u| p.done.contains(&u.id)) {
+        bail!("{} is already ported: nothing to pin", g.lead);
+    }
+    if let Some(why) = pick::why_blocked(g, &groups, &p) {
+        bail!("{} cannot be ported yet: it {why}", g.lead);
+    }
+    let (lead, members) = (g.lead.clone(), g.ids());
+    state::update(dir, |s| s.pin(&lead, &commit, &members))?;
+    let short: String = commit.chars().take(10).collect();
+    println!("Pinned {lead} at {short}. Port it, then `cargo riir gate --unit {lead}`.");
+    Ok(())
+}
+
+/// Before `gate --unit`: the unit may be gated, and the base is its pin. A `--base` that names
+/// another commit is refused, since the pin is what keeps the agent from choosing its own rules.
+pub fn start_gate(dir: &Path, id: &str, base: Option<&str>) -> Result<String> {
+    let st = state::load(dir)?;
+    let pin = st.gateable(id)?.to_string();
+    if let Some(b) = base {
+        let given = commit_of(dir, b)?;
+        if given != pin {
+            bail!(
+                "{id} was pinned at {}, and --base says {}: the gate for a unit compares with its pin",
+                &pin[..pin.len().min(10)],
+                &given[..given.len().min(10)]
+            );
+        }
+    }
+    Ok(pin)
+}
+
+/// After `gate --unit`: record the run. Only a passing one makes the unit `passed`.
+pub fn finish_gate(dir: &Path, id: &str, passed: bool, fingerprint: &str) -> Result<Note> {
+    state::update(dir, |s: &mut State| s.record(id, passed, fingerprint))
+}

@@ -41,6 +41,15 @@ pub fn text(r: &Report) -> String {
     if let Some(seed) = r.seed {
         out.push_str(&dim(&format!("\nfuzz seed {seed}; replay: {}\n", r.replay)));
     }
+    if let Some(n) = &r.unit {
+        out.push_str(&format!(
+            "\n{} {}, attempt {}: {}\n",
+            bold(&n.unit),
+            n.status,
+            n.attempts,
+            n.advice
+        ));
+    }
     if let Some(rec) = &r.recorded {
         out.push_str(&format!("{rec}\n"));
     }
