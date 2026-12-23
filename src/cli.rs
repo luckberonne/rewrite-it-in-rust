@@ -58,7 +58,7 @@ pub enum Command {
         #[arg(long)]
         all_dirs: bool,
         /// Where the program spends its time: `file,function,seconds` rows, or collapsed stacks
-        /// (py-spy `--format raw`, perf with stackcollapse, async-profiler `--collapsed`). Adds the
+        /// (py-spy `--format raw`; a cProfile table exported to CSV works as rows). Adds the
         /// most a port of each module could speed the program up, as a ceiling.
         #[arg(long, value_name = "FILE")]
         profile: Option<PathBuf>,
@@ -80,7 +80,7 @@ pub enum Command {
         #[arg(long)]
         all_dirs: bool,
         /// Where the program spends its time: `file,function,seconds` rows, or collapsed stacks
-        /// (py-spy `--format raw`, perf with stackcollapse, async-profiler `--collapsed`). Adds the
+        /// (py-spy `--format raw`; a cProfile table exported to CSV works as rows). Adds the
         /// most a port of each module could speed the program up, as a ceiling.
         #[arg(long, value_name = "FILE")]
         profile: Option<PathBuf>,
@@ -164,7 +164,9 @@ pub enum Command {
         #[arg(long)]
         record: bool,
         /// Also run N inputs made by mutating the corpus. For each kind of failure, an example is
-        /// shrunk to the few bytes that matter and saved in .riir/findings.
+        /// shrunk to the few bytes that matter and saved in .riir/findings. With `[diff.fuzz] args`
+        /// in riir.toml they also get combinations of those options, shrunk to the fewest. With
+        /// `[diff.fuzz] generator`, half of the N inputs come from that program.
         #[arg(long, value_name = "N", default_value_t = 0)]
         fuzz: usize,
         /// Seed for --fuzz, to replay the same inputs [default: a new one, printed in the report].
@@ -186,6 +188,14 @@ pub enum Command {
         /// Also write a JUnit XML report, for CI test views (GitHub, GitLab, Jenkins…).
         #[arg(long, value_name = "FILE.xml")]
         junit: Option<PathBuf>,
+        /// Run CASE, and add a `[[diff.accept]]` entry for how it differs to the contract. Needs
+        /// --reason. Writes only to the end of the file.
+        #[arg(long, value_name = "CASE", requires = "reason",
+              conflicts_with_all = ["old", "new", "save_old", "old_recorded", "run_old", "inputs", "compare_stderr", "ignore_trailing_whitespace", "ignore_crlf", "timeout", "runs", "cases", "failed", "fail_fast", "json", "markdown", "record", "fuzz", "seed", "no_shrink", "known", "update_known", "junit"])]
+        accept: Option<String>,
+        /// Why the difference of --accept is fine. It goes in the contract, and is shown with the case.
+        #[arg(long, value_name = "TEXT", requires = "accept")]
+        reason: Option<String>,
     },
     /// Parity over time, from the runs saved by `cargo riir diff --record`.
     #[command(
@@ -203,6 +213,28 @@ pub enum Command {
         /// (`old_recorded` in PATH/riir.toml).
         #[arg(long, conflicts_with = "last")]
         check_old: bool,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Fail when a change makes the parity contract weaker than a base version of it.
+    #[command(
+        after_help = "Compares riir.toml (and the known failures) with the base: wider or new replace, higher tolerance,\nnew accept/ignore/unordered/compare entries, lower stderr level, fewer inputs or files, a longer list of\nknown failures, a changed original or recording. Tightening passes; what it cannot judge is reported\nas \"changed, review it\" and fails.\n\nExit status:\n  0  no weaker than the base\n  1  loosened, or changed in a way to review\n  2  could not compare: no such ref, shallow clone, base without a contract"
+    )]
+    Guard {
+        /// Contract to check, or the directory that has it.
+        #[arg(default_value = "riir.toml")]
+        path: PathBuf,
+        /// A branch, tag or commit, such as origin/main. The base is where this branch left it.
+        #[arg(
+            long,
+            value_name = "REF",
+            required_unless_present = "base_file",
+            conflicts_with = "base_file"
+        )]
+        base: Option<String>,
+        /// A copy of the base contract (its riir-known.toml is read from beside it).
+        #[arg(long, value_name = "FILE")]
+        base_file: Option<PathBuf>,
         #[arg(long)]
         json: bool,
     },
@@ -419,7 +451,18 @@ pub fn run(cmd: Command) -> Result<ExitCode> {
             update_known,
             allow_new,
             junit,
+            accept,
+            reason,
         } => {
+            if let (Some(case), Some(reason)) = (&accept, &reason) {
+                crate::accepting::accept(&crate::accepting::Request {
+                    case,
+                    reason,
+                    config: config.as_deref(),
+                    show,
+                })?;
+                return Ok(ExitCode::SUCCESS);
+            }
             let opts = contract::resolve(contract::Overrides {
                 old,
                 new,
@@ -539,6 +582,12 @@ pub fn run(cmd: Command) -> Result<ExitCode> {
             }
             Ok(ExitCode::SUCCESS)
         }
+        Command::Guard {
+            path,
+            base,
+            base_file,
+            json,
+        } => crate::guard::run(&path, base, base_file, json),
         Command::Audit {
             path,
             json,

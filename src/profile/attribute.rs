@@ -6,7 +6,7 @@ use serde::Serialize;
 use std::collections::{BTreeMap, HashMap};
 
 /// Time that this plan cannot put on a module. It is shown: dropping it would inflate every share.
-const NO_FILE: &str = "the frame names no source file (perf and async-profiler stacks have none)";
+const NO_FILE: &str = "the frame names no source file";
 const NOT_PLANNED: &str =
     "its file is no module of this plan: libraries, tests, generated or ignored code";
 const AMBIGUOUS: &str = "its path matches files of several modules";
@@ -127,7 +127,19 @@ impl<'a> Files<'a> {
 
     /// Looks at every word of a frame such as `run (src/b.py:7)` for a file of the plan.
     fn in_frame(&self, frame: &str) -> (Found, Option<String>) {
+        // `run (my dir/b.py:7)`: what is inside the last parentheses is the path, spaces and all.
+        let inside = frame
+            .trim_end()
+            .strip_suffix(')')
+            .and_then(|f| f.rsplit_once('(').map(|(_, path)| without_position(path)));
         let mut seen = None;
+        if let Some(path) = inside.filter(|p| p.contains('.')) {
+            seen = Some(path.to_string());
+            match self.find(path) {
+                Found::Nothing => {}
+                found => return (found, seen),
+            }
+        }
         for token in frame.split(|c: char| c.is_whitespace() || "()[]<>\"',".contains(c)) {
             let token = without_position(token);
             if !token.contains('.') {
@@ -254,6 +266,19 @@ mod tests {
         assert_eq!(r.modules[0].id, "src/a");
         assert_eq!(r.modules[0].weight, 3.0);
         assert_eq!(r.modules[1].weight, 2.0);
+        assert!(r.unattributed.is_empty());
+    }
+
+    /// py-spy `--full-filenames` writes `slow (/w/my pkg/c.py:3)`: the space is in the path.
+    #[test]
+    fn a_path_with_spaces_in_a_frame_is_one_path() {
+        let mut modules = units();
+        modules.push(module("my pkg/c", &["my pkg/c.py"]));
+        let text = "<module> (/w/main.py:7);slow (/w/my pkg/c.py:3) 5\nf (src/a.py:1) 2\n";
+        let r = attribute(&parse(text).unwrap(), &modules, "p.txt");
+        let by = |id: &str| r.modules.iter().find(|m| m.id == id).map(|m| m.weight);
+        assert_eq!(by("my pkg/c"), Some(5.0));
+        assert_eq!(by("src/a"), Some(2.0));
         assert!(r.unattributed.is_empty());
     }
 

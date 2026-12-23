@@ -1,7 +1,7 @@
 //! Reading a profile: `file,function,seconds` rows, or collapsed stacks (`a;b;c 12`).
 //!
-//! Collapsed stacks are what py-spy (`--format raw`), `stackcollapse-perf.pl` and async-profiler
-//! (`--collapsed`) write. Their counts are samples, not seconds, and are kept as such.
+//! Collapsed stacks are what py-spy writes with `--format raw`; the format is shared by other tools,
+//! but only py-spy was tried. Their counts are samples, not seconds, and are kept as such.
 
 use anyhow::{Result, bail};
 

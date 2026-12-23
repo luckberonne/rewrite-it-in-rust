@@ -35,6 +35,10 @@
 //! args = "--help"
 //! timeout = 60                       # optional: seconds, for this case only
 //!
+//! [diff.fuzz]                        # what `--fuzz` makes besides mutated files
+//! args = [["-l"], ["--max", "{number}"]]  # options to combine; {number} and {word} take edge values
+//! generator = "python3 gen.py"       # prints one input for the seed in RIIR_SEED; half of --fuzz
+//!
 //! [[diff.accept]]                    # differences kept on purpose, always shown
 //! case = "tests/parity/legacy-bug.txt"
 //! reason = "the original double-counts hyphens; fixed on purpose"
@@ -43,7 +47,7 @@
 
 use crate::diff::{
     Accept, CaseSpec, CompareAs, DiffOptions, FileRules, Format, Ignore, Known, KnownList,
-    Selection, Update, is_fingerprint,
+    Selection, Update, check_options, is_fingerprint,
 };
 use anyhow::{Context, Result, bail};
 use regex::bytes::Regex;
@@ -56,52 +60,54 @@ pub const FILE: &str = "riir.toml";
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct File {
-    diff: Section,
+pub(crate) struct File {
+    pub(crate) diff: Section,
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Section {
-    old: Option<String>,
-    new: Option<String>,
-    old_recorded: Option<PathBuf>,
+pub(crate) struct Section {
+    pub(crate) old: Option<String>,
+    pub(crate) new: Option<String>,
+    pub(crate) old_recorded: Option<PathBuf>,
     #[serde(default)]
-    old_sources: Vec<PathBuf>,
+    pub(crate) old_sources: Vec<PathBuf>,
     #[serde(default)]
-    inputs: Vec<PathBuf>,
+    pub(crate) inputs: Vec<PathBuf>,
     #[serde(default)]
-    env: BTreeMap<String, String>,
+    pub(crate) env: BTreeMap<String, String>,
     #[serde(default)]
-    clean_env: bool,
+    pub(crate) clean_env: bool,
     #[serde(default)]
-    compare_stderr: bool,
-    stderr: Option<Stderr>,
+    pub(crate) compare_stderr: bool,
+    pub(crate) stderr: Option<Stderr>,
     #[serde(default)]
-    ignore_trailing_whitespace: bool,
+    pub(crate) ignore_trailing_whitespace: bool,
     #[serde(default)]
-    ignore_crlf: bool,
-    timeout: Option<f64>,
-    timeout_factor: Option<f64>,
-    runs: Option<usize>,
-    float_tolerance: Option<f64>,
+    pub(crate) ignore_crlf: bool,
+    pub(crate) timeout: Option<f64>,
+    pub(crate) timeout_factor: Option<f64>,
+    pub(crate) runs: Option<usize>,
+    pub(crate) float_tolerance: Option<f64>,
     #[serde(default)]
-    replace: Vec<Replace>,
+    pub(crate) replace: Vec<Replace>,
     #[serde(default)]
-    compare: Vec<Compare>,
+    pub(crate) compare: Vec<Compare>,
     #[serde(default)]
-    files: Files,
+    pub(crate) files: Files,
     #[serde(default, rename = "case")]
-    cases: Vec<Case>,
+    pub(crate) cases: Vec<Case>,
     #[serde(default)]
-    accept: Vec<AcceptEntry>,
-    known: Option<PathBuf>,
+    pub(crate) fuzz: FuzzKeys,
+    #[serde(default)]
+    pub(crate) accept: Vec<AcceptEntry>,
+    pub(crate) known: Option<PathBuf>,
 }
 
 /// What to do when stderr differs. `Strict` is `compare_stderr = true` by another name.
 #[derive(Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
-enum Stderr {
+pub(crate) enum Stderr {
     /// It may differ.
     Ignore,
     /// The report says so. The default.
@@ -112,28 +118,28 @@ enum Stderr {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Replace {
-    pattern: String,
-    with: String,
+pub(crate) struct Replace {
+    pub(crate) pattern: String,
+    pub(crate) with: String,
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Compare {
-    case: Option<String>,
-    output: Option<String>,
+pub(crate) struct Compare {
+    pub(crate) case: Option<String>,
+    pub(crate) output: Option<String>,
     #[serde(rename = "as")]
-    format: As,
+    pub(crate) format: As,
     #[serde(default)]
-    ignore: Vec<String>,
+    pub(crate) ignore: Vec<String>,
     #[serde(default)]
-    unordered: Vec<String>,
-    float_tolerance: Option<f64>,
+    pub(crate) unordered: Vec<String>,
+    pub(crate) float_tolerance: Option<f64>,
 }
 
-#[derive(Clone, Copy, Deserialize)]
+#[derive(Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "kebab-case")]
-enum As {
+pub(crate) enum As {
     Json,
     SortedLines,
     Text,
@@ -155,34 +161,45 @@ impl Compare {
 
 #[derive(Deserialize, Default)]
 #[serde(deny_unknown_fields)]
-struct Files {
+pub(crate) struct Files {
     #[serde(default)]
-    compare: Vec<PathBuf>,
+    pub(crate) compare: Vec<PathBuf>,
     #[serde(default)]
-    ignore: Vec<String>,
+    pub(crate) ignore: Vec<String>,
     #[serde(default)]
-    ignore_permissions: bool,
+    pub(crate) ignore_permissions: bool,
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Case {
-    name: String,
+pub(crate) struct Case {
+    pub(crate) name: String,
     #[serde(default)]
-    args: String,
-    input: Option<PathBuf>,
-    stdin: Option<PathBuf>,
+    pub(crate) args: String,
+    pub(crate) input: Option<PathBuf>,
+    pub(crate) stdin: Option<PathBuf>,
     #[serde(default)]
-    env: BTreeMap<String, String>,
-    timeout: Option<f64>,
+    pub(crate) env: BTreeMap<String, String>,
+    pub(crate) timeout: Option<f64>,
+}
+
+/// What `--fuzz` makes besides mutated files.
+#[derive(Deserialize, Default)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct FuzzKeys {
+    /// Options to combine in generated cases, each one a list of words: `["--max", "{number}"]`.
+    #[serde(default)]
+    pub(crate) args: Vec<Vec<String>>,
+    /// A program that prints one input for the seed in `RIIR_SEED`.
+    pub(crate) generator: Option<String>,
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct AcceptEntry {
-    case: String,
-    reason: String,
-    difference: Option<String>,
+pub(crate) struct AcceptEntry {
+    pub(crate) case: String,
+    pub(crate) reason: String,
+    pub(crate) difference: Option<String>,
 }
 
 /// Read a contract. Commands run, and relative paths start, in the file's directory.
@@ -198,6 +215,11 @@ pub fn load(path: &Path) -> Result<DiffOptions> {
     let dir =
         std::path::absolute(parent).with_context(|| format!("cannot open {}", parent.display()))?;
     parse(&text, dir).with_context(|| format!("in {}", path.display()))
+}
+
+/// The contract as written, for what compares two versions of it (`cargo riir guard`).
+pub(crate) fn raw(text: &str) -> Result<File> {
+    Ok(toml::from_str(text)?)
 }
 
 pub fn parse(text: &str, dir: PathBuf) -> Result<DiffOptions> {
@@ -258,6 +280,16 @@ pub fn parse(text: &str, dir: PathBuf) -> Result<DiffOptions> {
             .with_context(|| format!("invalid replace pattern `{}`", r.pattern))?;
         opts.replace.push((pattern, r.with));
     }
+    check_options(&d.fuzz.args)?;
+    opts.fuzz_args = d.fuzz.args;
+    if d.fuzz
+        .generator
+        .as_deref()
+        .is_some_and(|g| g.trim().is_empty())
+    {
+        bail!("[diff.fuzz] generator is empty: give the command that prints an input");
+    }
+    opts.fuzz_generator = d.fuzz.generator;
     for c in d.cases {
         let timeout = c
             .timeout
@@ -459,6 +491,42 @@ pub fn positive_seconds(seconds: f64) -> Result<Duration> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fuzz_generator_is_a_command() {
+        let opts = parse(
+            "[diff]\nold = \"o\"\n[diff.fuzz]\ngenerator = \"python3 gen.py\"\n",
+            PathBuf::from("."),
+        )
+        .unwrap();
+        assert_eq!(opts.fuzz_generator.as_deref(), Some("python3 gen.py"));
+        let empty = "[diff]\nold = \"o\"\n[diff.fuzz]\ngenerator = \" \"\n";
+        assert!(parse(empty, PathBuf::from(".")).is_err());
+    }
+
+    #[test]
+    fn fuzz_args_are_options_made_of_words() {
+        let text =
+            |args: &str| format!("[diff]\nold = \"o\"\nnew = \"n\"\n[diff.fuzz]\nargs = {args}\n");
+        let opts = parse(
+            &text(r#"[["-l"], ["--max", "{number}"]]"#),
+            PathBuf::from("."),
+        )
+        .unwrap();
+        assert_eq!(opts.fuzz_args, vec![vec!["-l"], vec!["--max", "{number}"]]);
+        assert!(
+            parse("[diff]\nold = \"o\"\n", PathBuf::from("."))
+                .unwrap()
+                .fuzz_args
+                .is_empty()
+        );
+        let err = parse(&text(r#"[["--max", "{numbr}"]]"#), PathBuf::from(".")).unwrap_err();
+        assert!(err.to_string().contains("unknown placeholder"), "{err}");
+        let err = parse(&text(r#"["-l"]"#), PathBuf::from(".")).unwrap_err();
+        assert!(!err.to_string().is_empty());
+        let unknown = "[diff]\nold = \"o\"\n[diff.fuzz]\nargz = []\n";
+        assert!(parse(unknown, PathBuf::from(".")).is_err());
+    }
 
     #[test]
     fn reads_every_field() {
