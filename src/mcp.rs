@@ -253,6 +253,8 @@ impl Server {
                  imports nobody could follow (listed in unresolved): check it before you port it. Start here.",
                 json!({
                     "path": path("Project root."),
+                    "profile": { "type": "string",
+                                 "description": "A profile of the original (`file,function,seconds` rows, or collapsed stacks): adds where the time goes and the most a port of each module could speed the program up." },
                     "all_dirs": all_dirs,
                     "top": { "type": "integer", "minimum": 0, "default": 8,
                              "description": "How many first targets (unit ids, plan order) to list." },
@@ -270,6 +272,8 @@ impl Server {
                     "per_wave": { "type": "integer", "minimum": 0, "default": 15,
                                   "description": "Max modules listed per wave (0 = all)." },
                     "all_dirs": all_dirs,
+                    "profile": { "type": "string",
+                                 "description": "A profile of the original (`file,function,seconds` rows, or collapsed stacks): adds where the time goes and the most a port of each module could speed the program up." },
                 }),
                 &[],
             ),
@@ -357,6 +361,8 @@ impl Server {
                               "description": "Seed for fuzz, to replay the same inputs." },
                     "no_shrink": { "type": "boolean", "default": false,
                                    "description": "Save every failing input of fuzz as it was generated." },
+                    "jobs": { "type": "integer", "minimum": 1,
+                              "description": "Cases to run at the same time (default 1). Results come in order; times are not measured for cases that ran together." },
                 }),
                 &[],
             );
@@ -570,6 +576,7 @@ struct ScanArgs {
     top: usize,
     #[serde(default = "ScanArgs::max_units")]
     max_units: usize,
+    profile: Option<PathBuf>,
 }
 
 impl ScanArgs {
@@ -582,12 +589,15 @@ impl ScanArgs {
 }
 
 fn scan_tool(a: ScanArgs) -> Result<Output> {
-    let report = scan::scan(
+    let mut report = scan::scan(
         &a.path,
         &ScanOptions {
             all_dirs: a.all_dirs,
         },
     )?;
+    if let Some(file) = &a.profile {
+        crate::profile::attach(&mut report, file)?;
+    }
     let first: Vec<&str> = report
         .first_targets(a.top)
         .iter()
@@ -614,6 +624,7 @@ struct PlanArgs {
     per_wave: usize,
     #[serde(default)]
     all_dirs: bool,
+    profile: Option<PathBuf>,
 }
 
 impl PlanArgs {
@@ -623,12 +634,15 @@ impl PlanArgs {
 }
 
 fn plan_tool(a: PlanArgs) -> Result<Output> {
-    let report = scan::scan(
+    let mut report = scan::scan(
         &a.path,
         &ScanOptions {
             all_dirs: a.all_dirs,
         },
     )?;
+    if let Some(file) = &a.profile {
+        crate::profile::attach(&mut report, file)?;
+    }
     Ok(Output::Text(plan::render(
         &report,
         &PlanOptions {
@@ -764,6 +778,7 @@ struct DiffArgs {
     seed: Option<u64>,
     #[serde(default)]
     no_shrink: bool,
+    jobs: Option<usize>,
 }
 
 impl DiffArgs {
@@ -790,6 +805,7 @@ fn diff_tool(a: DiffArgs) -> Result<Output> {
         fuzz: a.fuzz,
         seed: a.seed,
         no_shrink: a.no_shrink,
+        jobs: a.jobs,
         select: diff::Selection {
             cases: a.cases,
             failed: a.failed,

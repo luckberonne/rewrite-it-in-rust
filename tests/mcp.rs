@@ -249,3 +249,49 @@ fn diff_pages_do_not_repeat_the_contract() {
     );
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn scan_and_plan_take_a_profile_and_diff_takes_jobs() {
+    let dir = std::env::temp_dir().join(format!("riir-mcp-profile-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    std::fs::create_dir_all(dir.join("corpus")).unwrap();
+    std::fs::write(dir.join("src/a.py"), "def a():\n    return 1\n").unwrap();
+    std::fs::write(dir.join("src/b.py"), "import a\n").unwrap();
+    std::fs::write(
+        dir.join("p.csv"),
+        "file,function,seconds\nsrc/a.py,a,6\nsrc/b.py,main,2\n",
+    )
+    .unwrap();
+    for n in 0..4 {
+        std::fs::write(dir.join(format!("corpus/{n}.txt")), "x\n").unwrap();
+    }
+    std::fs::write(
+        dir.join("riir.toml"),
+        "[diff]\nold = \"cat {}\"\nnew = \"cat {}\"\ninputs = [\"corpus\"]\nruns = 1\n",
+    )
+    .unwrap();
+    let mut msgs = init();
+    msgs.push(call(1, "scan", json!({ "profile": "p.csv" })));
+    msgs.push(call(2, "plan", json!({ "profile": "p.csv" })));
+    msgs.push(call(3, "scan", json!({ "profile": "missing.csv" })));
+    msgs.push(call(4, "scan", json!({})));
+    msgs.push(call(5, "diff", json!({ "jobs": 2 })));
+    msgs.push(call(6, "diff", json!({ "jobs": 0 })));
+    let replies = session(&dir, &["--allow-diff"], &msgs);
+    let scan = &replies[1]["result"]["structuredContent"];
+    assert!(scan["profile"].is_object(), "{scan}");
+    let plan = replies[2]["result"]["content"][0]["text"].as_str().unwrap();
+    assert!(plan.contains("## Where the time goes"), "{plan}");
+    assert_eq!(replies[3]["result"]["isError"], true);
+    assert!(replies[4]["result"]["structuredContent"]["profile"].is_null());
+    let diff = &replies[5]["result"]["structuredContent"];
+    assert_eq!(
+        (&diff["total"], &diff["passed"]),
+        (&json!(4), &json!(true)),
+        "{diff}"
+    );
+    assert_eq!(diff["parallel"]["jobs"], 2, "{diff}");
+    assert_eq!(replies[6]["result"]["isError"], true);
+    std::fs::remove_dir_all(&dir).unwrap();
+}

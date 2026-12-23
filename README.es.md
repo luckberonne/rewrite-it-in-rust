@@ -13,35 +13,29 @@
 
 <p align="center"><a href="README.md">English</a> · <b>Español</b> · <a href="README.zh-CN.md">简体中文</a></p>
 
+**Skills para agentes, un plugin de Claude Code y una CLI para llevar un código a Rust de a un módulo por vez, y comprobar que nada cambió.** También te dice cuándo no hacerlo.
+
+<p align="center">
+  <img src="assets/demo.gif" alt="Demo: cargo riir escanea jq, atrapa un port ingenuo rápido pero incorrecto y no encuentra nada que oxidar en ansuz/RIIR" width="100%">
+</p>
+
 > **¿Consideraste reescribirlo en Rust?**
 > — alguien, en cada hilo de comentarios, desde siempre
 
 Ahora tu agente de código también lo puede decir, pero **este viene con un plan, una batería de
 tests de paridad y una estrategia de salida**.
 
-**rewrite-it-in-rust** es un kit para migrar *cualquier* código a Rust — C, C++, Python,
-JavaScript/TypeScript, Go, Java/Kotlin, C#, Ruby, PHP, Elixir, scripts de shell, hasta COBOL — **de a
-poco**, un módulo por vez, con pruebas de que nada se rompió. Trae:
-
-- 🧠 **13 Agent Skills** (funcionan en Claude Code, Codex, Cursor, Gemini CLI, Copilot, OpenCode,
-  Windsurf y cualquier agente que lea `SKILL.md`)
-- 🔌 **Un plugin de Claude Code** con comandos (`/riir:scan`, `/riir:plan`, `/riir:port`, …) y tres
-  subagentes (porter, verificador de paridad, auditor de `unsafe`)
-- 🦀 **`cargo riir`**, una CLI chiquita que escanea el código, arma las olas de migración, mapea más de
-  1.200 librerías a crates de Rust, compara el comportamiento viejo contra el nuevo y califica tu `unsafe`
-
 Es un meme por fuera y un manual de migración por dentro.
 
-**Para qué sirve: decidir *si* conviene llevar un código a Rust, y *cómo*.** `cargo riir scan` lee 36
-lenguajes y sus manifiestos, mapea más de 1.200 librerías a crates, encuentra los módulos hoja por
-donde empezar y da un veredicto de sí o no; `/riir:should-i` y `/riir:convince-my-boss` lo convierten
-en una decisión y un caso de negocio. Después, las herramientas de paridad (un contrato `riir.toml`,
-entradas generadas, mutation testing) verifican cada paso con las entradas que les des, y dicen
-exactamente eso, ni más ni menos.
+## Qué hace y qué no
 
-<p align="center">
-  <img src="assets/demo.gif" alt="Demo: cargo riir escanea jq, atrapa un port ingenuo rápido pero incorrecto y no encuentra nada que oxidar en ansuz/RIIR" width="100%">
-</p>
+- **Decide.** `cargo riir scan` lee 36 lenguajes, encuentra los módulos hoja por donde empezar y da un veredicto de sí o no. Un servicio en Go prolijo y con tests **no** recibe luz verde solo por no estar en Rust.
+- **Planifica.** `cargo riir plan` escribe la migración en olas, con las fronteras, los crates a usar (más de 1.200 nombres de librerías mapeados) y un checklist.
+- **Verifica cada paso.** `cargo riir diff` corre el programa viejo y el nuevo con las mismas entradas, más otras generadas, y los compara.
+- **No traduce código.** Eso lo hacen tu agente, [c2rust](https://github.com/immunant/c2rust) o vos. Las 13 skills explican cómo, lenguaje por lenguaje.
+- **Verde significa "con lo que se corrió".** Mismo código de salida y stdout con esas entradas es evidencia, no una prueba, y el reporte lista lo que no comparó. Leé [Cuándo no usar esto](#cuándo-no-usar-esto).
+- **Sin conexión.** Sin red ni telemetría: lee archivos e imprime texto.
+
 
 ## El meme vs. el método
 
@@ -57,171 +51,92 @@ exactamente eso, ni más ni menos.
 
 ## Instalación
 
-**Claude Code (plugin: skills + comandos + agentes)**
-
 ```text
-/plugin marketplace add luckberonne/rewrite-it-in-rust
+/plugin marketplace add luckberonne/rewrite-it-in-rust      # Claude Code: skills + comandos + agentes
 /plugin install riir@riir
 ```
 
-**Cualquier agente ([skills.sh](https://skills.sh))**
-
 ```bash
-npx skills add luckberonne/rewrite-it-in-rust
+npx skills add luckberonne/rewrite-it-in-rust               # cualquier agente que lea SKILL.md (solo las skills)
+npm install -g cargo-riir                                   # la CLI: binario precompilado, sin toolchain de Rust
+cargo binstall cargo-riir                                   # el mismo binario; o `cargo install --locked --git https://github.com/luckberonne/rewrite-it-in-rust cargo-riir`
+cargo riir --help
 ```
 
-**Pedíselo a tu agente**
+Las skills funcionan sin la CLI; con ella van más rápido. El plugin trae 13 skills, 9 comandos `/riir:*` y 3 agentes (empezá con `/riir:scan`); `npx skills add` instala solo las skills. Binarios, verificación de checksums y firmas, servidor MCP e instalación a mano: [docs/install.es.md](https://github.com/luckberonne/rewrite-it-in-rust/blob/main/docs/install.es.md) (la versión al día, en inglés, es [docs/install.md](https://github.com/luckberonne/rewrite-it-in-rust/blob/main/docs/install.md)).
 
-```text
-Instalá las Agent Skills de https://github.com/luckberonne/rewrite-it-in-rust (instrucciones en AGENTS.md)
-```
+## Primer comando
 
-**A mano**
-
-```bash
-git clone https://github.com/luckberonne/rewrite-it-in-rust
-cp -r rewrite-it-in-rust/skills/* ~/.claude/skills/      # o la carpeta de skills de tu agente
-```
-
-**La CLI** (opcional: las skills funcionan sin ella, pero con ella van más rápido)
-
-```bash
-npm install -g cargo-riir           # binario precompilado, sin toolchain de Rust
-cargo binstall cargo-riir           # el mismo binario, con cargo-binstall
-cargo install --locked --git https://github.com/luckberonne/rewrite-it-in-rust cargo-riir   # desde el código
-cargo riir --help                   # o cargo-riir --help
-```
-
-O bajá un binario precompilado para Linux (x86_64, ARM64), macOS (Apple Silicon) o Windows desde
-[Releases](https://github.com/luckberonne/rewrite-it-in-rust/releases/latest) y poné `cargo-riir` en tu `PATH`.
-En Linux, npm y la action de GitHub instalan la versión estática (`-musl`), que funciona en cualquier
-distribución, también en Alpine; cargo-binstall la usa donde la `-gnu` no funciona. Los archivos `-gnu` escanean un poco más rápido y requieren glibc
-2.34 o superior (Ubuntu 22.04+, Debian 12+). Hasta la v0.5.3 solo existen esos.
-
-**Como servidor MCP** (para agentes que prefieren herramientas a comandos de shell)
-
-```bash
-claude mcp add --scope user riir -- cargo-riir mcp   # `cargo riir setup` muestra la línea para Codex, Cursor, Gemini CLI y OpenCode
-```
-
-El agente recibe `scan`, `plan`, `crates`, `status` y `audit` como herramientas: JSON para `scan`,
-`crates`, `status` y `audit`, y Markdown para `plan`. Sin `--allow-diff`, el servidor solo lee
-archivos y no abre ningún socket. `diff` siempre ejecuta `./riir.toml`, así que queda apagado salvo
-que arranques el servidor con `cargo-riir mcp --allow-diff`; aun así el agente no puede pasar
-comandos, inputs ni otro contrato, solo flags de comparación.
-
-## Recorrido de 60 segundos
+Apuntalo a un código. Este es [jq](https://github.com/jqlang/jq), un proyecto en C (acortado con `…`):
 
 ```console
-$ cargo riir scan ./mi-proyecto        # lenguajes, dependencias, veredicto, primeros objetivos
-$ cargo riir plan -o RIIR_PLAN.md      # olas, fronteras, crates, checklist
-$ cargo riir crates requests express github.com/spf13/cobra libcurl
-$ cargo riir diff --old 'python3 viejo.py {}' --new './target/release/nuevo {}' --inputs tests/parity/
-$ cargo riir audit --fail-under 75     # puntaje de "pureza de cangrejo"
+$ cargo riir scan jq
+  Language         Files       Code      Tests
+  C                   45     15,866        719
+  Shell               14        110      1,184
+  …
+  Build:  Autotools, Pipenv
+  Deps:   0 runtime, 0 with known Rust equivalents (0%) · 6 dev-only, 6 seen in imports
+  Route:  C → bindgen, cbindgen, cc, corrosion (CMake), c2rust (first draft only)
+
+  Crab score: 94/100 🦀🦀🦀 BLAZINGLY JUSTIFIED
+  Strong case for Rust. Go incremental anyway: seam first, leaf modules, parity at every step.
+   + 97% of the code is C/C++/Objective-C: memory-safety bugs are the textbook reason to rewrite it in Rust
+   + Tests are 12% of all lines: you already have a parity oracle
+   + Medium (16,325 lines): a few incremental iterations
+
+  First targets (leaf-first):
+    1. src/iso8601 wave 0 · 239 lines · used by 1
+       leaf: depends on nothing internal
+    2. src/inject_errors wave 0 · 97 lines · used by 0
+       leaf: depends on nothing internal
+  …
+  ! 1 dependency cycle(s) to break first, e.g. src/jq ↔ src/jv ↔ src/jv_alloc ↔ src/jv_dtoa ↔ src/jv_dtoa_tsd ↔ src/util
+  Next: cargo riir plan -o RIIR_PLAN.md  · the /riir:plan command does this inside Claude Code
 ```
-
-Los veredictos van de `🦀🦀🦀 BLAZINGLY JUSTIFIED` a `🛑 PLEASE DON'T (yet)`. Un servicio en Go prolijo y
-con tests **no** recibe luz verde solo por no estar en Rust.
-
-En [`examples/wordfreq`](examples/wordfreq) hay un script de Python y dos ports a Rust. El correcto
-coincide en las 45 entradas. El ingenuo asumió ASCII, pasó la prueba manual en inglés y falló con la
-primera palabra con tilde:
+Los veredictos van de `🦀🦀🦀 BLAZINGLY JUSTIFIED` a `🛑 PLEASE DON'T (yet)`. Después:
 
 ```console
-  ✓ 10 match   ✗ 35 differ, in 2 ways
-
-  ✗ tests/parity/sigma-marks.txt
-     24 cases like this · d79e2069 · stdout: a number
-     stdout differs at line 1
-       old:       1 a
-       new:       2 a
-
-  ✗ tests/parity/gen-19-ja.txt
-     11 cases like this · 5fb9c59a · stdout: a symbol became text
-     stdout differs at line 1
-       old:      16 錆
-       new: total: 0 words, 0 unique
-
-  ran 45 case(s) · largest input 49 KiB
-
-  Blazingly fast and blazingly wrong. Fix the diffs before you post the benchmark.
-```
-
-Para eso existe este repo.
-
-Hay dos ejemplos más: [`examples/c-to-rust-jsmn`](examples/c-to-rust-jsmn), el tokenizador de JSON jsmn
-(C) portado detrás de su propio header, y [`examples/js-to-rust-semver`](examples/js-to-rust-semver), el
-`semver` de npm contra el crate del mismo nombre, que falla en una de cada diez preguntas de sí o no, y
-un port a mano que no falla en ninguna.
-
-El chequeo se escribe una vez, junto al código, en `riir.toml`: comandos, corpus, casos con
-argumentos, stdin o variables de entorno, regex para enmascarar horas y rutas temporales, tolerancia
-para decimales, y las diferencias que se aceptan a propósito, cada una con su motivo. Así CI, el PR y
-cada máquina corren lo mismo con `cargo riir diff`. `--markdown` arma el resumen para el PR,
-`--record` guarda cada corrida y `cargo riir status` muestra la paridad en el tiempo y el commit
-donde se rompió. `--fuzz 200` suma 200 entradas mutadas a partir del corpus (unicode, UTF-8 inválido,
-CRLF, números límite, líneas mezcladas…): un port que solo memorizó las salidas del corpus pasa el
-corpus y falla acá. De cada tipo de falla guarda en `.riir/findings/` un ejemplo reducido a los pocos
-bytes que importan, y la semilla impresa reproduce todo.
-
-En CI, `--junit riir-junit.xml` escribe un reporte que muestra cualquier visor de JUnit, y el action
-instala el binario precompilado (con el checksum verificado).
-[`examples/github-actions/riir.yml`](examples/github-actions/riir.yml) es un workflow listo: scan,
-paridad con entradas generadas, status, audit y los reportes como artefacto.
-
-```yaml
-- uses: luckberonne/rewrite-it-in-rust@v0.7.0   # deja cargo-riir en el PATH
-- run: cargo riir diff --fuzz 200 --seed 1 --junit riir-junit.xml --markdown >> "$GITHUB_STEP_SUMMARY"
-```
-
-¿Las pruebas atrapan bugs? [cargo-mutants](https://mutants.rs) siembra errores chicos en el port y
-mira si alguna prueba falla: la de paridad del ejemplo atrapa 15 de 15. Pero ojo: con una sola muestra
-en inglés, el port ingenuo *también* saca 7 de 7 y falla en 37 de 47 casos. Los mutantes cambian el
-código, no las entradas. Hacen falta las dos cosas.
-
-## Compartí tu veredicto
-
-```console
-$ cargo riir scan ./jq --card crab.svg --badge crab-badge.svg
+$ cargo riir plan jq -o RIIR_PLAN.md       # olas, fronteras, mapa de crates, checklist
+$ cargo riir crates requests express libcurl
+$ cargo riir scan jq --card crab.svg       # una tarjeta para compartir, dibujada en tu máquina
 ```
 
 <p align="center"><img src="assets/card-example.svg" alt="Tarjeta de jq: 94 de 100, blazingly justified" width="600"></p>
 
-Las dos imágenes se generan en tu máquina, sin servicios externos. `audit` acepta las mismas opciones.
+## Probá el port
+
+En [`examples/wordfreq`](examples/wordfreq) hay un script de Python y dos ports a Rust (primero `cargo build --release` ahí). `cargo riir diff` lee el contrato de `riir.toml` y corre los dos programas con cada entrada. El port correcto y después uno ingenuo (acortado):
+
+```console
+$ cargo riir diff
+  ✓ 47 match   ✗ 0 differ
+  compared: exit code and stdout, byte for byte
+  ⏱  old 0.82s · new 0.12s → 🚀 7.1x faster
+  → every input is under 64 KiB (largest: 49 KiB): a port that reads only part of a big file passes. Add one big input.
+  → `--fuzz` was not used: add `--fuzz 200` to try inputs nobody wrote.
+  Parity holds on every input. Ship the PR, keep the corpus. 🦀
+
+$ cargo riir diff --new './target/release/wordfreq-naive {}'
+  ✓ 10 match   ✗ 37 differ, in 4 ways
+  ✗ tests/parity/sigma-marks.txt
+     24 cases like this · d79e2069 · stdout: a number
+       old:       1 a
+       new:       2 a
+  ✗ tests/parity/gen-19-ja.txt
+     11 cases like this · 5fb9c59a · stdout: a symbol became text
+       old:      16 錆
+       new: total: 0 words, 0 unique
+  …
+  Blazingly fast and blazingly wrong. Fix the diffs before you post the benchmark.
+```
+El port ingenuo asumió ASCII. Pasó una prueba manual rápida en inglés y falló con la primera palabra con tilde. Para eso existe este repo. Con `--fuzz 200` además prueba entradas que nadie escribió; `cargo riir audit` califica el `unsafe`, `unwrap` y `clone` del port (de `🦀 CERTIFIED CRAB` a `☢️ C WITH EXTRA STEPS`; este repo saca 96/100 y cero `unsafe`).
+
+Todo lo demás (`plan --history`, `--profile`, el contrato `riir.toml`, fuzzing, `options`, `status`, `guard`, originales grabados, CI y la action de GitHub) está en [docs/in-depth.md](https://github.com/luckberonne/rewrite-it-in-rust/blob/main/docs/in-depth.md); la explicación en español que había hasta ahora, en [docs/in-depth.es.md](https://github.com/luckberonne/rewrite-it-in-rust/blob/main/docs/in-depth.es.md). Más ejemplos: [C](examples/c-to-rust-jsmn), [JavaScript](examples/js-to-rust-semver) y un [workflow de CI listo](examples/github-actions/riir.yml).
 
 ## ⚖️ El tribunal del RIIR
 
-Desde 2016, [ansuz/RIIR](https://github.com/ansuz/RIIR) junta denuncias de víctimas de la "agenda
-RIIR": unos 190 issues, la mayoría titulados *Rewrite X in Rust*. Llevamos a los acusados a
-juicio: un clon superficial de cada rama principal, un `cargo riir scan`, sin apelación.
-
-| Acusado | Denuncia | Commit | Código | Veredicto |
-|---|---|---|---|---|
-| GNU coreutils | [#156](https://github.com/ansuz/RIIR/issues/156) | `e7ac33c` | 74k líneas · C 98% | 🦀🦀🦀 BLAZINGLY JUSTIFIED (89) |
-| xz | [#123](https://github.com/ansuz/RIIR/issues/123) | `59fe283` | 31k · C 97% | 🦀🦀🦀 BLAZINGLY JUSTIFIED (89) |
-| atop | [#155](https://github.com/ansuz/RIIR/issues/155) | `2d4efb8` | 39k · C 99%, sin tests | 🦀🦀 STRIKE FORCE APPROVED (65) |
-| Linux | [#51](https://github.com/ansuz/RIIR/issues/51) | `204d9a620` | 28,3M · C 99%, 116k líneas de Rust | 🦀🦀 STRIKE FORCE APPROVED (65) |
-| CPython | [#178](https://github.com/ansuz/RIIR/issues/178) | `35585a0` | 1,06M · C 70%, Python 29% | 🦀🦀 STRIKE FORCE APPROVED (61) |
-| Git | [#174](https://github.com/ansuz/RIIR/issues/174) | `dec13ab` | 375k · C 81% | 🦀 HOT PATHS ONLY (59) |
-| Neovim | [#173](https://github.com/ansuz/RIIR/issues/173) | `d30edbe` | 367k · C 76%, Lua 23% | 🦀 HOT PATHS ONLY (58) |
-| Bitcoin Core | [#23](https://github.com/ansuz/RIIR/issues/23) | `8261ea5` | 221k · C++ 80%, C 16% | 🦀 HOT PATHS ONLY (54) |
-| Blender | [#29](https://github.com/ansuz/RIIR/issues/29) | `c424b0da` | 3,26M · C++ 85%, Python 11% | 🦀 HOT PATHS ONLY (52) |
-| pytest | [#176](https://github.com/ansuz/RIIR/issues/176) | `35ace93` | 33k · Python 100% | 🦀 HOT PATHS ONLY (50) |
-| Homebrew | [#157](https://github.com/ansuz/RIIR/issues/157) | `56fb96c` | 137k · Ruby 96% | 🦀 HOT PATHS ONLY (40) |
-| Kubernetes | [#168](https://github.com/ansuz/RIIR/issues/168) | `be76cbd3` | 680k · Go 97% | 🛑 PLEASE DON'T (yet) (30) |
-| TypeScript | [#150](https://github.com/ansuz/RIIR/issues/150) | `fa381208a` | 282k · Go 83%, TypeScript 16% | 🛑 PLEASE DON'T (yet) (30) |
-| Bun | [#187](https://github.com/ansuz/RIIR/issues/187) | `eb769f9e4` | 2,61M · casi todo Rust | ✅ ALREADY RUST |
-| mold | [#192](https://github.com/ansuz/RIIR/issues/192) | `9b7bdb2` | 72k · casi todo Rust | ✅ ALREADY RUST |
-| pnpm | [#191](https://github.com/ansuz/RIIR/issues/191) | `d9e57c5` | 853k · casi todo Rust | ✅ ALREADY RUST |
-| Codex CLI | [#166](https://github.com/ansuz/RIIR/issues/166) | `7012841` | 1,29M · casi todo Rust | ✅ ALREADY RUST |
-| librsvg | [#146](https://github.com/ansuz/RIIR/issues/146) | `96cfcc3` | 40k · casi todo Rust | ✅ ALREADY RUST |
-| fish | [#94](https://github.com/ansuz/RIIR/issues/94) | `c2fefc1` | 86k · casi todo Rust | ✅ ALREADY RUST |
-| el propio ansuz/RIIR | [#165](https://github.com/ansuz/RIIR/issues/165) | `202710a` | un README y un PNG | 🤷 NOTHING TO OXIDIZE |
-
-Escaneado el 2026-12-22 con cargo-riir 0.6.1: deja fuera
-amalgamas y scripts empaquetados. Los veredictos son una heurística (lenguajes, tests, tamaño, dependencias y
-grafo de imports): sirven para abrir la conversación, no son una sentencia. Para reproducir
-cualquiera: `git clone --depth 1 https://github.com/git/git && cargo riir scan git`.
+Desde 2016, [ansuz/RIIR](https://github.com/ansuz/RIIR) junta denuncias de víctimas de la "agenda RIIR". Llevamos a 20 acusados a juicio: un `cargo riir scan` cada uno, sin apelación. coreutils y xz sacan 🦀🦀🦀 (89), Git y Neovim 🦀 HOT PATHS ONLY, Kubernetes 🛑 PLEASE DON'T, y Bun, fish y pnpm ya habían confesado (✅ ALREADY RUST). La tabla: [docs/tribunal.es.md](https://github.com/luckberonne/rewrite-it-in-rust/blob/main/docs/tribunal.es.md) (en inglés, con los hallazgos: [docs/tribunal.md](https://github.com/luckberonne/rewrite-it-in-rust/blob/main/docs/tribunal.md)).
 
 ## Qué trae
 
@@ -244,6 +159,18 @@ revisa tu repo en personaje… y después te dice la verdad).
 5. **Fronteras angostas.** Un solo dueño por cada asignación de memoria, ningún panic cruza el FFI,
    headers generados.
 6. **Saber cuándo parar.** "Solo las partes calientes" y "no lo hagas" son resultados válidos.
+
+## Lenguajes
+
+| Desde | Puente habitual | Skill |
+|---|---|---|
+| C | `staticlib` de Rust detrás del header de C, cbindgen/bindgen, corrosion, c2rust como primer borrador | `c-to-rust` |
+| C++ | cxx, corrosion, cxx-qt para Qt | `cpp-to-rust` |
+| Python | extensión nativa con PyO3 + maturin | `python-to-rust` |
+| JavaScript / TypeScript | addon de napi-rs, wasm-bindgen | `js-ts-to-rust` |
+| Go | strangler fig por gRPC/HTTP (tonic, axum), cgo | `go-to-rust` |
+| Java / Kotlin | UniFFI, Panama FFM + jextract, JNI | `java-kotlin-to-rust` |
+| C#, Ruby, PHP, Elixir, Swift, Dart, Lua, R, Fortran, Zig, shell, COBOL… | csbindgen, magnus, ext-php-rs, rustler, UniFFI, flutter_rust_bridge, mlua, extendr, ABI de C, frontera de procesos | `other-languages-to-rust` |
 
 ## Cuándo no usar esto
 
@@ -275,6 +202,10 @@ dicen cuándo *no* migrar.
 
 **¿Está afiliado al proyecto Rust o a la Rust Foundation?** No. Es un proyecto comunitario
 independiente. "Rust" es una marca de la Rust Foundation. El cangrejo es un dibujo propio.
+
+## Cómo contribuir
+
+Los PRs son bienvenidos, sobre todo: mapeos de crates en [`data/crate-map.toml`](data/crate-map.toml) (después regenerá la tabla de la skill, ver [CONTRIBUTING.md](CONTRIBUTING.md)), trampas de comportamiento que te hayas encontrado en una migración real (cuanto más concretas, mejor), y rutas para otros lenguajes y ejemplos reales de antes y después.
 
 ## Licencia
 
