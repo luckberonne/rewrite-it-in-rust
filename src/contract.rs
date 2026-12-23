@@ -20,6 +20,13 @@
 //! float_tolerance = 1e-9             # optional
 //! replace = [{ pattern = '\d+ ms', with = "<time>" }]
 //!
+//! [[diff.replace]]                   # the same, for some cases or outputs, or keeping ids apart
+//! pattern = 'id-\d+'
+//! with = "<id>"                      # `numbered`: <id-1>, <id-2> by order of appearance in the case
+//! case = "tests/parity/api"          # optional, as in [[diff.compare]]
+//! output = "stdout"                  # optional
+//! numbered = true                    # optional
+//!
 //! [diff.env]                         # variables for every case
 //! TZ = "America/Argentina/Buenos_Aires"
 //!
@@ -57,7 +64,7 @@
 
 use crate::diff::{
     Accept, CaseSpec, CompareAs, DiffOptions, FileRules, Format, Help, Ignore, Known, KnownList,
-    Selection, Update, check_options, is_fingerprint,
+    Mask, Scope, Selection, Update, check_options, is_fingerprint,
 };
 use anyhow::{Context, Result, bail};
 use regex::bytes::Regex;
@@ -170,6 +177,12 @@ pub(crate) enum Stderr {
 pub(crate) struct Replace {
     pub(crate) pattern: String,
     pub(crate) with: String,
+    /// The cases and outputs it covers, as in `[[diff.compare]]`. Without them: all.
+    pub(crate) case: Option<String>,
+    pub(crate) output: Option<String>,
+    /// Each distinct match becomes `with` and a number, by order of appearance in the case.
+    #[serde(default)]
+    pub(crate) numbered: bool,
 }
 
 #[derive(Deserialize)]
@@ -335,7 +348,17 @@ pub fn parse(text: &str, dir: PathBuf) -> Result<DiffOptions> {
     for r in d.replace {
         let pattern = Regex::new(&r.pattern)
             .with_context(|| format!("invalid replace pattern `{}`", r.pattern))?;
-        opts.replace.push((pattern, r.with));
+        if r.numbered && r.with.contains('$') {
+            bail!(
+                "replace `{}` is numbered: `with` is a name (`<id>` gives `<id-1>`), and `$` has no group to bring back",
+                r.pattern
+            );
+        }
+        let scope = Scope::new(r.case.as_deref(), r.output.as_deref())
+            .with_context(|| format!("replace `{}`", r.pattern))?;
+        let mask = Mask::new(pattern, r.with).within(scope);
+        opts.replace
+            .push(if r.numbered { mask.numbered() } else { mask });
     }
     check_options(&d.fuzz.args)?;
     opts.fuzz_args = d.fuzz.args;

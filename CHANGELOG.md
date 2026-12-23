@@ -14,6 +14,9 @@
 - Added `cargo riir options` and the `[diff] help` key: lists the options the port does not document, and those no case or `[diff.fuzz] args` entry runs, with a ready-to-paste `[diff.fuzz] args` list.
 - `cargo riir diff --jobs N` runs N cases at a time with the report, exit status and history of a run in order; cases that share an input never run together, `serial = true` keeps others apart, a timeout under load is confirmed alone, and no speed is claimed from cases that ran together. An interrupted run now ends the programs it started and puts back the inputs they edited (Unix).
 - `[diff] cwd = "fresh"`, `fixture` and `{root}`: run each program in its own empty directory, compare what it writes there.
+- `[[diff.replace]]` accepts `case` and `output`, and `numbered = true` to keep ids apart (`<id-1>`, `<id-2>`).
+- Suggested masks cover only the case and output where the change was seen.
+- `cargo riir guard`: a narrower or numbered replace is tighter, a wider or un-numbered one is looser.
 
 ## 0.6.1 — 2026-12-22
 
