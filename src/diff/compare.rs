@@ -2,6 +2,7 @@
 
 use super::compare_as;
 use super::exec::{CaseRun, RunOutput, broken, exit_name};
+use super::mask::{Side, apply_all};
 use super::quiet::last_error;
 use super::show::{clip, describe, visible};
 use super::written::{self, Written, is_blank};
@@ -91,6 +92,9 @@ pub(super) fn changed_between_runs(
     if opts.compare_stderr {
         streams.push(("stderr", &first.stderr, &again.stderr));
     }
+    let seen: Vec<(&[u8], &[u8])> = streams.iter().map(|(_, a, b)| (&a[..], &b[..])).collect();
+    let numbered = opts.numbered(&seen);
+    let opts = &*numbered;
     let on_streams = streams.into_iter().find_map(|(stream, a, b)| {
         if a == b {
             return None;
@@ -134,18 +138,18 @@ pub(super) fn line_endings(bytes: &[u8], opts: &DiffOptions) -> Vec<u8> {
     out
 }
 
-/// An output after the contract's replacements.
-pub(super) fn masked(bytes: &[u8], opts: &DiffOptions) -> Vec<u8> {
-    let mut bytes = line_endings(bytes, opts);
-    for (pattern, with) in &opts.replace {
-        bytes = pattern.replace_all(&bytes, with.as_bytes()).into_owned();
-    }
-    bytes
+/// An output after the contract's replacements. `stream` is what the reports call it, and decides
+/// which replacements apply.
+pub(super) fn masked(bytes: &[u8], stream: &str, side: Side, opts: &DiffOptions) -> Vec<u8> {
+    apply_all(line_endings(bytes, opts), stream, side, opts)
 }
 
 /// Output lines after the contract's replacements and whitespace rules.
-pub(crate) fn prepare(bytes: &[u8], opts: &DiffOptions) -> Vec<Vec<u8>> {
-    normalize(&masked(bytes, opts), opts.ignore_trailing_whitespace)
+pub(crate) fn prepare(bytes: &[u8], stream: &str, side: Side, opts: &DiffOptions) -> Vec<Vec<u8>> {
+    normalize(
+        &masked(bytes, stream, side, opts),
+        opts.ignore_trailing_whitespace,
+    )
 }
 
 /// Where two outputs differ first, under the rules of the contract for `stream`.
@@ -159,8 +163,8 @@ pub(crate) fn difference(
         Some(entry) => compare_as::difference(entry, stream, old, new, opts),
         None => first_diff(
             stream,
-            &prepare(old, opts),
-            &prepare(new, opts),
+            &prepare(old, stream, Side::Old, opts),
+            &prepare(new, stream, Side::New, opts),
             opts.float_tolerance,
         ),
     }
@@ -328,7 +332,12 @@ pub(crate) fn largest_deviation(
         return compare_as::deviation(entry, case, stream, old, new, opts);
     }
     opts.float_tolerance?;
-    line_deviation(case, stream, &prepare(old, opts), &prepare(new, opts))
+    line_deviation(
+        case,
+        stream,
+        &prepare(old, stream, Side::Old, opts),
+        &prepare(new, stream, Side::New, opts),
+    )
 }
 
 pub(super) fn line_deviation(
@@ -368,12 +377,22 @@ const FILES_SHOWN: usize = 10;
 
 pub(super) const BOTH_CRASHED: &str = "both programs crashed";
 
+/// The options for a case that ran: its numbered masks start from what both programs printed.
+pub(super) fn counted<'a>(run: &CaseRun, opts: &'a DiffOptions) -> Cow<'a, DiffOptions> {
+    let streams: Vec<_> = compared(run, opts)
+        .into_iter()
+        .map(|(_, old, new)| (old, new))
+        .collect();
+    opts.numbered(&streams)
+}
+
 /// Why a case fails, and the first line that differs. No problems: the case matches.
 pub(super) fn problems(
     run: &CaseRun,
     files: &Written<'_>,
     opts: &DiffOptions,
 ) -> (Vec<String>, Option<FirstDiff>) {
+    let opts = &*counted(run, opts);
     let (old, new) = (&run.old, &run.new);
     let mut problems = Vec::new();
     let mut diff = None;
@@ -426,6 +445,7 @@ pub(super) fn stderr_left_out(run: &CaseRun, opts: &DiffOptions) -> Option<First
     if opts.compare_stderr || !ran {
         return None;
     }
+    let opts = &*counted(run, opts);
     difference("stderr", &run.old.stderr, &run.new.stderr, opts)
 }
 

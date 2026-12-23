@@ -5,6 +5,7 @@ use super::json::{Item, Kind, Reading};
 use super::{CompareAs, Format, JsonPath, path};
 use crate::diff::DiffOptions;
 use crate::diff::compare::masked;
+use crate::diff::mask::Side;
 use serde::Serialize;
 use std::collections::HashSet;
 
@@ -106,7 +107,8 @@ impl<'a> Notes<'a> {
         if entry.format != Format::Json {
             return;
         }
-        let reading = Reading::of(masked(bytes, self.opts));
+        let side = if who == "old" { Side::Old } else { Side::New };
+        let reading = Reading::of(masked(bytes, output, side, &self.opts.for_case(covered_as)));
         let place = format!("{case} ({output} of {who}");
         if let Some(why) = reading.why() {
             self.notes.not_json.push(format!("{place}, {why})"));

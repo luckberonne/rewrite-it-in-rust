@@ -19,16 +19,42 @@ pub(super) fn all(base: &Section, cur: &Section, out: &mut Verdict) {
     accepts(&base.accept, &cur.accept, out);
 }
 
-/// A replace hides a difference: one that is new, or says something else, hides more.
+/// A replace hides a difference: one that is new, or says something else, hides more. One that
+/// covers fewer cases or outputs hides less, and one that covers more, or stops telling ids apart,
+/// hides more.
 fn replaces(base: &[Replace], cur: &[Replace], out: &mut Verdict) {
     const KEY: &str = "[diff] replace";
     let same = |a: &Replace, b: &Replace| a.pattern == b.pattern && a.with == b.with;
+    let mut used = vec![false; base.len()];
     let mut fresh = false;
+    // An entry that is exactly in the base first, so that two that differ in scope pair up right.
+    let exact = |a: &Replace, b: &Replace| {
+        same(a, b) && a.numbered == b.numbered && (&a.case, &a.output) == (&b.case, &b.output)
+    };
+    let mut pairs: Vec<Option<usize>> = Vec::with_capacity(cur.len());
     for r in cur {
-        let Replace { pattern, with } = r;
-        if !base.iter().any(|b| same(b, r)) {
-            fresh = true;
-            out.loosened(KEY, format!("new or changed replace `{pattern}` → `{with}`: what it matches no longer counts"));
+        let found = (0..base.len()).find(|i| !used[*i] && exact(&base[*i], r));
+        if let Some(i) = found {
+            used[i] = true;
+        }
+        pairs.push(found);
+    }
+    for (r, pair) in cur.iter().zip(pairs.iter_mut()) {
+        if pair.is_some() {
+            continue;
+        }
+        let found = (0..base.len()).find(|i| !used[*i] && same(&base[*i], r));
+        match found {
+            Some(i) => {
+                used[i] = true;
+                *pair = Some(i);
+                changed_scope(&base[i], r, out);
+            }
+            None => {
+                fresh = true;
+                let Replace { pattern, with, .. } = r;
+                out.loosened(KEY, format!("new or changed replace `{pattern}` → `{with}`: what it matches no longer counts"));
+            }
         }
     }
     let order = |l: &[Replace]| -> Vec<(String, String)> {
@@ -40,6 +66,35 @@ fn replaces(base: &[Replace], cur: &[Replace], out: &mut Verdict) {
     let (kept_base, kept_cur) = (order(base), order(cur));
     if !fresh && kept_base != kept_cur {
         out.review(KEY, "replace entries run in another order".into());
+    }
+}
+
+/// How the limits of an entry changed: where it applies, and whether it still tells ids apart.
+fn changed_scope(base: &Replace, cur: &Replace, out: &mut Verdict) {
+    const KEY: &str = "[diff] replace";
+    let pattern = &cur.pattern;
+    if base.numbered && !cur.numbered {
+        out.loosened(
+            KEY,
+            format!("replace `{pattern}` is no longer numbered: crossed or repeated ids match"),
+        );
+    }
+    let limits = [
+        ("case", &base.case, &cur.case),
+        ("output", &base.output, &cur.output),
+    ];
+    for (key, before, now) in limits {
+        match (before, now) {
+            (Some(b), Some(c)) if b != c => out.review(
+                KEY,
+                format!("replace `{pattern}` has {key} `{c}` instead of `{b}`: check that it covers no more"),
+            ),
+            (Some(b), None) => out.loosened(
+                KEY,
+                format!("replace `{pattern}` is no longer limited to {key} `{b}`: it hides more"),
+            ),
+            _ => {}
+        }
     }
 }
 

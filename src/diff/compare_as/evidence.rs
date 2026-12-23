@@ -4,6 +4,7 @@
 use super::json::{Kind, Reading};
 use super::{CompareAs, Forgiven, Format, NO_TOLERANCE};
 use crate::diff::DiffOptions;
+use crate::diff::mask::Side;
 use crate::evidence::{Change, other_character};
 
 /// What reading an output as JSON forgives, whatever the paths of the contract.
@@ -93,11 +94,16 @@ fn in_string(output: &[u8], start: usize, end: usize, all: &mut Vec<Change>) {
 }
 
 /// The paths in `ignore` cover every value, so all that is compared is the keys around them.
-pub(crate) fn hides_all(entry: &CompareAs, output: &[u8], opts: &DiffOptions) -> bool {
+pub(crate) fn hides_all(
+    entry: &CompareAs,
+    stream: &str,
+    output: &[u8],
+    opts: &DiffOptions,
+) -> bool {
     if entry.format != Format::Json || entry.ignore.is_empty() {
         return false;
     }
-    let reading = entry.read(output, opts);
+    let reading = entry.read(output, (stream, Side::Old), opts);
     if reading.error.is_some() {
         return false;
     }
@@ -144,7 +150,12 @@ mod tests {
     #[test]
     fn notices_paths_that_cover_every_value() {
         let hides = |ignore: &[&str], json: &str| {
-            hides_all(&entry(ignore), json.as_bytes(), &DiffOptions::default())
+            hides_all(
+                &entry(ignore),
+                "stdout",
+                json.as_bytes(),
+                &DiffOptions::default(),
+            )
         };
         assert!(hides(&["$"], r#"{"a":1}"#));
         assert!(hides(&["$.a", "$.b[*]"], r#"{"a":1,"b":[2,{"c":3}]}"#));

@@ -89,6 +89,9 @@ TZ = "America/Argentina/Buenos_Aires"  # the zone production runs in
 [[diff.replace]]                       # regex applied to both outputs before comparing
 pattern = '\d{4}-\d{2}-\d{2}T[\d:.]+Z'
 with = "<timestamp>"
+# case = "tests/parity/report"         # optional, as in [[diff.compare]]: only these cases
+# output = "stdout"                    # optional: only stdout, stderr or a file
+# numbered = true                      # each distinct match becomes <timestamp-1>, <timestamp-2>…
 
 [[diff.case]]                          # cases that are not a corpus file
 name = "reads stdin, honours LANG"
@@ -141,7 +144,15 @@ When a program changes its answer between runs and the change is a timestamp, a 
 a UUID or a temporary path, the report prints the `[[diff.replace]]` entry that masks exactly that. Nothing is
 applied: read it and paste it only if that text is not part of the contract. A count or a word that changes
 gets no suggestion, because that is a race or an unordered map: fix the program. The entry follows the format of
-the original, so a port that prints the same time in another format still differs.
+the original, so a port that prints the same time in another format still differs. The entry covers only the
+case and the output where the change was seen (`case` and `output` in it); widen it only for a reason.
+
+A mask written for one report can hide a bug in another, so give it the `case` and `output` that need it. An
+entry whose `case` or `output` covers nothing is reported as a typo. For ids that must stay ids, use
+`numbered = true`: each distinct match becomes `<id-1>`, `<id-2>` by order of first appearance in the case (stdout,
+then stderr, then files), the same across its outputs, so an id that repeats or crosses in the port and not in the
+original still fails. `with` is the name (`<id>` gives `<id-1>`), and `$1` has no meaning there. `cargo riir guard`
+counts a narrower scope or `numbered = true` as tighter, and a wider one or dropping `numbered` as looser.
 
 When the contract has `replace` or `float_tolerance`, the report counts the matches that needed each rule,
 and plants one-character changes in the old outputs, in memory, to see whether the comparison notices them.
@@ -320,31 +331,13 @@ git bisect run sh -c 'cargo build --release || exit 125
   The record also keeps `conditions` (the `LC_ALL`, `LANG` and `TZ` the run saw) and `replaced` (what `--inputs`, `--old` or `--new` replaced of the contract). `status` marks where either changed, with `│` in the trend: runs made under other conditions are not one series. A verdict under the machine's locale may differ elsewhere: fix it with `clean_env` or `[diff.env]`.
   Commit the history to share it (but not `.riir/failed.json`), or add `.riir/` to `.gitignore`. A CI runner starts without it:
   the example workflow keeps it in the Actions cache.
+- While a port lasts months the original keeps changing: `cargo riir ported add <originals> --to <rust>` records them with their
+  SHA-256 in a committed `riir.ported.toml`, and `cargo riir status --drift` fails when one changed or moved. See
+  [references/ported.md](references/ported.md).
 - `cargo riir diff --fuzz 200` also runs 200 inputs made by mutating the corpus (bit flips, unicode
   and invalid UTF-8, dropped/duplicated/swapped lines, CRLF, edge numbers, splices, repeats, the empty
   input). They run once each and don't count toward the speed. A port fitted to the corpus, down to
-  one that replays memorized outputs, fails here. For each kind of failure (same exit codes, same error,
-  outputs that start to differ in the same way) an example is shrunk to the few bytes that matter and
-  saved in `.riir/findings/`: fix the port, then move it into the corpus and run again, since one bug can
-  hide another. A smaller input counts only if it fails the same way, and a program that changes its
-  answer is reported, not shrunk. Shrinking runs both commands more times, up to 500 per input and a
-  minute in all; the report says when a limit stopped it. `--no-shrink` saves every failing input as
-  it was generated instead. Accepted cases are not mutated, since most of
-  their mutants would repeat the accepted difference. The report prints the seed; `--seed N` replays
-  the same inputs. A pass covers the inputs that ran, not every input, so keep the corpus and the
-  mutants check too. It mutates corpus files and the `stdin` files of cases, not their `args`.
-  To reach the option parser list the options in `riir.toml`, `[diff.fuzz] args = [["-l"], ["--max", "{number}"]]`:
-  each generated input gets some of them in the order given, about one in ten with something wrong on purpose
-  (unknown option, missing value, odd value, repeated option). `{number}` and `{word}` take edge values, every
-  other word is literal, and values never go through the shell (also on Windows), so they arrive as written.
-  Failures are shrunk to the fewest options that still fail the same way, and saved with a
-  `.case.toml` next to the input: a `[[diff.case]]` that replays it, also for cases of your own that have
-  `args`. Options that write files or change state run on every generated case: list only what is safe to repeat
-  hundreds of times. A port that only differs in what an option does is invisible to `--fuzz` without this key.
-  Values can't be empty or have `"`, a line break or a final backslash, and `{word}` never makes a `%`.
-  `[diff.fuzz] generator = "python3 gen.py"` adds inputs from a program that prints one input for the seed in
-  `RIIR_SEED`: `--fuzz N` is then N in all, half from it and half mutated. A generator that fails, hangs, prints
-  nothing or repeats an input stops the run with the seed, since less would be covered than the report says.
+  Options to combine, generators and shrinking: [references/fuzz.md](references/fuzz.md).
 
 ## Library-level differential property test (Rust calling both)
 

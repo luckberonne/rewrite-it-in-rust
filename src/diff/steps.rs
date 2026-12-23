@@ -11,6 +11,7 @@ use super::compare::{compared, difference, prepare};
 use super::exec::{CaseRun, MAX_OUTPUT, RunOutput, broken, exit_name, run_one};
 use super::files::Place;
 use super::fresh;
+use super::mask::Side;
 use super::quiet::last_error;
 use super::time::Limit;
 use super::{CaseSpec, DiffOptions, FirstDiff};
@@ -150,11 +151,30 @@ fn marker(n: usize, step: &str, exit: Option<&str>) -> String {
     }
 }
 
+/// What a program printed, with each line that could pass for ours (a marker, or the note about a
+/// missing newline) given a backslash in front. A program that prints `== step 2: x (exit 0) ==`
+/// would otherwise move the exit status of a step, or hide a difference between the two programs
+/// behind a line that both outputs have. With this, every marker in an output is one we wrote.
+fn escaped(data: &[u8]) -> Cow<'_, [u8]> {
+    let ours = |line: &[u8]| line.starts_with(MARK) || line.starts_with(b"\\");
+    if !data.split(|b| *b == b'\n').any(ours) {
+        return Cow::Borrowed(data);
+    }
+    let mut out = Vec::with_capacity(data.len() + 8);
+    for line in data.split_inclusive(|b| *b == b'\n') {
+        if ours(line) {
+            out.push(b'\\');
+        }
+        out.extend_from_slice(line);
+    }
+    Cow::Owned(out)
+}
+
 /// Add what a step printed, and a line before it. A last line without a newline is said, or the
 /// next marker would hide that it was missing.
 fn append(into: &mut Vec<u8>, marker: &str, data: &[u8]) {
     into.extend_from_slice(marker.as_bytes());
-    into.extend_from_slice(data);
+    into.extend_from_slice(&escaped(data));
     if !data.is_empty() && !data.ends_with(b"\n") {
         into.extend_from_slice(b"\n\\ no newline at the end of the output\n");
     }
@@ -247,7 +267,10 @@ pub(super) fn problems(run: &CaseRun, opts: &DiffOptions) -> (Vec<String>, Optio
         let Some(mut d) = difference(stream, old, new, opts) else {
             continue;
         };
-        let (lines_old, lines_new) = (prepare(old, opts), prepare(new, opts));
+        let (lines_old, lines_new) = (
+            prepare(old, stream, Side::Old, opts),
+            prepare(new, stream, Side::New, opts),
+        );
         let index = d.line.saturating_sub(1);
         let Some((n, line)) = step_at(&lines_old, index) else {
             problems.push(format!("{stream} {}", d.differs()));

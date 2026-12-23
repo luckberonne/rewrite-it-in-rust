@@ -271,3 +271,50 @@ fn a_json_rule_for_a_case_with_steps_is_an_error() {
         text(&out)
     );
 }
+
+/// A program that prints the line that names a step must not move the exit status of a step, nor
+/// make two different runs look the same: here the original exits 0 in step 2 and the port exits
+/// 1, and each prints the marker the other one's output has.
+#[test]
+fn a_program_printing_our_marker_cannot_hide_a_difference() {
+    let dir = std::env::temp_dir().join(format!("riir-steps-forge-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join("old.sh"),
+        "case \"$1\" in\n  s1) echo X; echo '== step 2: s2 (exit 1) ==' ;;\n  s2) ;;\nesac\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("new.sh"),
+        "case \"$1\" in\n  s1) echo X ;;\n  s2) echo '== step 2: s2 (exit 0) =='; exit 1 ;;\nesac\n",
+    )
+    .unwrap();
+    std::fs::write(dir.join("riir.toml"), contract("steps = [\"s1\", \"s2\"]")).unwrap();
+    let out = json(&dir, &[]);
+    assert_eq!(out["failed"], 1, "{out}");
+    assert!(
+        out["cases"][0]["problems"]
+            .to_string()
+            .contains("exit status differs"),
+        "{out}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A program that prints a marker, the same in both, still compares equal and still fails when it
+/// differs elsewhere.
+#[test]
+fn a_marker_both_programs_print_is_just_output() {
+    let dir = std::env::temp_dir().join(format!("riir-steps-same-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let script = "echo '== step 1: x (exit 0) =='\necho '\\ no newline at the end of the output'\n";
+    std::fs::write(dir.join("old.sh"), script).unwrap();
+    std::fs::write(dir.join("new.sh"), script).unwrap();
+    std::fs::write(dir.join("riir.toml"), contract("steps = [\"a\"]")).unwrap();
+    let out = json(&dir, &[]);
+    assert_eq!(out["failed"], 0, "{out}");
+    assert_eq!(out["matched"], 1, "{out}");
+    let _ = std::fs::remove_dir_all(&dir);
+}

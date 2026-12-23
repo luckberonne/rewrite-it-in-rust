@@ -166,6 +166,16 @@ service will *not* get a green light just because it's not Rust.
 `scan` and `plan` also state the licence of the original (from LICENSE/COPYING files, package manifests or
 SPDX headers): a port may count as a derivative work, so settle that before starting.
 
+`plan` also names the cheapest edge to cut in each dependency cycle (or says to port a small cycle whole), marks
+modules of over 1,000 lines "split first" and starts with a "Resume here" section. `--profile FILE` (rows of
+`file,function,seconds`, for example a cProfile table exported to CSV, or py-spy's `--format raw`) adds how much of the time each module
+holds and the most a port of it could speed the program up: a ceiling, not a promise. Time that cannot be put on a
+module is listed, not dropped.
+
+`plan` draws the import graph as a Mermaid diagram that GitHub shows in place: modules in their waves, or, when the
+project is too big for that (over 60 modules or 150 imports), directories, or the most connected part of it. The text above
+the diagram says which. It stays under 40,000 characters, GitHub's limit being 50,000.
+
 ```console
 $ cargo riir plan ./jq -o RIIR_PLAN.md          # waves, boundaries, crate map, checklist
 $ cargo riir crates requests express github.com/spf13/cobra libcurl
@@ -260,7 +270,7 @@ of the file is left as it was. It refuses a case that matches, is unknown, did n
 accepted, and takes one case at a time. It is not offered through MCP: a person decides.
 
 It also takes `[diff.env]` variables for every case, `[[diff.replace]]` regexes for timestamps and temp
-paths, `float_tolerance`, and `[[diff.compare]]` to compare JSON by its values or lines in any order.
+paths (for some `case`s or `output`s only, and with `numbered = true` to keep ids apart), `float_tolerance`, and `[[diff.compare]]` to compare JSON by its values or lines in any order.
 Programs that write files: `{out}` in the commands is a new, empty directory for each run
 (`tool {} {out}/report.json`), and `files = { compare = ["out.json"] }` covers the ones written where the
 commands run. `cwd = "fresh"` starts every run of every program in its own empty directory (`{root}` is the
@@ -311,12 +321,24 @@ With a generator, `--fuzz N` is N inputs in all: half from the generator, half m
 corpus has nothing to mutate), and the report counts both. The same seed gives the same inputs if the generator is
 deterministic. A generator that fails, takes longer than `timeout`, prints nothing, prints more than 1 MiB or repeats an
 input stops the run with the seed to try it by hand: less would be covered than the run says.
+Which options does no case run? With `help = "--help"` in `[diff]` (or `help = { old = "-h", new = "--help" }`),
+`cargo riir options` runs both programs' help and reads the options out of it: the ones the original documents and
+the port does not, the other way round, and the ones no `[[diff.case]]` and no `[diff.fuzz] args` runs (a port that
+accepts a flag and ignores it is what a case list misses). It prints a `[diff.fuzz] args` list to paste, with a warning
+on options that write or delete. Help text has no standard, so it counts the lines that start like an option and could
+not be read, and says so when it found none. It is a report; `--fail-on-untested-options` makes it a gate.
+Set `LC_ALL=C` in `[diff.env]` first if the original translates its help.
+
 If the original can't run in CI, or is about to be retired, record it once: `cargo riir diff --save-old
 tests/original.jsonl` runs only the original, and `old_recorded = "tests/original.jsonl"` in `riir.toml`
 compares the port with that file. It is text, one line per line of output, so a git diff shows what changed. A
 recording made for another command, input, argument or variable is an error, never a match, and the report
 says when and where the original ran. With `old_sources = ["legacy"]`, so is one made before the original changed;
 `cargo riir status --check-old` runs the original again and shows what it answers now.
+
+A port takes months and the original keeps changing. `cargo riir ported add legacy/lex.c --to src/lex.rs` records which
+originals a Rust unit came from (`riir.ported.toml`, committed), and `cargo riir status --drift` exits 1 when one changed
+since, naming the files and the Rust side to review. After porting the change, run `ported add` again.
 
 While you fix the port, `--case 'tests/parity/gen-*'`, `--failed` and `--fail-fast` run less. A partial run never
 passes for a full one: the report says `12 of 340 inputs`, `--record` refuses it, and it exits with 3, not 0.
