@@ -132,3 +132,18 @@ fn the_same_fingerprint_is_mentioned_only_when_it_repeated() {
     assert!(!text(&failing(Some(note(1)))).contains("same fingerprint"));
     assert!(text(&failing(Some(note(2)))).contains("same fingerprint"));
 }
+
+#[test]
+fn zero_tests_at_both_ends_pass_but_say_nothing_was_protected() {
+    use super::tests_check::compare;
+    let none = Counts::default();
+    let c = compare(&none, &none);
+    assert_eq!(c.status, Status::Pass);
+    assert!(c.reason.contains("NOTHING WAS PROTECTED") && c.reason.contains("no test ran"));
+    let some = Counts {
+        passed: 2,
+        failed: 0,
+        ignored: 0,
+    };
+    assert!(compare(&some, &some).reason.contains("2 test(s) run"));
+}
