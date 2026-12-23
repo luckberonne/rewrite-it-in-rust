@@ -51,6 +51,7 @@ pub fn run_help(opts: &DiffOptions, side: Side) -> Result<String> {
     let place = Place {
         out: scratch.clone(),
         collects: false,
+        ..Place::default()
     };
     let limit = Limits::new(&case, opts).original();
     let run = run_one(template, &case, limit, opts, &place);

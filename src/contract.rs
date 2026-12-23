@@ -9,6 +9,9 @@
 //! old_sources = ["legacy"]           # optional: a recording made before these changed is an error
 //! inputs = ["tests/parity"]          # one case per file
 //! clean_env = true                   # optional: the same environment on every machine
+//! cwd = "fresh"                     # optional: every run starts in a new, empty directory, compared
+//!                                    # afterwards; {root} is the project in the commands
+//! fixture = "tests/repo"             # optional: copied into each of those first, never modified
 //! known = "riir-known.toml"          # optional: cases that fail for now (this is the default)
 //! serial = true                      # optional: never run two cases at the same time
 //! help = "--help"                    # optional, for `cargo riir options`: or { old = "-h", new = "--help" }
@@ -105,6 +108,10 @@ pub(crate) struct Section {
     /// Never run two cases at the same time (`--jobs` then changes nothing).
     #[serde(default)]
     pub(crate) serial: bool,
+    /// Where the commands start: `fresh` is a new, empty directory for every run.
+    pub(crate) cwd: Option<Cwd>,
+    /// Copied into each of those directories first.
+    pub(crate) fixture: Option<PathBuf>,
     pub(crate) float_tolerance: Option<f64>,
     #[serde(default)]
     pub(crate) replace: Vec<Replace>,
@@ -143,6 +150,14 @@ impl HelpKeys {
         }
         Ok(Help { old, new })
     }
+}
+
+/// Where the commands of a run start.
+#[derive(Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum Cwd {
+    /// A new, empty directory for every run of every program.
+    Fresh,
 }
 
 /// What to do when stderr differs. `Strict` is `compare_stderr = true` by another name.
@@ -228,6 +243,8 @@ pub(crate) struct Case {
     #[serde(default)]
     pub(crate) env: BTreeMap<String, String>,
     pub(crate) timeout: Option<f64>,
+    /// Instead of the `fixture` of `[diff]`.
+    pub(crate) fixture: Option<PathBuf>,
     /// Shares something with other cases that the contract can't tell: runs alone.
     #[serde(default)]
     pub(crate) serial: bool,
@@ -291,6 +308,8 @@ pub fn parse(text: &str, dir: PathBuf) -> Result<DiffOptions> {
         ignore_trailing_whitespace: d.ignore_trailing_whitespace,
         ignore_crlf: d.ignore_crlf,
         serial: d.serial,
+        fresh: d.cwd == Some(Cwd::Fresh),
+        fixture: d.fixture,
         known: Known {
             file: d.known.map(|k| dir.join(k)),
             ..Known::default()
@@ -366,6 +385,7 @@ pub fn parse(text: &str, dir: PathBuf) -> Result<DiffOptions> {
             env: c.env.into_iter().collect(),
             timeout,
             serial: c.serial,
+            fixture: c.fixture,
         });
     }
     for a in d.accept {
