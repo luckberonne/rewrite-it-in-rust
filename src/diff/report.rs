@@ -251,6 +251,10 @@ pub fn markdown(r: &DiffReport, show: usize) -> String {
     if let Some(p) = &r.partial {
         let _ = writeln!(md, "- partial: {}", p.text());
     }
+    let _ = writeln!(md, "- {}", r.conditions.locale_line());
+    if let Some(line) = r.conditions.replaced_line() {
+        let _ = writeln!(md, "- {line}");
+    }
     let known_lines = known::lines(r);
     for line in &known_lines {
         // The ways to fail hang from the line before them.
@@ -532,6 +536,7 @@ pub fn junit(r: &DiffReport) -> String {
                     .map(|s| format!("out-of-date accept entry {s}")),
             )
             .chain(r.only_exit_codes.then(|| ONLY_EXIT_CODES.to_string()))
+            .chain(r.conditions.replaced_line())
             .chain(
                 r.old_recorded
                     .iter()

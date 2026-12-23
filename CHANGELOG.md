@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- The report and the history record the locale and time zone of a run, and whether the command line replaced the contract's inputs or commands; `status` marks where they changed.
+- JSON: `conditions` in the report; `conditions` and `replaced` in history lines.
+- `cargo riir guard --base <ref>`: fails a pull request that makes the parity contract weaker (wider replace, higher tolerance, fewer inputs or files, input files with other content, new accept/ignore/unordered/compare, lower stderr level, longer known-failures list, changed old command or recording). CI example in the parity skill.
+
 ## 0.6.1 — 2026-12-22
 
 - `scan` leaves out amalgamations and JavaScript bundles and names them, and no longer holds a small

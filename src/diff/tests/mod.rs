@@ -118,11 +118,26 @@ fn claims_speed_only_beyond_the_noise() {
     assert_eq!(median(vec![ms(9), ms(1), ms(2)]), ms(2));
 }
 
-#[cfg(unix)]
+/// The claim: the same program twice is never called faster or slower. `judge` is where it is made,
+/// and it does not depend on the machine: noise that the rounds do not share cannot decide.
 #[test]
 fn identical_programs_are_never_faster() {
-    // A loaded machine can slow one of them down in all three runs, but not time after time.
-    let inconclusive = (0..5).any(|_| {
+    let ms = Duration::from_millis;
+    for inputs in [1, 10, 100] {
+        assert_eq!(judge(&[(ms(50), ms(50)); 3], inputs), Speed::Inconclusive);
+    }
+    // Noise that favours one side now and the other next time.
+    let jitter = [(ms(90), ms(50)), (ms(50), ms(90)), (ms(60), ms(50))];
+    assert_eq!(judge(&jitter, 10), Speed::Inconclusive);
+}
+
+/// The same through the whole run. A busy machine can slow one of two identical programs in every
+/// round, so one quiet attempt out of many is all that is asked: it does not make the test flaky,
+/// and a `judge` that called equal programs faster would fail it on every attempt.
+#[cfg(unix)]
+#[test]
+fn identical_programs_run_end_to_end_are_not_faster() {
+    let inconclusive = (0..20).any(|_| {
         let r = one_case("same", "a.txt", "cat", "cat", 10).unwrap();
         assert_eq!(r.runs, 3);
         r.speed == Some(Speed::Inconclusive)
@@ -699,6 +714,7 @@ fn junit_counts_escapes_and_splits_fuzz() {
         speed: None,
         slower_cases: vec![],
         runs: 1,
+        conditions: Conditions::default(),
         cases: vec![
             case("a.txt", true, None),
             case("b.txt", false, Some("kept <on purpose>")),
