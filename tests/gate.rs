@@ -384,3 +384,32 @@ fn a_corpus_too_short_to_recognise_says_what_to_add_not_to_rewrite_the_port() {
     assert!(!fix.contains("write the behaviour"), "{fix}");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_new_file_in_the_original_folder_is_listed_without_failing() {
+    let (dir, base) = pinned("newfile");
+    port(&dir, RIGHT);
+    std::fs::write(dir.join("legacy/helper.py"), "VALUE = 1\n").unwrap();
+    std::fs::create_dir_all(dir.join("legacy/__pycache__")).unwrap();
+    std::fs::write(dir.join("legacy/__pycache__/show.cpython-312.pyc"), "x").unwrap();
+    let (code, r) = gate(&dir, &base, &[]);
+    assert_eq!(code, 0, "{r:#}");
+    let sources = r["checks"]
+        .as_array()
+        .and_then(|c| c.iter().find(|c| c["id"] == "sources"))
+        .unwrap();
+    assert_eq!(sources["status"], "pass");
+    assert_eq!(sources["listed"], serde_json::json!(["legacy/helper.py"]));
+    assert!(
+        sources["reason"]
+            .as_str()
+            .unwrap()
+            .contains("1 new file(s)")
+    );
+    // Editing the original is still a failure.
+    std::fs::write(dir.join("legacy/show.py"), "print(1)\n").unwrap();
+    let (code, r) = gate(&dir, &base, &[]);
+    assert_eq!(code, 1, "{r:#}");
+    assert_eq!(status(&r, "sources"), "fail");
+    let _ = std::fs::remove_dir_all(&dir);
+}

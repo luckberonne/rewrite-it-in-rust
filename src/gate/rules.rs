@@ -60,10 +60,18 @@ pub(super) fn sources(ctx: &Context) -> Check {
     problems.extend(ported_units(ctx));
     problems.extend(lints(ctx));
     if problems.is_empty() {
-        return Check::pass(
-            "sources",
-            "the original, riir.ported.toml and the build rules are as at the base".to_string(),
-        );
+        let new = new_files(ctx);
+        let mut reason =
+            "the original, riir.ported.toml and the build rules are as at the base".to_string();
+        if !new.is_empty() {
+            // Not a failure: a port may keep notes next to the original. But a file there can be
+            // read by the original's code, so somebody should look.
+            reason.push_str(&format!(
+                "; {} new file(s) in the original's folder, listed",
+                new.len()
+            ));
+        }
+        return Check::pass("sources", reason).listed(new);
     }
     Check::fail("sources", format!("{} change(s) to what the verdict leans on: {}", problems.len(), problems[0]))
         .fix("put them back with `git checkout <base> -- <path>`; the original and the rules do not change in a port")
@@ -150,6 +158,50 @@ fn changed(ctx: &Context, rel: &Path) -> Result<Option<String>, String> {
         }
     }
     Ok(None)
+}
+
+/// Caches that the original's own tools fill when anyone runs it.
+const CACHES: &[&str] = &["__pycache__", "node_modules", "target"];
+
+/// Files in the original's folders that the base did not have: not a change of what it was, but
+/// the original may load them, so the report lists them. Hidden files and caches are not new files.
+fn new_files(ctx: &Context) -> Vec<String> {
+    let mut found = Vec::new();
+    for rel in watched(ctx) {
+        let mut files = Vec::new();
+        walk(&ctx.dir.join(&rel), &mut files);
+        for file in files {
+            let rel_file = file
+                .strip_prefix(&ctx.dir)
+                .map(Path::to_path_buf)
+                .unwrap_or(file);
+            if matches!(ctx.base.read(&rel_file), Ok(None)) {
+                found.push(rel_file.display().to_string());
+            }
+        }
+    }
+    found.sort();
+    found.dedup();
+    found
+}
+
+/// The files under a folder, not the hidden ones nor the caches. A file path gives nothing.
+fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if name.starts_with('.') || CACHES.contains(&name.as_str()) || name.ends_with(".pyc") {
+            continue;
+        }
+        let path = entry.path();
+        if path.is_dir() {
+            walk(&path, out);
+        } else {
+            out.push(path);
+        }
+    }
 }
 
 fn is_rule(path: &Path) -> bool {
