@@ -46,6 +46,13 @@ pub fn print(r: &DiffReport, show: usize) {
     if let Some(old) = &r.old_recorded {
         println!("  {} old: {}", yellow("≈"), old.line());
     }
+    // What the contract fixes needs no line: it is the same on every machine.
+    if r.conditions.from_machine() {
+        println!("  {} {}", yellow("≈"), r.conditions.locale_line());
+    }
+    if let Some(line) = r.conditions.replaced_line() {
+        println!("  {} {line}", yellow("!"));
+    }
     for line in quiet_lines(r) {
         println!("  {} {line}", yellow("≈"));
     }

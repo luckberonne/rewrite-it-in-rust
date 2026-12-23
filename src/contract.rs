@@ -332,8 +332,8 @@ pub struct Overrides {
 }
 
 /// The options a diff runs with: the contract, if any, with the overrides on top.
-pub fn resolve(o: Overrides) -> Result<DiffOptions> {
-    let config = o.config.or_else(|| {
+pub fn resolve(mut o: Overrides) -> Result<DiffOptions> {
+    let config = o.config.take().or_else(|| {
         (o.old.is_none() || o.new.is_none())
             .then(|| PathBuf::from(FILE))
             .filter(|p| p.is_file())
@@ -342,6 +342,7 @@ pub fn resolve(o: Overrides) -> Result<DiffOptions> {
         Some(path) => load(path)?,
         None => DiffOptions::default(),
     };
+    note_replaced(&mut opts, &o, config.is_some());
     // The contract's paths start at its directory; the command line's at ours.
     let absolute = |p: &PathBuf| std::path::absolute(p).unwrap_or_else(|_| p.clone());
     if let Some(path) = &o.old_recorded {
@@ -387,6 +388,24 @@ pub fn resolve(o: Overrides) -> Result<DiffOptions> {
     opts.known.other_inputs = !o.inputs.is_empty();
     find_known(&mut opts.known, o.known, config.as_deref())?;
     Ok(opts)
+}
+
+/// Record what the command line replaces of the contract, so that the report and the history say
+/// the run is not the contract as written. Without a contract, the command line is all there is.
+fn note_replaced(opts: &mut DiffOptions, o: &Overrides, has_contract: bool) {
+    if !has_contract {
+        return;
+    }
+    let old = !opts.old.is_empty() || opts.old_recorded.is_some();
+    if old && (o.old.is_some() || o.old_recorded.is_some()) {
+        opts.replaced.push("old");
+    }
+    if !opts.new.is_empty() && o.new.is_some() {
+        opts.replaced.push("new");
+    }
+    if !opts.inputs.is_empty() && !o.inputs.is_empty() {
+        opts.replaced.push("inputs");
+    }
 }
 
 /// Read the list of known failures: the one of `--known`, the one the contract names, or the file
