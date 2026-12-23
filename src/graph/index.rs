@@ -80,6 +80,7 @@ impl Index {
                 files: Vec::new(),
                 code: 0,
                 deps: Vec::new(),
+                refs: Vec::new(),
                 used_by: 0,
                 wave: 0,
                 tangled: false,

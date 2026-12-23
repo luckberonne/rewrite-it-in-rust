@@ -33,6 +33,7 @@ pub mod lang;
 pub mod mcp;
 pub mod options;
 pub mod plan;
+pub mod profile;
 pub mod scan;
 mod sha256;
 pub mod shebang;
