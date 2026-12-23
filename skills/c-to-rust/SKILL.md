@@ -28,10 +28,37 @@ the C ABI natively). Read `rewrite-it-in-rust` for the overall process; this ski
 3. Implement the **same functions with the same signatures** as the C header, safe core inside
    (see `rust-ffi-boundary` for the template).
 4. Generate the header with `cbindgen` and include it and the original header in one `.c` file: the compiler
-   rejects any function whose two declarations differ.
-5. Remove the `.c` file from the build, link the Rust library instead, run the existing test suite.
+   rejects any function whose two declarations differ. With a header you did not write, the defaults fail on
+   every line (`conflicting types`): the original has `typedef struct {…} name;` and enum return types, cbindgen
+   writes `struct Name` and `int32_t`. A `cbindgen.toml` that makes the check usable:
+
+   ```toml
+   language = "C"
+   style = "type"                # `name *`, not `struct Name *`
+   no_includes = true
+   sys_includes = ["stdint.h", "stddef.h"]
+   usize_is_size_t = true
+   [export]
+   exclude = ["Name"]            # the original header defines the struct
+   [export.rename]
+   "Name" = "name"
+   ```
+
+   Then `printf '#include "orig.h"\n#include "rust/check.h"\n' > check.c; cc -std=c99 -c check.c`. What is left
+   is real: `const` that differs, an argument width. An enum return is not always a warning: gcc gives an enum
+   without negative values the type `unsigned int`, so `int32_t` is `conflicting types` and `u32` only warns
+   (`-Wenum-int-mismatch`); with a negative value the enum is `int`, so return `i32`. Keep the numbers. cbindgen
+   prints `WARN: Can't find Name` for the type it was told to exclude: ignore it.
+5. Remove the `.c` file from the build, link the Rust library instead, run the existing test suite. The program
+   is then one binary made of the other `.c` files plus the library:
+   `cc -o prog main.c other.c rust/target/release/libx.a <native-static-libs>`. Build the original's own unit
+   tests the same way (their objects plus the library) and run them: they reach what the command line never does.
 6. Differential-test old vs new (keep the old `.c` compiled into a test binary under another symbol
-   prefix, or run `cargo riir diff` on the program).
+   prefix, or run `cargo riir diff` on the program: `old` is the all-C binary, `new` the mixed one).
+   `cargo riir diff` only sees what the program's command line reaches: a NULL argument, a tiny output buffer, a
+   `free(NULL)` or a reset in the middle is invisible to it, so the module's unit tests are the second half of the
+   proof. Where there are none, write a small C driver that calls the module in those ways, as
+   [`examples/c-to-rust-jsmn`](https://github.com/luckberonne/rewrite-it-in-rust/tree/main/examples/c-to-rust-jsmn) does with `parity/dump.c`.
 7. Repeat; when callers of a module are all Rust, drop its C ABI and make it a normal Rust module.
 
 ### Linking the Rust library into the C build
@@ -102,6 +129,10 @@ c2rust transpile --emit-build-files --binary main compile_commands.json   # a pr
   in debug). Widen explicitly or use `wrapping_add`.
 - **Signed overflow** is UB in C; the binary does whatever the compiler did (usually wrap). Decide and
   test; use `wrapping_*`/`checked_*` deliberately.
+- **`free(NULL)` and other lenient C:** `free(p)` ignores `p`, so the C `thing_free(NULL)` may never read the
+  struct (the size passed to a custom `FREE(p, size)` macro is often unused, and the compiler drops the read).
+  Callers and tests rely on it. Make every exported function accept NULL the way the C one did, and let the
+  original's tests find the rest (the heatshrink decoder segfaulted in its own suite and in no `diff` run).
 - **`char` signedness** is platform-defined (signed on x86 and on Apple/Windows ARM, unsigned on ARM Linux). Check comparisons like `c < 0`.
 - **Shifts** by ≥ the bit width are UB in C; Rust panics in debug. `wrapping_shl` masks the amount.
 - **`atoi`/`strtol`/`sscanf` leniency:** `atoi("12abc") == 12`, `atoi("x") == 0`; Rust `parse` errors.

@@ -138,7 +138,7 @@ impl Sizes {
 /// again, and can find that the answer changes.
 pub(super) fn name_failures(cases: &mut [CaseResult]) {
     for case in cases {
-        if case.ok || case.accepted.is_some() {
+        if case.ok || case.accepted.is_some() || case.limited() {
             case.failure = None;
         } else if case.unstable {
             case.failure = Some(Failure::unstable(&case.problems));

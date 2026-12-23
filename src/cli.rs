@@ -346,8 +346,9 @@ pub enum Format {
     Json,
 }
 
-/// Exit status of a `diff` that found no difference but left cases out: a CI job with a forgotten
-/// `--case` must not pass.
+/// Exit status of a `diff` that found no difference but left cases out, or could not compare some
+/// because both programs hit the same limit: a CI job with a forgotten `--case`, or one that only
+/// timed out, must not pass. It is not 1: the port was not shown to differ.
 const PARTIAL: u8 = 3;
 
 /// Exit status of a `diff` without new failures whose list of known ones has to shrink. Passing would
@@ -588,6 +589,11 @@ pub fn run(cmd: Command) -> Result<ExitCode> {
             } else if let Some(p) = &report.partial {
                 if quiet {
                     eprintln!("partial run: only {}", p.text());
+                }
+                ExitCode::from(PARTIAL)
+            } else if report.limited > 0 {
+                if quiet && let Some(text) = report.limited_text() {
+                    eprintln!("{text}");
                 }
                 ExitCode::from(PARTIAL)
             } else {
