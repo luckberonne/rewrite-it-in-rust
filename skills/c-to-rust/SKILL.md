@@ -45,8 +45,10 @@ the C ABI natively). Read `rewrite-it-in-rust` for the overall process; this ski
    ```
 
    Then `printf '#include "orig.h"\n#include "rust/check.h"\n' > check.c; cc -std=c99 -c check.c`. What is left
-   is real: `const` that differs, an argument width. Enum returns only warn (`-Wenum-int-mismatch`): return
-   `i32` and keep the numbers.
+   is real: `const` that differs, an argument width. An enum return is not always a warning: gcc gives an enum
+   without negative values the type `unsigned int`, so `int32_t` is `conflicting types` and `u32` only warns
+   (`-Wenum-int-mismatch`); with a negative value the enum is `int`, so return `i32`. Keep the numbers. cbindgen
+   prints `WARN: Can't find Name` for the type it was told to exclude: ignore it.
 5. Remove the `.c` file from the build, link the Rust library instead, run the existing test suite. The program
    is then one binary made of the other `.c` files plus the library:
    `cc -o prog main.c other.c rust/target/release/libx.a <native-static-libs>`. Build the original's own unit
