@@ -53,7 +53,7 @@ fn baseline(ctx: &Context) -> Result<Counts, String> {
     if !tree.join("Cargo.toml").is_file() {
         return Ok(Counts::default());
     }
-    let out = cargo(&tree, &["test"], Some(&ctx.base_target(&tree)));
+    let out = cargo(&tree, &["test"], Some(&ctx.base_target()));
     if let Some(e) = out.error {
         return Err(e);
     }

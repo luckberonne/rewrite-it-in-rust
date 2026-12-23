@@ -38,8 +38,39 @@ pub(super) struct Context {
     base_tree: OnceCell<Result<Option<PathBuf>, String>>,
 }
 
+/// A day: a folder of the gate older than this was left by a run that was cut short.
+const STALE: std::time::Duration = std::time::Duration::from_secs(24 * 3600);
+
+/// Remove what earlier runs of the gate left in the temporary folder when they were interrupted.
+fn sweep() {
+    let Ok(entries) = std::fs::read_dir(std::env::temp_dir()) else {
+        return;
+    };
+    for e in entries.flatten() {
+        let old = e
+            .metadata()
+            .and_then(|m| m.modified())
+            .is_ok_and(|t| t.elapsed().is_ok_and(|age| age > STALE));
+        if old && e.file_name().to_string_lossy().starts_with("riir-gate-") {
+            let _ = std::fs::remove_dir_all(e.path());
+        }
+    }
+}
+
+impl Drop for Context {
+    /// The unpacked base is not kept: the gate leaves nothing behind it.
+    fn drop(&mut self) {
+        if let Some(Ok(Some(src))) = self.base_tree.get()
+            && let Some(home) = src.parent()
+        {
+            let _ = std::fs::remove_dir_all(home);
+        }
+    }
+}
+
 impl Context {
     pub fn open(req: &Request) -> Result<Self> {
+        sweep();
         let dir = std::path::absolute(&req.dir)
             .with_context(|| format!("cannot open {}", req.dir.display()))?;
         let contract = dir.join(contract::FILE);
@@ -153,8 +184,12 @@ impl Context {
         })
     }
 
-    /// Where the base is built, apart from the project's `target`.
-    pub fn base_target(&self, tree: &Path) -> PathBuf {
-        tree.parent().unwrap_or(tree).join("target")
+    /// Where the base is built: inside the project's own target folder, because the temporary
+    /// one may be small and the dependencies are worth keeping between attempts.
+    pub fn base_target(&self) -> PathBuf {
+        let target = std::env::var_os("CARGO_TARGET_DIR")
+            .map_or_else(|| self.dir.join("target"), PathBuf::from);
+        let commit: String = self.base.commit.chars().take(10).collect();
+        target.join("riir-gate-base").join(commit)
     }
 }

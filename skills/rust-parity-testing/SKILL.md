@@ -401,6 +401,13 @@ naive ASCII-only port, tested only on an English sample, *also* scores 7 of 7, w
 consider. Use mutation testing to find blind spots in the tests, and a diverse corpus to find the
 inputs. A port needs both.
 
+## One verdict for a loop: `cargo riir gate`
+
+`cargo riir gate --base <commit where the cases were pinned> --original <original dir> --json` runs the whole diff with `--fuzz`, the guard, the
+audit, build, clippy and tests, and compares them with that commit. Read `checks`, `look_first` and `fingerprint`; the same fingerprint twice
+means the change did not touch the problem. Do not edit the contract, the cases, the original or the tests to get green: it fails on that.
+Only the gate marks a unit done (`--record <original files> --to <rust path>`). More: docs/in-depth.md.
+
 ## Differential fuzzing
 
 ```rust
