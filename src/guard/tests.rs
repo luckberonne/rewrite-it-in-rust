@@ -120,6 +120,17 @@ fn scalar_keys_loosen_one_way() {
 }
 
 #[test]
+fn the_directory_the_programs_run_in_is_classified() {
+    loosens("cwd = \"fresh\"\n", "", "cwd");
+    reviews("", "cwd = \"fresh\"\n");
+    reviews("cwd = \"fresh\"\n", "cwd = \"fresh\"\nfixture = \"a\"\n");
+    reviews(
+        "cwd = \"fresh\"\nfixture = \"a\"\n",
+        "cwd = \"fresh\"\nfixture = \"b\"\n",
+    );
+}
+
+#[test]
 fn stderr_levels_only_may_go_up() {
     loosens("stderr = \"strict\"\n", "stderr = \"warn\"\n", "lowered");
     loosens("compare_stderr = true\n", "", "lowered");
