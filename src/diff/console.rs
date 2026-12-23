@@ -3,8 +3,8 @@
 use super::about::{args_text, findings_text, generator_text, omitted, other_ways, shown};
 use super::notes::SUGGESTED;
 use super::report::{
-    NOTHING_COMPARED, UNSTABLE, file_notes, files_text, fuzz_tally, partial_match, quiet_fuzz,
-    quiet_lines, recorded_notes, skipped_seeds, warning,
+    CANT_RUN, NOTHING_COMPARED, UNSTABLE, file_notes, files_text, fuzz_tally, partial_match,
+    quiet_fuzz, quiet_lines, recorded_notes, skipped_seeds, warning,
 };
 use super::{DiffReport, Speed, current_difference, known, pin_hint, slower_text, unused_text};
 use crate::ui::{bold, dim, green, orange, red, yellow};
@@ -174,6 +174,9 @@ pub fn print(r: &DiffReport, show: usize) {
             println!("  {} {slower}", yellow("!"));
         }
     }
+    if let Some(note) = &r.speed_note {
+        println!("  {}", dim(&format!("⏱  {note}")));
+    }
     if let Some(parallel) = &r.parallel {
         for note in parallel.lines() {
             println!("  {}", dim(&note));
@@ -232,6 +235,15 @@ pub fn print(r: &DiffReport, show: usize) {
         );
     }
     println!();
+    for line in r.coverage.lines() {
+        println!("  {}", dim(&line));
+    }
+    for hint in &r.coverage.hints {
+        println!("  {} {hint}", yellow("→"));
+    }
+    if !r.coverage.lines().is_empty() {
+        println!();
+    }
     let warning = warning(r);
     for note in file_notes(r, warning.as_ref())
         .iter()
@@ -281,6 +293,8 @@ pub fn print(r: &DiffReport, show: usize) {
         println!("  {}", red(NOTHING_COMPARED));
     } else if r.has_unstable() {
         println!("  {}", red(UNSTABLE));
+    } else if r.only_setup_failures() {
+        println!("  {}", red(CANT_RUN));
     } else if r.speed == Some(Speed::Faster) {
         println!(
             "  {}",
