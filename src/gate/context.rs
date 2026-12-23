@@ -169,25 +169,24 @@ impl Context {
         self.built.get_or_init(|| super::project::compile(self))
     }
 
-    /// The project as the base had it, unpacked in the temporary folder so that the same files are
-    /// reused at the next attempt. `None` when the base had no such folder.
+    /// The project as the base had it, unpacked in the temporary folder. `None` when the base had no
+    /// such folder. The name is the same at every attempt so that cargo can reuse the build of the
+    /// base, but what is found there is never trusted: a folder planted with weaker tests would be
+    /// taken for the base.
     pub fn base_tree(&self) -> &Result<Option<PathBuf>, String> {
         self.base_tree.get_or_init(|| {
             let key = crate::sha256::sha256(self.dir.to_string_lossy().as_bytes());
             let commit: String = self.base.commit.chars().take(10).collect();
             let home = std::env::temp_dir().join(format!("riir-gate-{}-{commit}", &key[..10]));
+            let _ = std::fs::remove_dir_all(&home);
+            // Not `create_dir_all`: a folder or link that could not be removed is an error.
+            std::fs::create_dir(&home).map_err(|e| format!("{}: {e}", home.display()))?;
             let src = home.join("src");
-            if src.is_dir() {
-                return Ok(Some(src));
-            }
-            // Unpack beside the final place and move it: a run cut short leaves no half tree.
-            let part = home.join("part");
-            let _ = std::fs::remove_dir_all(&part);
-            let found = self.base.unpack(&part).map_err(|e| format!("{e:#}"))?;
+            let found = self.base.unpack(&src).map_err(|e| format!("{e:#}"))?;
             if !found {
+                let _ = std::fs::remove_dir_all(&home);
                 return Ok(None);
             }
-            std::fs::rename(&part, &src).map_err(|e| e.to_string())?;
             Ok(Some(src))
         })
     }

@@ -1,8 +1,9 @@
 //! The base version of the contract, read through the `git` program (as `status` does).
 
 use anyhow::{Result, bail};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Component, Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
 
 /// The commit the contract is compared with, and where the contract's folder sits in the repository.
 pub struct Snapshot {
@@ -19,6 +20,8 @@ pub struct Snapshot {
 
 fn git(dir: &Path, args: &[&str]) -> Result<std::process::Output> {
     Command::new("git")
+        // `git replace` can stand another commit in for the base without changing its name.
+        .arg("--no-replace-objects")
         .arg("-C")
         .arg(dir)
         .args(args)
@@ -32,6 +35,32 @@ fn git(dir: &Path, args: &[&str]) -> Result<std::process::Output> {
 
 fn text(out: &std::process::Output) -> String {
     String::from_utf8_lossy(&out.stdout).trim().to_string()
+}
+
+/// Write a file of the base with what git keeps of it: its bytes, and whether it runs or is a link.
+fn write_file(path: &Path, mode: &str, bytes: &[u8]) -> Result<()> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStrExt;
+        use std::os::unix::fs::PermissionsExt;
+        if mode == "120000" {
+            std::os::unix::fs::symlink(std::ffi::OsStr::from_bytes(bytes), path)?;
+            return Ok(());
+        }
+        std::fs::write(path, bytes)?;
+        if mode == "100755" {
+            std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755))?;
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = mode;
+        std::fs::write(path, bytes)?;
+    }
+    Ok(())
 }
 
 impl Snapshot {
@@ -119,31 +148,73 @@ impl Snapshot {
     }
 
     /// Unpack the contract's folder as the base had it into `into`. `false` when the base had no
-    /// such folder. Needs `tar`, which Linux, macOS and Windows 10 all ship.
+    /// such folder. The files are read as they are stored: `git archive` and `git checkout` obey
+    /// `.git/info/attributes`, which is in no commit and can leave files out or rewrite them.
     pub fn unpack(&self, into: &Path) -> Result<bool> {
         let tree = format!("{}:{}", self.commit, self.prefix);
         if !git(&self.top, &["cat-file", "-e", &tree])?.status.success() {
             return Ok(false);
         }
         std::fs::create_dir_all(into)?;
-        let archive = git(&self.top, &["archive", "--format=tar", &tree])?;
-        if !archive.status.success() {
-            bail!("git cannot unpack {tree}");
+        let listed = git(&self.top, &["ls-tree", "-r", "-z", "--full-tree", &tree])?;
+        if !listed.status.success() {
+            bail!("git cannot list {tree}");
         }
-        let mut tar = Command::new("tar")
-            .arg("-x")
-            .arg("-C")
-            .arg(into)
-            .stdin(std::process::Stdio::piped())
-            .spawn()
-            .map_err(|e| anyhow::anyhow!("cannot run `tar` to unpack the base: {e}"))?;
-        if let Some(mut stdin) = tar.stdin.take() {
-            std::io::Write::write_all(&mut stdin, &archive.stdout)?;
+        let mut files = Vec::new();
+        for line in listed.stdout.split(|b| *b == 0).filter(|l| !l.is_empty()) {
+            let line = String::from_utf8_lossy(line);
+            let Some((meta, name)) = line.split_once('\t') else {
+                bail!("git listed {tree} in a way that cannot be read");
+            };
+            let meta: Vec<&str> = meta.split(' ').collect();
+            // A submodule is a commit of another repository: its files are not here.
+            if let [mode, "blob", id] = meta[..] {
+                files.push((mode.to_string(), id.to_string(), PathBuf::from(name)));
+            }
         }
-        if !tar.wait()?.success() {
-            bail!("`tar` could not unpack {tree}");
-        }
+        self.write_blobs(&files, into)?;
         Ok(true)
+    }
+
+    fn write_blobs(&self, files: &[(String, String, PathBuf)], into: &Path) -> Result<()> {
+        let mut child = Command::new("git")
+            .arg("--no-replace-objects")
+            .arg("-C")
+            .arg(&self.top)
+            .args(["cat-file", "--batch"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()?;
+        let (Some(mut stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else {
+            bail!("cannot talk to `git cat-file`");
+        };
+        let ids: String = files.iter().map(|(_, id, _)| format!("{id}\n")).collect();
+        // Asked from another thread: git answers while it is still being asked.
+        let asking = std::thread::spawn(move || stdin.write_all(ids.as_bytes()));
+        let mut answers = BufReader::new(stdout);
+        for (mode, id, name) in files {
+            let mut head = String::new();
+            answers.read_line(&mut head)?;
+            let size = head.trim().rsplit_once("blob ").map(|(_, n)| n.parse());
+            let Some(Ok(size)) = size else {
+                bail!("git cannot read {} ({id}) of the base", name.display());
+            };
+            let mut bytes = vec![0; size];
+            answers.read_exact(&mut bytes)?;
+            answers.read_exact(&mut [0])?;
+            if !name.components().all(|c| matches!(c, Component::Normal(_))) {
+                bail!(
+                    "the base has a file with a path outside it: {}",
+                    name.display()
+                );
+            }
+            write_file(&into.join(name), mode, &bytes)?;
+        }
+        drop(answers);
+        if asking.join().is_err() || !child.wait()?.success() {
+            bail!("git could not read the files of the base");
+        }
+        Ok(())
     }
 
     /// A path of the repository as seen from the contract's folder: `../parity/a` for a file

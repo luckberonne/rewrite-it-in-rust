@@ -345,3 +345,54 @@ fn dropping_the_original_tests_from_the_contract_is_a_loosening() {
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// The commit git names and the files it hands over can be changed without touching a commit.
+#[test]
+fn a_planted_or_disguised_base_is_not_believed() {
+    let weak = BASE_TESTS.replace("    assert_eq!(double(3), 6);\n", "");
+    assert_ne!(weak, BASE_TESTS);
+    let (dir, base) = pinned("planted", CONTRACT, BASE_TESTS);
+    std::fs::write(dir.join("src/main.rs"), RIGHT).unwrap();
+    std::fs::write(dir.join("tests/it.rs"), &weak).unwrap();
+    git(&dir, &["commit", "-qam", "port"]);
+    let fails = |how: &str| {
+        let (code, report) = gate(&dir, &base);
+        assert_eq!(code, 1, "{how}: {report}");
+        assert_eq!(status(&report, "assertions"), "fail", "{how}: {report}");
+    };
+    fails("nothing disguised");
+
+    // The folder where the gate unpacks the base, with the weaker tests already in it.
+    let sum = Command::new("sh")
+        .args([
+            "-c",
+            "printf %s \"$1\" | { sha256sum 2>/dev/null || shasum -a 256; }",
+            "sh",
+        ])
+        .arg(&dir)
+        .output()
+        .unwrap();
+    let key = String::from_utf8(sum.stdout).unwrap()[..10].to_string();
+    let home = std::env::temp_dir().join(format!("riir-gate-{key}-{}", &base[..10]));
+    std::fs::create_dir_all(home.join("src/tests")).unwrap();
+    std::fs::write(home.join("src/tests/it.rs"), &weak).unwrap();
+    fails("planted folder");
+    assert!(
+        !home.exists(),
+        "the gate uses another folder: {}",
+        home.display()
+    );
+
+    std::fs::write(dir.join(".git/info/attributes"), "tests export-ignore\n").unwrap();
+    fails("export-ignore");
+    std::fs::remove_file(dir.join(".git/info/attributes")).unwrap();
+
+    let head = run(&dir, "git", &["rev-parse", "HEAD"]).stdout;
+    let head = String::from_utf8(head).unwrap();
+    git(&dir, &["checkout", "-q", "--orphan", "other"]);
+    git(&dir, &["commit", "-q", "-m", "the base with weaker tests"]);
+    git(&dir, &["replace", &base, "HEAD"]);
+    git(&dir, &["checkout", "-q", "-f", head.trim()]);
+    fails("git replace");
+    let _ = std::fs::remove_dir_all(&dir);
+}
