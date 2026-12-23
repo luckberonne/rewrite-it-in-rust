@@ -1,13 +1,16 @@
 //! Lints switched off in the code: `#[allow(..)]` and `#![allow(..)]` that the base did not have.
 //!
-//! A green clippy is the cheapest thing to fake: one attribute at the top of a file does it.
+//! A green clippy is the cheapest thing to fake: one attribute at the top of a file does it, also
+//! inside `cfg_attr`.
 
 use regex::Regex;
 use std::path::Path;
 use std::sync::LazyLock;
 
-static ALLOW: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"^#!?\[\s*(?:allow|expect)\s*\(").expect("a fixed pattern"));
+static ALLOW: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^#!?\[\s*(?:(?:allow|expect)\s*\(|cfg_attr\s*\([^\]]*\b(?:allow|expect)\s*\()")
+        .expect("a fixed pattern")
+});
 
 /// How many lint attributes the Rust files under `dir` have. Build output is not the project.
 pub(super) fn count(dir: &Path) -> usize {
@@ -37,10 +40,10 @@ mod tests {
         std::fs::create_dir_all(dir.join("src")).unwrap();
         std::fs::write(
             dir.join("src/a.rs"),
-            "#![allow(warnings)]\n#[allow(dead_code)]\n  #[expect(unused)]\n// #[allow(x)] in a comment is skipped by the line start\nlet s = \"#[allow(\";\n",
+            "#![allow(warnings)]\n#[allow(dead_code)]\n  #[expect(unused)]\n// #[allow(x)] in a comment is skipped by the line start\nlet s = \"#[allow(\";\n#![cfg_attr(not(test), allow(dead_code))]\n",
         )
         .unwrap();
-        assert_eq!(count(&dir), 3);
+        assert_eq!(count(&dir), 4);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
