@@ -173,7 +173,7 @@ fn refuses_what_matches_what_broke_and_what_is_accepted() {
 #[test]
 fn refuses_an_unstable_case() {
     let dir = project("unstable");
-    let before = write(&dir, &HEAD.replace("echo 2 #", "echo $RANDOM #"));
+    let before = write(&dir, &HEAD.replace("echo 2 #", "echo $$ #"));
     let out = accept(&dir, "in/a.txt", "x");
     let err = text(&out.stderr);
     assert_eq!(out.status.code(), Some(2), "{err}");
