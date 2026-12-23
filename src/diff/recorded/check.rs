@@ -35,6 +35,8 @@ pub(super) fn describe(case: &CaseSpec, opts: &DiffOptions) -> Result<Case> {
         input: case.input.as_deref().map(source).transpose()?,
         stdin: case.stdin.as_deref().map(source).transpose()?,
         fixture: fixture_digest(case, opts)?,
+        before: crate::diff::steps::before_of(case, opts).cloned(),
+        steps: case.steps.clone(),
         env: case.env.iter().cloned().collect(),
         exit: None,
         signal: None,
@@ -285,6 +287,14 @@ impl Recording {
         if then.args != now.args {
             let what = format!("the args were `{}` and are now `{}`", then.args, now.args);
             changes.add(what, &now.name);
+        }
+        if then.before != now.before {
+            let was = then.before.as_deref().unwrap_or("none");
+            let is = now.before.as_deref().unwrap_or("none");
+            changes.add(format!("`before` was `{was}` and is now `{is}`"), &now.name);
+        }
+        if then.steps != now.steps {
+            changes.add("the steps changed".to_string(), &now.name);
         }
         if then.fixture != now.fixture {
             changes.add("the fixture changed".to_string(), &now.name);

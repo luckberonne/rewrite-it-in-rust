@@ -150,6 +150,8 @@ pub(super) struct Fuzzed {
     pub(super) seed: u64,
     pub(super) seeds: usize,
     pub(super) accepted_skipped: usize,
+    /// Cases with steps, which are commands and have no input to mutate.
+    pub(super) steps_skipped: usize,
     /// How many inputs the user's generator made, when there is one.
     pub(super) generator: Option<FuzzGenerator>,
     /// The generated inputs, which go away with the run.
@@ -237,6 +239,7 @@ pub(super) fn fuzz_cases(opts: &DiffOptions, corpus: &[CaseSpec]) -> Result<Fuzz
     let mut templates = Vec::new();
     let mut contents = Vec::new();
     let mut accepted_skipped = 0;
+    let steps_skipped = corpus.iter().filter(|c| !c.steps.is_empty()).count();
     for case in corpus {
         let Some(path) = case.input.as_ref().or(case.stdin.as_ref()) else {
             continue;
@@ -336,6 +339,7 @@ pub(super) fn fuzz_cases(opts: &DiffOptions, corpus: &[CaseSpec]) -> Result<Fuzz
         seed,
         seeds: templates.len(),
         accepted_skipped,
+        steps_skipped,
         generator: opts.fuzz_generator.as_ref().map(|_| FuzzGenerator {
             inputs: by_generator,
             mutated,

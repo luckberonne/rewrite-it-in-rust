@@ -727,6 +727,7 @@ fn junit_counts_escapes_and_splits_fuzz() {
             generated: 1,
             seeds: 3,
             accepted_skipped: 0,
+            steps_skipped: 0,
             matched: 0,
             only_exit_code: 0,
             both_reject: 0,

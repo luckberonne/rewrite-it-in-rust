@@ -264,7 +264,8 @@ paths, `float_tolerance`, and `[[diff.compare]]` to compare JSON by its values o
 Programs that write files: `{out}` in the commands is a new, empty directory for each run
 (`tool {} {out}/report.json`), and `files = { compare = ["out.json"] }` covers the ones written where the
 commands run. `cwd = "fresh"` starts every run of every program in its own empty directory (`{root}` is the
-project; `fixture = "dir"` is copied in first and never modified) and compares what is left there. Missing, extra and different files fail like any other output, with the file and the line.
+project; `fixture = "dir"` is copied in first and never modified) and compares what is left there. `before = "git init -q"` and `steps = ["add x", "list"]` in a case run a program that remembers state step by
+step, comparing every step and naming the one that differs. Missing, extra and different files fail like any other output, with the file and the line.
 If both programs fail without output on every input, the run fails too: agreeing on nothing is not parity.
 The report says what a match means: `byte for byte`, or which rules the matches needed. It also plants
 one-character changes in the outputs, in memory, to check that your masks still let `diff` notice a wrong port.

@@ -175,12 +175,20 @@ pub fn fuzz_tally(f: &FuzzSummary) -> String {
 
 /// Why a corpus case is not a seed, for the reports.
 pub fn skipped_seeds(f: &FuzzSummary) -> Option<String> {
-    (f.accepted_skipped > 0).then(|| {
-        format!(
+    let mut parts = Vec::new();
+    if f.accepted_skipped > 0 {
+        parts.push(format!(
             "{} accepted case(s) not mutated: their mutants would repeat the accepted difference",
             f.accepted_skipped
-        )
-    })
+        ));
+    }
+    if f.steps_skipped > 0 {
+        parts.push(format!(
+            "{} case(s) with steps not fuzzed: --fuzz changes inputs, and these have none",
+            f.steps_skipped
+        ));
+    }
+    (!parts.is_empty()).then(|| parts.join("; "))
 }
 
 /// How many matches have only an exit code behind them, for the reports.

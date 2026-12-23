@@ -5,10 +5,11 @@
 //! its files move away, so the next one starts from the same place and can't see them. Both
 //! programs get the same paths, so an output that mentions one doesn't differ because of that.
 
-use super::exec::{CaseRun, RunOutput, at, broken, run_one};
+use super::exec::{CaseRun, RunOutput, at, broken};
 use super::fresh;
 use super::input::Original;
 use super::spelling::Spelling;
+use super::steps;
 use super::time::Limit;
 use super::tree::{Kind, Name, OUT_DIR, Scratch, Tree, show_path, take};
 use super::written::{self, Written};
@@ -151,6 +152,7 @@ impl<'a> Files<'a> {
                  there is nothing to compare its files with"
             );
         }
+        steps::check(opts, cases)?;
         fresh::check(opts, cases)?;
         let uses_out =
             opts.fresh || opts.old.contains(OUT) || cases.iter().any(|c| case_uses_out(c, opts));
@@ -200,7 +202,7 @@ impl<'a> Files<'a> {
             Ok(place) => place,
             Err(e) => return RunOutput::failed(format!("{e:#}")),
         };
-        let mut ran = run_one(template, case, limit, self.opts, &place);
+        let mut ran = steps::run(template, case, limit, self.opts, &place);
         if place.collects {
             ran.files = self.collect(label, index, &place);
             ran.spell(self.opts);

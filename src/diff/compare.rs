@@ -383,17 +383,24 @@ pub(super) fn problems(
         if old.signal.is_some() && new.signal.is_some() {
             problems.push(BOTH_CRASHED.to_string());
         }
-        if (old.code, old.signal) != (new.code, new.signal) {
-            problems.push(format!(
-                "exit status differs: old {}, new {}",
-                exit_name(old),
-                exit_name(new)
-            ));
-        }
-        for (stream, a, b) in compared(run, opts) {
-            if let Some(d) = difference(stream, a, b, opts) {
-                problems.push(format!("{stream} {}", d.differs()));
-                diff.get_or_insert(d);
+        if !run.steps.is_empty() {
+            // Every step has its exit status in the output, so the step that differs is named.
+            let (found, first) = super::steps::problems(run, opts);
+            problems.extend(found);
+            diff = first;
+        } else {
+            if (old.code, old.signal) != (new.code, new.signal) {
+                problems.push(format!(
+                    "exit status differs: old {}, new {}",
+                    exit_name(old),
+                    exit_name(new)
+                ));
+            }
+            for (stream, a, b) in compared(run, opts) {
+                if let Some(d) = difference(stream, a, b, opts) {
+                    problems.push(format!("{stream} {}", d.differs()));
+                    diff.get_or_insert(d);
+                }
             }
         }
         for d in files.diffs.iter().take(FILES_SHOWN) {

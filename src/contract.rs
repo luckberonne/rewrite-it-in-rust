@@ -12,6 +12,7 @@
 //! cwd = "fresh"                     # optional: every run starts in a new, empty directory, compared
 //!                                    # afterwards; {root} is the project in the commands
 //! fixture = "tests/repo"             # optional: copied into each of those first, never modified
+//! before = "git init -q"            # optional: prepares each of those, not timed; a failure is an error
 //! known = "riir-known.toml"          # optional: cases that fail for now (this is the default)
 //! serial = true                      # optional: never run two cases at the same time
 //! timeout_factor = 10                # optional: the port gets 10 times the original's time
@@ -37,6 +38,7 @@
 //! [[diff.case]]                      # cases with their own arguments, stdin or environment
 //! name = "usage"
 //! args = "--help"
+//! steps = ["add x", "list"]          # optional: commands run one after another in the same directory
 //! timeout = 60                       # optional: seconds, for this case only
 //! serial = true                      # optional: don't run it with other cases (see --jobs)
 //!
@@ -104,6 +106,8 @@ pub(crate) struct Section {
     pub(crate) cwd: Option<Cwd>,
     /// Copied into each of those directories first.
     pub(crate) fixture: Option<PathBuf>,
+    /// Run in the directory of each run before the program; needs `cwd = "fresh"`.
+    pub(crate) before: Option<String>,
     pub(crate) float_tolerance: Option<f64>,
     #[serde(default)]
     pub(crate) replace: Vec<Replace>,
@@ -207,6 +211,11 @@ pub(crate) struct Case {
     pub(crate) timeout: Option<f64>,
     /// Instead of the `fixture` of `[diff]`.
     pub(crate) fixture: Option<PathBuf>,
+    /// Instead of the `before` of `[diff]`; empty: none.
+    pub(crate) before: Option<String>,
+    /// Arguments of commands that run one after the other in the same directory.
+    #[serde(default)]
+    pub(crate) steps: Vec<String>,
     /// Shares something with other cases that the contract can't tell: runs alone.
     #[serde(default)]
     pub(crate) serial: bool,
@@ -272,6 +281,7 @@ pub fn parse(text: &str, dir: PathBuf) -> Result<DiffOptions> {
         serial: d.serial,
         fresh: d.cwd == Some(Cwd::Fresh),
         fixture: d.fixture,
+        before: d.before,
         known: Known {
             file: d.known.map(|k| dir.join(k)),
             ..Known::default()
@@ -337,6 +347,8 @@ pub fn parse(text: &str, dir: PathBuf) -> Result<DiffOptions> {
             timeout,
             serial: c.serial,
             fixture: c.fixture,
+            before: c.before,
+            steps: c.steps,
         });
     }
     for a in d.accept {

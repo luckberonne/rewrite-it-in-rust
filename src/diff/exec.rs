@@ -357,6 +357,8 @@ pub(crate) struct CaseRun {
     pub(super) changes: Vec<String>,
     /// What would hide those changes, when they are of a known kind.
     pub(super) masks: Vec<Mask>,
+    /// The arguments of the case's steps, to name the one that differs.
+    pub(super) steps: Vec<String>,
 }
 
 impl CaseRun {
@@ -462,5 +464,6 @@ pub(super) fn run_case(
         complete,
         changes: changes.into_iter().flatten().collect(),
         masks,
+        steps: case.steps.clone(),
     }
 }

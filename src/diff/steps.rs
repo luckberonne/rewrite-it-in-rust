@@ -1,0 +1,242 @@
+//! Cases with a preparation and several steps: `before = "git init -q"`, `steps = ["add x", "list"]`.
+//!
+//! `before` runs once in the directory of each run, before the program, and is not timed. The steps
+//! are arguments of the program, run one after the other in that same directory. What each step
+//! printed goes into one output with a line before it, `== step 2: list (exit 0) ==`, so a step that
+//! exits differently, or prints something else, differs at that line, and the rest of the tool
+//! (repeated runs, recordings, accept pins) treats it as the output of the case. The report names
+//! the step.
+
+use super::compare::{compared, difference, prepare};
+use super::exec::{CaseRun, MAX_OUTPUT, RunOutput, broken, exit_name, run_one};
+use super::files::Place;
+use super::fresh;
+use super::quiet::last_error;
+use super::time::Limit;
+use super::{CaseSpec, DiffOptions, FirstDiff};
+use anyhow::{Result, bail};
+use std::collections::BTreeSet;
+use std::time::Duration;
+
+/// Starts the line before what a step printed.
+const MARK: &[u8] = b"== step ";
+
+/// What is wrong with `before` and `steps` before anything runs.
+pub(super) fn check(opts: &DiffOptions, cases: &[CaseSpec]) -> Result<()> {
+    let uses = opts.before.is_some()
+        || cases
+            .iter()
+            .any(|c| c.before.is_some() || !c.steps.is_empty());
+    if uses && !opts.fresh {
+        bail!(
+            "`before` and `steps` need `cwd = \"fresh\"`: they run in the directory of each run, \
+             and in the project they would change it for everything that comes after"
+        );
+    }
+    for case in cases {
+        let name = &case.name;
+        if case.steps.iter().any(|s| s.trim().is_empty()) {
+            bail!("case `{name}`: a step is empty: give the arguments of the command");
+        }
+        if !case.steps.is_empty()
+            && (!case.args.is_empty() || case.input.is_some() || case.stdin.is_some())
+        {
+            bail!(
+                "case `{name}`: `steps` replaces `args`, and can't be combined with `input` or \
+                 `stdin`: put the files in a `fixture`"
+            );
+        }
+        let fixture = fresh::fixture_of(case, opts);
+        let lines = case.steps.iter().chain(before_of(case, opts));
+        for line in lines {
+            fresh::relative_paths(&format!("case `{name}`"), line, opts, fixture)?;
+        }
+    }
+    Ok(())
+}
+
+/// The line that prepares the directory of a case, if any: the case's own wins.
+pub(super) fn before_of<'a>(case: &'a CaseSpec, opts: &'a DiffOptions) -> Option<&'a String> {
+    case.before
+        .as_ref()
+        .or(opts.before.as_ref())
+        .filter(|line| !line.trim().is_empty())
+}
+
+/// One run of a program on a case: its `before`, then its steps, or just the program.
+pub(super) fn run(
+    template: &str,
+    case: &CaseSpec,
+    limit: Limit,
+    opts: &DiffOptions,
+    place: &Place,
+) -> RunOutput {
+    if let Some(line) = before_of(case, opts)
+        && let Err(e) = setup(line, case, limit, opts, place)
+    {
+        return RunOutput::failed(e);
+    }
+    if case.steps.is_empty() {
+        return run_one(template, case, limit, opts, place);
+    }
+    run_steps(template, case, limit, opts, place)
+}
+
+/// Run `before`. Anything but success is the contract's fault, never something to compare.
+fn setup(
+    line: &str,
+    case: &CaseSpec,
+    limit: Limit,
+    opts: &DiffOptions,
+    place: &Place,
+) -> std::result::Result<(), String> {
+    let bare = CaseSpec {
+        name: case.name.clone(),
+        env: case.env.clone(),
+        ..CaseSpec::default()
+    };
+    let r = run_one(line, &bare, limit, opts, place);
+    let problem = broken("`before`", &r).or_else(|| match (r.code, r.signal) {
+        (Some(0), None) => None,
+        _ => Some(format!("`before` ended with exit {}", exit_name(&r))),
+    });
+    match problem {
+        None => Ok(()),
+        Some(problem) => {
+            let said = last_error(&r).map(|l| format!(": {l}")).unwrap_or_default();
+            Err(format!(
+                "the preparation failed, so nothing was compared. `before = \"{line}\"`: {problem}{said}"
+            ))
+        }
+    }
+}
+
+/// What a step looks like in the output.
+fn marker(n: usize, step: &str, exit: Option<&str>) -> String {
+    let step = step.replace('\n', " ");
+    match exit {
+        Some(exit) => format!("== step {n}: {step} (exit {exit}) ==\n"),
+        None => format!("== step {n}: {step} ==\n"),
+    }
+}
+
+/// Add what a step printed, and a line before it. A last line without a newline is said, or the
+/// next marker would hide that it was missing.
+fn append(into: &mut Vec<u8>, marker: &str, data: &[u8]) {
+    into.extend_from_slice(marker.as_bytes());
+    into.extend_from_slice(data);
+    if !data.is_empty() && !data.ends_with(b"\n") {
+        into.extend_from_slice(b"\n\\ no newline at the end of the output\n");
+    }
+}
+
+fn run_steps(
+    template: &str,
+    case: &CaseSpec,
+    limit: Limit,
+    opts: &DiffOptions,
+    place: &Place,
+) -> RunOutput {
+    let mut all = RunOutput {
+        stdout: Vec::new(),
+        stderr: Vec::new(),
+        code: None,
+        signal: None,
+        truncated: false,
+        timed_out: None,
+        elapsed: Duration::ZERO,
+        spawn_error: None,
+        lingers: None,
+        files: super::tree::Tree::default(),
+        spelled: BTreeSet::new(),
+    };
+    for (i, step) in case.steps.iter().enumerate() {
+        let own = CaseSpec {
+            args: step.clone(),
+            steps: Vec::new(),
+            ..case.clone()
+        };
+        let r = run_one(template, &own, limit, opts, place);
+        let n = i + 1;
+        append(
+            &mut all.stdout,
+            &marker(n, step, Some(&exit_name(&r))),
+            &r.stdout,
+        );
+        append(&mut all.stderr, &marker(n, step, None), &r.stderr);
+        all.elapsed += r.elapsed;
+        all.code = r.code;
+        all.signal = r.signal;
+        all.truncated |= r.truncated || all.stdout.len() > MAX_OUTPUT;
+        let stop = broken("", &r).is_some() || all.truncated;
+        all.timed_out = all.timed_out.or(r.timed_out);
+        all.lingers = all.lingers.or(r.lingers);
+        all.spawn_error = all.spawn_error.or(r.spawn_error);
+        // What follows would run in a directory the failed step left in an unknown state.
+        if stop {
+            break;
+        }
+    }
+    all
+}
+
+/// Which step a line of an output belongs to, and which line of it, from 1: the line of the step's
+/// own output. 0 is the line that names the step.
+fn step_at(lines: &[Vec<u8>], index: usize) -> Option<(usize, usize)> {
+    let at = lines
+        .iter()
+        .take(index + 1)
+        .rposition(|l| l.starts_with(MARK))?;
+    let n = std::str::from_utf8(lines[at].strip_prefix(MARK)?)
+        .ok()?
+        .split(':')
+        .next()?
+        .parse()
+        .ok()?;
+    Some((n, index - at))
+}
+
+/// What a marker says about the exit of its step.
+fn exit_of(line: &[u8]) -> String {
+    let text = String::from_utf8_lossy(line);
+    text.rsplit_once("(exit ")
+        .and_then(|(_, rest)| rest.strip_suffix(") =="))
+        .unwrap_or("?")
+        .to_string()
+}
+
+/// Why a case with steps fails: the first output that differs, in the step where it does.
+pub(super) fn problems(run: &CaseRun, opts: &DiffOptions) -> (Vec<String>, Option<FirstDiff>) {
+    let mut problems = Vec::new();
+    let mut first = None;
+    for (stream, old, new) in compared(run, opts) {
+        let Some(mut d) = difference(stream, old, new, opts) else {
+            continue;
+        };
+        let (lines_old, lines_new) = (prepare(old, opts), prepare(new, opts));
+        let index = d.line.saturating_sub(1);
+        let Some((n, line)) = step_at(&lines_old, index) else {
+            problems.push(format!("{stream} {}", d.differs()));
+            first.get_or_insert(d);
+            continue;
+        };
+        let name = run.steps.get(n - 1).map_or("?", String::as_str);
+        let label = format!("step {n} `{name}`");
+        let marks = |lines: &[Vec<u8>]| lines.get(index).is_some_and(|l| l.starts_with(MARK));
+        if line == 0 && stream == "stdout" && marks(&lines_old) && marks(&lines_new) {
+            let exits = |lines: &[Vec<u8>]| exit_of(&lines[index]);
+            problems.push(format!(
+                "{label} exit status differs: old {}, new {}",
+                exits(&lines_old),
+                exits(&lines_new)
+            ));
+            d.stream = format!("{label} exit status");
+        } else {
+            d.line = line.max(1);
+            d.stream = format!("{label} {stream}");
+            problems.push(format!("{} {}", d.stream, d.differs()));
+        }
+        first.get_or_insert(d);
+    }
+    (problems, first)
+}

@@ -234,14 +234,8 @@ A port can print the right summary and write the wrong file. Tell `diff` where t
   `env` of a case. Don't quote it; quote the rest if needed (`{out}/"my file.json"`).
 - **The program writes where it runs**: list the files or directories in `[diff.files] compare`. They must not
   be there before the run, and are moved away after each one, so no program sees what another left.
-- **Each run in a directory of its own**: `cwd = "fresh"` in `[diff]`. Every run of every program starts in a new,
-  empty directory, and all it leaves there is compared like `{out}` (the report calls the directory `{out}`). The
-  project is `{root}`: `old = "python3 {root}/legacy/tool.py"`. `fixture = "tests/repo"` (or `fixture` in a case)
-  is copied in first and never modified; files nobody touched are not counted as compared. A word in a command that
-  is a path of the project (`python3 legacy/tool.py`) is an error that names the `{root}` form; one that can't be
-  seen from here (`python3 -m tool` finding its module through the directory) fails in both programs, so check
-  that the first run prints something. `{}` and `$RIIR_INPUT` are absolute paths; `$RIIR_ROOT` holds the project.
-  It can't be combined with `[diff.files] compare`, which would be redundant.
+- **Each run in a directory of its own, or a program that remembers** (`git`, a database): `cwd = "fresh"`,
+  `fixture`, `{root}`, `before` and `steps`. See [references/fresh-directory.md](references/fresh-directory.md).
 
 Missing files, extra files, kinds (file, directory, link), contents, link targets and permissions
 have to match; dates and owners are not compared. Text files follow `replace`, `float_tolerance` and

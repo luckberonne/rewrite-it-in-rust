@@ -319,3 +319,18 @@ fn unreadable_contracts_are_errors() {
     assert!(format!("{e:#}").contains("does not exist"));
     let _ = std::fs::remove_dir_all(&root);
 }
+
+#[test]
+fn steps_and_the_preparation_are_classified() {
+    let case = |extra: &str| format!("[[diff.case]]\nname = \"x\"\n{extra}\n");
+    let two = case("steps = [\"add a\", \"list\"]");
+    loosens(&two, &case("steps = [\"list\"]"), "add a");
+    loosens(&two, &case(""), "add a");
+    reviews(&two, &case("steps = [\"add a\", \"list\", \"list\"]"));
+    reviews(&case(""), &two);
+    reviews(
+        &two,
+        &case("before = \"git init\"\nsteps = [\"add a\", \"list\"]"),
+    );
+    reviews("", "before = \"git init\"\n");
+}
