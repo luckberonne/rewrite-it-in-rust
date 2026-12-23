@@ -24,6 +24,8 @@
 - No "blazingly wrong" tagline nor speed when the differing cases are commands that could not run; no speed for `docker`/`podman` commands (`speed_note`).
 - `cargo riir options` understands `{root}`, `cwd = "fresh"` and `steps`, and exits 2 with "the help command failed" when the help cannot be run.
 - A step in `steps` may be empty, and `before` sees `{}` and `$RIIR_INPUT`.
+- Added: `{input_word}` in `[diff.fuzz] args`, a word of the case's own input (changed in case, cut, or with a character altered), falling back to `{word}`; the report counts the fallbacks (`args.no_input_word`).
+- Added: every pair of listed options runs together at least once when `--fuzz N` allows it; the report and `--json` (`args.pairs`, `args.pairs_run`) say how many pairs ran. For a contract with `[diff.fuzz] args` and very few cases, the options of some cases change to make this so; with enough cases the generated cases for a seed are the same as before.
 
 ## 0.6.1 — 2026-12-22
 

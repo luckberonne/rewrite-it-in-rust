@@ -24,10 +24,23 @@ pub fn generator_text(f: &FuzzSummary) -> Option<String> {
 /// What `[diff.fuzz] args` did, for the reports.
 pub fn args_text(f: &FuzzSummary) -> Option<String> {
     let a = f.args.as_ref()?;
-    Some(format!(
+    let mut text = format!(
         "arguments from {} listed option(s): {} of {} cases got some, {} of them wrong on purpose",
         a.options, a.cases, f.generated, a.invalid
-    ))
+    );
+    if a.pairs > 0 {
+        text.push_str(&format!(
+            "; {} of {} pairs of options ran together",
+            a.pairs_run, a.pairs
+        ));
+    }
+    if a.no_input_word > 0 {
+        text.push_str(&format!(
+            "; {} had no word in the input for {{input_word}} and took {{word}}",
+            a.no_input_word
+        ));
+    }
+    Some(text)
 }
 
 /// A failing case: where it came from, what fails like it, and how the programs differ on it.

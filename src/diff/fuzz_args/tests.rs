@@ -9,8 +9,9 @@ fn options() -> Vec<Vec<String>> {
 
 fn sets(n: usize, seed: u64) -> Vec<ArgSet> {
     let mut rng = Rng::new(seed);
+    let mut pairs = Pairs::new(options().len(), n);
     (0..n)
-        .map(|_| pick(&options(), "", &[], &mut rng))
+        .map(|_| pick(&options(), ("", &[]), &[], &mut pairs, &mut rng))
         .collect()
 }
 
@@ -57,7 +58,13 @@ fn valid_arguments_keep_the_order_of_the_list() {
 fn values_travel_in_variables_and_the_line_only_names_them() {
     let list = vec![vec!["--name".to_string(), "it's $HOME; `x`".to_string()]];
     let mut rng = Rng::new(1);
-    let mut set = pick(&list, "--first", &[("K".into(), "v".into())], &mut rng);
+    let mut set = pick(
+        &list,
+        ("--first", &[("K".into(), "v".into())]),
+        &[],
+        &mut Pairs::new(list.len(), 1),
+        &mut rng,
+    );
     set.groups = list.clone();
     let mut case = CaseSpec::default();
     set.apply(&mut case, &set.all());
@@ -77,7 +84,13 @@ fn values_travel_in_variables_and_the_line_only_names_them() {
 fn dropping_groups_renumbers_the_variables() {
     let list = vec![vec!["-a".to_string()], vec!["-b".to_string()]];
     let mut rng = Rng::new(1);
-    let mut set = pick(&list, "", &[], &mut rng);
+    let mut set = pick(
+        &list,
+        ("", &[]),
+        &[],
+        &mut Pairs::new(list.len(), 1),
+        &mut rng,
+    );
     set.groups = list;
     let mut case = CaseSpec::default();
     set.apply(&mut case, &[false, true]);
@@ -143,4 +156,87 @@ fn the_case_to_replay_is_valid_toml() {
     assert_eq!(case["input"].as_str(), Some(".riir/findings/f.txt"));
     assert_eq!(case["stdin"].as_str(), Some("s.txt"));
     assert_eq!(case["env"]["A\"B"].as_str(), Some("line\nbreak \\ é"));
+}
+
+fn with_input_word() -> Vec<Vec<String>> {
+    vec![vec!["-g".to_string(), "{input_word}".to_string()]]
+}
+
+#[test]
+fn input_words_are_runs_of_letters_and_digits_of_any_bytes() {
+    let mut data = "Ñandú, café 42\n--x a\"b%c\0d".as_bytes().to_vec();
+    data.extend_from_slice(&[0xff, 0xfe, b'z', b'z']);
+    let found = words::words(&data);
+    assert_eq!(
+        found,
+        ["Ñandú", "café", "42", "x", "a", "b", "c", "d", "zz"]
+    );
+    assert!(words::words(b"\xff\x00 -- \n").is_empty());
+    assert!(words::words(&[b'a'; 41]).is_empty());
+}
+
+#[test]
+fn an_input_word_is_changed_in_the_ways_a_search_trips_on() {
+    let words = vec!["Ñandú".to_string()];
+    let mut rng = Rng::new(9);
+    let seen: Vec<String> = (0..300).map(|_| words::pick(&words, &mut rng)).collect();
+    for want in ["Ñandú", "ÑANDÚ", "ñandú", "Ñand", "Ñ"] {
+        assert!(seen.iter().any(|w| w == want), "never made {want}");
+    }
+    assert!(seen.iter().all(|w| w.chars().all(char::is_alphanumeric)));
+    assert!(seen.iter().any(
+        |w| w.chars().count() == 5 && w != "Ñandú" && !w.starts_with('Ñ')
+            || w.chars().count() == 5 && w.chars().filter(|c| "aeéZ0ñ".contains(*c)).count() > 2
+    ));
+}
+
+#[test]
+fn input_word_takes_a_word_of_the_input_or_falls_back() {
+    let options = with_input_word();
+    let words = vec!["milk".to_string()];
+    let mut rng = Rng::new(1);
+    let mut pairs = Pairs::new(1, 40);
+    let mut hits = 0;
+    for _ in 0..40 {
+        let set = pick(&options, ("", &[]), &words, &mut pairs, &mut rng);
+        hits += set
+            .groups
+            .iter()
+            .flatten()
+            .filter(|v| v.contains("ilk") || v.contains("ILK"))
+            .count();
+        assert!(!set.no_word);
+    }
+    assert!(hits > 5);
+    let mut pairs = Pairs::new(1, 40);
+    let sets: Vec<ArgSet> = (0..40)
+        .map(|_| pick(&options, ("", &[]), &[], &mut pairs, &mut rng))
+        .collect();
+    assert!(sets.iter().any(|s| s.no_word));
+}
+
+fn covered(n: usize, cases: usize, seed: u64) -> (usize, usize) {
+    let list: Vec<Vec<String>> = (0..n).map(|i| vec![format!("-o{i}")]).collect();
+    let mut rng = Rng::new(seed);
+    let mut pairs = Pairs::new(n, cases);
+    for _ in 0..cases {
+        pick(&list, ("", &[]), &[], &mut pairs, &mut rng);
+    }
+    pairs.counts()
+}
+
+#[test]
+fn every_pair_of_options_runs_together_when_the_cases_allow() {
+    for seed in 1..=20 {
+        for (options, cases) in [(6, 30), (6, 12), (10, 25), (12, 40), (3, 6)] {
+            let (total, run) = covered(options, cases, seed);
+            assert_eq!(total, options * (options - 1) / 2);
+            assert_eq!(run, total, "{options} options, {cases} cases, seed {seed}");
+        }
+    }
+}
+
+#[test]
+fn pairs_that_no_case_could_cover_are_counted_not_hidden() {
+    assert_eq!(covered(12, 0, 1), (66, 0));
 }

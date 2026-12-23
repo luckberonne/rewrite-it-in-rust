@@ -16,6 +16,11 @@ use anyhow::{Result, bail};
 use std::fmt::Write;
 use std::time::Instant;
 
+mod pairs;
+mod words;
+
+pub(in crate::diff) use pairs::Pairs;
+
 /// Variables holding the values: `RIIR_ARG_0`, `RIIR_ARG_1`…
 const NAME: &str = "RIIR_ARG_";
 
@@ -45,7 +50,10 @@ const ODD_WORDS: [&str; 7] = ["--", "-", "--help", "-0", "\t", " ", "🦀🦀"];
 const UNKNOWN: [&str; 3] = ["--no-such-option", "-Q", "--="];
 
 /// Placeholders a value can be.
-const PLACEHOLDERS: [&str; 2] = ["{number}", "{word}"];
+const PLACEHOLDERS: [&str; 3] = ["{number}", "{word}", "{input_word}"];
+
+/// What `{input_word}` is, and the words of the input it can take.
+const INPUT_WORD: &str = "{input_word}";
 
 /// Reject what could not reach the programs as it is written.
 pub fn check_options(options: &[Vec<String>]) -> Result<()> {
@@ -73,7 +81,9 @@ pub fn check_options(options: &[Vec<String>]) -> Result<()> {
                     .chars()
                     .all(|c| c.is_ascii_lowercase() || c == '_');
             if looks_like_one && !PLACEHOLDERS.contains(&token.as_str()) && token != "{out}" {
-                bail!("{at}: unknown placeholder {token}; there are {{number}} and {{word}}");
+                bail!(
+                    "{at}: unknown placeholder {token}; there are {{number}}, {{word}} and {{input_word}}"
+                );
             }
         }
     }
@@ -89,10 +99,26 @@ pub(super) struct ArgSet {
     groups: Vec<Vec<String>>,
     /// What is wrong with them on purpose, if anything.
     pub(super) invalid: Option<&'static str>,
+    /// `{input_word}` was asked for and the input had no word: `{word}` took its place.
+    pub(super) no_word: bool,
 }
 
-fn value(token: &str, odd: bool, rng: &mut Rng) -> String {
+/// What a value can be filled from besides the random generator.
+struct Fill<'a> {
+    /// The words of the case's input.
+    words: &'a [String],
+    no_word: bool,
+}
+
+fn value(token: &str, odd: bool, rng: &mut Rng, fill: &mut Fill) -> String {
+    let token = if token == INPUT_WORD && (odd || fill.words.is_empty()) {
+        fill.no_word |= !odd;
+        "{word}"
+    } else {
+        token
+    };
     match (token, odd) {
+        (INPUT_WORD, _) => words::pick(fill.words, rng),
         ("{number}", false) => (*rng.pick(&VALID_NUMBERS)).to_string(),
         ("{number}", true) => (*rng.pick(&NUMBERS)).to_string(),
         ("{word}", false) => (*rng.pick(&WORDS)).to_string(),
@@ -101,11 +127,19 @@ fn value(token: &str, odd: bool, rng: &mut Rng) -> String {
     }
 }
 
-/// Choose arguments for one case from `options`: each option is in with probability a half.
+/// The words `{input_word}` can take from an input, when some option has the placeholder.
+pub(super) fn input_words(options: &[Vec<String>], data: &[u8]) -> Vec<String> {
+    let used = options.iter().flatten().any(|t| t == INPUT_WORD);
+    if used { words::words(data) } else { Vec::new() }
+}
+
+/// Choose arguments for one case from `options`: each option is in with probability a half, and
+/// `pairs` steps in when too few cases are left to run every pair of options together.
 pub(super) fn pick(
     options: &[Vec<String>],
-    base_args: &str,
-    base_env: &[(String, String)],
+    base: (&str, &[(String, String)]),
+    words: &[String],
+    pairs: &mut Pairs,
     rng: &mut Rng,
 ) -> ArgSet {
     let wrong = rng.below(INVALID_ONE_IN) == 0;
@@ -113,16 +147,27 @@ pub(super) fn pick(
     if wrong && chosen.is_empty() && !options.is_empty() {
         chosen.push(rng.below(options.len()));
     }
+    let chosen = pairs.choose(chosen, wrong);
+    let mut fill = Fill {
+        words,
+        no_word: false,
+    };
     let mut groups: Vec<Vec<String>> = chosen
         .iter()
-        .map(|&i| options[i].iter().map(|t| value(t, false, rng)).collect())
+        .map(|&i| {
+            options[i]
+                .iter()
+                .map(|t| value(t, false, rng, &mut fill))
+                .collect()
+        })
         .collect();
-    let invalid = wrong.then(|| spoil(options, &chosen, &mut groups, rng));
+    let invalid = wrong.then(|| spoil(options, &chosen, &mut groups, &mut fill, rng));
     ArgSet {
-        base_args: base_args.to_string(),
-        base_env: base_env.to_vec(),
+        base_args: base.0.to_string(),
+        base_env: base.1.to_vec(),
         groups,
         invalid,
+        no_word: fill.no_word,
     }
 }
 
@@ -131,6 +176,7 @@ fn spoil(
     options: &[Vec<String>],
     chosen: &[usize],
     groups: &mut Vec<Vec<String>>,
+    fill: &mut Fill,
     rng: &mut Rng,
 ) -> &'static str {
     let unknown = |groups: &mut Vec<Vec<String>>, rng: &mut Rng| {
@@ -158,7 +204,7 @@ fn spoil(
                 return unknown(groups, rng);
             }
             let (k, t) = *rng.pick(&slots);
-            groups[k][t] = value(&options[chosen[k]][t], true, rng);
+            groups[k][t] = value(&options[chosen[k]][t], true, rng, fill);
             "odd value"
         }
         _ => {
@@ -169,7 +215,7 @@ fn spoil(
             // With other values, if it takes any: the same twice shows nothing.
             let again = options[chosen[k]]
                 .iter()
-                .map(|t| value(t, false, rng))
+                .map(|t| value(t, false, rng, fill))
                 .collect();
             groups.insert(k + 1, again);
             "repeated option"
