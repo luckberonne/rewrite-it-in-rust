@@ -795,7 +795,7 @@ pub static EN: Page = Page {
             "TypeScript was rewritten after all: in Go. The court has no jurisdiction over Go.",
             "Six defendants had already confessed, Bun, fish and pnpm among them. ansuz/RIIR itself could not be tried: there is nothing to oxidize.",
         ],
-        outro: r##"Scanned on 2026-12-22 with cargo-riir from <code>main</code>, newer than 0.6.0: it leaves out amalgamations and bundled scripts. Reproduce any verdict: <code>git clone --depth 1 https://github.com/git/git &amp;&amp; cargo riir scan git</code>. Know another defendant? Send a PR."##,
+        outro: r##"Scanned on 2026-12-22 with cargo-riir 0.6.1: it leaves out amalgamations and bundled scripts. Reproduce any verdict: <code>git clone --depth 1 https://github.com/git/git &amp;&amp; cargo riir scan git</code>. Know another defendant? Send a PR."##,
     },
     method: Method {
         title: "The method",
@@ -1140,7 +1140,7 @@ pub static ES: Page = Page {
             "TypeScript sí se reescribió: en Go. El tribunal no tiene jurisdicción sobre Go.",
             "Seis acusados ya se habían confesado, entre ellos Bun, fish y pnpm. ansuz/RIIR no pudo ser juzgado: no hay nada que oxidar.",
         ],
-        outro: r##"Escaneado el 2026-12-22 con el cargo-riir de <code>main</code>, posterior a 0.6.0: deja fuera amalgamas y scripts empaquetados. Reproducí cualquier veredicto: <code>git clone --depth 1 https://github.com/git/git &amp;&amp; cargo riir scan git</code>. ¿Conocés otro acusado? Mandá un PR."##,
+        outro: r##"Escaneado el 2026-12-22 con cargo-riir 0.6.1: deja fuera amalgamas y scripts empaquetados. Reproducí cualquier veredicto: <code>git clone --depth 1 https://github.com/git/git &amp;&amp; cargo riir scan git</code>. ¿Conocés otro acusado? Mandá un PR."##,
     },
     method: Method {
         title: "El método",
@@ -1485,7 +1485,7 @@ pub static ZH: Page = Page {
             "TypeScript 确实被重写了：用的是 Go。本庭对 Go 没有管辖权。",
             "六名被告早已认罪，其中包括 Bun、fish 和 pnpm。ansuz/RIIR 本身无法受审：没有任何东西可以氧化。",
         ],
-        outro: r##"扫描于 2026-12-22（使用 <code>main</code> 上比 0.6.0 更新的 cargo-riir：它不计入合并源文件和打包脚本）。任何判决都可以复现：<code>git clone --depth 1 https://github.com/git/git &amp;&amp; cargo riir scan git</code>。还知道别的被告？发个 PR。"##,
+        outro: r##"扫描于 2026-12-22（使用 cargo-riir 0.6.1：它不计入合并源文件和打包脚本）。任何判决都可以复现：<code>git clone --depth 1 https://github.com/git/git &amp;&amp; cargo riir scan git</code>。还知道别的被告？发个 PR。"##,
     },
     method: Method {
         title: "方法",

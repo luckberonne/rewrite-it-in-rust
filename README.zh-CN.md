@@ -120,7 +120,7 @@ $ cargo riir audit --fail-under 75    # "螃蟹纯度"评分
 workflow：scan、带生成输入的一致性检查、status、audit，并把报告作为 artifact 上传。
 
 ```yaml
-- uses: luckberonne/rewrite-it-in-rust@v0.6.0   # 把 cargo-riir 放进 PATH
+- uses: luckberonne/rewrite-it-in-rust@v0.6.1   # 把 cargo-riir 放进 PATH
 - run: cargo riir diff --fuzz 200 --seed 1 --junit riir-junit.xml --markdown >> "$GITHUB_STEP_SUMMARY"
 ```
 
@@ -167,7 +167,7 @@ $ cargo riir scan ./jq --card crab.svg --badge crab-badge.svg
 | fish | [#94](https://github.com/ansuz/RIIR/issues/94) | `c2fefc1` | 8.6 万行 · 主要是 Rust | ✅ ALREADY RUST |
 | ansuz/RIIR 本身 | [#165](https://github.com/ansuz/RIIR/issues/165) | `202710a` | 一个 README 和一张 PNG | 🤷 NOTHING TO OXIDIZE |
 
-扫描日期：2026-12-22（使用 `main` 上比 0.6.0 更新的 cargo-riir：它不计入合并源文件和打包脚本）。判决基于语言、测试、规模、依赖和导入关系的启发式规则，只是讨论的起点，
+扫描日期：2026-12-22（使用 cargo-riir 0.6.1：它不计入合并源文件和打包脚本）。判决基于语言、测试、规模、依赖和导入关系的启发式规则，只是讨论的起点，
 不是最终裁决。
 
 ## 包含什么

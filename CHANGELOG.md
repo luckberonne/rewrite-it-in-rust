@@ -1,9 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.6.1 — 2026-12-22
 
 - `scan` leaves out amalgamations and JavaScript bundles and names them, and no longer holds a small
   web front end in sub-packages against a whole repository.
+- The README tribunal and the jq example show current figures.
 
 ## 0.6.0 — 2026-12-22
 
