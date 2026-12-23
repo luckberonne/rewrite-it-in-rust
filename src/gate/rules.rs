@@ -37,6 +37,7 @@ pub(super) fn guard(ctx: &Context) -> Check {
 const BUILD_RULES: &[&str] = &[
     ".cargo/config.toml",
     ".cargo/config",
+    "build.rs",
     "rust-toolchain.toml",
     "rust-toolchain",
     "clippy.toml",

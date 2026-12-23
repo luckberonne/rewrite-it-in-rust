@@ -186,12 +186,15 @@ fn editing_the_original_or_the_build_rules_fails() {
     std::fs::write(dir.join("legacy/show.py"), format!("{ORIGINAL}# edited\n")).unwrap();
     std::fs::create_dir_all(dir.join(".cargo")).unwrap();
     std::fs::write(dir.join(".cargo/config.toml"), "[build]\nrustflags = []\n").unwrap();
+    std::fs::write(dir.join("build.rs"), "fn main() {}\n").unwrap();
     let (code, r) = gate(&dir, &base, &[]);
     assert_eq!(code, 1);
     assert_eq!(status(&r, "sources"), "fail");
     let reasons = r["checks"][0]["details"].to_string();
     assert!(
-        reasons.contains("show.py") && reasons.contains("config.toml"),
+        reasons.contains("show.py")
+            && reasons.contains("config.toml")
+            && reasons.contains("build.rs"),
         "{reasons}"
     );
     let _ = std::fs::remove_dir_all(&dir);
