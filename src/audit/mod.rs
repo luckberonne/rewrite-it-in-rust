@@ -12,6 +12,7 @@ use std::sync::LazyLock;
 
 mod carried;
 mod corpus;
+mod gap_report;
 mod gates;
 mod original;
 mod pieces;
@@ -116,6 +117,9 @@ pub struct AuditReport {
     /// What the port brings in and could not be compared.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub not_compared: Vec<String>,
+    /// What is left undone: certain gaps first, then the ones to read. Neither lowers the score.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub gaps: Vec<crate::gaps::Gap>,
 }
 
 /// What to compare the port with.
@@ -273,6 +277,15 @@ fn compare(root: &Path, options: &Options, sources: &[Source]) -> Result<Compare
     }
     compared.not_compared.extend(port.not_read);
     Ok(compared)
+}
+
+/// Gaps in the code of the port. The original, when given, tells which bodies are too short.
+fn undone(root: &Path, options: &Options) -> Vec<crate::gaps::Gap> {
+    let originals = options
+        .original
+        .as_deref()
+        .map(crate::gaps::Originals::read);
+    crate::gaps::scan(root, originals.as_ref()).gaps
 }
 
 pub fn audit_with(root: &Path, options: &Options) -> Result<AuditReport> {
@@ -448,6 +461,7 @@ pub fn audit_with(root: &Path, options: &Options) -> Result<AuditReport> {
         corpus: compared.corpus,
         original: compared.original,
         not_compared: compared.not_compared,
+        gaps: undone(&root, options),
     })
 }
 

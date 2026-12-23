@@ -10,15 +10,20 @@
 //! order it should be listed. Give it `facts` that name the problem without numbers or paths that
 //! change between attempts: they make the fingerprint.
 
+mod assertions;
 mod audit_check;
 mod context;
 mod diff_check;
 mod fingerprint;
+mod gaps_check;
+mod loosened;
+mod original_tests;
 mod project;
 mod record;
 mod render;
 mod rules;
 mod suppressed;
+mod test_text;
 #[cfg(test)]
 mod tests;
 mod tests_check;
@@ -67,6 +72,10 @@ pub struct Check {
     /// A few examples, worst first.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub details: Vec<String>,
+    /// Everything the check found that a person should read, with file and line. `details` has
+    /// the first few; this has all of them, and the text report shows more of it than of `details`.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub listed: Vec<String>,
     /// What names the problem, for the fingerprint.
     #[serde(skip)]
     pub facts: Vec<String>,
@@ -95,6 +104,7 @@ impl Check {
             reason: reason.into(),
             fix: None,
             details: Vec::new(),
+            listed: Vec::new(),
             facts: Vec::new(),
         }
     }
@@ -107,6 +117,11 @@ impl Check {
     /// Examples to show. Only the first few are kept.
     pub fn details(mut self, lines: impl IntoIterator<Item = String>) -> Self {
         self.details = lines.into_iter().take(DETAILS).collect();
+        self
+    }
+
+    pub fn listed(mut self, lines: impl IntoIterator<Item = String>) -> Self {
+        self.listed = lines.into_iter().collect();
         self
     }
 
@@ -128,8 +143,11 @@ const CHECKS: &[(&str, Runner)] = &[
     ("diff", diff_check::diff),
     ("compared", diff_check::compared),
     ("audit", audit_check::audit),
+    ("gaps", gaps_check::gaps),
     ("clippy", project::clippy),
     ("tests", tests_check::tests),
+    ("assertions", assertions::assertions),
+    ("original_tests", original_tests::original_tests),
 ];
 
 /// The answer, for people and for `--json`.

@@ -1,0 +1,206 @@
+//! The text of the tests against the base: assertions that were removed or loosened, tests that
+//! were emptied, ignored or hidden behind a `cfg`, a `should_panic` that appeared. Counting tests
+//! does not see any of it. Only what is new or stricter passes.
+
+use super::Check;
+use super::context::Context;
+use super::loosened::{Change, canonical, compare, is_trivial};
+use super::test_text::{TestFn, read, totals};
+use std::collections::HashMap;
+
+/// What was done to a test of the base, one line each. Without line numbers: the same problem is
+/// the same text between attempts.
+struct Problems {
+    lines: Vec<String>,
+}
+
+impl Problems {
+    fn add(&mut self, text: String) {
+        self.lines.push(text);
+    }
+}
+
+fn is_hiding(attr: &str) -> bool {
+    attr.starts_with("#[cfg(") && attr != "#[cfg(test)]"
+}
+
+fn is_ignore(attr: &str) -> bool {
+    attr == "#[ignore]"
+        || attr.starts_with("#[ignore=")
+        || attr.starts_with("#[ignore(")
+        || (attr.starts_with("#[cfg_attr(") && attr.contains("ignore"))
+}
+
+/// The attributes that `now` has and `was` did not, as problems.
+fn attributes(name: &str, was: &TestFn, now: &TestFn, out: &mut Problems) {
+    for a in now.attrs.iter().filter(|a| !was.attrs.contains(a)) {
+        if is_ignore(a) {
+            out.add(format!("test {name} is ignored now ({a})"));
+        } else if a.starts_with("#[should_panic") {
+            out.add(format!("test {name} passes by panicking now ({a})"));
+        } else if is_hiding(a) {
+            out.add(format!(
+                "test {name} is behind {a}: it may not build or run everywhere"
+            ));
+        }
+    }
+}
+
+/// Assertions of `was` missing in `now`, paired with what stands in their place.
+fn compare_assertions(
+    name: &str,
+    was: &TestFn,
+    now: &TestFn,
+    lost: (&HashMap<&str, usize>, &HashMap<&str, usize>),
+    out: &mut Problems,
+) {
+    let mut left: Vec<&String> = now.asserts.iter().collect();
+    let mut missing = Vec::new();
+    for a in &was.asserts {
+        let same = |b: &&String| canonical(b) == canonical(a);
+        match left.iter().position(same) {
+            Some(i) => {
+                left.remove(i);
+            }
+            None => missing.push(a),
+        }
+    }
+    // Moved to a helper or another test: nothing is gone while the project has as many as before.
+    missing.retain(|a| lost.1.get(a.as_str()) < lost.0.get(a.as_str()));
+    if missing.is_empty() {
+        return;
+    }
+    if now.asserts.is_empty() || now.empty {
+        let how = if now.empty {
+            "emptied"
+        } else {
+            "has no assertion left"
+        };
+        out.add(format!("test {name} {how}: it had {}", was.asserts.len()));
+        return;
+    }
+    for (n, a) in missing.iter().enumerate() {
+        match left.get(n) {
+            Some(b) => match compare(a, b) {
+                Change::Stricter => {}
+                Change::Loosened(how) => {
+                    out.add(format!("test {name}: `{a}` became `{b}` ({how})"))
+                }
+                Change::Rewritten => out.add(format!(
+                    "test {name}: `{a}` became `{b}`, and it cannot be shown to check as much"
+                )),
+            },
+            None => out.add(format!("test {name}: `{a}` was removed")),
+        }
+    }
+    if now.let_ignored > was.let_ignored {
+        out.add(format!(
+            "test {name}: a `let _ =` was added where a result was checked"
+        ));
+    }
+}
+
+fn compare_test(
+    was: &TestFn,
+    now: &[&TestFn],
+    lost: (&HashMap<&str, usize>, &HashMap<&str, usize>),
+    out: &mut Problems,
+) {
+    let name = &was.name;
+    let Some(n) = now
+        .iter()
+        .find(|t| t.file == was.file)
+        .or_else(|| now.first())
+    else {
+        out.add(format!("test {name} ({}) was removed", was.file));
+        return;
+    };
+    if !n.is_test {
+        out.add(format!("{name} is no longer a test: its `#[test]` is gone"));
+        return;
+    }
+    attributes(name, was, n, out);
+    compare_assertions(name, was, n, lost, out);
+    if n.early_returns > was.early_returns {
+        out.add(format!(
+            "test {name} leaves early with `return`: what follows does not run"
+        ));
+    }
+}
+
+pub(super) fn assertions(ctx: &Context) -> Check {
+    let before = match base_tests(ctx) {
+        Ok(b) => b,
+        Err(e) => {
+            return Check::not_checked(
+                "assertions",
+                format!("could not read the tests of the base: {e}"),
+            );
+        }
+    };
+    let now = match read(&ctx.dir) {
+        Ok(n) => n,
+        Err(e) => {
+            return Check::not_checked("assertions", format!("could not read the tests: {e}"));
+        }
+    };
+    let tests_before: Vec<&TestFn> = before.iter().filter(|t| t.is_test).collect();
+    let lost = (&totals(&before), &totals(&now));
+    let mut found = Problems { lines: Vec::new() };
+    for was in &tests_before {
+        let same: Vec<&TestFn> = now.iter().filter(|t| t.name == was.name).collect();
+        compare_test(was, &same, lost, &mut found);
+    }
+    let asserted: usize = tests_before.iter().map(|t| t.asserts.len()).sum();
+    if !found.lines.is_empty() {
+        return Check::fail("assertions", format!("{} change(s) make the tests check less: {}", found.lines.len(), found.lines[0]))
+            .fix("put the tests back as the base had them: the cases are fixed before the port, and a test that must change needs a person")
+            .facts(found.lines.clone())
+            .details(found.lines);
+    }
+    let trivial = trivial_new(&now, &before);
+    let mut check = if tests_before.is_empty() {
+        Check::pass(
+            "assertions",
+            "NOTHING WAS PROTECTED: the base had no tests, so there was no assertion to keep",
+        )
+    } else {
+        Check::pass(
+            "assertions",
+            format!(
+                "{} test(s) and {asserted} assertion(s) of the base are all still there, as strict",
+                tests_before.len()
+            ),
+        )
+    };
+    if !trivial.is_empty() {
+        check.reason.push_str(&format!(
+            "; {} new assertion(s) are always true, listed",
+            trivial.len()
+        ));
+    }
+    check.listed(trivial)
+}
+
+/// New assertions that cannot fail: they pass whatever the code does.
+fn trivial_new(now: &[TestFn], before: &[TestFn]) -> Vec<String> {
+    let had = totals(before);
+    now.iter()
+        .flat_map(|t| t.asserts.iter().map(move |a| (t, a)))
+        .filter(|(_, a)| is_trivial(a) && !had.contains_key(a.as_str()))
+        .map(|(t, a)| {
+            format!(
+                "read {}:{}: `{a}` in {} cannot fail",
+                t.file, t.line, t.name
+            )
+        })
+        .collect()
+}
+
+/// The tests of the base. A base with no project had none.
+fn base_tests(ctx: &Context) -> Result<Vec<TestFn>, String> {
+    match ctx.base_tree().clone()? {
+        Some(tree) => read(&tree),
+        None => Ok(Vec::new()),
+    }
+}
