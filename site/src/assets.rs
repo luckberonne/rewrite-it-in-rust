@@ -1348,8 +1348,22 @@ td a:hover {
   .js .nav-toggle {
     display: flex;
   }
-  .site-nav {
+  /* Without JavaScript the toggle never shows, so keep the links (and the language switch) visible. */
+  .js .site-nav {
     display: none;
+  }
+  html:not(.js) .site-header {
+    position: static;
+  }
+  html:not(.js) .header-inner {
+    height: auto;
+    flex-wrap: wrap;
+    padding-block: 10px;
+  }
+  html:not(.js) .site-nav {
+    flex-wrap: wrap;
+    gap: 8px 16px;
+    margin-left: 0;
   }
   .site-header[data-open="true"] .site-nav {
     position: absolute;
@@ -1370,6 +1384,19 @@ td a:hover {
 }
 
 @media (max-width: 700px) {
+  /* The Copy button goes above the command, so it never hides the end of a long line. */
+  .code {
+    flex-direction: column-reverse;
+    align-items: stretch;
+  }
+  .code .copy {
+    align-self: flex-end;
+  }
+  .code pre {
+    flex: none;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
   body {
     font-size: 16px;
   }

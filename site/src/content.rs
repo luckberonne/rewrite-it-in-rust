@@ -709,7 +709,7 @@ pub static EN: Page = Page {
     name: "English",
     short: "EN",
     title: "rewrite-it-in-rust — have you considered rewriting it in Rust?",
-    description: "A CLI, Agent Skills and a Claude Code plugin to decide whether to move a codebase to Rust, plan it one module at a time and prove the port behaves like the original. It does not translate code.",
+    description: "A CLI, Agent Skills and a Claude Code plugin to decide whether to move a codebase to Rust, plan it one module at a time and check the port against the original on the inputs you run. It does not translate code.",
     nav: Nav {
         method: "Method",
         tour: "Tour",
@@ -727,7 +727,7 @@ pub static EN: Page = Page {
         kicker: r##"<code>cargo riir</code> CLI · Agent Skills · Claude Code plugin"##,
         title_a: "Have you considered",
         title_b: "rewriting it in Rust?",
-        lede: "It does not translate your code. It tells you whether a rewrite is worth it, plans it one module at a time, and proves the Rust port behaves like the original.",
+        lede: "It does not translate your code. It tells you whether a rewrite is worth it, plans it one module at a time, and checks the Rust port against the original on the inputs you run.",
         body: "Point <code>cargo riir</code> at a codebase in C, C++, Python, JavaScript/TypeScript, Go, Java/Kotlin, C#, Ruby, PHP, Elixir, shell or COBOL. It scores the case for Rust and picks the first modules to port. Then it runs the old and the new program on the same inputs and fails the build when they differ. You, or your coding agent, write the Rust. And it tells you when not to.",
         cta_primary: "Install in 60 seconds",
         cta_secondary: "See it scan jq",
@@ -956,7 +956,7 @@ pub static EN: Page = Page {
         rules: &[
             (
                 "Never a big-bang rewrite",
-                "The old system keeps running until each piece is proven.",
+                "The old system keeps running until each piece has been checked.",
             ),
             (
                 "Leaf-first",
@@ -1037,7 +1037,7 @@ pub static EN: Page = Page {
             ),
             (
                 "Will it rewrite my whole project automatically?",
-                "No, and you should not want that. It helps you and your agent decide, plan, port one unit at a time and prove each step.",
+                "No, and you should not want that. It helps you and your agent decide, plan, port one unit at a time and check each step.",
             ),
             (
                 "What is it for, then?",
@@ -1095,7 +1095,7 @@ pub static ES: Page = Page {
     name: "Español",
     short: "ES",
     title: "rewrite-it-in-rust — ¿has considerado reescribirlo en Rust?",
-    description: "Un CLI, Agent Skills y un plugin de Claude Code para decidir si conviene llevar un código a Rust, planificarlo módulo a módulo y probar que el port se comporta como el original. No traduce código.",
+    description: "Un CLI, Agent Skills y un plugin de Claude Code para decidir si conviene llevar un código a Rust, planificarlo módulo a módulo y comprobar el port contra el original con las entradas que corrés. No traduce código.",
     nav: Nav {
         method: "Método",
         tour: "Tour",
@@ -1113,7 +1113,7 @@ pub static ES: Page = Page {
         kicker: r##"CLI <code>cargo riir</code> · Agent Skills · plugin de Claude Code"##,
         title_a: "¿Has considerado",
         title_b: "reescribirlo en Rust?",
-        lede: "No traduce tu código. Te dice si vale la pena reescribirlo, lo planifica módulo a módulo y prueba que el port en Rust se comporta como el original.",
+        lede: "No traduce tu código. Te dice si vale la pena reescribirlo, lo planifica módulo a módulo y compara el port en Rust con el original con las entradas que corrés.",
         body: "Apuntá <code>cargo riir</code> a un código en C, C++, Python, JavaScript/TypeScript, Go, Java/Kotlin, C#, Ruby, PHP, Elixir, shell o COBOL. Puntúa el caso para Rust y elige los primeros módulos a portar. Después corre el programa viejo y el nuevo con las mismas entradas y rompe el build si difieren. El Rust lo escribís vos, o tu agente de código. Y te dice cuándo no hacerlo.",
         cta_primary: "Instalar en 60 segundos",
         cta_secondary: "Verlo escanear jq",
@@ -1342,7 +1342,7 @@ pub static ES: Page = Page {
         rules: &[
             (
                 "Nunca una reescritura big-bang",
-                "El sistema viejo sigue corriendo hasta que cada pieza esté probada.",
+                "El sistema viejo sigue corriendo hasta que cada pieza esté comprobada.",
             ),
             (
                 "Hoja primero",
@@ -1423,7 +1423,7 @@ pub static ES: Page = Page {
             ),
             (
                 "¿Reescribe todo mi proyecto automáticamente?",
-                "No, y no deberías quererlo. Te ayuda a vos y a tu agente a decidir, planificar, portar una unidad a la vez y probar cada paso.",
+                "No, y no deberías quererlo. Te ayuda a vos y a tu agente a decidir, planificar, portar una unidad a la vez y comprobar cada paso.",
             ),
             (
                 "Entonces, ¿para qué sirve?",
@@ -1481,7 +1481,7 @@ pub static ZH: Page = Page {
     name: "中文",
     short: "中文",
     title: "rewrite-it-in-rust — 你有没有考虑过用 Rust 重写它？",
-    description: "命令行工具、Agent Skills 和 Claude Code 插件：判断是否该迁移到 Rust，一次一个模块地规划，并证明移植版与原版行为一致。它不翻译代码。",
+    description: "命令行工具、Agent Skills 和 Claude Code 插件：判断是否该迁移到 Rust，一次一个模块地规划，并在你运行的输入上对照检查移植版与原版。它不翻译代码。",
     nav: Nav {
         method: "方法",
         tour: "导览",
@@ -1499,7 +1499,7 @@ pub static ZH: Page = Page {
         kicker: r##"<code>cargo riir</code> 命令行 · Agent Skills · Claude Code 插件"##,
         title_a: "你有没有考虑过",
         title_b: "用 Rust 重写它？",
-        lede: "它不翻译你的代码。它判断重写是否值得，一次一个模块地做计划，并证明 Rust 版本的行为和原版一致。",
+        lede: "它不翻译你的代码。它判断重写是否值得，一次一个模块地做计划，并在你运行的输入上对照检查 Rust 版本与原版。",
         body: "把 <code>cargo riir</code> 指向 C、C++、Python、JavaScript/TypeScript、Go、Java/Kotlin、C#、Ruby、PHP、Elixir、shell 或 COBOL 的代码库。它评估用 Rust 重写的理由，并挑出最先该移植的模块；然后用相同的输入运行旧程序和新程序，输出不一致就让构建失败。Rust 由你或你的编码代理来写。它也会告诉你什么时候不该做。",
         cta_primary: "60 秒安装",
         cta_secondary: "看它扫描 jq",
@@ -1726,7 +1726,10 @@ pub static ZH: Page = Page {
         flow_title: "一次一个单元",
         rules_title: "基本规则",
         rules: &[
-            ("绝不搞大爆炸式重写", "旧系统一直运行，直到每一块都被证明。"),
+            (
+                "绝不搞大爆炸式重写",
+                "旧系统一直运行，直到每一块都经过检查。",
+            ),
             (
                 "叶子优先",
                 "先移植没有别人依赖的模块，让每一步都小且可回滚。",
@@ -1803,7 +1806,7 @@ pub static ZH: Page = Page {
             ),
             (
                 "它会自动重写我的整个项目吗？",
-                "不会，你也不该希望如此。它帮你和你的代理做决定、做计划、一次移植一个单元，并证明每一步。",
+                "不会，你也不该希望如此。它帮你和你的代理做决定、做计划、一次移植一个单元，并检查每一步。",
             ),
             (
                 "那它到底是做什么用的？",

@@ -917,6 +917,36 @@ mod tests {
     }
 
     #[test]
+    fn nothing_claims_a_proof_of_equivalence() {
+        // `diff` compares the inputs that were run: that is evidence, not a proof.
+        let banned = [
+            "prove the port",
+            "proves the Rust port",
+            "probar que el port",
+            "prueba que el port",
+            "证明移植版",
+            "证明 Rust 版本",
+        ];
+        for page in crate::content::PAGES {
+            for text in [page.description, page.hero.lede] {
+                for phrase in banned {
+                    assert!(!text.contains(phrase), "{}: {phrase}", page.code);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn phones_keep_the_menu_and_the_copy_button_usable() {
+        let (out, _) = build_sample();
+        let css = fs::read_to_string(out.join("assets/style.css")).expect("css");
+        // Without JavaScript the toggle never shows, so the links must stay visible.
+        assert!(css.contains(".js .site-nav {\n    display: none;"));
+        assert!(css.contains("flex-direction: column-reverse;"));
+        fs::remove_dir_all(&out).ok();
+    }
+
+    #[test]
     fn phones_get_a_layout_that_fits() {
         let (out, _) = build_sample();
         let html = fs::read_to_string(out.join("index.html")).expect("en");
