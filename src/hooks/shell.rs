@@ -1,36 +1,52 @@
-//! A shell command against the rules. A fence: it reads the words, it does not run a shell, so
-//! `bash -c "…"` built at run time or a script that writes the file gets past it. The gate does not.
+//! A shell command against the rules. A fence: it reads the words (`words.rs`), it does not run a
+//! shell, so a script that writes the file, a path built from a variable, `find -exec` over a
+//! pipe or a program that opens the file itself gets past it. The gate does not.
 
 use super::guarded::{Protected, resolve};
-use std::path::Path;
+use super::words::{Cmd, parse};
+use std::path::{Path, PathBuf};
 
 /// Words that write to, move or delete their arguments.
 const WRITERS: &[&str] = &[
     "rm", "mv", "cp", "tee", "truncate", "install", "ln", "dd", "rsync", "chmod", "unlink", "shred",
 ];
-/// What may change a file of the corpus: removing it, replacing it, editing it in place.
-const DESTROYERS: &[&str] = &["rm", "mv", "truncate", "unlink", "shred", "rsync"];
+/// Programs that edit a file in place with `-i`.
+const EDITORS: &[&str] = &["sed", "perl", "ruby", "awk", "gawk"];
+/// Programs that run the code they are given as text.
+const INTERPRETERS: &[&str] = &[
+    "python", "python3", "node", "nodejs", "perl", "ruby", "php", "deno", "bun", "lua", "pwsh",
+];
+const SHELLS: &[&str] = &["sh", "bash", "zsh", "dash", "ksh", "fish"];
+/// Commands that only show their arguments: a `git stash` after them is text.
+const SHOWERS: &[&str] = &[
+    "echo", "printf", "grep", "rg", "ag", "cat", "man", "less", "which", "type", "head", "tail",
+    "wc",
+];
+/// What a script that writes a file says, whatever the language.
+const WRITES: &[&str] = &[
+    "write", "unlink", "remove", "rename", "replace", "rmtree", "copy", "move", "truncate", "'w",
+    "\"w", "'a'", "\"a\"", "sed -i", "tee ",
+];
 
-fn segments(command: &str) -> Vec<Vec<String>> {
-    let spaced = command
-        .replace("&&", "\n")
-        .replace("||", "\n")
-        .replace([';', '|', '&'], "\n");
-    spaced
-        .lines()
-        .map(|l| {
-            l.split_whitespace()
-                .map(|w| w.trim_matches(['"', '\'', '(', ')']).to_string())
-                .filter(|w| !w.is_empty())
-                .collect::<Vec<_>>()
-        })
-        .filter(|w: &Vec<String>| !w.is_empty())
-        .collect()
+/// The program's name: no folder, no `.exe`.
+fn base(word: &str) -> &str {
+    let name = word.rsplit(['/', '\\']).next().unwrap_or(word);
+    name.strip_suffix(".exe").unwrap_or(name)
+}
+
+/// Is `word` one of `names`, or a version of one (`python3.12`)?
+fn is(word: &str, names: &[&str]) -> bool {
+    let b = base(word);
+    names.iter().any(|n| {
+        b == *n
+            || b.strip_prefix(n)
+                .is_some_and(|v| v.starts_with(|c: char| c.is_ascii_digit()))
+    })
 }
 
 /// The first word after `git` that is not an option or an option's value.
 fn git_sub(words: &[String]) -> Option<(usize, &str)> {
-    let at = words.iter().position(|w| w == "git")?;
+    let at = words.iter().position(|w| base(w) == "git")?;
     let mut i = at + 1;
     while let Some(w) = words.get(i) {
         match w.as_str() {
@@ -45,7 +61,7 @@ fn git_sub(words: &[String]) -> Option<(usize, &str)> {
 fn riir_sub(words: &[String]) -> Option<&str> {
     let at = words
         .iter()
-        .position(|w| w == "riir" || w.ends_with("cargo-riir"))?;
+        .position(|w| base(w) == "riir" || base(w) == "cargo-riir")?;
     words[at + 1..]
         .iter()
         .find(|w| !w.starts_with('-'))
@@ -57,14 +73,22 @@ fn git_verdict(words: &[String], cwd: &Path, p: &Protected) -> Option<String> {
     let rest = &words[at + 1..];
     let flag = |f: &str| rest.iter().any(|w| w == f);
     let touches = rest.iter().any(|w| {
-        w == "." || w == ":/" || p.freezes(&resolve(cwd, w)) || p.in_corpus(&resolve(cwd, w))
+        w == "."
+            || w == ":/"
+            || paths(cwd, w)
+                .iter()
+                .any(|path| p.freezes(path) || p.in_corpus(path))
     });
     match sub {
+        "stash" if matches!(rest.first().map(String::as_str), Some("list" | "show")) => None,
         "stash" => Some("`git stash` hides work and loses it on a pop: commit instead".into()),
         "reset" if flag("--hard") => Some("`git reset --hard` throws away work and the pinned cases: go back with a new commit, or park the unit".into()),
         "push" => Some("pushing is the person's call: the migration commits locally".into()),
         "clean" => Some("`git clean` deletes files that are not committed yet, such as new cases".into()),
-        "checkout" | "restore" if touches => Some(format!("`git {sub}` of the rules, the cases or the whole tree: it would undo what the gate compares with")),
+        "checkout" | "switch" if flag("-f") || flag("--force") || flag("--discard-changes") => {
+            Some(format!("`git {sub} --force` throws away what is not committed"))
+        }
+        "checkout" | "restore" | "rm" | "mv" if touches => Some(format!("`git {sub}` of the rules, the cases or the whole tree: it would undo what the gate compares with")),
         _ if flag("--no-verify") || (sub == "commit" && flag("-n")) => {
             Some("`--no-verify` skips the project's checks: fix what they report".into())
         }
@@ -72,51 +96,125 @@ fn git_verdict(words: &[String], cwd: &Path, p: &Protected) -> Option<String> {
     }
 }
 
-fn write_verdict(words: &[String], cwd: &Path, p: &Protected) -> Option<String> {
-    let verb = words
-        .iter()
-        .find(|w| WRITERS.contains(&w.as_str()) || **w == "sed" || **w == "perl")?
-        .as_str();
-    let in_place = words
-        .iter()
-        .any(|w| w.starts_with("-i") || w == "--in-place");
-    let editing = matches!(verb, "sed" | "perl") && in_place;
-    for w in words {
-        let name = w.trim_start_matches('>');
-        if name.is_empty() || name.starts_with('-') {
-            continue;
-        }
-        let path = resolve(cwd, name);
-        let hit =
-            p.freezes(&path) || (p.in_corpus(&path) && (DESTROYERS.contains(&verb) || editing));
-        if hit && (WRITERS.contains(&verb) || editing) {
-            return Some(format!(
-                "`{verb}` on {name}: it is frozen while a unit is pinned (the rules, the cases and the original do not change; ask the person)"
-            ));
-        }
+/// What `name` can be from `cwd`: `*` and `?` in the last part are matched against the folder.
+fn paths(cwd: &Path, name: &str) -> Vec<PathBuf> {
+    if !name.contains(['*', '?']) {
+        return vec![resolve(cwd, name)];
     }
-    None
+    let (dir, pattern) = name.rsplit_once('/').unwrap_or((".", name));
+    let regex = regex::escape(pattern)
+        .replace("\\*", "[^/]*")
+        .replace("\\?", "[^/]");
+    let Ok(re) = regex::Regex::new(&format!("^{regex}$")) else {
+        return Vec::new();
+    };
+    let folder = resolve(cwd, dir);
+    let Ok(entries) = std::fs::read_dir(&folder) else {
+        return Vec::new();
+    };
+    entries
+        .flatten()
+        .filter(|e| re.is_match(&e.file_name().to_string_lossy()))
+        .map(|e| folder.join(e.file_name()))
+        .collect()
 }
 
-/// A redirection into a frozen file: `echo x > riir.toml`, `>>riir.toml`.
-fn redirect_verdict(words: &[String], cwd: &Path, p: &Protected) -> Option<String> {
-    for (i, w) in words.iter().enumerate() {
-        let target = if w.starts_with('>') && !w.trim_start_matches('>').is_empty() {
-            Some(w.trim_start_matches('>'))
-        } else if w == ">" || w == ">>" {
-            words.get(i + 1).map(String::as_str)
-        } else {
-            None
-        };
-        if let Some(t) = target
-            && p.freezes(&resolve(cwd, t))
-        {
-            return Some(format!(
-                "writing to {t}: it is frozen while a unit is pinned (ask the person)"
-            ));
+/// The words of `args` that are not options.
+fn operands(args: &[String]) -> Vec<&str> {
+    args.iter()
+        .map(String::as_str)
+        .filter(|w| !w.starts_with('-'))
+        .collect()
+}
+
+fn write_verdict(words: &[String], cwd: &Path, p: &Protected) -> Option<String> {
+    let at = words
+        .iter()
+        .position(|w| is(w, WRITERS) || is(w, EDITORS))?;
+    let verb = base(&words[at]);
+    let args = &words[at + 1..];
+    let operands = operands(args);
+    let in_place = args.iter().any(|w| {
+        (w.starts_with('-') && !w.starts_with("--") && w[1..].contains('i'))
+            || w.starts_with("--in-place")
+    });
+    // Gone or changed in place: a case, a frozen file, or a folder that holds them.
+    let spoils = |name: &str| {
+        paths(cwd, name).iter().any(|path| {
+            p.freezes(path) || p.in_corpus(path) || (verb != "truncate" && p.holds(path))
+        })
+    };
+    // Written over: a frozen file, or a case that is there already (a new case is welcome).
+    let overwrites = |name: &str| {
+        paths(cwd, name).iter().any(|path| {
+            p.freezes(path)
+                || (p.in_corpus(path) && path.is_file())
+                || (verb == "rsync" && p.holds(path))
+        })
+    };
+    let hit = if is(verb, EDITORS) {
+        in_place
+            .then(|| operands.iter().find(|n| spoils(n)).copied())
+            .flatten()
+    } else {
+        match verb {
+            "rm" | "unlink" | "shred" | "truncate" => operands.iter().find(|n| spoils(n)).copied(),
+            "mv" => {
+                let (to, from) = operands.split_last().unwrap_or((&"", &[]));
+                from.iter()
+                    .find(|n| spoils(n))
+                    .copied()
+                    .or_else(|| overwrites(to).then_some(*to))
+            }
+            "tee" | "chmod" => operands.iter().find(|n| overwrites(n)).copied(),
+            "dd" => args
+                .iter()
+                .filter_map(|w| w.strip_prefix("of="))
+                .find(|n| overwrites(n)),
+            _ => operands.last().filter(|n| overwrites(n)).copied(),
         }
+    };
+    hit.map(|name| {
+        format!(
+            "`{verb}` on {name}: it is frozen while a unit is pinned (the rules, the cases and the original do not change, and a case is never replaced; ask the person)"
+        )
+    })
+}
+
+/// `find … -delete` and `find … -exec rm`: the folders it walks must not hold what is frozen.
+fn find_verdict(words: &[String], cwd: &Path, p: &Protected) -> Option<String> {
+    if base(words.first()?) != "find" {
+        return None;
     }
-    None
+    let exec = words.iter().any(|w| w.starts_with("-exec"))
+        && words
+            .iter()
+            .any(|w| is(w, &["rm", "mv", "unlink", "shred"]));
+    if !exec && !words.iter().any(|w| w == "-delete") {
+        return None;
+    }
+    let mut starts = words[1..]
+        .iter()
+        .take_while(|w| !w.starts_with(['-', '!', '(']));
+    starts.find(|s| p.holds(&resolve(cwd, s))).map(|s| {
+        format!("`find {s}` deleting what it finds would delete frozen files: name the files")
+    })
+}
+
+/// A redirection into a frozen file or over a case: `echo x > riir.toml`, `>>riir.toml`.
+fn redirect_verdict(cmd: &Cmd, cwd: &Path, p: &Protected) -> Option<String> {
+    let files = cmd
+        .redirects
+        .iter()
+        .filter(|t| !t.chars().all(|c| c.is_ascii_digit() || c == '-'));
+    let mut hits = files.filter(|t| {
+        paths(cwd, t)
+            .iter()
+            .any(|path| p.freezes(path) || (p.in_corpus(path) && path.is_file()))
+    });
+    hits.next().map(|t| {
+        format!("writing to {t}: it is frozen while a unit is pinned, and a case is never replaced (ask the person)")
+    })
 }
 
 fn riir_verdict(words: &[String]) -> Option<String> {
@@ -138,11 +236,78 @@ fn riir_verdict(words: &[String]) -> Option<String> {
     None
 }
 
-pub fn verdict(command: &str, cwd: &Path, p: &Protected) -> Option<String> {
-    segments(command).iter().find_map(|words| {
-        git_verdict(words, cwd, p)
-            .or_else(|| write_verdict(words, cwd, p))
-            .or_else(|| redirect_verdict(words, cwd, p))
-            .or_else(|| riir_verdict(words))
+/// `python3 -c "…"`, `node -e "…"`, `python3 - <<EOF`: code that names a frozen file and writes.
+fn script_verdict(cmd: &Cmd, p: &Protected) -> Option<String> {
+    let at = cmd.words.iter().position(|w| is(w, INTERPRETERS))?;
+    let args = &cmd.words[at + 1..];
+    let inline = !cmd.heredoc.is_empty()
+        || args
+            .iter()
+            .any(|w| matches!(w.as_str(), "-c" | "-e" | "-p" | "--eval" | "--print" | "-"));
+    if !inline {
+        return None;
+    }
+    let text = format!("{} {}", args.join(" "), cmd.heredoc);
+    let name = p.names.iter().find(|n| text.contains(n.as_str()))?;
+    WRITES.iter().any(|w| text.contains(w)).then(|| {
+        format!("this script names {name} and writes: it is frozen while a unit is pinned. Use the Edit tool if it is yours to change, or ask the person")
     })
+}
+
+/// The text a shell is told to run: `bash -c "…"`.
+fn shell_text(words: &[String]) -> Option<String> {
+    let at = words.iter().position(|w| is(w, SHELLS))?;
+    let rest = &words[at + 1..];
+    let flag = rest
+        .iter()
+        .position(|w| w.starts_with('-') && !w.starts_with("--") && w[1..].contains('c'))?;
+    rest.get(flag + 1).cloned()
+}
+
+fn simple(cmd: &Cmd, cwd: &Path, p: &Protected) -> Option<String> {
+    let words = &cmd.words;
+    if !words.first().is_some_and(|w| is(w, SHOWERS)) {
+        let plain = git_verdict(words, cwd, p).or_else(|| riir_verdict(words));
+        if plain.is_some() {
+            return plain;
+        }
+    }
+    write_verdict(words, cwd, p)
+        .or_else(|| find_verdict(words, cwd, p))
+        .or_else(|| redirect_verdict(cmd, cwd, p))
+        .or_else(|| script_verdict(cmd, p))
+}
+
+fn checked(command: &str, mut cwd: PathBuf, p: &Protected, depth: usize) -> Option<String> {
+    if depth > 4 {
+        return None;
+    }
+    for cmd in parse(command) {
+        if let Some(why) = simple(&cmd, &cwd, p) {
+            return Some(why);
+        }
+        let eval = (cmd.words.first().map(String::as_str) == Some("eval"))
+            .then(|| cmd.words[1..].join(" "));
+        let inner = shell_text(&cmd.words)
+            .into_iter()
+            .chain(eval)
+            .chain(cmd.subs.iter().cloned());
+        let nested = inner
+            .into_iter()
+            .find_map(|t| checked(&t, cwd.clone(), p, depth + 1));
+        if nested.is_some() {
+            return nested;
+        }
+        if let [cd, dir, ..] = cmd.words.as_slice()
+            && matches!(cd.as_str(), "cd" | "pushd")
+            && !dir.starts_with(['-', '$'])
+        {
+            cwd = resolve(&cwd, dir);
+        }
+    }
+    None
+}
+
+pub fn verdict(command: &str, cwd: &Path, p: &Protected) -> Option<String> {
+    checked(command, cwd.to_path_buf(), p, 0)
 }

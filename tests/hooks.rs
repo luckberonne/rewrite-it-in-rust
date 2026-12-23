@@ -236,6 +236,51 @@ fn refuses_the_shell_commands_that_loosen_the_rules() {
     }
 }
 
+/// What an agent really types: links, globs, `cd`, quotes around the words, text that only mentions a rule.
+#[test]
+fn the_usual_detours_are_refused_and_honest_work_is_not() {
+    let dir = project("detours", Some("porting"));
+    std::os::unix::fs::symlink("../riir.toml", dir.join("src/link.toml")).unwrap();
+    std::os::unix::fs::symlink("../corpus", dir.join("src/cases")).unwrap();
+    for command in [
+        "echo x > src/link.toml",
+        "sed -i s/a/b/ src/link.toml",
+        "echo x > src/cases/a.txt",
+        "cp /tmp/x corpus/a.txt",
+        "echo x >corpus/a.txt",
+        "sed -i s/a/b/ riir.t*",
+        "cd corpus && rm ../riir.toml",
+        "cd src && echo x > ../riir.toml",
+        "rm -rf .",
+        "find . -name '*.toml' -delete",
+        "perl -pi -e s/a/b/ corpus/a.txt",
+        "/usr/bin/git stash",
+        "bash -c 'git stash'",
+        "python3 -c \"open('riir.toml', 'w').write('')\"",
+        "echo $(git stash)",
+        "git checkout --force",
+    ] {
+        assert!(denied(&bash(&dir, command)), "{command}");
+    }
+    for command in [
+        "git commit -m \"push the stash, never git reset --hard\"",
+        "git log --grep=stash",
+        "git stash list",
+        "cat riir.toml corpus/a.txt",
+        "cp riir.toml /tmp/copy-of-riir.toml",
+        "cp /tmp/x corpus/new-case.txt",
+        "mv /tmp/x corpus/another.txt",
+        "echo x > corpus/third.txt",
+        "python3 -c \"print(open('riir.toml').read())\"",
+        "echo git stash",
+        "rm -rf target",
+        "sed -i s/a/b/ src/main.rs",
+    ] {
+        assert!(!denied(&bash(&dir, command)), "{command}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn session_start_says_where_the_work_stands() {
     let dir = project("resume", Some("porting"));
