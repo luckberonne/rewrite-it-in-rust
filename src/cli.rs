@@ -176,6 +176,14 @@ pub enum Command {
         /// Also write a JUnit XML report, for CI test views (GitHub, GitLab, Jenkins…).
         #[arg(long, value_name = "FILE.xml")]
         junit: Option<PathBuf>,
+        /// Run CASE, and add a `[[diff.accept]]` entry for how it differs to the contract. Needs
+        /// --reason. Writes only to the end of the file.
+        #[arg(long, value_name = "CASE", requires = "reason",
+              conflicts_with_all = ["old", "new", "save_old", "old_recorded", "run_old", "inputs", "compare_stderr", "ignore_trailing_whitespace", "ignore_crlf", "timeout", "runs", "cases", "failed", "fail_fast", "json", "markdown", "record", "fuzz", "seed", "no_shrink", "known", "update_known", "junit"])]
+        accept: Option<String>,
+        /// Why the difference of --accept is fine. It goes in the contract, and is shown with the case.
+        #[arg(long, value_name = "TEXT", requires = "accept")]
+        reason: Option<String>,
     },
     /// Parity over time, from the runs saved by `cargo riir diff --record`.
     #[command(
@@ -400,7 +408,18 @@ pub fn run(cmd: Command) -> Result<ExitCode> {
             update_known,
             allow_new,
             junit,
+            accept,
+            reason,
         } => {
+            if let (Some(case), Some(reason)) = (&accept, &reason) {
+                crate::accepting::accept(&crate::accepting::Request {
+                    case,
+                    reason,
+                    config: config.as_deref(),
+                    show,
+                })?;
+                return Ok(ExitCode::SUCCESS);
+            }
             let opts = contract::resolve(contract::Overrides {
                 old,
                 new,

@@ -69,7 +69,7 @@ pub fn collect_inputs(paths: &[PathBuf]) -> Result<Vec<PathBuf>> {
 }
 
 /// A name as it is compared: `./a/b`, `a/b` and, on Windows, `a\b` are the same case.
-pub(super) fn clean(name: &str) -> String {
+pub(crate) fn clean(name: &str) -> String {
     let name = name.trim_start_matches("./");
     if cfg!(windows) {
         name.replace('\\', "/")
