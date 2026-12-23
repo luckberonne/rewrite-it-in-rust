@@ -1,6 +1,6 @@
 //! Reports for people and CI: Markdown and JUnit. The terminal one is in `console`.
 
-use super::about::{args_text, findings_text, omitted, shown};
+use super::about::{args_text, findings_text, generator_text, omitted, shown};
 use super::known;
 use super::notes::SUGGESTED;
 use super::quiet::reason;
@@ -311,6 +311,7 @@ pub fn markdown(r: &DiffReport, show: usize) -> String {
             .into_iter()
             .chain(skipped_seeds(f))
             .chain(args_text(f))
+            .chain(generator_text(f))
             .chain(findings_text(f))
         {
             let _ = writeln!(md, "- fuzz: {line}");

@@ -332,6 +332,10 @@ git bisect run sh -c 'cargo build --release || exit 125
   `.case.toml` next to the input: a `[[diff.case]]` that replays it, also for cases of your own that have
   `args`. Options that write files or change state run on every generated case: list only what is safe to repeat
   hundreds of times. A port that only differs in what an option does is invisible to `--fuzz` without this key.
+  Values can't be empty or have `"`, a line break or a final backslash, and `{word}` never makes a `%`.
+  `[diff.fuzz] generator = "python3 gen.py"` adds inputs from a program that prints one input for the seed in
+  `RIIR_SEED`: `--fuzz N` is then N in all, half from it and half mutated. A generator that fails, hangs, prints
+  nothing or repeats an input stops the run with the seed, since less would be covered than the report says.
 
 ## Library-level differential property test (Rust calling both)
 

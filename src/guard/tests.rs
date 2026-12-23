@@ -69,6 +69,14 @@ fn fuzzing_fewer_options_loosens() {
 }
 
 #[test]
+fn removing_the_generator_loosens() {
+    let with = "[diff.fuzz]\ngenerator = \"python3 gen.py\"\n";
+    loosens(with, "", "generator");
+    passes("", with);
+    passes(with, with);
+}
+
+#[test]
 fn same_contract_holds() {
     passes("float_tolerance = 1e-9\n", "float_tolerance = 1e-9\n");
 }
