@@ -306,6 +306,20 @@ fn the_honest_port_passes_with_what_a_port_adds() {
         &main.replace("let argv", "let _ = extra::twice(1);\n    let argv"),
     );
     write(&dir, "legacy/__pycache__/x.cpython-312.pyc", "bytecode");
+    // What the original writes when it runs, what an editor leaves, what a C original builds into.
+    for leftover in [
+        "run.log",
+        "notes.txt~",
+        ".DS_Store",
+        ".coverage",
+        "a.out",
+        "tool.o",
+        "libtool.so",
+        "report.json",
+        "out.txt",
+    ] {
+        write(&dir, &format!("legacy/{leftover}"), "left behind");
+    }
     let toml = std::fs::read_to_string(dir.join("Cargo.toml")).unwrap();
     write(&dir, "Cargo.toml", &toml.replace("0.1.0", "0.2.0"));
     let (code, report) = gate(&dir, &base, &[]);

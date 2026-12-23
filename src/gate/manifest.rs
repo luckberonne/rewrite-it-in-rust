@@ -62,13 +62,30 @@ fn view(manifest: &Table) -> Vec<(String, Value)> {
             .collect();
         out.push(("[[bin]]".to_string(), Value::Array(judged)));
     }
-    for section in ["test", "bench", "example", "patch", "replace"] {
+    for section in ["test", "patch", "replace"] {
         if let Some(v) = manifest.get(section) {
             out.push((section_name(section), v.clone()));
         }
     }
+    // `cargo test` does not run benches or examples: a port adds them (`harness = false` for
+    // criterion), and only a `test = true` would bring one into the run.
+    for section in ["bench", "example"] {
+        if let Some(Value::Array(all)) = manifest.get(section) {
+            let judged: Vec<Value> = all
+                .iter()
+                .map(|t| pick(Some(t), &["name", "test"]))
+                .filter(|t| t.contains_key("test"))
+                .map(Value::Table)
+                .collect();
+            out.push((section_name(section), Value::Array(judged)));
+        }
+    }
     if let Some(Value::Table(profiles)) = manifest.get("profile") {
-        for (name, profile) in profiles {
+        // `cargo test` builds with `dev` and `test`; `release` is what `diff` judges by running it.
+        for (name, profile) in profiles
+            .iter()
+            .filter(|(n, _)| matches!(n.as_str(), "dev" | "test"))
+        {
             out.push((
                 format!("[profile.{name}]"),
                 Value::Table(pick(Some(profile), PROFILE)),
@@ -153,11 +170,15 @@ mod tests {
             + "\n[[bin]]\nname = \"extra\"\npath = \"src/extra.rs\"\n[profile.release]\nlto = true\n";
         // A new binary is a new `bin`; only its test keys count.
         assert_eq!(changed(&now), Vec::<String>::new());
+        let more = now
+            + "[profile.release]\npanic = \"abort\"\noverflow-checks = true\n[[bench]]\nname = \"b\"\nharness = false\n[[example]]\nname = \"e\"\n";
+        assert_eq!(changed(&more), Vec::<String>::new());
     }
 
     #[test]
     fn what_decides_the_tests_is() {
         for (edit, section) in [
+            ("\n[[bench]]\nname = \"b\"\ntest = true\n", "[[bench]]"),
             ("\n[[test]]\nname = \"it\"\nharness = false\n", "[[test]]"),
             ("\n[lib]\ntest = false\n", "[lib]"),
             (

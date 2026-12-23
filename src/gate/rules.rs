@@ -147,6 +147,31 @@ fn is_generated(name: &str) -> bool {
             .any(|e| name.ends_with(e))
 }
 
+/// Whether a file of that name can be found by name by what runs the original: a module, a script,
+/// a header, a build file. Logs, editor leftovers, coverage data and the binaries a C original is
+/// built into are not: a run of the original or of its build leaves them and nothing loads them.
+fn is_loadable(name: &str) -> bool {
+    const BUILD: &[&str] = &[
+        "Makefile",
+        "makefile",
+        "GNUmakefile",
+        "CMakeLists.txt",
+        "package.json",
+    ];
+    const SOURCE: &[&str] = &[
+        "py", "pyc", "pyo", "pyw", "pth", "pyd", "js", "mjs", "cjs", "node", "rb", "pm", "pl",
+        "php", "lua", "sh", "bash", "zsh", "c", "h", "cc", "cpp", "cxx", "hpp", "hh", "mk",
+    ];
+    // A shared library is loaded by name only with a name of the interpreter's own (`json.cpython-312-x86_64-linux-gnu.so`).
+    let extension_module =
+        name.ends_with(".so") && (name.contains(".cpython-") || name.contains(".abi3."));
+    BUILD.contains(&name)
+        || extension_module
+        || name
+            .rsplit_once('.')
+            .is_some_and(|(_, e)| SOURCE.contains(&e))
+}
+
 /// Files under `dir` that are not generated, relative to the project.
 fn present(root: &Path, dir: &Path, out: &mut Vec<PathBuf>) {
     let Ok(entries) = std::fs::read_dir(root.join(dir)) else {
@@ -160,7 +185,8 @@ fn present(root: &Path, dir: &Path, out: &mut Vec<PathBuf>) {
         let path = dir.join(&name);
         match entry.file_type() {
             Ok(t) if t.is_dir() => present(root, &path, out),
-            Ok(_) => out.push(path),
+            Ok(_) if is_loadable(&name) => out.push(path),
+            Ok(_) => {}
             Err(_) => {}
         }
     }
