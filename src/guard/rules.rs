@@ -67,8 +67,9 @@ fn section(base: &Section, cur: &Section, out: &mut Verdict) {
         compare: _, // `tables::all`
         files: _,   // `tables::all`
         cases: _,   // `tables::all`
-        accept: _,  // `tables::all`
-        known: _,   // `known`
+        fuzz,
+        accept: _, // `tables::all`
+        known: _,  // `known`
     } = cur;
     if *old != base.old {
         out.loosened(
@@ -149,6 +150,24 @@ fn section(base: &Section, cur: &Section, out: &mut Verdict) {
     );
     if is > was {
         out.loosened(KEY, format!("float_tolerance raised from {was} to {is}"));
+    }
+    fuzz_args(base, &fuzz.args, out);
+}
+
+/// `--fuzz` reaches the options the contract lists, and no others: dropping one stops it.
+fn fuzz_args(base: &Section, now: &[Vec<String>], out: &mut Verdict) {
+    let dropped: Vec<String> = base
+        .fuzz
+        .args
+        .iter()
+        .filter(|option| !now.contains(option))
+        .map(|option| format!("`{}`", option.join(" ")))
+        .collect();
+    if !dropped.is_empty() {
+        out.loosened(
+            "[diff.fuzz] args",
+            format!("--fuzz no longer combines {}", dropped.join(", ")),
+        );
     }
 }
 

@@ -1,6 +1,6 @@
 //! The report of `cargo riir diff` on the terminal.
 
-use super::about::{findings_text, omitted, other_ways, shown};
+use super::about::{args_text, findings_text, omitted, other_ways, shown};
 use super::notes::SUGGESTED;
 use super::report::{
     NOTHING_COMPARED, UNSTABLE, file_notes, files_text, fuzz_tally, partial_match, quiet_fuzz,
@@ -193,7 +193,11 @@ pub fn print(r: &DiffReport, show: usize) {
                 green(&tally)
             }
         );
-        for line in quiet_fuzz(f).into_iter().chain(skipped_seeds(f)) {
+        for line in quiet_fuzz(f)
+            .into_iter()
+            .chain(skipped_seeds(f))
+            .chain(args_text(f))
+        {
             println!("  {}", dim(&line));
         }
         if let Some(text) = findings_text(f) {

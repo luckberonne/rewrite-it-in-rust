@@ -15,6 +15,7 @@ mod env;
 mod exec;
 mod files;
 mod findings;
+mod fuzz_args;
 mod gaps;
 mod groups;
 mod input;
@@ -23,6 +24,7 @@ mod masked;
 mod notes;
 mod panics;
 mod process;
+mod progress;
 mod quiet;
 mod recorded;
 mod report;
@@ -53,6 +55,7 @@ pub use conditions::{Conditions, Setting};
 pub use console::print;
 pub use files::{FileRules, Ignore};
 pub use findings::Shrunk;
+pub use fuzz_args::check_options;
 pub use gaps::unverified;
 pub use groups::{Failure, FailureGroup};
 pub use known::{
@@ -158,6 +161,8 @@ pub struct DiffOptions {
     pub dir: Option<PathBuf>,
     /// Extra cases made by mutating the corpus (see [`crate::fuzz`]). 0: none.
     pub fuzz: usize,
+    /// Options to combine in generated cases (`[diff.fuzz] args`), each one a list of words.
+    pub fuzz_args: Vec<Vec<String>>,
     /// Seed for the mutations; `None` picks one, and the report says which.
     pub seed: Option<u64>,
     /// Shrink the generated inputs that fail and save one example of each failure. Otherwise every
@@ -196,6 +201,7 @@ impl Default for DiffOptions {
             known: Known::default(),
             dir: None,
             fuzz: 0,
+            fuzz_args: Vec::new(),
             seed: None,
             shrink: true,
             files: FileRules::default(),
@@ -323,6 +329,13 @@ pub struct FuzzCase {
     /// The corpus case it was mutated from.
     pub from: String,
     pub mutations: Vec<String>,
+    /// The arguments it ran with, as a shell reads them, when the case has any: the contract case's
+    /// own, and the ones made up for it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub args: Option<String>,
+    /// What is wrong with the made-up arguments on purpose, if anything.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub invalid_args: Option<String>,
     /// Identifies the input, whatever its number: what the list of known failures calls it.
     pub input_id: String,
     /// The failing input, kept so it can join the corpus. Only some examples of each kind of
@@ -340,6 +353,15 @@ pub struct FuzzCase {
     /// Why the saved input is the generated one, when it should have been shrunk.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub not_shrunk: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct FuzzArgs {
+    pub options: usize,
+    /// Generated cases that got at least one option.
+    pub cases: usize,
+    /// Of those generated, the ones with something wrong in them on purpose.
+    pub invalid: usize,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -369,6 +391,10 @@ pub struct FuzzSummary {
     pub replay: String,
     /// Where failing inputs were saved, if any failed.
     pub findings: Option<String>,
+    /// Arguments made up from `[diff.fuzz] args`: the options listed, the cases that got some, and
+    /// the ones where something is wrong on purpose.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub args: Option<FuzzArgs>,
 }
 
 /// The files the programs wrote, over all cases.
@@ -661,6 +687,8 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
             FuzzCase {
                 from: from.clone(),
                 mutations: ops.clone(),
+                args: f.shown_args(index - corpus, None),
+                invalid_args: f.invalid_args(index - corpus),
                 input_id: known::input_id(case, data),
                 ..FuzzCase::default()
             }
@@ -814,6 +842,7 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
                 .iter()
                 .any(|c| c.fuzz.as_ref().is_some_and(|z| z.saved.is_some()))
                 .then(|| FINDINGS.to_string()),
+            args: f.args_summary(opts),
         }
     });
     // In a partial run, the output a pattern is for may be one that was not printed.

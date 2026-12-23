@@ -59,6 +59,16 @@ fn passes(base: &str, now: &str) {
 }
 
 #[test]
+fn fuzzing_fewer_options_loosens() {
+    let two = "[diff.fuzz]\nargs = [[\"-l\"], [\"--max\", \"{number}\"]]\n";
+    let one = "[diff.fuzz]\nargs = [[\"-l\"]]\n";
+    loosens(two, one, "--max {number}");
+    loosens(two, "", "-l");
+    passes(one, two);
+    passes("", two);
+}
+
+#[test]
 fn same_contract_holds() {
     passes("float_tolerance = 1e-9\n", "float_tolerance = 1e-9\n");
 }

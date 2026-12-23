@@ -1,7 +1,9 @@
 //! The cases to run: corpus files, the entries of the contract and generated inputs.
 
+use super::FuzzArgs;
 use super::exec::{at, quoted_placeholder};
 use super::files::fresh_temp_dir;
+use super::fuzz_args::{self, ArgSet};
 use super::tree::Scratch;
 use super::{Accept, CaseSpec, DiffOptions};
 use anyhow::{Context, Result, bail};
@@ -140,6 +142,9 @@ pub(super) fn build_cases(opts: &DiffOptions) -> Result<Vec<CaseSpec>> {
 /// Where failing generated inputs are kept, inside the project.
 pub const FINDINGS: &str = ".riir/findings";
 
+/// Mixed into the seed for the arguments, so that they don't depend on the mutations.
+const ARGS_SALT: u64 = 0x0A46_5EED_0FA4_C5E1;
+
 pub(super) struct Fuzzed {
     pub(super) seed: u64,
     pub(super) seeds: usize,
@@ -148,6 +153,76 @@ pub(super) struct Fuzzed {
     pub(super) _scratch: Scratch,
     /// The case to run, the seed case's name, the mutations and the bytes.
     pub(super) cases: Vec<(CaseSpec, String, Vec<String>, Vec<u8>)>,
+    /// The arguments made up for each case, when `[diff.fuzz] args` has any.
+    pub(super) sets: Vec<Option<ArgSet>>,
+}
+
+impl Fuzzed {
+    /// What a case runs with as a shell reads it, and the variables it needs besides: the made-up
+    /// arguments that `keep` leaves in (`None`: all), or those of the contract's case.
+    pub(super) fn replay(
+        &self,
+        i: usize,
+        keep: Option<&[bool]>,
+    ) -> (String, Vec<(String, String)>) {
+        match &self.sets[i] {
+            Some(set) => {
+                let all = set.all();
+                (set.line(keep.unwrap_or(&all)), set.base().1.to_vec())
+            }
+            None => (self.cases[i].0.args.clone(), self.cases[i].0.env.clone()),
+        }
+    }
+
+    /// The arguments for a report, if there are any.
+    pub(super) fn shown_args(&self, i: usize, keep: Option<&[bool]>) -> Option<String> {
+        Some(self.replay(i, keep).0).filter(|args| !args.is_empty())
+    }
+
+    /// What the contract gave the case, apart from the made-up arguments.
+    pub(super) fn own(&self, i: usize) -> (&str, &[(String, String)]) {
+        match &self.sets[i] {
+            Some(set) => set.base(),
+            None => (&self.cases[i].0.args, &self.cases[i].0.env),
+        }
+    }
+
+    /// All the made-up arguments of a case: what a case that was not shrunk keeps.
+    pub(super) fn all(&self, i: usize) -> Vec<bool> {
+        self.sets[i].as_ref().map_or_else(Vec::new, ArgSet::all)
+    }
+
+    /// What is wrong with the made-up arguments on purpose.
+    pub(super) fn invalid_args(&self, i: usize) -> Option<String> {
+        self.sets[i].as_ref()?.invalid.map(str::to_string)
+    }
+
+    /// The case with only the made-up arguments that `keep` leaves in.
+    pub(super) fn with(&self, i: usize, keep: &[bool]) -> CaseSpec {
+        let mut case = self.cases[i].0.clone();
+        if let Some(set) = &self.sets[i] {
+            set.apply(&mut case, keep);
+        }
+        case
+    }
+
+    pub(super) fn args_summary(&self, opts: &DiffOptions) -> Option<FuzzArgs> {
+        (!opts.fuzz_args.is_empty()).then(|| FuzzArgs {
+            options: opts.fuzz_args.len(),
+            cases: self
+                .sets
+                .iter()
+                .flatten()
+                .filter(|set| set.len() > 0)
+                .count(),
+            invalid: self
+                .sets
+                .iter()
+                .flatten()
+                .filter(|s| s.invalid.is_some())
+                .count(),
+        })
+    }
 }
 
 /// Mutate the corpus into `opts.fuzz` new cases. A case seeds mutations through its input file
@@ -190,6 +265,9 @@ pub(super) fn fuzz_cases(opts: &DiffOptions, corpus: &[CaseSpec]) -> Result<Fuzz
     }
     let scratch = fresh_temp_dir()?;
     let mut cases = Vec::new();
+    let mut sets = Vec::new();
+    // Apart from the mutations' generator: without `[diff.fuzz] args`, nothing changes.
+    let mut args_rng = crate::fuzz::Rng::new(seed ^ ARGS_SALT);
     for (i, m) in crate::fuzz::generate(&contents, opts.fuzz, seed)
         .into_iter()
         .enumerate()
@@ -208,6 +286,17 @@ pub(super) fn fuzz_cases(opts: &DiffOptions, corpus: &[CaseSpec]) -> Result<Fuzz
         } else {
             spec.stdin = Some(file);
         }
+        let set = (!opts.fuzz_args.is_empty()).then(|| {
+            let set = fuzz_args::pick(
+                &opts.fuzz_args,
+                &template.args,
+                &template.env,
+                &mut args_rng,
+            );
+            set.apply(&mut spec, &set.all());
+            set
+        });
+        sets.push(set);
         let ops = m.ops.iter().map(|o| o.to_string()).collect();
         cases.push((spec, template.name.clone(), ops, m.data));
     }
@@ -217,6 +306,7 @@ pub(super) fn fuzz_cases(opts: &DiffOptions, corpus: &[CaseSpec]) -> Result<Fuzz
         accepted_skipped,
         _scratch: scratch,
         cases,
+        sets,
     })
 }
 
@@ -234,20 +324,41 @@ pub(super) fn finding_path(seed: u64, i: usize, spec: &CaseSpec) -> PathBuf {
     Path::new(FINDINGS).join(fuzz_file_name(seed, i, source))
 }
 
-/// Keep a failing generated input, in one step: it is replaced while it shrinks, and the user can
-/// interrupt that at any time. Returns its path as reported, or `None` if it can't be written.
+/// Where the case that replays a finding is kept, next to it.
+pub(super) fn replay_path(finding: &Path) -> PathBuf {
+    let mut name = finding.as_os_str().to_os_string();
+    name.push(".case.toml");
+    PathBuf::from(name)
+}
+
+/// Write a file in one step: it is replaced while an input shrinks, and the user can interrupt
+/// that at any time.
+fn write_whole(full: &Path, data: &[u8]) -> Option<()> {
+    std::fs::create_dir_all(full.parent()?).ok()?;
+    let part = full.with_file_name(format!(".{}.part", full.file_name()?.to_string_lossy()));
+    std::fs::write(&part, data).ok()?;
+    std::fs::rename(&part, full).ok()
+}
+
+/// Keep a failing generated input. Returns its path as reported, or `None` if it can't be written.
+/// With arguments or variables of its own, a `[[diff.case]]` goes next to it: the same input under
+/// other arguments may not fail, so the finding is both.
 pub(super) fn save_finding(
     opts: &DiffOptions,
     seed: u64,
     i: usize,
     spec: &CaseSpec,
     data: &[u8],
+    replay: (&str, &[(String, String)]),
 ) -> Option<String> {
     let rel = finding_path(seed, i, spec);
-    let full = at(opts.dir.as_deref(), &rel);
-    std::fs::create_dir_all(full.parent()?).ok()?;
-    let part = full.with_file_name(format!(".{}.part", full.file_name()?.to_string_lossy()));
-    std::fs::write(&part, data).ok()?;
-    std::fs::rename(&part, &full).ok()?;
+    let dir = opts.dir.as_deref();
+    write_whole(&at(dir, &rel), data)?;
+    let (args, env) = replay;
+    if !args.is_empty() || !env.is_empty() {
+        let path = rel.display().to_string().replace('\\', "/");
+        let text = fuzz_args::case_toml(spec, &spec.name, &path, args, env);
+        write_whole(&at(dir, &replay_path(&rel)), text.as_bytes())?;
+    }
     Some(rel.display().to_string())
 }

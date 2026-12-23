@@ -11,7 +11,7 @@ cargo riir guard --base-file old.toml      # or a copy of the contract (its riir
 Each loosening is one line, and the exit status is 1: wider, new or changed `replace`; higher or new `float_tolerance` or
 `timeout`/`timeout_factor`, fewer `runs`; new `accept`, `[diff.files] ignore`, `ignore` or `unordered` entries; a `compare`
 entry that stops comparing byte for byte; `stderr` or `compare_stderr` lowered; `ignore_crlf`, `ignore_trailing_whitespace`
-or `ignore_permissions` turned on; `clean_env` turned off; a removed `[[diff.case]]`, input, compared file or `old_sources`;
+or `ignore_permissions` turned on; `clean_env` turned off; a removed `[[diff.case]]`, input, compared file or `old_sources`, an option removed from `[diff.fuzz] args`;
 fewer files in an input folder, or files that are still there with other content ("changed, review it"); a longer list of known failures (or one that now fails another way, or is `[intermittent]`);
 a changed `old` command or `old_recorded` (the path, or what the file says). More checks, higher strictness and a shorter list
 pass. A change it cannot judge (`new`, `[diff.env]`, a case's `args`, replace order) prints "changed, review it" and fails too.
