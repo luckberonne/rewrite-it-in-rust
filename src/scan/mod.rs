@@ -134,6 +134,9 @@ pub struct ScanReport {
     /// Where the time goes, when `--profile` was given.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub profile: Option<crate::profile::ProfileReport>,
+    /// What changes most and together in git, when `--history` was given.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub history: Option<crate::history::HistoryReport>,
     pub unresolved: UnresolvedCount,
     pub not_analyzed: Vec<NotAnalyzed>,
     /// Generated source files left out of every count.
@@ -598,6 +601,7 @@ pub fn scan(root: &Path, opts: &ScanOptions) -> Result<ScanReport> {
         cycles,
         cycle_advice: g.advice,
         profile: None,
+        history: None,
         unresolved,
         not_analyzed,
         generated_files: generated.len(),

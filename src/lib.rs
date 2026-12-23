@@ -29,6 +29,7 @@ pub mod evidence;
 pub mod fuzz;
 pub mod graph;
 pub mod guard;
+pub mod history;
 pub mod lang;
 pub mod mcp;
 pub mod options;

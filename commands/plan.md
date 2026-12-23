@@ -14,6 +14,9 @@ Create a migration plan for `$ARGUMENTS` (default: the current directory). Follo
    - confirm or reorder wave 0 using what you learn from the code (I/O boundaries, global state,
      untrusted input, hot paths: if the user has a profile, run `cargo riir plan <path> --profile FILE -o RIIR_PLAN.md` and read
      "Where the time goes": a ceiling is the most a port could gain, not a forecast);
+   - in a git checkout, `--history` adds "What changes (git history)": files that change often (a branch porting
+     them goes stale) and pairs that change together with no import between them. Counts only: read both files
+     before deciding what they have in common; a shallow clone or a missing `git` is said in the section;
    - follow by hand the imports listed under "Imports missing from the graph", and move the units
      that turn out not to be leaves;
    - choose the boundary per unit (FFI, native extension, process boundary) and name the tools;

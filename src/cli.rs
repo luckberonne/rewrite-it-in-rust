@@ -84,6 +84,10 @@ pub enum Command {
         /// most a port of each module could speed the program up, as a ceiling.
         #[arg(long, value_name = "FILE")]
         profile: Option<PathBuf>,
+        /// Add which files change most and which change together without importing each other,
+        /// counted from the local git history (read-only; at most 20,000 commits, 15 seconds).
+        #[arg(long)]
+        history: bool,
     },
     /// Find Rust equivalents for libraries or concepts (requests, express, libcurl, fuzzing…).
     Crates {
@@ -427,10 +431,14 @@ pub fn run(cmd: Command) -> Result<ExitCode> {
             per_wave,
             all_dirs,
             profile,
+            history,
         } => {
             let mut report = scan::scan(&path, &ScanOptions { all_dirs })?;
             if let Some(file) = &profile {
                 crate::profile::attach(&mut report, file)?;
+            }
+            if history {
+                crate::history::attach(&mut report, &path);
             }
             let opts = PlanOptions {
                 per_wave,
