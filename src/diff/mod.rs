@@ -60,6 +60,7 @@ pub use known::{
 };
 pub(crate) use masked::fully_masked;
 pub use quiet::{ExitCodeOnly, QuietMatch};
+pub(crate) use recorded::same_but_line_endings;
 pub use recorded::{Drift, DriftedCase, OldRecorded, Saved, drift, save_old};
 pub use report::{
     ALL_BLIND, MOSTLY_EXIT_CODES, NOTHING_COMPARED, ONLY_EXIT_CODES, UNSTABLE, junit, markdown,

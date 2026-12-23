@@ -311,6 +311,15 @@ git bisect run sh -c 'cargo build --release || exit 125
   The record also keeps `conditions` (the `LC_ALL`, `LANG` and `TZ` the run saw) and `replaced` (what `--inputs`, `--old` or `--new` replaced of the contract). `status` marks where either changed, with `│` in the trend: runs made under other conditions are not one series. A verdict under the machine's locale may differ elsewhere: fix it with `clean_env` or `[diff.env]`.
   Commit the history to share it (but not `.riir/failed.json`), or add `.riir/` to `.gitignore`. A CI runner starts without it:
   the example workflow keeps it in the Actions cache.
+- While a port lasts months the original keeps changing. `cargo riir ported add legacy/lex.c legacy/lex.h --to src/lex.rs`
+  records the original files (full paths from the project, SHA-256 of each) of a ported unit in `riir.ported.toml`, next to
+  `riir.toml`. Commit it: unlike `.riir/` it is a fact about the project, not a measure of one machine. The file is sorted and
+  one line per file, so branches that port different units merge cleanly. `ported list` shows each unit and whether its originals
+  are as they were; `ported remove src/lex.rs` forgets one. `cargo riir status --drift` exits 1 when an original changed, or is
+  moved or gone (or the Rust side is), names the files and the Rust side to review, and prints the `ported add` to run once the
+  change is ported (adding the same `--to` again replaces the entry). It exits 2 when nothing is registered, so a CI step
+  that checks nothing does not pass. A change of line endings only is shown but does not fail. Directories are not
+  accepted: list the files.
 - `cargo riir diff --fuzz 200` also runs 200 inputs made by mutating the corpus (bit flips, unicode
   and invalid UTF-8, dropped/duplicated/swapped lines, CRLF, edge numbers, splices, repeats, the empty
   input). They run once each and don't count toward the speed. A port fitted to the corpus, down to
