@@ -68,6 +68,9 @@ pub struct CaseResult {
     /// Where stderr differs, when it is not compared. It never fails the case.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub stderr_diff: Option<FirstDiff>,
+    /// What differs, in stdout or stderr, is only the name the program was called by.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub by_name: Option<NameOnly>,
     pub old_ms: f64,
     pub new_ms: f64,
     /// Set for generated cases: where they came from and where a failing one was saved.
@@ -243,6 +246,9 @@ pub struct DiffReport {
     pub changed_inputs: Vec<String>,
     /// Cases whose stderr differs, when it is not compared.
     pub stderr_differs: usize,
+    /// Cases where what differs is only the name the program was called by, with the mask for it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub by_name: Option<ByName>,
     /// The contract says that stderr may differ (`stderr = "ignore"`).
     pub stderr_ignored: bool,
     /// Masks for what changed between two runs of a program, to consider: none is applied.

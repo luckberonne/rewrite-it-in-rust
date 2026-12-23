@@ -105,6 +105,13 @@ pub fn print(r: &DiffReport, show: usize) {
             println!("  {} {stderr}", yellow("!"));
         }
     }
+    if let Some(text) = r.by_name_text() {
+        let mut lines = text.lines();
+        println!("  {} {}", yellow("!"), lines.next().unwrap_or_default());
+        for line in lines {
+            println!("      {}", dim(line));
+        }
+    }
     for c in r.failing().iter().take(show) {
         let shown = shown(r, c);
         println!();
