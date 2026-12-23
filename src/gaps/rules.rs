@@ -24,6 +24,8 @@ static SAYS_UNDONE: LazyLock<Regex> = LazyLock::new(|| {
 });
 static WEAKLY_UNDONE: LazyLock<Regex> =
     LazyLock::new(|| re(r"(?i)unsupported|not\s+supported|not\s+handled"));
+static TRAIT_TALK: LazyLock<Regex> =
+    LazyLock::new(|| re(r"(?i)\bnot\s+implemented\s+(?:for|by|on)\b"));
 static CERTAIN_COMMENT: LazyLock<Regex> = LazyLock::new(|| {
     re(
         r"(?i)\b(todo|fixme|xxx)\b.{0,60}\b(port|implement|translate|stub|finish)|^\W*stub\b|\b(is|just|only|still|currently)\s+(an?\s+)?stub(bed)?\b|\bstubbed\s+out|not\s+yet\s+(implemented|ported)|\bnot\s+implemented\b|\bunimplemented\b",
@@ -105,6 +107,8 @@ pub(super) fn scan_file(src: &Source, parsed: &Parsed, ctx: &Context, out: &mut 
         }
         let doc = c.text.starts_with("///") || c.text.starts_with("//!");
         let kept = unquoted(c.text.trim_start_matches(['/', '*', '!', ' ']));
+        // "Debug is not implemented for T" is about a trait, not an admission.
+        let kept = TRAIT_TALK.replace_all(&kept, "");
         let text = kept.trim();
         let (certain_re, suspect_re) = match doc {
             true => (&*CERTAIN_DOC, &*SUSPECT_DOC),

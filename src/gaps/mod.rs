@@ -221,6 +221,12 @@ mod tests {
     }
 
     #[test]
+    fn a_comment_about_a_trait_that_is_not_implemented_for_a_type_is_no_admission() {
+        let rust = "// Debug is not implemented for T, so no derive.\nfn a() {}\n// not implemented, fall back\nfn b() {}\n";
+        assert_eq!(found(rust, None), [(true, "comment", 3)]);
+    }
+
+    #[test]
     fn test_code_is_not_judged() {
         let rust = "#[cfg(test)]\nmod t {\n    // TODO: port more\n    #[test]\n    fn a() { todo!() }\n}\n#[test]\nfn b() { unimplemented!() }\n";
         assert_eq!(found(rust, None), []);
