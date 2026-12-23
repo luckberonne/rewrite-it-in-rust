@@ -318,3 +318,40 @@ fn a_marker_both_programs_print_is_just_output() {
     assert_eq!(out["matched"], 1, "{out}");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn an_empty_step_runs_the_program_without_arguments() {
+    let dir = project(
+        "empty",
+        &contract("steps = [\"add a\", \"\", \"add b\", \" \"]"),
+    );
+    // Without arguments the shell script prints nothing and exits 0: both programs agree.
+    let v = json(&dir, &[]);
+    assert_eq!(v["failed"], 0, "{v}");
+    assert_eq!(v["matched"], 1, "{v}");
+}
+
+#[test]
+fn before_sees_the_file_of_the_case() {
+    let dir = project(
+        "input",
+        &format!("{HEAD}before = \"cp {{}} state\"\ninputs = [\"corpus\"]\n"),
+    );
+    std::fs::create_dir_all(dir.join("corpus")).unwrap();
+    std::fs::write(dir.join("corpus/a.txt"), "one\n").unwrap();
+    std::fs::write(dir.join("corpus/b.txt"), "two\n").unwrap();
+    let v = json(&dir, &[]);
+    assert_eq!(
+        (v["failed"].as_u64(), v["matched"].as_u64()),
+        (Some(0), Some(2)),
+        "{v}"
+    );
+    let again = std::fs::read_to_string(dir.join("riir.toml")).unwrap();
+    std::fs::write(
+        dir.join("riir.toml"),
+        again.replace("cp {} state", "cp $RIIR_INPUT state"),
+    )
+    .unwrap();
+    let v = json(&dir, &[]);
+    assert_eq!(v["failed"], 0, "{v}");
+}

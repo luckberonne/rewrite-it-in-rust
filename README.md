@@ -327,7 +327,7 @@ deterministic. A generator that fails, takes longer than `timeout`, prints nothi
 input stops the run with the seed to try it by hand: less would be covered than the run says.
 Which options does no case run? With `help = "--help"` in `[diff]` (or `help = { old = "-h", new = "--help" }`),
 `cargo riir options` runs both programs' help and reads the options out of it: the ones the original documents and
-the port does not, the other way round, and the ones no `[[diff.case]]` and no `[diff.fuzz] args` runs (a port that
+the port does not, the other way round, and the ones no `[[diff.case]]` (`args` or `steps`) and no `[diff.fuzz] args` runs (a port that
 accepts a flag and ignores it is what a case list misses). It prints a `[diff.fuzz] args` list to paste, with a warning
 on options that write or delete. Help text has no standard, so it counts the lines that start like an option and could
 not be read, and says so when it found none. It is a report; `--fail-on-untested-options` makes it a gate.
