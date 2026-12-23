@@ -132,7 +132,8 @@ pub(super) fn clippy(ctx: &Context) -> Check {
         return Check::not_checked("clippy", e);
     }
     if out.ok {
-        return Check::pass("clippy", "`cargo clippy -- -D warnings` is clean");
+        return suppressed(ctx)
+            .unwrap_or_else(|| Check::pass("clippy", "`cargo clippy -- -D warnings` is clean"));
     }
     let found: Vec<String> = problems(&out.text, "error")
         .into_iter()
@@ -153,4 +154,21 @@ pub(super) fn clippy(ctx: &Context) -> Check {
         .fix("fix what clippy says; do not add `#[allow]`: the next attempt reads it")
         .facts(found.iter().map(|l| message(l)))
         .details(found)
+}
+
+/// Clippy is clean because it was told to look away: `#[allow]` that the base did not have.
+fn suppressed(ctx: &Context) -> Option<Check> {
+    let before = match ctx.base_tree() {
+        Ok(Some(tree)) => super::suppressed::count(tree),
+        _ => 0,
+    };
+    let now = super::suppressed::count(&ctx.dir);
+    (now > before).then(|| {
+        Check::fail(
+            "clippy",
+            format!("{now} lint attribute(s) `#[allow]`/`#[expect]`, {before} at the base: clippy is clean because it looks away"),
+        )
+        .fix("fix what the lint says instead of allowing it")
+        .facts(["more lint attributes than the base".to_string()])
+    })
 }

@@ -5,10 +5,10 @@ use crate::ui::{bold, dim, green, orange, red, yellow};
 
 fn mark(s: Status) -> String {
     match s {
-        Status::Pass => green("pass      "),
-        Status::Fail => red("FAIL      "),
+        Status::Pass => green("pass       "),
+        Status::Fail => red("FAIL       "),
         Status::NotChecked => yellow("NOT CHECKED"),
-        Status::NotApplicable => dim("n/a       "),
+        Status::NotApplicable => dim("n/a        "),
     }
 }
 
@@ -23,10 +23,7 @@ pub fn text(r: &Report) -> String {
         out.push_str(&line(c));
         if c.status.blocks() {
             for d in &c.details {
-                out.push_str(&format!(
-                    "{}\n",
-                    dim(&format!("                      {}", clip(d)))
-                ));
+                out.push_str(&format!("{}\n", dim(&format!("{:24}{}", "", clip(d)))));
             }
         }
     }

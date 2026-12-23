@@ -18,6 +18,7 @@ mod project;
 mod record;
 mod render;
 mod rules;
+mod suppressed;
 #[cfg(test)]
 mod tests;
 mod tests_check;

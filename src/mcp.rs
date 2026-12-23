@@ -374,6 +374,7 @@ impl Server {
                 "openWorldHint": true,
             });
             tools.push(t);
+            tools.push(gate_definition());
         }
         tools
     }
@@ -404,13 +405,13 @@ impl Server {
                 "scan" | "plan" | "crates" | "status" | "audit" => {
                     tool_error("no cached result for this call; request it without `offset` first")
                 }
-                "diff" if self.opts.allow_diff => {
+                "diff" | "gate" if self.opts.allow_diff => {
                     tool_error("no cached result for this call; request it without `offset` first")
                 }
-                "diff" => tool_error(
-                    "diff runs the commands of the parity contract, so this server does not offer \
-                     it. Run `cargo riir diff` in a shell, or start the server with \
-                     `cargo riir mcp --allow-diff`.",
+                "diff" | "gate" => tool_error(
+                    "diff and gate run the commands of the parity contract, so this server does \
+                     not offer them. Run `cargo riir diff` or `cargo riir gate` in a shell, or \
+                     start the server with `cargo riir mcp --allow-diff`.",
                 ),
                 other => {
                     return Err(RpcError::new(
@@ -427,11 +428,12 @@ impl Server {
             "status" => parse(args.clone()).and_then(status_tool),
             "audit" => parse(args.clone()).and_then(audit_tool),
             "diff" if self.opts.allow_diff => parse(args.clone()).and_then(diff_tool),
-            "diff" => {
+            "gate" if self.opts.allow_diff => parse(args.clone()).and_then(gate_tool),
+            "diff" | "gate" => {
                 return Ok(tool_error(
-                    "diff runs the commands of the parity contract, so this server does not offer \
-                     it. Run `cargo riir diff` in a shell, or start the server with \
-                     `cargo riir mcp --allow-diff`.",
+                    "diff and gate run the commands of the parity contract, so this server does \
+                     not offer them. Run `cargo riir diff` or `cargo riir gate` in a shell, or \
+                     start the server with `cargo riir mcp --allow-diff`.",
                 ));
             }
             other => {
@@ -787,6 +789,58 @@ impl DiffArgs {
     }
 }
 
+fn gate_definition() -> Value {
+    let mut t = tool(
+        "gate",
+        "Judge a ported unit",
+        "One verdict on whether the port of ./riir.toml is good: the contract's full diff with fuzz, \
+         the contract and the original unchanged since `base`, the audit, build, clippy and tests. \
+         `base` is the commit where the cases were pinned, before the port. Every check runs; each \
+         is pass, fail, not_checked (which fails) or n/a. `fingerprint` is the same for the same \
+         problem: if it did not change between two attempts, change the approach. This runs the \
+         contract's commands and cargo with the user's permissions.",
+        json!({
+            "base": { "type": "string", "description": "The commit where the cases were pinned." },
+            "fuzz": { "type": "integer", "minimum": 1, "default": 200,
+                      "description": "Generated inputs to add. The report gives the seed." },
+            "seed": { "type": "integer", "minimum": 0, "description": "Replay the inputs of a previous run." },
+            "original": { "type": "string",
+                          "description": "The original program, for the audit. Default: `original` in [gate] of riir.toml." },
+        }),
+        &["base"],
+    );
+    t["annotations"] = json!({
+        "title": "Judge a ported unit",
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": true,
+    });
+    t
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct GateArgs {
+    base: String,
+    fuzz: Option<usize>,
+    seed: Option<u64>,
+    original: Option<PathBuf>,
+}
+
+fn gate_tool(a: GateArgs) -> Result<Output> {
+    let report = crate::gate::judge(&crate::gate::Request {
+        dir: PathBuf::from("."),
+        base: a.base,
+        fuzz: a.fuzz.filter(|n| *n > 0).unwrap_or(200),
+        seed: a.seed,
+        original: a.original.map(|p| std::path::absolute(&p).unwrap_or(p)),
+        corpus: Vec::new(),
+        record: None,
+    })?;
+    Ok(Output::Json(serde_json::to_value(&report)?))
+}
+
 fn diff_tool(a: DiffArgs) -> Result<Output> {
     let contract_path = PathBuf::from(contract::FILE);
     if !contract_path.is_file() {
@@ -963,9 +1017,16 @@ mod tests {
         let r = call(&mut s, "diff", json!({}));
         assert_eq!(r["isError"], true);
         assert!(text(&r).contains("--allow-diff"));
+        let r = call(&mut s, "gate", json!({ "base": "main" }));
+        assert_eq!(r["isError"], true);
+        assert!(text(&r).contains("--allow-diff"));
 
         let mut s = server(true);
         assert!(names(&mut s).contains(&"diff".to_string()));
+        assert!(names(&mut s).contains(&"gate".to_string()));
+        let r = call(&mut s, "gate", json!({ "base": "main" }));
+        assert_eq!(r["isError"], true);
+        assert!(text(&r).contains("riir.toml"), "{r}");
         let r = call(&mut s, "diff", json!({}));
         assert_eq!(r["isError"], true);
         assert!(text(&r).contains("no parity contract"), "{r}");

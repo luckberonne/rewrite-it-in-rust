@@ -22,9 +22,8 @@ fn base_report(ctx: &Context) -> Result<Option<AuditReport>, String> {
     let Some(tree) = ctx.base_tree().clone()? else {
         return Ok(None);
     };
-    audit::audit_with(&tree, &Options::default())
-        .map(Some)
-        .map_err(|e| format!("{e:#}"))
+    // A base with nothing to audit (no Rust yet) had no runtimes and started no process.
+    Ok(audit::audit_with(&tree, &Options::default()).ok())
 }
 
 /// The numbers in a message change with every attempt; what it says does not.

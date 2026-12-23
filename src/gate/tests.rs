@@ -1,1 +1,101 @@
+use super::project::message;
+use super::tests_check::{Counts, count};
+use super::*;
 
+#[test]
+fn counts_every_test_binary_and_doc_test() {
+    let text = "running 2 tests\ntest result: ok. 2 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\
+                test result: FAILED. 3 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s\n";
+    let c = count(text);
+    assert_eq!(
+        c,
+        Counts {
+            passed: 5,
+            failed: 1,
+            ignored: 1
+        }
+    );
+    assert_eq!(c.run(), 6, "an ignored test did not run");
+}
+
+#[test]
+fn counts_nothing_from_a_build_that_failed() {
+    assert_eq!(
+        count("error[E0425]: cannot find value `x`"),
+        Counts::default()
+    );
+}
+
+#[test]
+fn a_problem_keeps_its_text_when_the_line_moves() {
+    let a = message("src/main.rs:12:5: error[E0425]: cannot find value `x` in this scope");
+    let b = message("src/main.rs:40:9: error[E0425]: cannot find value `x` in this scope");
+    assert_eq!(a, b);
+    assert_eq!(message("error: linking failed"), "error: linking failed");
+}
+
+fn check(id: &'static str, status: Status, facts: &[&str]) -> Check {
+    let mut c = Check::pass(id, "reason");
+    c.status = status;
+    c.facts = facts.iter().map(|f| f.to_string()).collect();
+    c
+}
+
+#[test]
+fn the_fingerprint_is_the_problem_not_the_attempt() {
+    let one = [check("diff", Status::Fail, &["failure a", "failure b"])];
+    let again = [
+        check("guard", Status::Pass, &[]),
+        check("diff", Status::Fail, &["failure b", "failure a"]),
+    ];
+    assert_eq!(fingerprint::of(&one), fingerprint::of(&again));
+    let other = [check("diff", Status::Fail, &["failure c"])];
+    assert_ne!(fingerprint::of(&one), fingerprint::of(&other));
+}
+
+#[test]
+fn only_a_pass_or_a_declared_skip_lets_the_gate_through() {
+    assert!(Status::Fail.blocks());
+    assert!(
+        Status::NotChecked.blocks(),
+        "a check that did not look is no pass"
+    );
+    assert!(!Status::Pass.blocks());
+    assert!(!Status::NotApplicable.blocks());
+}
+
+#[test]
+fn look_first_names_at_most_three_failing_checks_with_what_to_do() {
+    let mut a = check("guard", Status::Fail, &[]);
+    a.fix = Some("undo it".into());
+    let checks = [
+        check("sources", Status::Pass, &[]),
+        a,
+        check("build", Status::Fail, &[]),
+        check("diff", Status::NotChecked, &[]),
+        check("audit", Status::Fail, &[]),
+    ];
+    let first = look_first(&checks);
+    assert_eq!(first.len(), 3);
+    assert_eq!(first[0], "guard: undo it");
+    assert_eq!(first[1], "build: reason");
+}
+
+#[test]
+fn the_report_stays_short_when_details_are_long() {
+    let long = "x".repeat(400);
+    let c = Check::fail("diff", long.clone()).details((0..20).map(|i| format!("{i} {long}")));
+    assert_eq!(c.details.len(), 4);
+    let r = Report {
+        passed: false,
+        exit: 1,
+        base: "main".into(),
+        checks: vec![c],
+        fingerprint: "abc".into(),
+        look_first: vec![],
+        seed: None,
+        replay: String::new(),
+        recorded: None,
+    };
+    assert!(text(&r).lines().all(|l| l.chars().count() < 200));
+}

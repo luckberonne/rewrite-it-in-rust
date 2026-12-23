@@ -102,7 +102,11 @@ impl Context {
             cmd.push_str(&format!(" --seed {seed}"));
         }
         if let Some(original) = &self.req.original {
-            cmd.push_str(&format!(" --original {}", original.display()));
+            let shown = std::env::current_dir()
+                .ok()
+                .and_then(|cwd| original.strip_prefix(cwd).ok().map(Path::to_path_buf))
+                .unwrap_or_else(|| original.clone());
+            cmd.push_str(&format!(" --original {}", shown.display()));
         }
         cmd
     }
