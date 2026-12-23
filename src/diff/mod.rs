@@ -11,6 +11,7 @@ mod compare;
 mod compare_as;
 mod conditions;
 mod console;
+mod coverage;
 mod env;
 mod exec;
 mod files;
@@ -61,6 +62,7 @@ pub(crate) use compare_as::{
 };
 pub use conditions::{Conditions, Setting};
 pub use console::print;
+pub use coverage::Coverage;
 pub use files::{FileRules, Ignore};
 pub use findings::Shrunk;
 pub use fuzz_args::check_options;
@@ -536,6 +538,11 @@ pub struct DiffReport {
     pub cases: Vec<CaseResult>,
     /// The locale and time zone the programs saw, and what the command line replaced.
     pub conditions: Conditions,
+    /// What the run had (cases, biggest input, options) and what is evidently thin.
+    pub coverage: Coverage,
+    /// Why there is no speed, when a claim would have no basis.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub speed_note: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub fuzz: Option<FuzzSummary>,
     /// Set when `--jobs` asked for more than one: what ran together, and what that means for times.
@@ -560,6 +567,14 @@ impl DiffReport {
     /// Most matches have no output behind them, only an exit code.
     pub fn mostly_exit_codes(&self) -> bool {
         self.exit_code_only.mostly(self.matched)
+    }
+
+    /// Every case that differs does so because a command can't run, not because of the port: the
+    /// run says nothing about the port.
+    pub fn only_setup_failures(&self) -> bool {
+        let mut failing = self.cases.iter().filter(|c| c.fails()).peekable();
+        failing.peek().is_some()
+            && failing.all(|c| c.failure.as_ref().is_some_and(|f| f.could_not_run))
     }
 
     /// A failing case where a program changed its answer.
@@ -596,6 +611,14 @@ fn judge(rounds: &[(Duration, Duration)], inputs: usize) -> Speed {
     } else {
         Speed::Inconclusive
     }
+}
+
+/// The command runs a container: `docker run ...`, `podman exec ...`.
+pub(crate) fn starts_container(template: &str) -> bool {
+    matches!(
+        template.split_whitespace().next(),
+        Some("docker" | "podman" | "nerdctl")
+    )
 }
 
 /// A case that fails because the contract compares something that no case writes.
@@ -647,6 +670,7 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
         specs.extend(f.cases.iter().map(|c| c.0.clone()));
     }
     let plan = Plan::new(opts, &specs);
+    let mut coverage = Coverage::measure(opts, &specs, specs.len() - corpus);
     let mut cases: Vec<CaseResult> = Vec::with_capacity(specs.len());
     // Per case: what to report if it turns out that no case compared anything.
     let mut silent: Vec<Option<(Vec<String>, Judged)>> = Vec::with_capacity(specs.len());
@@ -947,8 +971,20 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
     let groups = groups::collect(&cases, &sizes, CaseResult::fails);
     let new_ms = new_total.as_secs_f64() * 1000.0;
     let changes = watch.changes();
-    // Speed means nothing if not a single output matches, or if the original did not run.
-    let has_speed = matched > 0 && new_ms > 0.0 && recording.is_none();
+    let failed_count = reported - matched - accepted - known;
+    let partial_is_none = partial.is_none();
+    // Speed means nothing if not a single output matches, or if the original did not run. Nor
+    // when a command can't run: its time is that of failing, and the other programs' of a
+    // container starting is not the program's.
+    let broken_run = cases
+        .iter()
+        .any(|c| c.fails() && c.failure.as_ref().is_some_and(|f| f.could_not_run));
+    let container = starts_container(&opts.old) || starts_container(&opts.new);
+    let has_speed = matched > 0 && new_ms > 0.0 && recording.is_none() && !broken_run && !container;
+    let speed_note = (container && matched > 0 && recording.is_none()).then(|| {
+        "no speed: a command starts a container, and its start-up is most of the time. Time the program inside it.".to_string()
+    });
+    coverage.finish(opts, ran, failed_count == 0 && partial_is_none);
     Ok(DiffReport {
         old: opts.old.clone(),
         new: opts.new.clone(),
@@ -986,6 +1022,8 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
         runs: rounds.len(),
         cases,
         conditions: Conditions::of(opts),
+        coverage,
+        speed_note,
         fuzz,
         parallel: (opts.jobs > 1).then(|| Parallel::of(&plan, &specs, rechecked, timed)),
     })

@@ -28,6 +28,10 @@ pub struct Failure {
     /// and no list of known failures can have it.
     #[serde(skip)]
     pub(super) of_the_port: bool,
+    /// A command could not start (or its preparation failed): the case compared nothing, so
+    /// neither the time nor a "wrong" can be said of it.
+    #[serde(skip)]
+    pub(super) could_not_run: bool,
 }
 
 /// The cases that fail in the same way: most likely, one problem.
@@ -48,6 +52,7 @@ impl Failure {
             id,
             how: how.to_string(),
             of_the_port: true,
+            could_not_run: false,
         }
     }
 
@@ -65,6 +70,7 @@ impl Failure {
             id: id.to_string(),
             how: how.to_string(),
             of_the_port: true,
+            could_not_run: false,
         }
     }
 
@@ -75,12 +81,14 @@ impl Failure {
         }
         let signature = Signature::of(run, files, opts)?;
         // A file that can't be read was not compared.
-        let of_the_port = !signature.is_setup_problem() && !files.unreadable();
+        let could_not_run = signature.is_setup_problem();
+        let of_the_port = !could_not_run && !files.unreadable();
         let how = signature.lasting(run);
         // Two programs that both succeed are the usual thing: only the outputs are news.
         let how = how.strip_prefix("both: exit 0; ").unwrap_or(&how);
         Some(Failure {
             of_the_port,
+            could_not_run,
             ..Failure::new(how)
         })
     }

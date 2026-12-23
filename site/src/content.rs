@@ -249,6 +249,10 @@ pub mod shared {
         "  ⏱  old 0.67s · new 0.12s → 🚀 5.5x faster",
         "  (median of 3 run(s), wall time incl. process start-up; use hyperfine/criterion for real benchmarks)",
         "",
+        "  ran 45 case(s) · largest input 49 KiB",
+        "  → every input is under 64 KiB (largest: 49 KiB): a port that reads only part of a big file passes. Add one big input.",
+        "  → `--fuzz` was not used: add `--fuzz 200` to try inputs nobody wrote.",
+        "",
         "  Parity holds on every input. Ship the PR, keep the corpus. 🦀",
     ];
 
@@ -274,6 +278,8 @@ pub mod shared {
         "  …",
         "  ⏱  old 0.67s · new 0.10s → 🚀 6.5x faster",
         "  (median of 3 run(s), wall time incl. process start-up; use hyperfine/criterion for real benchmarks)",
+        "",
+        "  ran 45 case(s) · largest input 49 KiB",
         "",
         "  Blazingly fast and blazingly wrong. Fix the diffs before you post the benchmark.",
     ];
@@ -337,6 +343,12 @@ pub mod shared {
         "",
         "  ⏱  old 0.79s · new 0.13s → 🚀 5.9x faster",
         "  (median of 3 run(s), wall time incl. process start-up; use hyperfine/criterion for real benchmarks)",
+        "",
+        "  ran 47 case(s) · largest input 49 KiB",
+        "  clean_env fixed LANG=C TZ=UTC: a port that depends on them passes",
+        "  → every input is under 64 KiB (largest: 49 KiB): a port that reads only part of a big file passes. Add one big input.",
+        "  → one time zone only: add a case with `env = { TZ = \"America/Argentina/Buenos_Aires\" }` if the program reads the zone.",
+        "  → `--fuzz` was not used: add `--fuzz 200` to try inputs nobody wrote.",
         "",
         "  Parity holds on every input. Ship the PR, keep the corpus. 🦀",
         "recorded in .riir/history.jsonl",
