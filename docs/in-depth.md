@@ -247,9 +247,9 @@ fewer inputs, a longer list of known failures…); see the parity skill.
 `cargo riir gate --base <commit> --original legacy` answers "is this ported unit good?" for an agent in a loop and for CI. `<commit>` is
 where the cases were pinned, before the port: the gate compares with that commit, not with the working tree, so editing the rules does not
 help. It runs every check, even when one fails, and each is `pass`, `fail`, `not checked` (which fails) or `n/a`:
-`sources` (the original's files, `riir.ported.toml`, `.cargo/config.toml`, `rust-toolchain*`, `clippy.toml` and `[lints]` are as at the base),
+`sources` (the original's files, `riir.ported.toml`, `build.rs`, `.cargo/config.toml`, `rust-toolchain*`, `clippy.toml` and `[lints]` are as at the base),
 `guard`, `build`, `diff` (the whole contract plus `--fuzz`, default 200, a new seed each time, printed), `compared` (a complete run that compared real
-output), `audit` (no code of the original, no copied answers, no runtimes or processes the base lacked), `clippy` (also: no new `#[allow]`) and
+output; with `old_recorded` nothing can be fuzzed, so it is `not checked` unless declared `n/a`), `audit` (no code of the original, no copied answers, no runtimes or processes the base lacked), `clippy` (also: no new `#[allow]`) and
 `tests` (they pass, as many run as at the base, none newly ignored). `--json` adds a `fingerprint`: the same problem gives the same text at the next attempt,
 so a loop can tell it is stuck. Exit 0 pass, 1 fail, 2 could not judge (no such base, not in the history of `HEAD`, no contract).
 A check that does not apply is declared in `riir.toml` with a reason, and `guard` fails a declaration that the base did not have:

@@ -145,12 +145,17 @@ impl Context {
         cmd
     }
 
+    /// The contract compares with a recording of the original: nothing can be fuzzed against it.
+    pub fn recorded(&self) -> bool {
+        contract::load(&self.contract).is_ok_and(|o| o.old_recorded.is_some())
+    }
+
     /// The contract's differential run, with `--fuzz`. It runs once, for the two checks that read it.
     pub fn diff(&self) -> &Result<DiffReport, String> {
         self.diff.get_or_init(|| {
             let opts = contract::resolve(Overrides {
                 config: Some(self.contract.clone()),
-                fuzz: self.req.fuzz,
+                fuzz: if self.recorded() { 0 } else { self.req.fuzz },
                 seed: self.req.seed,
                 ..Overrides::default()
             })

@@ -49,9 +49,14 @@ pub(super) fn audit(ctx: &Context) -> Check {
         Ok(b) => b,
         Err(e) => return Check::not_checked("audit", format!("could not audit the base: {e}")),
     };
+    // What the original answered, when the contract recorded it: copying that is copying answers.
+    let mut corpus = ctx.req.corpus.clone();
+    if let Ok(opts) = crate::contract::load(&ctx.contract) {
+        corpus.extend(opts.old_recorded);
+    }
     let options = Options {
         original: Some(original),
-        corpus: ctx.req.corpus.clone(),
+        corpus,
     };
     let report = match audit::audit_with(&ctx.dir, &options) {
         Ok(r) => r,

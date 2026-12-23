@@ -94,6 +94,13 @@ pub(super) fn compared(ctx: &Context) -> Check {
         Ok(r) => r,
         Err(check) => return check,
     };
+    if ctx.recorded() {
+        return Check::not_checked(
+            "compared",
+            "the contract compares with a recording, so no input could be fuzzed: only the recorded cases ran",
+        )
+        .fix("fuzz where the original runs, or declare `compared` not applicable in [[gate.skip]] with the reason");
+    }
     let problem = if let Some(p) = &r.partial {
         format!("only {}", p.text())
     } else if r.total == 0 {
