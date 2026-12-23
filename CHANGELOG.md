@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.7.1 — 2026-12-23
 
 - `plan` shows units registered with `cargo riir ported` as done. A box you ticked yourself stays when the tool unticks its own.
 - MCP: `scan` and `plan` take `profile`, `diff` takes `jobs`.
