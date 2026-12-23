@@ -1,0 +1,106 @@
+//! A `[diff.fuzz] args` list for the options that nothing runs.
+
+use super::parse::Opt;
+use regex::Regex;
+use std::sync::OnceLock;
+
+/// Words in an option or its description that mean it changes something outside the output.
+const DANGEROUS: [&str; 22] = [
+    "write",
+    "writes",
+    "delete",
+    "deletes",
+    "remove",
+    "removes",
+    "overwrite",
+    "overwrites",
+    "rewrite",
+    "in-place",
+    "inplace",
+    "modify",
+    "truncate",
+    "unlink",
+    "erase",
+    "kill",
+    "wipe",
+    "purge",
+    "output",
+    "save",
+    "rename",
+    "install",
+];
+
+/// Options that only print help or the version: their text differs on purpose.
+pub const INFORMATION: [&str; 6] = ["--help", "-h", "-?", "--usage", "--version", "-V"];
+
+/// The option may write or delete files: running it on the corpus could damage it.
+pub fn may_write(opt: &Opt) -> bool {
+    let text = format!("{} {}", opt.names.join(" "), opt.text).to_lowercase();
+    text.split(|c: char| !c.is_alphanumeric() && c != '-')
+        .any(|word| DANGEROUS.contains(&word))
+}
+
+fn number() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| {
+        Regex::new(
+            "(?i)^(n|num|number|int|integer|float|count|lines|bytes|seconds|secs|depth|jobs|port|width|columns|cols|size|limit|max|min|duration|uint|u?int(8|16|32|64))$",
+        )
+        .expect("a fixed pattern")
+    })
+}
+
+/// What the option takes, as the words of a `[diff.fuzz] args` entry.
+fn value(opt: &Opt) -> Option<String> {
+    let hint = opt.value.as_deref()?;
+    if opt.value_optional {
+        return None;
+    }
+    let inner = hint.trim_matches(['<', '>', '[', ']', '{', '}']);
+    let choices: Vec<&str> = inner.split(['|', ',']).collect();
+    let plain = |c: &&str| {
+        !c.is_empty()
+            && c.chars()
+                .all(|c| c.is_ascii_alphanumeric() || "_.-".contains(c))
+    };
+    if choices.len() > 1 && choices.iter().all(plain) {
+        return Some(choices[0].to_string());
+    }
+    Some(
+        if number().is_match(inner) {
+            "{number}"
+        } else {
+            "{word}"
+        }
+        .to_string(),
+    )
+}
+
+/// One entry: the long name when there is one, with a placeholder when it takes a value.
+fn entry(opt: &Opt) -> String {
+    let name = opt
+        .names
+        .iter()
+        .find(|n| n.starts_with("--"))
+        .or(opt.names.first())
+        .map_or("", String::as_str);
+    let mut words = vec![name.to_string()];
+    words.extend(value(opt));
+    let quoted: Vec<String> = words.iter().map(|w| format!("\"{w}\"")).collect();
+    format!("[{}]", quoted.join(", "))
+}
+
+/// TOML for the `[diff.fuzz]` table, one option a line. The ones that may write say so.
+pub fn args_list(untested: &[&Opt]) -> String {
+    let mut out = String::from("[diff.fuzz]\nargs = [\n");
+    for opt in untested {
+        let note = if may_write(opt) {
+            "  # may write or delete files: check before keeping it"
+        } else {
+            ""
+        };
+        out.push_str(&format!("  {},{note}\n", entry(opt)));
+    }
+    out.push_str("]\n");
+    out
+}

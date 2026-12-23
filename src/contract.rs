@@ -10,6 +10,7 @@
 //! inputs = ["tests/parity"]          # one case per file
 //! clean_env = true                   # optional: the same environment on every machine
 //! known = "riir-known.toml"          # optional: cases that fail for now (this is the default)
+//! help = "--help"                    # optional, for `cargo riir options`: or { old = "-h", new = "--help" }
 //! timeout_factor = 10                # optional: the port gets 10 times the original's time
 //! stderr = "strict"                  # "warn" (default) reports a difference, "ignore" allows it
 //! float_tolerance = 1e-9             # optional
@@ -45,7 +46,7 @@
 //! ```
 
 use crate::diff::{
-    Accept, CaseSpec, CompareAs, DiffOptions, FileRules, Format, Ignore, Known, KnownList,
+    Accept, CaseSpec, CompareAs, DiffOptions, FileRules, Format, Help, Ignore, Known, KnownList,
     Selection, Update, check_options, is_fingerprint,
 };
 use anyhow::{Context, Result, bail};
@@ -101,6 +102,30 @@ pub(crate) struct Section {
     #[serde(default)]
     pub(crate) accept: Vec<AcceptEntry>,
     pub(crate) known: Option<PathBuf>,
+    pub(crate) help: Option<HelpKeys>,
+}
+
+/// How to ask for the options: one word for both programs, or one for each.
+#[derive(Deserialize)]
+#[serde(untagged)]
+pub(crate) enum HelpKeys {
+    Both(String),
+    Each { old: String, new: String },
+}
+
+impl HelpKeys {
+    fn read(self) -> Result<Help> {
+        let (old, new) = match self {
+            HelpKeys::Both(both) => (both.clone(), both),
+            HelpKeys::Each { old, new } => (old, new),
+        };
+        for (who, flag) in [("old", &old), ("new", &new)] {
+            if flag.trim().is_empty() {
+                bail!("[diff] help: the option for `{who}` is empty; it is such as \"--help\"");
+            }
+        }
+        Ok(Help { old, new })
+    }
 }
 
 /// What to do when stderr differs. `Strict` is `compare_stderr = true` by another name.
@@ -279,6 +304,7 @@ pub fn parse(text: &str, dir: PathBuf) -> Result<DiffOptions> {
     }
     check_options(&d.fuzz.args)?;
     opts.fuzz_args = d.fuzz.args;
+    opts.help = d.help.map(HelpKeys::read).transpose()?;
     for c in d.cases {
         let timeout = c
             .timeout
