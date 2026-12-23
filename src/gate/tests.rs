@@ -100,3 +100,35 @@ fn the_report_stays_short_when_details_are_long() {
     };
     assert!(text(&r).lines().all(|l| l.chars().count() < 200));
 }
+
+fn failing(unit: Option<crate::next::Note>) -> Report {
+    Report {
+        passed: false,
+        exit: 1,
+        base: "main".into(),
+        checks: vec![check("diff", Status::Fail, &[])],
+        fingerprint: "abc".into(),
+        look_first: vec![],
+        seed: None,
+        replay: String::new(),
+        recorded: None,
+        unit,
+    }
+}
+
+fn note(repeats: u32) -> crate::next::Note {
+    crate::next::Note {
+        unit: "a".into(),
+        status: crate::next::Status::Porting,
+        attempts: repeats,
+        repeats,
+        advice: String::new(),
+    }
+}
+
+#[test]
+fn the_same_fingerprint_is_mentioned_only_when_it_repeated() {
+    assert!(!text(&failing(None)).contains("same fingerprint"));
+    assert!(!text(&failing(Some(note(1)))).contains("same fingerprint"));
+    assert!(text(&failing(Some(note(2)))).contains("same fingerprint"));
+}
