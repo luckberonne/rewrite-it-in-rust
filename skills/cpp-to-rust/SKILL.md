@@ -3,7 +3,7 @@ name: cpp-to-rust
 description: Migrate C++ code to Rust incrementally - choosing between cxx, a C ABI shim and a process boundary, CMake integration with corrosion, mapping C++ concepts (RAII, smart pointers, templates, inheritance and virtual functions, exceptions, move semantics, STL, Boost, Qt) to Rust, and the C++ behaviours that change in a port. Use when rewriting C++ libraries, services, game or engine code, Qt apps or performance-critical modules in Rust, or when cargo riir recommends the cpp-to-rust skill.
 license: MIT
 metadata:
-  version: "0.6.1"
+  version: "0.7.0"
   repository: "https://github.com/luckberonne/rewrite-it-in-rust"
 ---
 
