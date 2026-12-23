@@ -57,6 +57,10 @@ pub struct CaseResult {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub known: Option<KnownAs>,
     pub problems: Vec<String>,
+    /// Both programs went over the same limit (`timeout`, or too much output): nothing was
+    /// compared, so the case is neither a match nor a difference.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub limit: Option<String>,
     /// A program answered differently when it ran again on this same case.
     pub unstable: bool,
     /// The case matches, and neither program printed anything that is compared.
@@ -78,7 +82,7 @@ pub struct CaseResult {
 impl CaseResult {
     /// It differs, and neither the contract nor the list of known failures has it.
     pub fn fails(&self) -> bool {
-        !self.ok && self.accepted.is_none() && self.known.is_none()
+        !self.ok && self.accepted.is_none() && self.known.is_none() && !self.limited()
     }
 
     /// Sorts failing cases by how much they add: first the corpus and one generated input of each
@@ -165,6 +169,8 @@ pub struct FuzzSummary {
     /// Cases with `steps`, which `--fuzz` does not mutate or run.
     pub steps_skipped: usize,
     pub matched: usize,
+    /// Generated cases where both programs hit the same limit: not compared, and not the port's fault.
+    pub limited: usize,
     /// Matches where neither program printed anything: most often, both reject the input.
     pub only_exit_code: usize,
     /// Of those, the ones where both programs fail.
@@ -216,6 +222,9 @@ pub struct DiffReport {
     /// Cases that differ as the list of known failures says. They are no parity, and don't fail the
     /// command.
     pub known: usize,
+    /// Cases where both programs went over the same limit. Nothing was compared in them: they are
+    /// no match, and no difference of the port. A run that has some is not parity.
+    pub limited: usize,
     /// The other cases that differ. The command fails when this is not zero.
     pub failed: usize,
     /// The failing cases, put together by how they fail. The most common failure first.
@@ -285,7 +294,7 @@ impl DiffReport {
     /// The contract holds: every case ran, none differs, and none is known to fail.
     pub fn passed(&self) -> bool {
         let known = self.known_failures.as_ref().map_or(0, |k| k.listed);
-        self.failed == 0 && self.partial.is_none() && known == 0
+        self.failed == 0 && self.partial.is_none() && known == 0 && self.limited == 0
     }
 
     /// The list of known failures has entries to take out.

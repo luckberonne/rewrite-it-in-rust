@@ -14,6 +14,7 @@ fn never_written(output: &files::Output<'_>) -> CaseResult {
             "a file under comparison is never written",
         )),
         known: None,
+        limit: None,
         problems: vec![output.never_written()],
         unstable: false,
         only_exit_code: false,
@@ -134,7 +135,14 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
         }
         unwritten.retain(|output| !files.wrote(&[&old.files, &new.files], output));
         let (problems, first_diff) = compare::problems(&ran, &written, opts);
-        let ok = problems.is_empty();
+        let limit = limits::both(old, new);
+        let ok = problems.is_empty() && limit.is_none();
+        let problems = match &limit {
+            Some(limit) => vec![format!(
+                "both programs hit the same limit ({limit}): not compared"
+            )],
+            None => problems,
+        };
         let names = (case.name.as_str(), covered_as);
         for (stream, old, new) in compare::printed(&ran, opts) {
             unused.saw((covered_as, stream), &old);
@@ -183,12 +191,13 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
             None
         };
         mute.push(old.code != Some(0) && leaves_nothing(old, opts));
-        let judged = if ok && nothing.is_none() {
+        let judged = if limit.is_some() || ok && nothing.is_none() {
             Judged::default()
         } else {
             accept::judge(&case.name, &ran, &written, opts)
         };
-        let failure = Failure::of(&ran, &written, opts).filter(|_| judged.accepted.is_none());
+        let failure = Failure::of(&ran, &written, opts)
+            .filter(|_| judged.accepted.is_none() && limit.is_none());
         let id = fuzz.as_ref().map(|f| f.input_id.as_str());
         let known = failure.as_ref().and_then(|failure| {
             let name = clean(&case.name);
@@ -197,6 +206,7 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
         if let Some(f) = fuzzed.as_ref().filter(|_| generated)
             && judged.accepted.is_none()
             && known.is_none()
+            && limit.is_none()
             && let Some(signature) = Signature::of(&ran, &written, opts)
         {
             let failure = findings::Failure {
@@ -207,7 +217,7 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
             failures.add(opts, f, failure);
         }
         let stderr_diff = compare::stderr_left_out(&ran, opts);
-        if judged.accepted.is_none() {
+        if judged.accepted.is_none() && limit.is_none() {
             masks.extend(ran.masks.iter().cloned());
         }
         let mut result = CaseResult {
@@ -218,6 +228,7 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
             pinned: false,
             failure,
             known,
+            limit,
             problems,
             unstable: !ran.changes.is_empty(),
             only_exit_code: quiet.last().is_some_and(Option::is_some),
@@ -313,6 +324,7 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
             both_reject: rejected.both_fail,
             failed: failed.len(),
             known: generated.iter().filter(|c| c.known.is_some()).count(),
+            limited: generated.iter().filter(|c| c.limited()).count(),
             kinds: failed
                 .iter()
                 .filter_map(|c| c.fuzz.as_ref())
@@ -352,7 +364,8 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
     let groups = groups::collect(&cases, &sizes, CaseResult::fails);
     let new_ms = new_total.as_secs_f64() * 1000.0;
     let changes = watch.changes();
-    let failed_count = reported - matched - accepted - known;
+    let limited = cases.iter().filter(|c| c.limited()).count();
+    let failed_count = reported - matched - accepted - known - limited;
     let partial_is_none = partial.is_none();
     // Speed means nothing if not a single output matches, or if the original did not run. Nor
     // when a command can't run: its time is that of failing, and the other programs' of a
@@ -365,7 +378,11 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
     let speed_note = (container && matched > 0 && recording.is_none()).then(|| {
         "no speed: a command starts a container, and its start-up is most of the time. Time the program inside it.".to_string()
     });
-    coverage.finish(opts, ran, failed_count == 0 && partial_is_none);
+    coverage.finish(
+        opts,
+        ran,
+        failed_count == 0 && partial_is_none && limited == 0,
+    );
     Ok(DiffReport {
         old: opts.old.clone(),
         new: opts.new.clone(),
@@ -374,7 +391,8 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
         matched,
         accepted,
         known,
-        failed: reported - matched - accepted - known,
+        limited,
+        failed: failed_count,
         groups,
         partial,
         nothing_compared,
