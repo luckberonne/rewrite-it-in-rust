@@ -1,5 +1,5 @@
 # The demo GIF. `scripts/demo/record.sh` runs this in a container (no network, pinned inputs).
-Output /out/demo.gif
+Output "/out/demo.gif"
 
 Set Shell bash
 Set FontFamily "JetBrains Mono"
