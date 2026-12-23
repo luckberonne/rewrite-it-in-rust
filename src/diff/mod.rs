@@ -41,6 +41,7 @@ mod written;
 
 pub(crate) use accept::is_fingerprint;
 pub use accept::{current_difference, pin_hint};
+pub(crate) use cases::clean;
 pub use cases::{FINDINGS, collect_inputs};
 pub use compare::Deviation;
 pub(crate) use compare::{difference, largest_deviation};
@@ -74,7 +75,7 @@ pub use written::{FileDiff, FileProblem};
 use crate::evidence::{Collector, Comparison};
 use accept::Judged;
 use anyhow::{Result, bail};
-use cases::{build_cases, clean, fuzz_cases};
+use cases::{build_cases, fuzz_cases};
 use compare::{leaves_nothing, silent_failure};
 use compare_as::Notes;
 use exec::{quoted_placeholder, run_case};

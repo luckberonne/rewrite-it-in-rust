@@ -254,6 +254,11 @@ reason = "the original counts hyphens twice (#12); the port fixes it"
 difference = "f93e76970bf70eac"  # this difference and no other; the report prints it
 ```
 
+Once you have looked at a difference, `cargo riir diff --accept tests/parity/legacy-bug.txt --reason "the original
+counts hyphens twice"` runs that case, shows it, and appends the entry above, pinned to what it just saw. The rest
+of the file is left as it was. It refuses a case that matches, is unknown, did not run properly or is already
+accepted, and takes one case at a time. It is not offered through MCP: a person decides.
+
 It also takes `[diff.env]` variables for every case, `[[diff.replace]]` regexes for timestamps and temp
 paths, `float_tolerance`, and `[[diff.compare]]` to compare JSON by its values or lines in any order.
 Programs that write files: `{out}` in the commands is a new, empty directory for each run
