@@ -5,7 +5,8 @@
 //! same bug, but that is a guess. Shrinking uses it so as not to slide from one failure into
 //! another: the empty file fails too, in most programs, only not for the reason being looked at.
 
-use super::compare::{compared, difference, first_difference, prepare};
+use super::compare::{compared, counted, difference, first_difference, prepare};
+use super::mask::Side;
 use super::exec::{CaseRun, RunOutput};
 use super::{DiffOptions, FileProblem, Written, panics};
 use std::borrow::Cow;
@@ -74,6 +75,7 @@ pub(super) enum Text {
 impl Signature {
     /// `None` when the case matches.
     pub(super) fn of(run: &CaseRun, files: &Written<'_>, opts: &DiffOptions) -> Option<Self> {
+        let opts = &*counted(run, opts);
         let (old, new) = (Ending::of(&run.old), Ending::of(&run.new));
         let mut outputs = Vec::new();
         let mut file = None;
@@ -87,7 +89,10 @@ impl Signature {
                     }
                     continue;
                 }
-                let (a, b) = (prepare(a, opts), prepare(b, opts));
+                let (a, b) = (
+                    prepare(a, name, Side::Old, opts),
+                    prepare(b, name, Side::New, opts),
+                );
                 if let Some(at) = first_difference(&a, &b, opts.float_tolerance) {
                     outputs.push((name, Change::at(&a, &b, at)));
                 }
@@ -432,7 +437,10 @@ mod tests {
 
     fn change(old: &[u8], new: &[u8]) -> Option<Change> {
         let opts = DiffOptions::default();
-        let (a, b) = (prepare(old, &opts), prepare(new, &opts));
+        let (a, b) = (
+            prepare(old, "stdout", Side::Old, &opts),
+            prepare(new, "stdout", Side::New, &opts),
+        );
         first_difference(&a, &b, None).map(|at| Change::at(&a, &b, at))
     }
 

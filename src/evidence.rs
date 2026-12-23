@@ -211,7 +211,7 @@ impl Probe {
         for (at, len, with) in &spots {
             let mut changed = old.to_vec();
             changed.splice(*at..at + len, with.iter().copied());
-            if same(stream, &changed, new, opts) {
+            if same(stream, &changed, new, &opts.forked()) {
                 letters_missed |= !with.iter().all(u8::is_ascii_digit);
             } else {
                 noticed += 1;
@@ -223,8 +223,8 @@ impl Probe {
             // `^error.*` notices a change in `error`, and accepts any text after it. `took \d+ ms`
             // covers all of its line too, but only a number fits there.
             hidden: noticed == 0
-                || (letters_missed && fully_masked(old, opts))
-                || entry.is_some_and(|entry| hides_all(entry, old, opts)),
+                || (letters_missed && fully_masked(old, stream, opts))
+                || entry.is_some_and(|entry| hides_all(entry, stream, old, opts)),
         })
     }
 }
@@ -252,10 +252,13 @@ impl<'a> Collector<'a> {
             rules.push(Rule { rule, needed_by: 0 });
             without.push(opts);
         };
-        for (i, (pattern, _)) in opts.replace.iter().enumerate() {
+        for (i, mask) in opts.replace.iter().enumerate() {
             let mut fewer = opts.clone();
             fewer.replace.remove(i);
-            add(format!("replace `{pattern}`"), fewer);
+            add(
+                format!("replace `{}`{}", mask.pattern, mask.scope()),
+                fewer,
+            );
         }
         if let Some(tolerance) = opts.float_tolerance {
             add(
@@ -335,7 +338,8 @@ impl<'a> Collector<'a> {
         seed: Option<&str>,
     ) {
         let own = self.opts.for_case(seed.unwrap_or(name));
-        let opts = &*own;
+        let counted = own.numbered(streams);
+        let opts = &*counted;
         let exact = files.is_none_or(Written::exact);
         if !exact || streams.iter().any(|(old, new)| old != new) {
             self.report.inexact += 1;
@@ -363,11 +367,12 @@ impl<'a> Collector<'a> {
         files: Option<&Written<'_>>,
         opts: &DiffOptions,
     ) {
-        let without: Vec<_> = self
+        let own: Vec<_> = self
             .without
             .iter()
             .map(|opts| opts.for_case(covered_as))
             .collect();
+        let without: Vec<_> = own.iter().map(|opts| opts.numbered(streams)).collect();
         let mut needed = vec![false; without.len()];
         let mut json = json_rules(Forgiven::default());
         let mut look = |stream: &str, old: &[u8], new: &[u8]| {
@@ -580,7 +585,7 @@ mod tests {
         DiffOptions {
             replace: replace
                 .iter()
-                .map(|p| (Regex::new(p).unwrap(), "_".to_string()))
+                .map(|p| (Regex::new(p).unwrap(), "_".to_string()).into())
                 .collect(),
             float_tolerance,
             ..DiffOptions::default()

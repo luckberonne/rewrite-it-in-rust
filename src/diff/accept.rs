@@ -4,7 +4,8 @@
 //! entry never covers a port that does not run properly, and it can pin the difference it is about.
 
 use super::cases::accept_for;
-use super::compare::{compared, prepare, same_line};
+use super::compare::{compared, counted, prepare, same_line};
+use super::mask::Side;
 use super::compare_as::{self, file_output};
 use super::exec::{CaseRun, RunOutput, broken, exit_name};
 use super::tree::{Entry, Kind, show_path};
@@ -111,6 +112,7 @@ pub(crate) fn is_fingerprint(text: &str) -> bool {
 /// the contract. What is masked or within the tolerance does not count, so the same difference has the
 /// same fingerprint on every machine.
 fn fingerprint(run: &CaseRun, files: &Written<'_>, opts: &DiffOptions) -> String {
+    let opts = &*counted(run, opts);
     let mut hash = Hash::new();
     hash.add(Some(exit_name(&run.old).as_bytes()));
     hash.add(Some(exit_name(&run.new).as_bytes()));
@@ -190,7 +192,10 @@ impl Hash {
     /// How two outputs differ. The contract knows them as `output`.
     fn add_output(&mut self, name: &str, output: &str, old: &[u8], new: &[u8], opts: &DiffOptions) {
         let Some(entry) = opts.compare_as(output) else {
-            let (old, new) = (prepare(old, opts), prepare(new, opts));
+            let (old, new) = (
+                prepare(old, output, Side::Old, opts),
+                prepare(new, output, Side::New, opts),
+            );
             return self.add_lines(name, &old, &new, opts.float_tolerance);
         };
         if let Some(difference) = compare_as::fingerprint(entry, output, old, new, opts) {

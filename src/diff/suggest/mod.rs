@@ -9,6 +9,7 @@ mod pattern;
 
 use super::DiffOptions;
 use super::compare::{first_diff, prepare, show_line};
+use super::mask::{Mask as Applied, Side};
 use super::exec::RunOutput;
 use pattern::{escape, value_pattern};
 use regex::bytes::Regex;
@@ -35,16 +36,28 @@ pub struct SuggestedReplace {
     pub case: String,
     pub first: String,
     pub later: String,
+    /// The one case where the change was seen, when it was only one: the entry covers just that.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub only_case: Option<String>,
+    /// The one output where it was seen, `stdout` or `stderr`, when it was only one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub only_output: Option<String>,
 }
 
 impl SuggestedReplace {
     /// The entry to paste into `riir.toml`.
     pub fn toml(&self) -> String {
-        format!(
+        let mut entry = format!(
             "[[diff.replace]]\npattern = {}\nwith = {}\n",
             toml::Value::from(self.pattern.as_str()),
             toml::Value::from(self.with.as_str())
-        )
+        );
+        for (key, value) in [("case", &self.only_case), ("output", &self.only_output)] {
+            if let Some(value) = value {
+                entry.push_str(&format!("{key} = {}\n", toml::Value::from(value.as_str())));
+            }
+        }
+        entry
     }
 }
 
@@ -83,8 +96,10 @@ struct Volatile {
 /// One change that a mask would cover.
 #[derive(Debug, Clone)]
 pub(super) struct Mask {
-    /// The case where it was seen.
-    case: String,
+    /// The cases where it was seen, in order.
+    cases: Vec<String>,
+    /// The outputs where it was seen: `stdout` or `stderr`.
+    outputs: Vec<&'static str>,
     kind: Kind,
     /// The text just before the value, when it names it: `took `, `"pid": `.
     label: String,
@@ -109,8 +124,13 @@ impl Mask {
         let Ok(pattern) = Regex::new(&self.pattern()) else {
             return false;
         };
-        let found = |stream: &[u8]| prepare(stream, opts).iter().any(|l| pattern.is_match(l));
-        found(&output.stdout) || (opts.compare_stderr && found(&output.stderr))
+        let found = |name, stream: &[u8]| {
+            prepare(stream, name, Side::Old, opts)
+                .iter()
+                .any(|l| pattern.is_match(l))
+        };
+        found("stdout", &output.stdout)
+            || (opts.compare_stderr && found("stderr", &output.stderr))
     }
 }
 
@@ -189,24 +209,30 @@ fn explain(
     if (first.code, first.signal) != (later.code, later.signal) || later.timed_out.is_some() {
         return None;
     }
-    let mut streams = vec![(&first.stdout, &later.stdout)];
+    let mut streams = vec![("stdout", &first.stdout, &later.stdout)];
     if opts.compare_stderr {
-        streams.push((&first.stderr, &later.stderr));
+        streams.push(("stderr", &first.stderr, &later.stderr));
     }
     if streams
         .iter()
-        .any(|(a, b)| a.len().max(b.len()) > MAX_SEARCHED)
+        .any(|(_, a, b)| a.len().max(b.len()) > MAX_SEARCHED)
     {
         return None;
     }
+    let seen: Vec<(&[u8], &[u8])> = streams.iter().map(|(_, a, b)| (&a[..], &b[..])).collect();
+    let counted = opts.numbered(&seen);
+    let opts = &*counted;
     let mut found = Vec::new();
-    for (a, b) in &streams {
-        let (a, b) = (prepare(a, opts), prepare(b, opts));
+    for (name, a, b) in &streams {
+        let (a, b) = (
+            prepare(a, name, Side::Old, opts),
+            prepare(b, name, Side::New, opts),
+        );
         if a.len() != b.len() {
             return None;
         }
         for (x, y) in a.iter().zip(&b).filter(|(x, y)| x != y) {
-            found.extend(line_masks(case, x, y)?);
+            found.extend(line_masks(case, name, x, y)?);
         }
     }
     let masks = distinct(found);
@@ -217,10 +243,13 @@ fn explain(
     for m in &masks {
         masked
             .replace
-            .push((Regex::new(&m.pattern()).ok()?, m.with()));
+            .push(Applied::new(Regex::new(&m.pattern()).ok()?, m.with()));
     }
-    let agree = streams.iter().all(|(a, b)| {
-        let (a, b) = (prepare(a, &masked), prepare(b, &masked));
+    let agree = streams.iter().all(|(name, a, b)| {
+        let (a, b) = (
+            prepare(a, name, Side::Old, &masked),
+            prepare(b, name, Side::New, &masked),
+        );
         first_diff("", &a, &b, opts.float_tolerance).is_none()
     });
     agree.then_some(masks)
@@ -243,13 +272,33 @@ fn distinct(mut masks: Vec<Mask>) -> Vec<Mask> {
             m.label.clear();
         }
     }
-    let mut seen = BTreeSet::new();
-    masks.retain(|m| seen.insert((m.kind, m.pattern())));
-    masks
+    // The same mask seen elsewhere says where else it is needed.
+    let mut each: Vec<Mask> = Vec::new();
+    for m in masks {
+        match each
+            .iter_mut()
+            .find(|e| (e.kind, e.pattern()) == (m.kind, m.pattern()))
+        {
+            Some(e) => {
+                for case in m.cases {
+                    if !e.cases.contains(&case) {
+                        e.cases.push(case);
+                    }
+                }
+                for output in m.outputs {
+                    if !e.outputs.contains(&output) {
+                        e.outputs.push(output);
+                    }
+                }
+            }
+            None => each.push(m),
+        }
+    }
+    each
 }
 
 /// What changed between two lines, if all of it is known to change.
-fn line_masks(case: &str, a: &[u8], b: &[u8]) -> Option<Vec<Mask>> {
+fn line_masks(case: &str, output: &'static str, a: &[u8], b: &[u8]) -> Option<Vec<Mask>> {
     let (found_a, found_b) = (volatile(a), volatile(b));
     if found_a.len() != found_b.len() {
         return None;
@@ -264,7 +313,8 @@ fn line_masks(case: &str, a: &[u8], b: &[u8]) -> Option<Vec<Mask>> {
         let (first, later) = (text(a, &x.value)?, text(b, &y.value)?);
         if first != later {
             masks.push(Mask {
-                case: case.to_string(),
+                cases: vec![case.to_string()],
+                outputs: vec![output],
                 kind: x.kind,
                 label: label(a, end_a, x)?,
                 value: value_pattern(x.kind, first, later)?,
@@ -321,6 +371,14 @@ fn volatile(line: &[u8]) -> Vec<Volatile> {
     found
 }
 
+/// The one element of a list, when it has no other.
+fn only<T>(list: &[T]) -> Option<&T> {
+    match list {
+        [one] => Some(one),
+        _ => None,
+    }
+}
+
 /// The entries to suggest for a whole run: each one once, with the first case that needs it.
 pub(super) fn collect(found: Vec<Mask>) -> Vec<SuggestedReplace> {
     distinct(found)
@@ -328,7 +386,9 @@ pub(super) fn collect(found: Vec<Mask>) -> Vec<SuggestedReplace> {
         .map(|m| SuggestedReplace {
             pattern: m.pattern(),
             with: m.with(),
-            case: m.case,
+            case: m.cases.first().cloned().unwrap_or_default(),
+            only_case: only(&m.cases).cloned(),
+            only_output: only(&m.outputs).map(ToString::to_string),
             first: show_line(Some(&m.first.into_bytes())),
             later: show_line(Some(&m.later.into_bytes())),
         })
@@ -444,7 +504,7 @@ mod tests {
         ] {
             assert!(patterns(first, later).is_empty(), "{first} {later}");
         }
-        assert!(line_masks("a", b"\xff 5ms", b"\xfe 5ms").is_none());
+        assert!(line_masks("a", "stdout", b"\xff 5ms", b"\xfe 5ms").is_none());
     }
 
     #[test]
@@ -478,13 +538,13 @@ mod tests {
         let opts = crate::contract::parse(&format!("[diff]\n{snippet}"), "/p".into()).unwrap();
         assert_eq!(opts.replace.len(), 3, "{snippet}");
         assert_eq!(
-            prepare(first.as_bytes(), &opts),
-            prepare(later.as_bytes(), &opts)
+            prepare(first.as_bytes(), "stdout", Side::Old, &opts),
+            prepare(later.as_bytes(), "stdout", Side::Old, &opts)
         );
         // The rest is still compared.
         assert_ne!(
-            prepare(first.replace("it's", "its").as_bytes(), &opts),
-            prepare(later.as_bytes(), &opts)
+            prepare(first.replace("it's", "its").as_bytes(), "stdout", Side::Old, &opts),
+            prepare(later.as_bytes(), "stdout", Side::Old, &opts)
         );
     }
 }

@@ -46,8 +46,8 @@
 //! ```
 
 use crate::diff::{
-    Accept, CaseSpec, CompareAs, DiffOptions, FileRules, Format, Ignore, Known, KnownList,
-    Selection, Update, check_options, is_fingerprint,
+    Accept, CaseSpec, CompareAs, DiffOptions, FileRules, Format, Ignore, Known, KnownList, Mask,
+    Scope, Selection, Update, check_options, is_fingerprint,
 };
 use anyhow::{Context, Result, bail};
 use regex::bytes::Regex;
@@ -121,6 +121,12 @@ pub(crate) enum Stderr {
 pub(crate) struct Replace {
     pub(crate) pattern: String,
     pub(crate) with: String,
+    /// The cases and outputs it covers, as in `[[diff.compare]]`. Without them: all.
+    pub(crate) case: Option<String>,
+    pub(crate) output: Option<String>,
+    /// Each distinct match becomes `with` and a number, by order of appearance in the case.
+    #[serde(default)]
+    pub(crate) numbered: bool,
 }
 
 #[derive(Deserialize)]
@@ -278,7 +284,16 @@ pub fn parse(text: &str, dir: PathBuf) -> Result<DiffOptions> {
     for r in d.replace {
         let pattern = Regex::new(&r.pattern)
             .with_context(|| format!("invalid replace pattern `{}`", r.pattern))?;
-        opts.replace.push((pattern, r.with));
+        if r.numbered && r.with.contains('$') {
+            bail!(
+                "replace `{}` is numbered: `with` is a name (`<id>` gives `<id-1>`), and `$` has no group to bring back",
+                r.pattern
+            );
+        }
+        let scope = Scope::new(r.case.as_deref(), r.output.as_deref())
+            .with_context(|| format!("replace `{}`", r.pattern))?;
+        let mask = Mask::new(pattern, r.with).within(scope);
+        opts.replace.push(if r.numbered { mask.numbered() } else { mask });
     }
     check_options(&d.fuzz.args)?;
     opts.fuzz_args = d.fuzz.args;

@@ -21,14 +21,13 @@ pub use path::JsonPath;
 pub(crate) use walk::Forgiven;
 
 use super::accept::Hash;
-use super::cases::clean;
 use super::compare::{Deviation, first_diff, line_deviation, masked, normalize};
-use super::select::glob;
+use super::mask::Side;
+use super::scope::Scope;
 use super::show::{clip, pair, visible};
 use super::{DiffOptions, FirstDiff};
 use anyhow::{Context, Result, bail};
 use json::{Item, Reading};
-use regex::Regex;
 use std::borrow::Cow;
 use walk::{Found, Walk};
 
@@ -57,36 +56,12 @@ impl Format {
     }
 }
 
-/// Names, or patterns where `*` is any text and `?` one character. A directory covers what is in it.
-#[derive(Debug, Clone)]
-struct Pattern {
-    text: String,
-    matchers: [Regex; 2],
-}
-
-impl Pattern {
-    fn new(text: &str) -> Result<Self> {
-        let inside = format!("{}/*", text.trim_end_matches('/'));
-        Ok(Pattern {
-            text: text.to_string(),
-            matchers: [glob(text)?, glob(&inside)?],
-        })
-    }
-
-    fn covers(&self, name: &str) -> bool {
-        let name = clean(name);
-        self.matchers.iter().any(|m| m.is_match(&name))
-    }
-}
-
 /// An entry of the contract: how to compare some outputs.
 #[derive(Debug, Clone)]
 pub struct CompareAs {
     pub format: Format,
-    /// `None`: every case.
-    case: Option<Pattern>,
-    /// `stdout`, `stderr` or a file, as the reports show it. `None`: all of them.
-    output: Option<Pattern>,
+    /// The cases and outputs it covers.
+    scope: Scope,
     /// Values that may differ. They have to be there on both sides, or on neither.
     pub ignore: Vec<JsonPath>,
     /// Lists whose elements may come in any order.
@@ -102,15 +77,9 @@ pub(crate) fn file_output(path: &str) -> String {
 
 impl CompareAs {
     pub fn new(format: Format, case: Option<&str>, output: Option<&str>) -> Result<Self> {
-        for (key, text) in [("case", case), ("output", output)] {
-            if text.is_some_and(|t| t.trim().is_empty()) {
-                bail!("`{key}` is empty: leave it out to cover them all");
-            }
-        }
         Ok(CompareAs {
             format,
-            case: case.map(Pattern::new).transpose()?,
-            output: output.map(Pattern::new).transpose()?,
+            scope: Scope::new(case, output)?,
             ignore: Vec::new(),
             unordered: Vec::new(),
             float_tolerance: None,
@@ -130,35 +99,21 @@ impl CompareAs {
     }
 
     fn covers_case(&self, name: &str) -> bool {
-        self.case.as_ref().is_none_or(|p| p.covers(name))
+        self.scope.covers_case(name)
     }
 
     fn covers(&self, output: &str) -> bool {
-        let Some(pattern) = &self.output else {
-            return true;
-        };
-        match output.strip_prefix("file ") {
-            Some(path) => pattern.covers(path),
-            None => pattern.text == output,
-        }
+        self.scope.covers(output)
     }
 
     /// Where it applies, for the reports: ` in tests/api, stdout`. Empty for an entry without limits.
     pub(crate) fn scope(&self) -> String {
-        let limits: Vec<&str> = [&self.case, &self.output]
-            .into_iter()
-            .flatten()
-            .map(|p| p.text.as_str())
-            .collect();
-        match limits.is_empty() {
-            true => String::new(),
-            false => format!(" in {}", limits.join(", ")),
-        }
+        self.scope.label()
     }
 
     /// An output as this entry reads it.
-    fn read(&self, bytes: &[u8], opts: &DiffOptions) -> Reading {
-        let mut reading = Reading::of(masked(bytes, opts));
+    fn read(&self, bytes: &[u8], (stream, side): (&str, Side), opts: &DiffOptions) -> Reading {
+        let mut reading = Reading::of(masked(bytes, stream, side, opts));
         let paths: Vec<&JsonPath> = self.ignore.iter().chain(&self.unordered).collect();
         if paths.is_empty() {
             return reading;
@@ -183,14 +138,17 @@ impl CompareAs {
 }
 
 impl DiffOptions {
-    /// The options for one case: only the entries of the contract that cover it. A generated case
+    /// The options for one case: only the `compare` and `replace` entries of the contract that cover it. A generated case
     /// goes by the name of the one it was made from.
     pub(crate) fn for_case(&self, name: &str) -> Cow<'_, DiffOptions> {
-        if self.compare.iter().all(|c| c.covers_case(name)) {
+        let all = self.compare.iter().all(|c| c.covers_case(name))
+            && self.replace.iter().all(|m| m.covers_case(name));
+        if all {
             return Cow::Borrowed(self);
         }
         let mut own = self.clone();
         own.compare.retain(|c| c.covers_case(name));
+        own.replace.retain(|m| m.covers_case(name));
         Cow::Owned(own)
     }
 
@@ -217,12 +175,20 @@ enum Sides {
 
 /// Read both outputs as JSON, unless one of them is not. A log with JSON lines on both sides is
 /// compared line by line, but one document against something else is not worth taking apart.
-fn read(entry: &CompareAs, old: &[u8], new: &[u8], opts: &DiffOptions) -> Sides {
-    let text = |bytes: &[u8]| normalize(&masked(bytes, opts), opts.ignore_trailing_whitespace);
+fn read(entry: &CompareAs, stream: &str, old: &[u8], new: &[u8], opts: &DiffOptions) -> Sides {
+    let text = |bytes: &[u8], side| {
+        normalize(
+            &masked(bytes, stream, side, opts),
+            opts.ignore_trailing_whitespace,
+        )
+    };
     if entry.format != Format::Json {
-        return Sides::Lines([text(old), text(new)], None);
+        return Sides::Lines([text(old, Side::Old), text(new, Side::New)], None);
     }
-    let (a, b) = (entry.read(old, opts), entry.read(new, opts));
+    let (a, b) = (
+        entry.read(old, (stream, Side::Old), opts),
+        entry.read(new, (stream, Side::New), opts),
+    );
     let one_document = |r: &Reading| r.error.is_none() && r.items.len() == 1;
     let comparable = match (a.error, b.error) {
         (None, None) => true,
@@ -231,7 +197,7 @@ fn read(entry: &CompareAs, old: &[u8], new: &[u8], opts: &DiffOptions) -> Sides 
     if comparable {
         Sides::Json(a, b)
     } else {
-        Sides::Lines([text(old), text(new)], not_json(&a, &b))
+        Sides::Lines([text(old, Side::Old), text(new, Side::New)], not_json(&a, &b))
     }
 }
 
@@ -254,7 +220,7 @@ pub(super) fn difference(
     opts: &DiffOptions,
 ) -> Option<FirstDiff> {
     let tolerance = opts.tolerance_for(stream);
-    match read(entry, old, new, opts) {
+    match read(entry, stream, old, new, opts) {
         Sides::Lines([old, new], why) => {
             let found = match entry.format {
                 Format::SortedLines => lines::first_diff(stream, &old, &new, tolerance),
@@ -368,7 +334,7 @@ pub(crate) fn forgiven(
     if entry.format != Format::Json || old == new {
         return Forgiven::default();
     }
-    let Sides::Json(old, new) = read(entry, old, new, opts) else {
+    let Sides::Json(old, new) = read(entry, stream, old, new, opts) else {
         return Forgiven::default();
     };
     let tolerance = opts.tolerance_for(stream);
@@ -387,7 +353,7 @@ pub(super) fn deviation(
     opts: &DiffOptions,
 ) -> Option<Deviation> {
     let tolerance = Some(opts.tolerance_for(stream)?);
-    match read(entry, old, new, opts) {
+    match read(entry, stream, old, new, opts) {
         Sides::Lines([old, new], _) if entry.format == Format::SortedLines => {
             let pairs = lines::pairs(&old, &new, tolerance);
             let matched = pairs
@@ -433,7 +399,7 @@ pub(super) fn fingerprint(
 ) -> Option<u64> {
     difference(entry, stream, old, new, opts)?;
     let tolerance = opts.tolerance_for(stream);
-    match read(entry, old, new, opts) {
+    match read(entry, stream, old, new, opts) {
         Sides::Lines([old, new], _) => Some(match entry.format {
             Format::SortedLines => lines::fingerprint(&old, &new, tolerance),
             Format::Json | Format::Text => {

@@ -245,7 +245,7 @@ fn text_files_follow_the_rules_of_the_contract() {
         "echo at 10:31 pi 3.14160 > {out}/a; echo ok",
     );
     assert_eq!(p.report().failed, 1);
-    p.opts.replace = vec![(Regex::new(r"\d+:\d+").unwrap(), "<time>".into())];
+    p.opts.replace = vec![(Regex::new(r"\d+:\d+").unwrap(), "<time>".into()).into()];
     p.opts.float_tolerance = Some(1e-3);
     let r = p.report();
     assert_eq!((r.matched, r.comparison.inexact), (1, 1), "{r:?}");
@@ -255,7 +255,7 @@ fn text_files_follow_the_rules_of_the_contract() {
     assert!(planted.cases == 1 && planted.noticed > 0, "{planted:?}");
 
     // Stdout is still compared, but the mask hides the whole file.
-    p.opts.replace = vec![(Regex::new(".*:.*").unwrap(), "<masked>".into())];
+    p.opts.replace = vec![(Regex::new(".*:.*").unwrap(), "<masked>".into()).into()];
     let r = p.report();
     assert_eq!(r.matched, 1);
     assert!(r.comparison.all_blind(), "{r:?}");
@@ -662,8 +662,8 @@ fn a_file_nobody_can_read_is_never_accepted() {
 fn a_mask_for_the_files_is_not_unused() {
     let mut p = Project::new("mask", "echo at 1 > {out}/a", "echo at 2 > {out}/a");
     p.opts.replace = vec![
-        (Regex::new(r"at \d").unwrap(), "<at>".into()),
-        (Regex::new("typo").unwrap(), String::new()),
+        (Regex::new(r"at \d").unwrap(), "<at>".into()).into(),
+        (Regex::new("typo").unwrap(), String::new()).into(),
     ];
     let r = p.report();
     assert_eq!((r.matched, r.unused_replace), (1, vec!["typo".to_string()]));

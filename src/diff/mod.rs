@@ -21,6 +21,7 @@ mod generator;
 mod groups;
 mod input;
 mod known;
+mod mask;
 mod masked;
 mod notes;
 mod panics;
@@ -29,6 +30,7 @@ mod progress;
 mod quiet;
 mod recorded;
 mod report;
+mod scope;
 mod select;
 mod show;
 mod signature;
@@ -60,6 +62,8 @@ pub use fuzz_args::check_options;
 pub use gaps::unverified;
 pub use generator::FuzzGenerator;
 pub use groups::{Failure, FailureGroup};
+pub use mask::Mask;
+pub use scope::Scope;
 pub use known::{
     Known, KnownAs, KnownFailures, KnownList, Update, save_known, verdict as known_verdict,
 };
@@ -88,6 +92,7 @@ use exec::{quoted_placeholder, run_case};
 use files::Files;
 use findings::Failures;
 use groups::Sizes;
+#[cfg(test)]
 use regex::bytes::Regex;
 use serde::{Deserialize, Serialize};
 use signature::Signature;
@@ -152,7 +157,9 @@ pub struct DiffOptions {
     /// same. The old/new comparison uses the first run.
     pub runs: usize,
     /// Applied to both outputs before comparing (a timestamp, a temp path…).
-    pub replace: Vec<(Regex, String)>,
+    pub replace: Vec<Mask>,
+    /// What the numbered masks have counted in the case that ran (see [`DiffOptions::numbered`]).
+    pub(crate) numbers: Option<std::sync::Arc<mask::Numbers>>,
     /// Numbers that differ by at most this much are equal (relative; absolute below 1).
     pub float_tolerance: Option<f64>,
     /// Outputs that are not compared byte for byte, but as JSON or in any order.
@@ -200,6 +207,7 @@ impl Default for DiffOptions {
             timeout_factor: None,
             runs: 3,
             replace: Vec::new(),
+            numbers: None,
             float_tolerance: None,
             compare: Vec::new(),
             accept: Vec::new(),
@@ -664,14 +672,14 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
         let ok = problems.is_empty();
         let names = (case.name.as_str(), covered_as);
         for (stream, old, new) in compare::compared(&ran, opts) {
-            unused.saw(old);
-            unused.saw(new);
+            unused.saw((covered_as, stream), old);
+            unused.saw((covered_as, stream), new);
             notes.saw(names, stream, "old", old);
             notes.saw(names, stream, "new", new);
         }
         if unused.any_left() || !notes.idle() {
             written.each_text(|who, file, text| {
-                unused.saw(text);
+                unused.saw((covered_as, &file_output(&file.show())), text);
                 if opts.files.ignored(file, false).is_none() {
                     notes.saw(names, &file_output(&file.show()), who, text);
                 }
