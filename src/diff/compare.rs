@@ -1,15 +1,15 @@
 //! Whether two outputs are the same, under the rules of the contract.
 
 use super::compare_as;
-use super::mask::{Side, apply_all};
 use super::exec::{CaseRun, RunOutput, broken, exit_name};
+use super::mask::{Side, apply_all};
 use super::quiet::last_error;
 use super::show::{clip, describe, visible};
 use super::written::{self, Written, is_blank};
 use super::{DiffOptions, FirstDiff};
 use regex::bytes::{Match, Regex};
-use std::borrow::Cow;
 use serde::Serialize;
+use std::borrow::Cow;
 use std::sync::LazyLock;
 
 /// Lines as raw bytes: lossy UTF-8 decoding would make different invalid bytes look equal.

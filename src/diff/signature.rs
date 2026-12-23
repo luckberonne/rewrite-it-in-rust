@@ -6,8 +6,8 @@
 //! another: the empty file fails too, in most programs, only not for the reason being looked at.
 
 use super::compare::{compared, counted, difference, first_difference, prepare};
-use super::mask::Side;
 use super::exec::{CaseRun, RunOutput};
+use super::mask::Side;
 use super::{DiffOptions, FileProblem, Written, panics};
 use std::borrow::Cow;
 use std::fmt;

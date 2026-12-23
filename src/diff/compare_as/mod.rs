@@ -197,7 +197,10 @@ fn read(entry: &CompareAs, stream: &str, old: &[u8], new: &[u8], opts: &DiffOpti
     if comparable {
         Sides::Json(a, b)
     } else {
-        Sides::Lines([text(old, Side::Old), text(new, Side::New)], not_json(&a, &b))
+        Sides::Lines(
+            [text(old, Side::Old), text(new, Side::New)],
+            not_json(&a, &b),
+        )
     }
 }
 

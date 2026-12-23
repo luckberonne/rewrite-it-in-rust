@@ -89,6 +89,9 @@ TZ = "America/Argentina/Buenos_Aires"  # the zone production runs in
 [[diff.replace]]                       # regex applied to both outputs before comparing
 pattern = '\d{4}-\d{2}-\d{2}T[\d:.]+Z'
 with = "<timestamp>"
+# case = "tests/parity/report"         # optional, as in [[diff.compare]]: only these cases
+# output = "stdout"                    # optional: only stdout, stderr or a file
+# numbered = true                      # each distinct match becomes <timestamp-1>, <timestamp-2>…
 
 [[diff.case]]                          # cases that are not a corpus file
 name = "reads stdin, honours LANG"
@@ -140,7 +143,15 @@ When a program changes its answer between runs and the change is a timestamp, a 
 a UUID or a temporary path, the report prints the `[[diff.replace]]` entry that masks exactly that. Nothing is
 applied: read it and paste it only if that text is not part of the contract. A count or a word that changes
 gets no suggestion, because that is a race or an unordered map: fix the program. The entry follows the format of
-the original, so a port that prints the same time in another format still differs.
+the original, so a port that prints the same time in another format still differs. The entry covers only the
+case and the output where the change was seen (`case` and `output` in it); widen it only for a reason.
+
+A mask written for one report can hide a bug in another, so give it the `case` and `output` that need it. An
+entry whose `case` or `output` covers nothing is reported as a typo. For ids that must stay ids, use
+`numbered = true`: each distinct match becomes `<id-1>`, `<id-2>` by order of first appearance in the case (stdout,
+then stderr, then files), the same across its outputs, so an id that repeats or crosses in the port and not in the
+original still fails. `with` is the name (`<id>` gives `<id-1>`), and `$1` has no meaning there. `cargo riir guard`
+counts a narrower scope or `numbered = true` as tighter, and a wider one or dropping `numbered` as looser.
 
 When the contract has `replace` or `float_tolerance`, the report counts the matches that needed each rule,
 and plants one-character changes in the old outputs, in memory, to see whether the comparison notices them.

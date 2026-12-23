@@ -9,8 +9,8 @@ mod pattern;
 
 use super::DiffOptions;
 use super::compare::{first_diff, prepare, show_line};
-use super::mask::{Mask as Applied, Side};
 use super::exec::RunOutput;
+use super::mask::{Mask as Applied, Side};
 use pattern::{escape, value_pattern};
 use regex::bytes::Regex;
 use serde::Serialize;
@@ -129,8 +129,7 @@ impl Mask {
                 .iter()
                 .any(|l| pattern.is_match(l))
         };
-        found("stdout", &output.stdout)
-            || (opts.compare_stderr && found("stderr", &output.stderr))
+        found("stdout", &output.stdout) || (opts.compare_stderr && found("stderr", &output.stderr))
     }
 }
 
@@ -543,7 +542,12 @@ mod tests {
         );
         // The rest is still compared.
         assert_ne!(
-            prepare(first.replace("it's", "its").as_bytes(), "stdout", Side::Old, &opts),
+            prepare(
+                first.replace("it's", "its").as_bytes(),
+                "stdout",
+                Side::Old,
+                &opts
+            ),
             prepare(later.as_bytes(), "stdout", Side::Old, &opts)
         );
     }

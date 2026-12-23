@@ -3,6 +3,8 @@ mod inputs;
 
 use super::compare::{first_diff, normalize, same_line};
 use super::*;
+#[cfg(unix)]
+use regex::bytes::Regex;
 
 #[cfg(unix)]
 mod findings;

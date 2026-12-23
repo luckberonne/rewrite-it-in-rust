@@ -3,6 +3,7 @@
 
 use super::files::Project;
 use super::*;
+use regex::bytes::Regex;
 use std::os::unix::fs::{PermissionsExt, symlink};
 
 const INPUT: &str = "one\ntwo\nthree\n";

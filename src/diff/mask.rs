@@ -4,8 +4,8 @@
 //! its own: `<id-1>`, `<id-2>`, in the order they first appear in the outputs of a case. Two outputs
 //! agree only if they repeat and cross the same ids in the same way.
 
-use super::scope::Scope;
 use super::DiffOptions;
+use super::scope::Scope;
 use regex::bytes::Regex;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};

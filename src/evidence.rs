@@ -255,10 +255,7 @@ impl<'a> Collector<'a> {
         for (i, mask) in opts.replace.iter().enumerate() {
             let mut fewer = opts.clone();
             fewer.replace.remove(i);
-            add(
-                format!("replace `{}`{}", mask.pattern, mask.scope()),
-                fewer,
-            );
+            add(format!("replace `{}`{}", mask.pattern, mask.scope()), fewer);
         }
         if let Some(tolerance) = opts.float_tolerance {
             add(

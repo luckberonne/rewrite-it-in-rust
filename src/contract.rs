@@ -15,6 +15,13 @@
 //! float_tolerance = 1e-9             # optional
 //! replace = [{ pattern = '\d+ ms', with = "<time>" }]
 //!
+//! [[diff.replace]]                   # the same, for some cases or outputs, or keeping ids apart
+//! pattern = 'id-\d+'
+//! with = "<id>"                      # `numbered`: <id-1>, <id-2> by order of appearance in the case
+//! case = "tests/parity/api"          # optional, as in [[diff.compare]]
+//! output = "stdout"                  # optional
+//! numbered = true                    # optional
+//!
 //! [diff.env]                         # variables for every case
 //! TZ = "America/Argentina/Buenos_Aires"
 //!
@@ -293,7 +300,8 @@ pub fn parse(text: &str, dir: PathBuf) -> Result<DiffOptions> {
         let scope = Scope::new(r.case.as_deref(), r.output.as_deref())
             .with_context(|| format!("replace `{}`", r.pattern))?;
         let mask = Mask::new(pattern, r.with).within(scope);
-        opts.replace.push(if r.numbered { mask.numbered() } else { mask });
+        opts.replace
+            .push(if r.numbered { mask.numbered() } else { mask });
     }
     check_options(&d.fuzz.args)?;
     opts.fuzz_args = d.fuzz.args;

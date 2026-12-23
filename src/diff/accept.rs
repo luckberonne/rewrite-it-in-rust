@@ -5,9 +5,9 @@
 
 use super::cases::accept_for;
 use super::compare::{compared, counted, prepare, same_line};
-use super::mask::Side;
 use super::compare_as::{self, file_output};
 use super::exec::{CaseRun, RunOutput, broken, exit_name};
+use super::mask::Side;
 use super::tree::{Entry, Kind, show_path};
 use super::written::{FileProblem, Written};
 use super::{CaseResult, DiffOptions};

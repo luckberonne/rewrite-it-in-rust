@@ -79,7 +79,10 @@ fn changed_scope(base: &Replace, cur: &Replace, out: &mut Verdict) {
             format!("replace `{pattern}` is no longer numbered: crossed or repeated ids match"),
         );
     }
-    let limits = [("case", &base.case, &cur.case), ("output", &base.output, &cur.output)];
+    let limits = [
+        ("case", &base.case, &cur.case),
+        ("output", &base.output, &cur.output),
+    ];
     for (key, before, now) in limits {
         match (before, now) {
             (Some(b), Some(c)) if b != c => out.review(

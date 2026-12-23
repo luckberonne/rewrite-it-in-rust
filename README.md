@@ -266,7 +266,7 @@ of the file is left as it was. It refuses a case that matches, is unknown, did n
 accepted, and takes one case at a time. It is not offered through MCP: a person decides.
 
 It also takes `[diff.env]` variables for every case, `[[diff.replace]]` regexes for timestamps and temp
-paths, `float_tolerance`, and `[[diff.compare]]` to compare JSON by its values or lines in any order.
+paths (for some `case`s or `output`s only, and with `numbered = true` to keep ids apart), `float_tolerance`, and `[[diff.compare]]` to compare JSON by its values or lines in any order.
 Programs that write files: `{out}` in the commands is a new, empty directory for each run
 (`tool {} {out}/report.json`), and `files = { compare = ["out.json"] }` covers the ones written where the
 commands run. Missing, extra and different files fail like any other output, with the file and the line.

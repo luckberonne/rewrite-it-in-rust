@@ -62,11 +62,10 @@ pub use fuzz_args::check_options;
 pub use gaps::unverified;
 pub use generator::FuzzGenerator;
 pub use groups::{Failure, FailureGroup};
-pub use mask::Mask;
-pub use scope::Scope;
 pub use known::{
     Known, KnownAs, KnownFailures, KnownList, Update, save_known, verdict as known_verdict,
 };
+pub use mask::Mask;
 pub(crate) use masked::fully_masked;
 pub use quiet::{ExitCodeOnly, QuietMatch};
 pub(crate) use recorded::same_but_line_endings;
@@ -75,6 +74,7 @@ pub use report::{
     ALL_BLIND, MOSTLY_EXIT_CODES, NOTHING_COMPARED, ONLY_EXIT_CODES, UNSTABLE, junit, markdown,
     skipped_seeds, speed_text,
 };
+pub use scope::Scope;
 pub use select::{Partial, Selection, remember};
 pub use suggest::SuggestedReplace;
 pub use time::{SlowerCase, slower_text};
@@ -92,8 +92,6 @@ use exec::{quoted_placeholder, run_case};
 use files::Files;
 use findings::Failures;
 use groups::Sizes;
-#[cfg(test)]
-use regex::bytes::Regex;
 use serde::{Deserialize, Serialize};
 use signature::Signature;
 use std::borrow::Cow;
