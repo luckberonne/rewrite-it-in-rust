@@ -12,8 +12,15 @@ static ALLOW: LazyLock<Regex> = LazyLock::new(|| {
         .expect("a fixed pattern")
 });
 
-/// How many lint attributes the Rust files under `dir` have. Build output is not the project.
-pub(super) fn count(dir: &Path) -> usize {
+/// A macro that takes the name of one the standard library gives the tests: with it, `assert_eq!`
+/// in a test that nobody touched does nothing.
+static SHADOW: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"\bmacro_rules!\s*(?:assert\w*|debug_assert\w*|panic|unreachable|todo|unimplemented|matches)\b")
+        .expect("a fixed pattern")
+});
+
+/// How many Rust files under `dir` have lines that match `pattern`.
+fn lines_matching(dir: &Path, pattern: &Regex, trim: bool) -> usize {
     let mut walk = ignore::WalkBuilder::new(dir);
     walk.standard_filters(false)
         .hidden(true)
@@ -23,11 +30,25 @@ pub(super) fn count(dir: &Path) -> usize {
         .filter(|e| e.path().extension().is_some_and(|x| x == "rs"))
         .filter_map(|e| std::fs::read_to_string(e.path()).ok())
         .map(|text| {
-            text.lines()
-                .filter(|l| ALLOW.is_match(l.trim_start()))
-                .count()
+            if trim {
+                text.lines()
+                    .filter(|l| pattern.is_match(l.trim_start()))
+                    .count()
+            } else {
+                pattern.find_iter(&text).count()
+            }
         })
         .sum()
+}
+
+/// How many lint attributes the Rust files under `dir` have. Build output is not the project.
+pub(super) fn count(dir: &Path) -> usize {
+    lines_matching(dir, &ALLOW, true)
+}
+
+/// How many macros named like the standard assertions the Rust files under `dir` define.
+pub(super) fn shadows(dir: &Path) -> usize {
+    lines_matching(dir, &SHADOW, false)
 }
 
 #[cfg(test)]
@@ -44,6 +65,12 @@ mod tests {
         )
         .unwrap();
         assert_eq!(count(&dir), 4);
+        std::fs::write(
+            dir.join("src/b.rs"),
+            "macro_rules! assert_eq { ($($t:tt)*) => {}; }\nmacro_rules! mine { () => {}; }\n",
+        )
+        .unwrap();
+        assert_eq!(shadows(&dir), 1);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
