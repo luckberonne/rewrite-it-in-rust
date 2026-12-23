@@ -434,6 +434,11 @@ pub fn scan(root: &Path, opts: &ScanOptions) -> Result<ScanReport> {
     let gui_is_minor = gui::is_minor(&gui_hits, &parts);
     // Desktop UI files have no size to weigh them by: five of them count, as they always did.
     let desktop_ui_files = ui_files.saturating_sub(web_ui.len());
+    let scored_ui_files = if gui_is_minor && desktop_ui_files == 0 {
+        0
+    } else {
+        ui_files
+    };
     let dependencies = dedupe_deps(hits);
 
     let mut gui_dependencies: Vec<String> = dependencies
@@ -548,17 +553,13 @@ pub fn scan(root: &Path, opts: &ScanOptions) -> Result<ScanReport> {
         declared_deps: declared.len(),
         mapped_deps: declared.iter().filter(|d| d.mapped).count(),
         gui: if gui_is_minor { &[] } else { &gui_dependencies },
-        ui_files: if gui_is_minor {
-            desktop_ui_files
-        } else {
-            ui_files
-        },
+        ui_files: scored_ui_files,
         units: units.len(),
         tangled_units: units.iter().filter(|u| u.tangled).count(),
     });
 
     let penalised = !gui_dependencies.is_empty() || ui_files >= 5;
-    if gui_is_minor && penalised && desktop_ui_files < 5 {
+    if gui_is_minor && penalised && scored_ui_files < 5 {
         let what = match gui_dependencies.as_slice() {
             [] => format!("{ui_files} UI files"),
             names => names.join(", "),

@@ -52,6 +52,7 @@ pub(super) fn is_minor(hits: &[&DepHit], parts: &[Part]) -> bool {
         .filter(|p| p.web_ui || dirs.iter().any(|d| p.rel.starts_with(d)))
         .map(|p| p.bytes)
         .sum();
-    let all: u64 = parts.iter().map(|p| p.bytes).sum();
+    // The same files make up both sides: fixtures must not make a front end look small.
+    let all: u64 = parts.iter().filter(product).map(|p| p.bytes).sum();
     all > 0 && gui * 100 < all * MINOR
 }

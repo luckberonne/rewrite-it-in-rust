@@ -505,7 +505,7 @@ fn a_project_of_generated_code_is_not_called_empty() {
 #[test]
 fn amalgamations_and_bundles_are_left_out_and_named() {
     let body = "int x;\n".repeat(400);
-    let sqlite = format!("/*\n** This file is an amalgamation of many C files.\n*/\n{body}");
+    let sqlite = format!("/*\n** This file is an amalgamation of many C source files.\n*/\n{body}");
     let bundle = format!(
         "var v = (e, n) => () => (n || e((n = {{ exports: {{}} }}).exports, n), n.exports);\n{}",
         "v();\n".repeat(400)
@@ -566,6 +566,23 @@ fn a_small_web_front_end_in_a_sub_package_is_not_a_gui_project() {
         "run();\n".repeat(1000).as_bytes(),
     );
     assert!(cons().contains(penalty));
+
+    // Fixtures and examples are no more the product than they are its GUI: they do not make
+    // the front end smaller.
+    project.write(
+        "packages/overlay/index.js",
+        "run();\n".repeat(200).as_bytes(),
+    );
+    project.write("fixtures/big.c", "int y;\n".repeat(20000).as_bytes());
+    assert!(cons().contains(penalty), "{}", cons());
+
+    // Desktop UI files have no size to weigh, so they count together with the web ones.
+    project.write("packages/overlay/index.js", b"run();\n");
+    for name in ["a.xaml", "b.xaml", "c.xaml", "d.xaml"] {
+        project.write(name, b"<Window/>\n");
+    }
+    project.write("packages/overlay/view.jsx", b"run();\n");
+    assert!(cons().contains(penalty), "{}", cons());
 
     // And one that the root package declares, however small.
     project.write("packages/overlay/index.js", b"run();\n");
