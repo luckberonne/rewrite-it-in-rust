@@ -1,6 +1,6 @@
 //! The report of `cargo riir diff` on the terminal.
 
-use super::about::{args_text, findings_text, omitted, other_ways, shown};
+use super::about::{args_text, findings_text, generator_text, omitted, other_ways, shown};
 use super::notes::SUGGESTED;
 use super::report::{
     NOTHING_COMPARED, UNSTABLE, file_notes, files_text, fuzz_tally, partial_match, quiet_fuzz,
@@ -197,6 +197,7 @@ pub fn print(r: &DiffReport, show: usize) {
             .into_iter()
             .chain(skipped_seeds(f))
             .chain(args_text(f))
+            .chain(generator_text(f))
         {
             println!("  {}", dim(&line));
         }

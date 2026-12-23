@@ -4,6 +4,7 @@ use super::FuzzArgs;
 use super::exec::{at, quoted_placeholder};
 use super::files::fresh_temp_dir;
 use super::fuzz_args::{self, ArgSet};
+use super::generator::{self, FuzzGenerator};
 use super::tree::Scratch;
 use super::{Accept, CaseSpec, DiffOptions};
 use anyhow::{Context, Result, bail};
@@ -149,6 +150,8 @@ pub(super) struct Fuzzed {
     pub(super) seed: u64,
     pub(super) seeds: usize,
     pub(super) accepted_skipped: usize,
+    /// How many inputs the user's generator made, when there is one.
+    pub(super) generator: Option<FuzzGenerator>,
     /// The generated inputs, which go away with the run.
     pub(super) _scratch: Scratch,
     /// The case to run, the seed case's name, the mutations and the bytes.
@@ -252,7 +255,16 @@ pub(super) fn fuzz_cases(opts: &DiffOptions, corpus: &[CaseSpec]) -> Result<Fuzz
         templates.push(case);
         contents.push(data);
     }
-    if templates.is_empty() {
+    let from_generator = opts.fuzz_generator.as_ref().map_or(0, |_| {
+        // Half and half; all of them when there is nothing to mutate.
+        if templates.is_empty() {
+            opts.fuzz
+        } else {
+            opts.fuzz / 2
+        }
+    });
+    let mutants = opts.fuzz - from_generator;
+    if templates.is_empty() && mutants > 0 {
         bail!(
             "--fuzz mutates corpus files (or the stdin files of cases), and there are none of at most {} KiB{}",
             crate::fuzz::MAX_SEED / 1024,
@@ -263,22 +275,43 @@ pub(super) fn fuzz_cases(opts: &DiffOptions, corpus: &[CaseSpec]) -> Result<Fuzz
             }
         );
     }
+    // What each generated input is made of: the template it takes its arguments from, how it was
+    // made, and its bytes.
+    let mut inputs: Vec<(Option<usize>, Vec<String>, Vec<u8>)> = Vec::new();
+    let mut seen: HashSet<Vec<u8>> = contents.iter().cloned().collect();
+    for m in crate::fuzz::generate(&contents, mutants, seed) {
+        seen.insert(m.data.clone());
+        let ops = m.ops.iter().map(|o| o.to_string()).collect();
+        inputs.push((Some(m.from), ops, m.data));
+    }
+    let mutated = inputs.len();
+    if let Some(command) = &opts.fuzz_generator {
+        let made = generator::run(command, from_generator, seed, opts, &mut seen)?;
+        let mut pick = crate::fuzz::Rng::new(seed ^ ARGS_SALT ^ 1);
+        for data in made {
+            let from = (!templates.is_empty()).then(|| pick.below(templates.len()));
+            inputs.push((from, vec!["made by the generator".to_string()], data));
+        }
+    }
+    let by_generator = inputs.len() - mutated;
     let scratch = fresh_temp_dir()?;
     let mut cases = Vec::new();
     let mut sets = Vec::new();
     // Apart from the mutations' generator: without `[diff.fuzz] args`, nothing changes.
     let mut args_rng = crate::fuzz::Rng::new(seed ^ ARGS_SALT);
-    for (i, m) in crate::fuzz::generate(&contents, opts.fuzz, seed)
-        .into_iter()
-        .enumerate()
-    {
-        let template = templates[m.from];
+    let plain = CaseSpec {
+        name: "generator".to_string(),
+        input: Some(PathBuf::new()),
+        ..CaseSpec::default()
+    };
+    for (i, (from, ops, data)) in inputs.into_iter().enumerate() {
+        let template = from.map_or(&plain, |k| templates[k]);
         let source = template.input.as_ref().or(template.stdin.as_ref());
+        let source = source.filter(|p| !p.as_os_str().is_empty());
         let file = scratch
             .0
             .join(fuzz_file_name(seed, i, source.map(PathBuf::as_path)));
-        std::fs::write(&file, &m.data)
-            .with_context(|| format!("cannot write {}", file.display()))?;
+        std::fs::write(&file, &data).with_context(|| format!("cannot write {}", file.display()))?;
         let mut spec = template.clone();
         spec.name = format!("fuzz:{seed}:{i}");
         if spec.input.is_some() {
@@ -297,13 +330,16 @@ pub(super) fn fuzz_cases(opts: &DiffOptions, corpus: &[CaseSpec]) -> Result<Fuzz
             set
         });
         sets.push(set);
-        let ops = m.ops.iter().map(|o| o.to_string()).collect();
-        cases.push((spec, template.name.clone(), ops, m.data));
+        cases.push((spec, template.name.clone(), ops, data));
     }
     Ok(Fuzzed {
         seed,
         seeds: templates.len(),
         accepted_skipped,
+        generator: opts.fuzz_generator.as_ref().map(|_| FuzzGenerator {
+            inputs: by_generator,
+            mutated,
+        }),
         _scratch: scratch,
         cases,
         sets,

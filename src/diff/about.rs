@@ -12,6 +12,15 @@ pub fn findings_text(f: &FuzzSummary) -> Option<String> {
     ))
 }
 
+/// Where the generated inputs come from, when a generator made some.
+pub fn generator_text(f: &FuzzSummary) -> Option<String> {
+    let g = f.generator.as_ref()?;
+    Some(format!(
+        "{} inputs from the generator, {} mutated from the corpus",
+        g.inputs, g.mutated
+    ))
+}
+
 /// What `[diff.fuzz] args` did, for the reports.
 pub fn args_text(f: &FuzzSummary) -> Option<String> {
     let a = f.args.as_ref()?;
