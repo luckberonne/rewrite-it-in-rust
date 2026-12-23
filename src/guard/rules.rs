@@ -71,6 +71,7 @@ fn section(base: &Section, cur: &Section, out: &mut Verdict) {
         fuzz,
         accept: _, // `tables::all`
         known: _,  // `known`
+        help: _,   // only read by `cargo riir options`, a report: no verdict depends on it
     } = cur;
     if *old != base.old {
         out.loosened(

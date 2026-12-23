@@ -2,6 +2,7 @@
 
 mod insight;
 mod merge;
+mod time;
 mod write;
 
 pub use write::write;
@@ -379,6 +380,8 @@ is below.\n"
             list.join(", ")
         );
     }
+
+    time::section(&mut md, r, opts);
 
     // ── Dependencies ──
     let _ = writeln!(md, "## Dependencies → crates\n");

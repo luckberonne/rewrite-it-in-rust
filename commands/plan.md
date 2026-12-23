@@ -12,7 +12,8 @@ Create a migration plan for `$ARGUMENTS` (default: the current directory). Follo
    write the same sections by hand).
 2. Read the generated plan and the code it points at, then refine `RIIR_PLAN.md` in place:
    - confirm or reorder wave 0 using what you learn from the code (I/O boundaries, global state,
-     untrusted input, hot paths from profiles if available);
+     untrusted input, hot paths: if the user has a profile, run `cargo riir plan <path> --profile FILE -o RIIR_PLAN.md` and read
+     "Where the time goes": a ceiling is the most a port could gain, not a forecast);
    - follow by hand the imports listed under "Imports missing from the graph", and move the units
      that turn out not to be leaves;
    - choose the boundary per unit (FFI, native extension, process boundary) and name the tools;

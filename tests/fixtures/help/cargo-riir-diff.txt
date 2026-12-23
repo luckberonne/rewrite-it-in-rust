@@ -1,0 +1,47 @@
+Differential testing: run old and new on the same inputs and compare the outputs
+
+Usage: cargo riir diff [OPTIONS]
+
+Options:
+      --no-color                    Disable colored output (also honours NO_COLOR)
+      --old <OLD>                   Original program. `{}` = input file path; without `{}` the file is piped to stdin. `{out}` = a new, empty directory: the files written there are compared too
+      --new <NEW>                   Rust port, same convention
+      --save-old <FILE>             Run only the original, and write what it answers to every case in FILE. Commit it to compare the port where the original can't run (see --old-recorded)
+      --old-recorded <FILE>         Compare with the answers in FILE, made by --save-old, instead of running the original. Also `old_recorded` in the contract
+      --run-old                     Run the original even if the contract says `old_recorded`
+      --inputs <INPUTS>...          Input files or directories (walked recursively). Replaces the contract's inputs
+      --config <FILE>               Parity contract to read. Default: ./riir.toml, when --old or --new is missing
+      --compare-stderr              Also require identical stderr. Without this, a difference in stderr is only reported
+      --ignore-trailing-whitespace  Ignore trailing whitespace, CRLF and trailing blank lines
+      --ignore-crlf                 Treat CRLF and LF as the same line ending, and nothing else
+      --timeout <TIMEOUT>           Per-run timeout in seconds [default: 10]
+      --runs <RUNS>                 Runs per input, to measure speed and catch programs that change their answer (1 = neither) [default: 3]
+      --case <GLOB>                 Run only the cases with this name; `*` is any text and `?` one character. Repeatable
+      --failed                      Run only the cases that failed last time, or all of them if none did
+      --fail-fast                   Stop at the first difference
+      --show <SHOW>                 How many failing cases to print. First comes the shortest example of each way to fail [default: 5]
+      --json                        
+      --markdown                    Print a Markdown summary to paste into a pull request
+      --record                      Append the result to .riir/history.jsonl, for `cargo riir status`
+      --fuzz <N>                    Also run N inputs made by mutating the corpus. For each kind of failure, an example is shrunk to the few bytes that matter and saved in .riir/findings. With `[diff.fuzz] args` in riir.toml they also get combinations of those options, shrunk to the fewest [default: 0]
+      --seed <SEED>                 Seed for --fuzz, to replay the same inputs [default: a new one, printed in the report]
+      --no-shrink                   Save every failing input of --fuzz as it was generated
+      --known <FILE>                List of cases that fail for now: they don't fail the run, and any other failure does. Default: the contract's `known`, or riir-known.toml next to riir.toml, if it is there
+      --update-known                Take the cases that no longer fail out of the list of known failures. Adds nothing
+      --allow-new                   Let --update-known also add the new failures
+      --junit <FILE.xml>            Also write a JUnit XML report, for CI test views (GitHub, GitLab, Jenkins…)
+      --accept <CASE>               Run CASE, and add a `[[diff.accept]]` entry for how it differs to the contract. Needs --reason. Writes only to the end of the file
+      --reason <TEXT>               Why the difference of --accept is fine. It goes in the contract, and is shown with the case
+  -h, --help                        Print help
+
+Exit status:
+  0  every case ran, and none differs (accepted differences and known failures aside)
+  1  a case differs
+  2  the comparison could not run
+  3  no case that ran differs, but --case or --failed left some out
+  4  no new failure, but the list of known failures has cases that no longer fail
+
+The first day of a port, when most cases fail:
+  cargo riir diff --update-known --allow-new   (writes riir-known.toml: commit it)
+  cargo riir diff                              (fails on anything that is not on the list)
+  cargo riir diff --update-known               (takes out what you fixed; the list only shrinks)
