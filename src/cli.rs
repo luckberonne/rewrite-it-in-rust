@@ -199,7 +199,7 @@ pub enum Command {
     },
     /// Parity over time, from the runs saved by `cargo riir diff --record`.
     #[command(
-        after_help = "Exit status of --check-old:\n  0  the recording says what the original does\n  1  the original changed\n  2  the check could not run"
+        after_help = "Exit status of --check-old:\n  0  the recording says what the original does\n  1  the original changed\n  2  the check could not run\n\nExit status of --drift:\n  0  every ported original is as it was\n  1  one changed or is gone, or its Rust side is\n  2  nothing registered, or the file cannot be read"
     )]
     Status {
         /// Project directory (with .riir/history.jsonl) or a history file. A `│` in the trend and a
@@ -213,8 +213,21 @@ pub enum Command {
         /// (`old_recorded` in PATH/riir.toml).
         #[arg(long, conflicts_with = "last")]
         check_old: bool,
+        /// Instead of the history: fail (exit 1) when an original registered with `cargo riir ported
+        /// add` changed since it was ported, and say which Rust side to review. Exit 2 when
+        /// nothing is registered.
+        #[arg(long, conflicts_with_all = ["last", "check_old"])]
+        drift: bool,
         #[arg(long)]
         json: bool,
+    },
+    /// Remember which original files each Rust unit was ported from, to tell when they change.
+    Ported {
+        /// Project directory, where riir.ported.toml lives.
+        #[arg(long, default_value = ".", global = true)]
+        dir: PathBuf,
+        #[command(subcommand)]
+        action: crate::ported::Action,
     },
     /// Fail when a change makes the parity contract weaker than a base version of it.
     #[command(
@@ -559,6 +572,13 @@ pub fn run(cmd: Command) -> Result<ExitCode> {
                 ExitCode::SUCCESS
             })
         }
+        Command::Status {
+            path,
+            drift: true,
+            json,
+            ..
+        } => crate::ported::status(&path, json),
+        Command::Ported { dir, action } => crate::ported::run(&dir, action),
         Command::Status {
             path,
             check_old: true,
