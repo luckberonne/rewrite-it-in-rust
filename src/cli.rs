@@ -242,6 +242,33 @@ pub enum Command {
         #[command(subcommand)]
         action: crate::ported::Action,
     },
+    /// The next unit to port, with what an agent needs to port it; `--resume` says where the work stands.
+    #[command(
+        after_help = "Picks the unit with nothing internal missing: certain leaves first (imports all followed), then the order of\nRIIR_PLAN.md (rows you moved or ticked count), skipping what is ported or parked. A cycle is one unit, ported whole\nif small. A unit that is pinned or being ported comes first. The state is riir.migrate.toml, written only by:\n  cargo riir unit pin <id>               fix the cases at a commit, before the port\n  cargo riir gate --unit <id>            judge it and record the attempt; the only way to `passed`\n  cargo riir unit park <id> --reason …   set it aside; `unpark`, `forget` undo it\nWorks without RIIR_PLAN.md and riir.toml, and says what is missing. Reads the project, writes nothing."
+    )]
+    Next {
+        /// Project folder.
+        #[arg(default_value = ".")]
+        path: PathBuf,
+        #[arg(long)]
+        json: bool,
+        /// Also print where the work stands and the rules that hold, for a context that starts fresh.
+        #[arg(long)]
+        resume: bool,
+        /// The plan to follow. Default: RIIR_PLAN.md in the project.
+        #[arg(long, value_name = "FILE")]
+        plan: Option<PathBuf>,
+        #[arg(long)]
+        all_dirs: bool,
+    },
+    /// Move a unit between states: pin its cases, park it, unpark it. Refuses what cannot happen.
+    Unit {
+        /// Project folder, where riir.migrate.toml lives.
+        #[arg(long, default_value = ".", global = true)]
+        dir: PathBuf,
+        #[command(subcommand)]
+        action: crate::next::Action,
+    },
     /// Fail when a change makes the parity contract weaker than a base version of it.
     #[command(
         after_help = "Compares riir.toml (and the known failures) with the base: wider or new replace, higher tolerance,\nnew accept/ignore/unordered/compare entries, lower stderr level, fewer inputs or files, a longer list of\nknown failures, a changed original or recording. Tightening passes; what it cannot judge is reported\nas \"changed, review it\" and fails.\n\nExit status:\n  0  no weaker than the base\n  1  loosened, or changed in a way to review\n  2  could not compare: no such ref, shallow clone, base without a contract"
@@ -273,8 +300,12 @@ pub enum Command {
         #[arg(default_value = ".")]
         path: PathBuf,
         /// The commit where the cases were pinned, before the port. It must be in the history of HEAD.
-        #[arg(long, value_name = "COMMIT")]
-        base: String,
+        #[arg(long, value_name = "COMMIT", required_unless_present = "unit")]
+        base: Option<String>,
+        /// A unit of `cargo riir next`: compare with the commit it was pinned at (`cargo riir unit pin`),
+        /// and record the run in riir.migrate.toml. A passing run is the only way a unit becomes `passed`.
+        #[arg(long, value_name = "ID")]
+        unit: Option<String>,
         /// Generated inputs to add to the contract's cases. The seed is drawn, and printed to replay.
         #[arg(long, value_name = "N", default_value_t = 200,
               value_parser = clap::builder::RangedU64ValueParser::<usize>::new().range(1..))]
@@ -634,6 +665,14 @@ pub fn run(cmd: Command) -> Result<ExitCode> {
             ..
         } => crate::ported::status(&path, json),
         Command::Ported { dir, action } => crate::ported::run(&dir, action),
+        Command::Next {
+            path,
+            json,
+            resume,
+            plan,
+            all_dirs,
+        } => crate::next::run(&path, plan.as_deref(), all_dirs, json, resume),
+        Command::Unit { dir, action } => crate::next::unit(&dir, action),
         Command::Status {
             path,
             check_old: true,
@@ -680,6 +719,7 @@ pub fn run(cmd: Command) -> Result<ExitCode> {
         Command::Gate {
             path,
             base,
+            unit,
             fuzz,
             seed,
             original,
@@ -688,6 +728,10 @@ pub fn run(cmd: Command) -> Result<ExitCode> {
             record,
             to,
         } => {
+            let base = match &unit {
+                Some(id) => crate::next::start_gate(&path, id, base.as_deref())?,
+                None => base.unwrap_or_default(),
+            };
             let absolute = |p: PathBuf| std::path::absolute(&p).unwrap_or(p);
             crate::gate::run(
                 &crate::gate::Request {
@@ -703,6 +747,7 @@ pub fn run(cmd: Command) -> Result<ExitCode> {
                     }),
                 },
                 json,
+                unit.as_deref(),
             )
         }
         Command::Options {

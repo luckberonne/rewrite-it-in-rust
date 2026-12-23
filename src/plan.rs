@@ -4,9 +4,11 @@ mod changes;
 mod graph;
 mod insight;
 mod merge;
+mod rows;
 mod time;
 mod write;
 
+pub use rows::{Row, rows};
 pub use write::write;
 
 use crate::scan::{License, ScanReport, Unit, describe_uncounted};
