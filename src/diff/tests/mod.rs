@@ -652,6 +652,7 @@ fn case(input: &str, ok: bool, accepted: Option<&str>) -> CaseResult {
         pinned: false,
         failure: None,
         known: None,
+        limit: None,
         problems: if ok {
             vec![]
         } else {
@@ -693,6 +694,7 @@ fn junit_counts_escapes_and_splits_fuzz() {
         matched: 1,
         accepted: 1,
         known: 0,
+        limited: 0,
         failed: 2,
         groups: Vec::new(),
         partial: None,
@@ -734,6 +736,7 @@ fn junit_counts_escapes_and_splits_fuzz() {
             accepted_skipped: 0,
             steps_skipped: 0,
             matched: 0,
+            limited: 0,
             only_exit_code: 0,
             both_reject: 0,
             failed: 1,

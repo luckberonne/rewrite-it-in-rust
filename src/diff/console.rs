@@ -35,6 +35,9 @@ pub fn print(r: &DiffReport, show: usize) {
         "differ"
     };
     println!("{tally}   {} {} {new}{}", red("✗"), r.failed, r.ways());
+    if let Some(text) = r.limited_text() {
+        println!("  {} {text}", yellow("!"));
+    }
     if let Some(p) = &r.partial {
         println!(
             "  {} {} not run: {}",
