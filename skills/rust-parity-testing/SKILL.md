@@ -3,7 +3,7 @@ name: rust-parity-testing
 description: Prove that a Rust port behaves exactly like the program it replaces - characterization and golden tests, differential testing (cargo riir diff and a riir.toml parity contract for CLIs, proptest/hypothesis/fast-check for libraries), mutation testing with cargo-mutants, differential fuzzing with cargo-fuzz, snapshot tests with insta, shadow traffic, float tolerances, normalising non-determinism, and performance parity with hyperfine/criterion. Use whenever porting code to Rust, reviewing a port, or when someone claims a port "works" without evidence.
 license: MIT
 metadata:
-  version: "0.7.0"
+  version: "0.7.1"
   repository: "https://github.com/luckberonne/rewrite-it-in-rust"
 ---
 
@@ -139,6 +139,7 @@ or changes its answer. A crash of the original can be accepted only with `differ
 Unless stderr is compared (`stderr = "strict"`, the same as `compare_stderr = true` or `--compare-stderr`),
 the report says in how many cases it differs and shows the first line. That fails nothing: decide whether
 someone reads those messages, and write `"strict"` or `"ignore"` in the contract.
+When the only difference is the name the program was called by (`./tool: invalid option` against `./tool-mixed: invalid option`, as a mixed build has to have another file name), the report says so and prints the `[[diff.replace]]` for just those names, in just that output (and that case, if it is one).
 
 When a program changes its answer between runs and the change is a timestamp, a duration, a pid, an address,
 a UUID or a temporary path, the report prints the `[[diff.replace]]` entry that masks exactly that. Nothing is

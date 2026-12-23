@@ -53,13 +53,14 @@ args = "x; sleep 1"
     );
     let r = json(&dir, &[]);
     assert_eq!(r["cases"][0]["ok"], true, "{r}");
-    assert_eq!(
-        r["cases"][1]["problems"][0], "old timed out after 0.5s",
-        "{r}"
-    );
+    assert_eq!(r["cases"][1]["limit"], "timeout of 0.5s", "{r}");
     // --timeout is for the cases that say nothing.
     let r = json(&dir, &["--timeout", "0.4"]);
-    assert_eq!((&r["matched"], &r["failed"]), (&1.into(), &1.into()), "{r}");
+    assert_eq!(
+        (&r["matched"], &r["limited"]),
+        (&1.into(), &1.into()),
+        "{r}"
+    );
 
     std::fs::write(
         dir.join("riir.toml"),

@@ -46,6 +46,8 @@ Narrow the [[diff.replace]] patterns or the float_tolerance.";
 pub(super) fn warning(r: &DiffReport) -> Option<String> {
     if r.failed > 0 {
         None
+    } else if let Some(verdict) = r.limited_verdict() {
+        Some(verdict)
     } else if r.comparison.all_blind() {
         Some(ALL_BLIND.to_string())
     } else if r.only_exit_codes {
@@ -171,6 +173,13 @@ pub fn fuzz_tally(f: &FuzzSummary) -> String {
     if f.known > 0 {
         let _ = write!(tally, ", {} known to fail", f.known);
     }
+    if f.limited > 0 {
+        let _ = write!(
+            tally,
+            ", {} not compared (same limit on both sides)",
+            f.limited
+        );
+    }
     if f.not_run > 0 {
         let _ = write!(tally, ", {} not run", f.not_run);
     }
@@ -231,7 +240,7 @@ pub fn markdown(r: &DiffReport, show: usize) -> String {
         "### {icon} {}: {}/{} match · {} accepted · {}{} {}{}\n",
         if r.partial.is_some() {
             "Partial run"
-        } else if known_verdict.is_some() {
+        } else if known_verdict.is_some() || r.limited > 0 {
             "Not parity yet"
         } else {
             "Parity"
@@ -263,6 +272,9 @@ pub fn markdown(r: &DiffReport, show: usize) -> String {
     if let Some(p) = &r.partial {
         let _ = writeln!(md, "- partial: {}", p.text());
     }
+    if let Some(text) = r.limited_text() {
+        let _ = writeln!(md, "- {text}");
+    }
     let _ = writeln!(md, "- {}", r.conditions.locale_line());
     if let Some(line) = r.conditions.replaced_line() {
         let _ = writeln!(md, "- {line}");
@@ -291,6 +303,10 @@ pub fn markdown(r: &DiffReport, show: usize) -> String {
     }
     if let Some(stderr) = r.stderr_text() {
         let _ = writeln!(md, "- {stderr}");
+    }
+    if let Some(text) = r.by_name_text() {
+        let (sentence, entry) = text.split_once('\n').unwrap_or((&text, ""));
+        let _ = writeln!(md, "- {sentence}\n\n```toml\n{entry}\n```\n");
     }
     for line in quiet_lines(r) {
         let _ = writeln!(md, "- {line}");
@@ -455,6 +471,12 @@ fn junit_case(md: &mut String, class: &str, r: &DiffReport, c: &CaseResult) {
             xml(reason),
             xml(&current_difference(c))
         );
+    } else if c.limit.is_some() {
+        let _ = writeln!(
+            md,
+            "      <skipped message=\"not compared: both programs hit the same limit\">{}</skipped>",
+            xml(&c.problems.join("; "))
+        );
     } else if let Some(reason) = known::junit_reason(r, c) {
         let _ = writeln!(
             md,
@@ -505,7 +527,7 @@ pub fn junit(r: &DiffReport) -> String {
         cases.iter().filter(|c| pick(c)).count()
     };
     let failed = CaseResult::fails;
-    let skipped = |c: &CaseResult| c.accepted.is_some() || c.known.is_some();
+    let skipped = |c: &CaseResult| c.accepted.is_some() || c.known.is_some() || c.limit.is_some();
     // Not `sum`: the sum of nothing is -0.0, and a suite can be empty.
     let seconds = |cases: &[CaseResult]| cases.iter().fold(0.0, |t, c| t + c.new_ms) / 1000.0;
 
@@ -587,6 +609,7 @@ pub fn junit(r: &DiffReport) -> String {
             .chain(r.compare_texts())
             .chain(r.comparison.deviation_text())
             .chain(r.stderr_text())
+            .chain(r.by_name_text())
             .chain(
                 r.suggested_toml()
                     .map(|toml| format!("{SUGGESTED}\n\n{toml}")),
