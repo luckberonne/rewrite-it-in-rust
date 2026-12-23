@@ -363,3 +363,24 @@ fn a_target_folder_in_the_environment_does_not_hide_a_broken_port() {
     assert_eq!(status(&r, "diff"), "fail", "{r:#}");
     let _ = std::fs::remove_dir_all(&elsewhere);
 }
+
+#[test]
+fn a_corpus_too_short_to_recognise_says_what_to_add_not_to_rewrite_the_port() {
+    let (dir, _) = pinned("short");
+    for n in ["a", "b", "c"] {
+        std::fs::write(dir.join("corpus").join(format!("{n}.txt")), "tiny\n").unwrap();
+    }
+    let base = commit(&dir, "short cases");
+    port(&dir, RIGHT);
+    let (code, r) = gate(&dir, &base, &[]);
+    assert_eq!(code, 1, "{r:#}");
+    let audit = r["checks"]
+        .as_array()
+        .and_then(|c| c.iter().find(|c| c["id"] == "audit"))
+        .unwrap();
+    assert_eq!(audit["status"], "fail", "{r:#}");
+    let fix = audit["fix"].as_str().unwrap();
+    assert!(fix.contains("40 or more characters"), "{fix}");
+    assert!(!fix.contains("write the behaviour"), "{fix}");
+    let _ = std::fs::remove_dir_all(&dir);
+}

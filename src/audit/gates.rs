@@ -83,6 +83,19 @@ fn original_gate(r: &AuditReport, max: usize) -> Option<String> {
     blind_spot("--max-original", &[&o.unreadable, &r.unreadable])
 }
 
+/// What to do about a message of `failures` that says the check could not look, as opposed to
+/// finding a copy: the port is not at fault, the check has nothing to read. `None` for a finding.
+pub fn blind_spot_fix(message: &str) -> Option<&'static str> {
+    const FIXES: &[(&str, &str)] = &[
+        ("has no text to look for", "add to the corpus (`inputs` in riir.toml, or --corpus) a file with 40 or more characters, such as an expected output: shorter files cannot show a copied answer"),
+        ("has no corpus to look for", "give the corpus: `inputs` in riir.toml, or --corpus"),
+        ("has no code to look for", "point --original at the original's sources: it needs a program of some length in a language riir knows"),
+        ("found no Cargo.toml", "audit the directory that has the port's Cargo.toml"),
+        (": could not be read: ", "make that file readable (permissions, encoding), or take it out of the folder"),
+    ];
+    FIXES.iter().find(|(m, _)| message.contains(m)).map(|(_, f)| *f)
+}
+
 fn answers_gate(r: &AuditReport, max: usize) -> Option<String> {
     let Some(corpus) = &r.corpus else {
         return Some(
