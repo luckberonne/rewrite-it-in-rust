@@ -157,9 +157,9 @@ $ cargo riir scan ./jq --card crab.svg --badge crab-badge.svg
 | Blender | [#29](https://github.com/ansuz/RIIR/issues/29) | `c424b0da` | 326 万行 · C++ 85%，Python 11% | 🦀 HOT PATHS ONLY (52) |
 | pytest | [#176](https://github.com/ansuz/RIIR/issues/176) | `35ace93` | 3.3 万行 · Python 100% | 🦀 HOT PATHS ONLY (50) |
 | Homebrew | [#157](https://github.com/ansuz/RIIR/issues/157) | `56fb96c` | 13.7 万行 · Ruby 96% | 🦀 HOT PATHS ONLY (40) |
-| Bun | [#187](https://github.com/ansuz/RIIR/issues/187) | `eb769f9e4` | 283 万行 · Rust 75% | 🛑 PLEASE DON'T (yet) (39) |
 | Kubernetes | [#168](https://github.com/ansuz/RIIR/issues/168) | `be76cbd3` | 68 万行 · Go 97% | 🛑 PLEASE DON'T (yet) (30) |
-| TypeScript | [#150](https://github.com/ansuz/RIIR/issues/150) | `fa381208a` | 28.2 万行 · Go 83%，TypeScript 16% | 🛑 PLEASE DON'T (yet) (20) |
+| TypeScript | [#150](https://github.com/ansuz/RIIR/issues/150) | `fa381208a` | 28.2 万行 · Go 83%，TypeScript 16% | 🛑 PLEASE DON'T (yet) (30) |
+| Bun | [#187](https://github.com/ansuz/RIIR/issues/187) | `eb769f9e4` | 261 万行 · 主要是 Rust | ✅ ALREADY RUST |
 | mold | [#192](https://github.com/ansuz/RIIR/issues/192) | `9b7bdb2` | 7.2 万行 · 主要是 Rust | ✅ ALREADY RUST |
 | pnpm | [#191](https://github.com/ansuz/RIIR/issues/191) | `d9e57c5` | 85.3 万行 · 主要是 Rust | ✅ ALREADY RUST |
 | Codex CLI | [#166](https://github.com/ansuz/RIIR/issues/166) | `7012841` | 129 万行 · 主要是 Rust | ✅ ALREADY RUST |
@@ -167,9 +167,7 @@ $ cargo riir scan ./jq --card crab.svg --badge crab-badge.svg
 | fish | [#94](https://github.com/ansuz/RIIR/issues/94) | `c2fefc1` | 8.6 万行 · 主要是 Rust | ✅ ALREADY RUST |
 | ansuz/RIIR 本身 | [#165](https://github.com/ansuz/RIIR/issues/165) | `202710a` | 一个 README 和一张 PNG | 🤷 NOTHING TO OXIDIZE |
 
-Bun 有四分之三是 Rust，却仍被判 PLEASE DON'T：扫描把它仓库里的一份 SQLite 副本和一个打包生成的脚本当成了它自己的代码，使 Rust 占比低于判为 ALREADY RUST 所需的 80%。删掉这两个文件就会是 ALREADY RUST。错在本庭，不在 Bun。
-
-扫描日期：2026-12-22（cargo-riir 0.6.0）。判决基于语言、测试、规模、依赖和导入关系的启发式规则，只是讨论的起点，
+扫描日期：2026-12-22（使用 `main` 上比 0.6.0 更新的 cargo-riir：它不计入合并源文件和打包脚本）。判决基于语言、测试、规模、依赖和导入关系的启发式规则，只是讨论的起点，
 不是最终裁决。
 
 ## 包含什么

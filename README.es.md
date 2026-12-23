@@ -206,9 +206,9 @@ juicio: un clon superficial de cada rama principal, un `cargo riir scan`, sin ap
 | Blender | [#29](https://github.com/ansuz/RIIR/issues/29) | `c424b0da` | 3,26M · C++ 85%, Python 11% | 🦀 HOT PATHS ONLY (52) |
 | pytest | [#176](https://github.com/ansuz/RIIR/issues/176) | `35ace93` | 33k · Python 100% | 🦀 HOT PATHS ONLY (50) |
 | Homebrew | [#157](https://github.com/ansuz/RIIR/issues/157) | `56fb96c` | 137k · Ruby 96% | 🦀 HOT PATHS ONLY (40) |
-| Bun | [#187](https://github.com/ansuz/RIIR/issues/187) | `eb769f9e4` | 2,83M · Rust 75% | 🛑 PLEASE DON'T (yet) (39) |
 | Kubernetes | [#168](https://github.com/ansuz/RIIR/issues/168) | `be76cbd3` | 680k · Go 97% | 🛑 PLEASE DON'T (yet) (30) |
-| TypeScript | [#150](https://github.com/ansuz/RIIR/issues/150) | `fa381208a` | 282k · Go 83%, TypeScript 16% | 🛑 PLEASE DON'T (yet) (20) |
+| TypeScript | [#150](https://github.com/ansuz/RIIR/issues/150) | `fa381208a` | 282k · Go 83%, TypeScript 16% | 🛑 PLEASE DON'T (yet) (30) |
+| Bun | [#187](https://github.com/ansuz/RIIR/issues/187) | `eb769f9e4` | 2,61M · casi todo Rust | ✅ ALREADY RUST |
 | mold | [#192](https://github.com/ansuz/RIIR/issues/192) | `9b7bdb2` | 72k · casi todo Rust | ✅ ALREADY RUST |
 | pnpm | [#191](https://github.com/ansuz/RIIR/issues/191) | `d9e57c5` | 853k · casi todo Rust | ✅ ALREADY RUST |
 | Codex CLI | [#166](https://github.com/ansuz/RIIR/issues/166) | `7012841` | 1,29M · casi todo Rust | ✅ ALREADY RUST |
@@ -216,9 +216,8 @@ juicio: un clon superficial de cada rama principal, un `cargo riir scan`, sin ap
 | fish | [#94](https://github.com/ansuz/RIIR/issues/94) | `c2fefc1` | 86k · casi todo Rust | ✅ ALREADY RUST |
 | el propio ansuz/RIIR | [#165](https://github.com/ansuz/RIIR/issues/165) | `202710a` | un README y un PNG | 🤷 NOTHING TO OXIDIZE |
 
-Bun es Rust en tres cuartas partes y aun así recibió PLEASE DON'T: el escaneo cuenta como código propio una copia de SQLite y un script empaquetado que están en su árbol, y eso lo deja por debajo del 80% que se lee como ALREADY RUST. Sin esos dos archivos, lo sería. El error es del tribunal, no de Bun.
-
-Escaneado el 2026-12-22 con cargo-riir 0.6.0. Los veredictos son una heurística (lenguajes, tests, tamaño, dependencias y
+Escaneado el 2026-12-22 con el cargo-riir de `main`, posterior a 0.6.0: deja fuera
+amalgamas y scripts empaquetados. Los veredictos son una heurística (lenguajes, tests, tamaño, dependencias y
 grafo de imports): sirven para abrir la conversación, no son una sentencia. Para reproducir
 cualquiera: `git clone --depth 1 https://github.com/git/git && cargo riir scan git`.
 

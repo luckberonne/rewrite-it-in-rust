@@ -344,9 +344,9 @@ defendants to court: a shallow clone of each default branch, one `cargo riir sca
 | Blender | [#29](https://github.com/ansuz/RIIR/issues/29) | `c424b0da` | 3.26M · C++ 85%, Python 11% | 🦀 HOT PATHS ONLY (52) |
 | pytest | [#176](https://github.com/ansuz/RIIR/issues/176) | `35ace93` | 33k · Python 100% | 🦀 HOT PATHS ONLY (50) |
 | Homebrew | [#157](https://github.com/ansuz/RIIR/issues/157) | `56fb96c` | 137k · Ruby 96% | 🦀 HOT PATHS ONLY (40) |
-| Bun | [#187](https://github.com/ansuz/RIIR/issues/187) | `eb769f9e4` | 2.83M · Rust 75% | 🛑 PLEASE DON'T (yet) (39) |
 | Kubernetes | [#168](https://github.com/ansuz/RIIR/issues/168) | `be76cbd3` | 680k · Go 97% | 🛑 PLEASE DON'T (yet) (30) |
-| TypeScript | [#150](https://github.com/ansuz/RIIR/issues/150) | `fa381208a` | 282k · Go 83%, TypeScript 16% | 🛑 PLEASE DON'T (yet) (20) |
+| TypeScript | [#150](https://github.com/ansuz/RIIR/issues/150) | `fa381208a` | 282k · Go 83%, TypeScript 16% | 🛑 PLEASE DON'T (yet) (30) |
+| Bun | [#187](https://github.com/ansuz/RIIR/issues/187) | `eb769f9e4` | 2.61M · mostly Rust | ✅ ALREADY RUST |
 | mold | [#192](https://github.com/ansuz/RIIR/issues/192) | `9b7bdb2` | 72k · mostly Rust | ✅ ALREADY RUST |
 | pnpm | [#191](https://github.com/ansuz/RIIR/issues/191) | `d9e57c5` | 853k · mostly Rust | ✅ ALREADY RUST |
 | Codex CLI | [#166](https://github.com/ansuz/RIIR/issues/166) | `7012841` | 1.29M · mostly Rust | ✅ ALREADY RUST |
@@ -366,12 +366,10 @@ Findings of the court:
 - Linux has 28 million lines of C and already 116k of Rust: the Strike Force is inside the building.
 - A well-tested Go monolith with 112 declared runtime dependencies is not improved by a rewrite. Case dismissed.
 - TypeScript was rewritten after all: in Go. The court has no jurisdiction over Go.
-- Bun is three quarters Rust and still got PLEASE DON'T: the scan counts a copy of SQLite and a bundled
-  script checked into its tree as Bun's own code, which keeps it under the 80% that reads ALREADY RUST.
-  Delete those two files and it does. The error is the court's, not Bun's.
-- Five defendants had already confessed, fish and pnpm among them. ansuz/RIIR itself could not be tried: there is nothing to oxidize.
+- Six defendants had already confessed, Bun, fish and pnpm among them. ansuz/RIIR itself could not be tried: there is nothing to oxidize.
 
-Scanned on 2026-12-22 with cargo-riir 0.6.0. Verdicts are a heuristic over languages, tests, size, dependencies and the
+Scanned on 2026-12-22 with cargo-riir from `main`, which is newer than 0.6.0: it leaves out
+amalgamations and bundled scripts. Verdicts are a heuristic over languages, tests, size, dependencies and the
 import graph: a conversation starter, not legal advice. Reproduce any of them:
 
 ```bash
