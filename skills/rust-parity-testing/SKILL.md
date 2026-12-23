@@ -107,6 +107,10 @@ reason = "the original counts hyphens twice (issue #12); the port fixes it"
 difference = "f93e76970bf70eac"        # optional: only this difference, see below
 ```
 
+Do not write the entry by hand and do not accept on your own: when the user has looked at a difference and says to
+keep it, `cargo riir diff --accept CASE --reason "why"` runs that case and appends the entry, pinned. The reason is
+the user's. It refuses matching, unknown, broken, unstable or already accepted cases. It is not an MCP tool.
+
 Time zone, language and terminal width change what programs print, so a contract that inherits them can pass
 on a laptop and fail in CI. With `clean_env = true` the commands start from `TZ=UTC`, `LANG=C`, `COLUMNS=80`
 and `TERM=dumb`, plus the machine's `PATH`, `LD_LIBRARY_PATH`, `HOME` and `TMPDIR` (on Windows, the variables
