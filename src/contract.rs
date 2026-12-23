@@ -10,6 +10,7 @@
 //! inputs = ["tests/parity"]          # one case per file
 //! clean_env = true                   # optional: the same environment on every machine
 //! known = "riir-known.toml"          # optional: cases that fail for now (this is the default)
+//! serial = true                      # optional: never run two cases at the same time
 //! help = "--help"                    # optional, for `cargo riir options`: or { old = "-h", new = "--help" }
 //! timeout_factor = 10                # optional: the port gets 10 times the original's time
 //! stderr = "strict"                  # "warn" (default) reports a difference, "ignore" allows it
@@ -42,6 +43,11 @@
 //! name = "usage"
 //! args = "--help"
 //! timeout = 60                       # optional: seconds, for this case only
+//! serial = true                      # optional: don't run it with other cases (see --jobs)
+//!
+//! [diff.fuzz]                        # what `--fuzz` makes besides mutated files
+//! args = [["-l"], ["--max", "{number}"]]  # options to combine; {number} and {word} take edge values
+//! generator = "python3 gen.py"       # prints one input for the seed in RIIR_SEED; half of --fuzz
 //!
 //! [diff.fuzz]                        # what `--fuzz` makes besides mutated files
 //! args = [["-l"], ["--max", "{number}"]]  # options to combine; {number} and {word} take edge values
@@ -96,6 +102,9 @@ pub(crate) struct Section {
     pub(crate) timeout: Option<f64>,
     pub(crate) timeout_factor: Option<f64>,
     pub(crate) runs: Option<usize>,
+    /// Never run two cases at the same time (`--jobs` then changes nothing).
+    #[serde(default)]
+    pub(crate) serial: bool,
     pub(crate) float_tolerance: Option<f64>,
     #[serde(default)]
     pub(crate) replace: Vec<Replace>,
@@ -219,6 +228,9 @@ pub(crate) struct Case {
     #[serde(default)]
     pub(crate) env: BTreeMap<String, String>,
     pub(crate) timeout: Option<f64>,
+    /// Shares something with other cases that the contract can't tell: runs alone.
+    #[serde(default)]
+    pub(crate) serial: bool,
 }
 
 /// What `--fuzz` makes besides mutated files.
@@ -278,6 +290,7 @@ pub fn parse(text: &str, dir: PathBuf) -> Result<DiffOptions> {
         ignore_stderr: d.stderr == Some(Stderr::Ignore),
         ignore_trailing_whitespace: d.ignore_trailing_whitespace,
         ignore_crlf: d.ignore_crlf,
+        serial: d.serial,
         known: Known {
             file: d.known.map(|k| dir.join(k)),
             ..Known::default()
@@ -352,6 +365,7 @@ pub fn parse(text: &str, dir: PathBuf) -> Result<DiffOptions> {
             stdin: c.stdin,
             env: c.env.into_iter().collect(),
             timeout,
+            serial: c.serial,
         });
     }
     for a in d.accept {
@@ -400,6 +414,8 @@ pub struct Overrides {
     pub ignore_crlf: bool,
     pub timeout: Option<f64>,
     pub runs: Option<usize>,
+    /// Cases that run at the same time (`--jobs`). Default: one.
+    pub jobs: Option<usize>,
     /// Generated cases to add (`--fuzz`), and their seed.
     pub fuzz: usize,
     pub seed: Option<u64>,
@@ -461,6 +477,12 @@ pub fn resolve(mut o: Overrides) -> Result<DiffOptions> {
     }
     if let Some(runs) = o.runs {
         opts.runs = runs;
+    }
+    if let Some(jobs) = o.jobs {
+        if jobs == 0 {
+            bail!("--jobs takes a number of cases to run at the same time, 1 or more");
+        }
+        opts.jobs = jobs;
     }
     opts.fuzz = o.fuzz;
     opts.seed = o.seed;

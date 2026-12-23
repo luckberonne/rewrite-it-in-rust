@@ -283,6 +283,7 @@ fn case(b: &Case, c: &Case, global_was: f64, global_is: f64, out: &mut Verdict) 
         stdin,
         env,
         timeout,
+        serial: _, // only decides which cases run together
     } = c;
     let mut changed = Vec::new();
     for (what, differs) in [

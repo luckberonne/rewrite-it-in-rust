@@ -61,6 +61,11 @@ impl Original {
         })
     }
 
+    /// Have the input put back if we are interrupted while a program may be editing it.
+    pub(super) fn protect(&self) -> Option<super::reaper::Entry> {
+        super::reaper::input(&self.path, self.data.as_deref()?)
+    }
+
     /// See what a run did to the input, note it in `tree`, and undo it.
     pub(super) fn check(&self, tree: &mut Tree) {
         let edited = !self.is_intact();

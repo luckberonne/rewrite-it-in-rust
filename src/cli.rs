@@ -152,6 +152,14 @@ pub enum Command {
         /// Stop at the first difference.
         #[arg(long)]
         fail_fast: bool,
+        /// Run N cases at the same time [default: 1]. The report, the exit code and the history are
+        /// those of a run in order; times are not: no speed is claimed from cases that ran together,
+        /// and a timeout or an unstable answer seen under load is confirmed by running the case
+        /// alone. Cases that share an input file never run together; `serial = true` in riir.toml
+        /// (for the contract or a case) keeps the ones that share something else apart. With
+        /// --fail-fast the cases run in order.
+        #[arg(long, value_name = "N")]
+        jobs: Option<usize>,
         /// How many failing cases to print. First comes the shortest example of each way to fail.
         #[arg(long, default_value_t = 5)]
         show: usize,
@@ -467,6 +475,7 @@ pub fn run(cmd: Command) -> Result<ExitCode> {
             cases,
             failed,
             fail_fast,
+            jobs,
             show,
             json,
             markdown,
@@ -503,6 +512,7 @@ pub fn run(cmd: Command) -> Result<ExitCode> {
                 ignore_crlf,
                 timeout,
                 runs,
+                jobs,
                 fuzz,
                 seed,
                 no_shrink,
