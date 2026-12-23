@@ -236,3 +236,17 @@ fn the_base_may_be_a_file() {
     let (code, out) = guard(&dir, &["--base-file", "base.toml"]);
     assert_eq!(code, 1, "{out}");
 }
+
+/// Emptying a failing input hides the failure as well as deleting it does.
+#[test]
+fn an_input_with_other_content_is_for_a_person_to_review() {
+    let dir = repo("content");
+    std::fs::write(dir.join("corpus/b"), "").unwrap();
+    let (code, out) = guard(&dir, &["--base", "main"]);
+    assert_eq!(code, 1, "{out}");
+    assert!(
+        out.contains("1 of 3 files in `corpus` have other content: corpus/b (smaller)"),
+        "{out}"
+    );
+    assert!(out.contains("changed, review it"), "{out}");
+}

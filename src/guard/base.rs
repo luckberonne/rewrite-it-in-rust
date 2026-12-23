@@ -52,8 +52,9 @@ impl Source {
         let bytes = match self {
             Source::Git(s, file) => s.read(file)?.with_context(|| {
                 format!(
-                    "{} has no {} in {}: there is nothing to compare with (a pull request that adds \
-                     the contract has no base; skip the guard for it)",
+                    "{} has no {} in {}: there is nothing to compare with (the pull request that adds \
+                     the contract has no base: let CI run the guard only when the base has the file, \
+                     see the parity skill)",
                     s.name,
                     file.display(),
                     self.describe()

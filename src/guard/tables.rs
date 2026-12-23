@@ -348,7 +348,53 @@ pub(super) fn corpus(
                 ),
             );
         }
+        if !removed {
+            content(source, dir, input, &was, &now, out)?;
+        }
     }
+    Ok(())
+}
+
+/// Files that are still there with other content: emptying a failing input hides the failure as well
+/// as deleting it does. Whether the change is fine is for a person to say.
+fn content(
+    source: &Source,
+    dir: &Path,
+    input: &Path,
+    was: &[PathBuf],
+    now: &BTreeSet<PathBuf>,
+    out: &mut Verdict,
+) -> Result<()> {
+    let mut changed = Vec::new();
+    for file in was.iter().filter(|f| now.contains(*f)) {
+        let (before, after) = (source.read(file)?, std::fs::read(dir.join(file)).ok());
+        match (before, after) {
+            (Some(a), Some(b)) if a != b => {
+                let shrank = if b.len() < a.len() { " (smaller)" } else { "" };
+                changed.push(format!("{}{shrank}", file.display()));
+            }
+            _ => {}
+        }
+    }
+    if changed.is_empty() {
+        return Ok(());
+    }
+    let more = if changed.len() > 3 { ", …" } else { "" };
+    out.review(
+        "[diff] inputs",
+        format!(
+            "{} of {} files in `{}` have other content: {}{more}",
+            changed.len(),
+            was.len(),
+            input.display(),
+            changed
+                .iter()
+                .take(3)
+                .cloned()
+                .collect::<Vec<_>>()
+                .join(", ")
+        ),
+    );
     Ok(())
 }
 
