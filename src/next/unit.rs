@@ -79,6 +79,7 @@ pub fn run(dir: &Path, action: Action) -> Result<ExitCode> {
     match action {
         Action::Pin { id, commit } => pin(dir, &id, &commit)?,
         Action::Park { id, reason } => {
+            let id = known_unit(dir, &id)?;
             state::update(dir, |s| s.park(&id, &reason))?;
             println!(
                 "Parked {id}: {reason}. `cargo riir next` goes on with what does not need it."
@@ -94,6 +95,48 @@ pub fn run(dir: &Path, action: Action) -> Result<ExitCode> {
         }
     }
     Ok(ExitCode::SUCCESS)
+}
+
+/// The id the state uses for `id`, which the scan must know: a typo parked by mistake would
+/// wait for nothing, and the unit meant would stay in the way.
+fn known_unit(dir: &Path, id: &str) -> Result<String> {
+    let report = scan::scan(dir, &ScanOptions { all_dirs: false })?;
+    let groups = pick::groups(&report);
+    if let Some(g) = groups.iter().find(|g| g.includes(id)) {
+        return Ok(g.lead.clone());
+    }
+    let ids: Vec<&str> = groups
+        .iter()
+        .flat_map(|g| g.members.iter().map(|u| u.id.as_str()))
+        .collect();
+    let close = close_names(&ids, id);
+    if close.is_empty() {
+        bail!("no unit `{id}` in the scan: `cargo riir next` names the units");
+    }
+    bail!(
+        "no unit `{id}` in the scan: did you mean {}?",
+        close
+            .iter()
+            .map(|c| format!("`{c}`"))
+            .collect::<Vec<_>>()
+            .join(", ")
+    )
+}
+
+/// Up to three names that contain `typed` or are contained in it, or that start the same way.
+fn close_names(names: &[&str], typed: &str) -> Vec<String> {
+    let typed = typed.to_lowercase();
+    let head: String = typed.chars().take(3).collect();
+    let mut close: Vec<&str> = names
+        .iter()
+        .copied()
+        .filter(|n| {
+            let n = n.to_lowercase();
+            n.contains(&typed) || typed.contains(&n) || (head.len() == 3 && n.starts_with(&head))
+        })
+        .collect();
+    close.sort_by_key(|n| n.len().abs_diff(typed.len()));
+    close.into_iter().take(3).map(String::from).collect()
 }
 
 fn pin(dir: &Path, id: &str, typed: &str) -> Result<()> {
@@ -142,4 +185,17 @@ pub fn start_gate(dir: &Path, id: &str, base: Option<&str>) -> Result<String> {
 /// After `gate --unit`: record the run. Only a passing one makes the unit `passed`.
 pub fn finish_gate(dir: &Path, id: &str, passed: bool, fingerprint: &str) -> Result<Note> {
     state::update(dir, |s: &mut State| s.record(id, passed, fingerprint))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::close_names;
+
+    #[test]
+    fn close_names_are_the_ones_that_look_like_the_typo() {
+        let names = ["parser", "parse_utils", "lexer", "io/reader"];
+        assert_eq!(close_names(&names, "pars"), ["parser", "parse_utils"]);
+        assert_eq!(close_names(&names, "reader"), ["io/reader"]);
+        assert!(close_names(&names, "zzz").is_empty());
+    }
 }

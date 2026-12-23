@@ -192,6 +192,19 @@ fn pin_and_park_refuse_what_cannot_happen() {
     assert!(text.contains("no pinned cases"), "{text}");
     assert_eq!(riir(&d.0, &["unit", "pin", "x"]).0, 0);
     assert_ne!(riir(&d.0, &["unit", "park", "x", "--reason", " "]).0, 0);
+    // A name the scan does not know is refused, with the close ones.
+    let (code, text) = riir(&d.0, &["unit", "park", "xx", "--reason", "typo"]);
+    assert_ne!(code, 0);
+    assert!(
+        text.contains("no unit `xx`") && text.contains("did you mean `x`"),
+        "{text}"
+    );
+    assert!(
+        !d.0.join("riir.migrate.toml").exists()
+            || !std::fs::read_to_string(d.0.join("riir.migrate.toml"))
+                .unwrap()
+                .contains("xx")
+    );
     assert_eq!(
         riir(&d.0, &["unit", "park", "x", "--reason", "needs a decision"]).0,
         0
