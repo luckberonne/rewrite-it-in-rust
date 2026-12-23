@@ -2,6 +2,7 @@ mod files;
 mod inputs;
 
 use super::compare::{first_diff, normalize, same_line};
+use super::speed::{judge, median};
 use super::*;
 #[cfg(unix)]
 use regex::bytes::Regex;
