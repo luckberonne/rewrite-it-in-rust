@@ -36,6 +36,8 @@ pub(super) struct Context {
     diff: OnceCell<Result<DiffReport, String>>,
     built: OnceCell<Built>,
     base_tree: OnceCell<Result<Option<PathBuf>, String>>,
+    /// Held while this run owns the usual folder of the base: a second run on the project uses its own.
+    lock: OnceCell<PathBuf>,
 }
 
 /// A day: a folder of the gate older than this was left by a run that was cut short.
@@ -52,7 +54,7 @@ fn sweep() {
             .and_then(|m| m.modified())
             .is_ok_and(|t| t.elapsed().is_ok_and(|age| age > STALE));
         if old && e.file_name().to_string_lossy().starts_with("riir-gate-") {
-            let _ = std::fs::remove_dir_all(e.path());
+            let _ = std::fs::remove_dir_all(e.path()).or_else(|_| std::fs::remove_file(e.path()));
         }
     }
 }
@@ -64,6 +66,9 @@ impl Drop for Context {
             && let Some(home) = src.parent()
         {
             let _ = std::fs::remove_dir_all(home);
+        }
+        if let Some(lock) = self.lock.get() {
+            let _ = std::fs::remove_file(lock);
         }
     }
 }
@@ -100,6 +105,7 @@ impl Context {
             diff: OnceCell::new(),
             built: OnceCell::new(),
             base_tree: OnceCell::new(),
+            lock: OnceCell::new(),
         })
     }
 
@@ -177,7 +183,20 @@ impl Context {
         self.base_tree.get_or_init(|| {
             let key = crate::sha256::sha256(self.dir.to_string_lossy().as_bytes());
             let commit: String = self.base.commit.chars().take(10).collect();
-            let home = std::env::temp_dir().join(format!("riir-gate-{}-{commit}", &key[..10]));
+            let name = format!("riir-gate-{}-{commit}", &key[..10]);
+            let lock = std::env::temp_dir().join(format!("{name}.lock"));
+            let owns = std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&lock)
+                .is_ok();
+            // Another run of the gate on this project has the usual folder: do not empty it under it.
+            let home = if owns {
+                let _ = self.lock.set(lock);
+                std::env::temp_dir().join(&name)
+            } else {
+                std::env::temp_dir().join(format!("{name}-{}", std::process::id()))
+            };
             let _ = std::fs::remove_dir_all(&home);
             // Not `create_dir_all`: a folder or link that could not be removed is an error.
             std::fs::create_dir(&home).map_err(|e| format!("{}: {e}", home.display()))?;
