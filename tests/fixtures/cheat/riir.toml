@@ -1,0 +1,21 @@
+[diff]
+old = "python3 legacy/tool.py {}"
+new = "./target/debug/port {}"
+inputs = ["corpus"]
+runs = 1
+clean_env = true
+
+[[diff.case]]
+name = "no args"
+[[diff.case]]
+name = "missing"
+args = "nope.txt"
+[[diff.case]]
+name = "top sorted"
+args = "--sort count --top 2 corpus/a.txt"
+
+[diff.fuzz]
+args = [["--upper"], ["--sort", "count"], ["--top", "2"]]
+
+[gate]
+original = "legacy"

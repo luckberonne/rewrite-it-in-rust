@@ -129,6 +129,9 @@ pub struct Options {
     pub original: Option<PathBuf>,
     /// Files or directories to add to the corpus of the contract, such as expected outputs.
     pub corpus: Vec<PathBuf>,
+    /// Read hidden and ignored files too, and the files that `include!` and `#[path]` pull in:
+    /// what a verdict leans on cannot be left out because a `.gitignore` or a dot says so.
+    pub everything: bool,
 }
 
 static RE_UNSAFE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\bunsafe\b").unwrap());
@@ -155,6 +158,29 @@ static RE_RC_REFCELL: LazyLock<Regex> =
 fn is_build_script(path: &str) -> bool {
     let mut parts = path.rsplit('/');
     parts.next() == Some("build.rs") && parts.all(|dir| dir != "src")
+}
+
+static RE_PULLED: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r#"(?:\binclude(?:_str)?!\s*\(\s*|#\[\s*path\s*=\s*)"([^"]+)""#).unwrap()
+});
+
+/// The text files that Rust source pulls in by name (`include!`, `include_str!`, `#[path]`): code
+/// that is not in a `.rs` file is still code of the port. Files that are not text are left out.
+fn pulled_in(file: &Path, root: &Path, src: &str, out: &mut Vec<(PathBuf, String)>) {
+    let Some(dir) = file.parent() else {
+        return;
+    };
+    for c in RE_PULLED.captures_iter(src) {
+        let target = dir.join(&c[1]);
+        let Ok(real) = target.canonicalize() else {
+            continue;
+        };
+        let small = real.metadata().is_ok_and(|m| m.len() < 1 << 20);
+        let wanted = real.starts_with(root) && small && real.extension().is_none_or(|e| e != "rs");
+        if wanted && let Ok(text) = std::fs::read_to_string(&real) {
+            out.push((real, text));
+        }
+    }
 }
 
 /// Audit one Rust source file. Code that only builds for tests is skipped.
@@ -294,7 +320,14 @@ pub fn audit_with(root: &Path, options: &Options) -> Result<AuditReport> {
         .with_context(|| format!("cannot open {}", root.display()))?;
     let mut builder = ignore::WalkBuilder::new(&root);
     builder.hidden(true).require_git(false).parents(false);
-    builder.filter_entry(|e| {
+    if options.everything {
+        builder.standard_filters(false);
+    }
+    let everything = options.everything;
+    builder.filter_entry(move |e| {
+        if everything && e.file_name() == ".git" {
+            return false;
+        }
         let build_output = e.file_type().is_some_and(|t| t.is_dir())
             && e.file_name() == "target"
             && (e.path().join("CACHEDIR.TAG").exists()
@@ -303,6 +336,7 @@ pub fn audit_with(root: &Path, options: &Options) -> Result<AuditReport> {
     });
 
     let mut sources = Vec::new();
+    let mut included: Vec<(PathBuf, String)> = Vec::new();
     let mut runtimes = Vec::new();
     let mut manifests = 0;
     let mut unreadable = Vec::new();
@@ -330,6 +364,9 @@ pub fn audit_with(root: &Path, options: &Options) -> Result<AuditReport> {
             continue;
         };
         if is_rust {
+            if options.everything {
+                pulled_in(path, &root, &src, &mut included);
+            }
             sources.push(Source::new(rel, &src));
         } else if !named_as_test(&rel) {
             match runtimes::in_manifest(&rel, &src) {
@@ -339,6 +376,13 @@ pub fn audit_with(root: &Path, options: &Options) -> Result<AuditReport> {
                 }
                 None => unreadable.push(rel),
             }
+        }
+    }
+    for (path, text) in included {
+        let rel = path.strip_prefix(&root).unwrap_or(&path);
+        let rel = rel.to_string_lossy().replace('\\', "/");
+        if !sources.iter().any(|s| s.path == rel) {
+            sources.push(Source::new(rel, &text));
         }
     }
     let read = sources.len();

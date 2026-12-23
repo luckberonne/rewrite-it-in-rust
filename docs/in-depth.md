@@ -247,11 +247,11 @@ fewer inputs, a longer list of known failures…); see the parity skill.
 `cargo riir gate --base <commit> --original legacy` answers "is this ported unit good?" for an agent in a loop and for CI. `<commit>` is
 where the cases were pinned, before the port: the gate compares with that commit, not with the working tree, so editing the rules does not
 help. It runs every check, even when one fails, and each is `pass`, `fail`, `not checked` (which fails) or `n/a`:
-`sources` (the original's files, `riir.ported.toml`, `build.rs`, `.cargo/config.toml`, `rust-toolchain*`, `clippy.toml` and `[lints]` are as at the base),
+`sources` (the original's files, with no new file in its folder, `riir.ported.toml`, `build.rs`, `.cargo/config.toml`, `rust-toolchain*`, `clippy.toml`, `[lints]` and what decides the tests in `Cargo.toml` (`[[test]]`, `harness`, `test = false`, `required-features`, `build`, `[patch]`, panic and overflow profile keys) are as at the base; `--original` must be the contract's),
 `guard`, `build`, `diff` (the whole contract plus `--fuzz`, default 200, a new seed each time, printed), `compared` (a complete run that compared real
 output; with `old_recorded` nothing can be fuzzed, so it is `not checked` unless declared `n/a`), `audit` (no code of the original, no copied answers, no runtimes or processes the base lacked), `gaps` (see below), `clippy` (also: no new `#[allow]`),
 `tests` (they pass, as many run as at the base, none newly ignored), `assertions` (the text of the base's tests, see below) and `original_tests`. `--json` adds a `fingerprint`: the same problem gives the same text at the next attempt,
-so a loop can tell it is stuck. Exit 0 pass, 1 fail, 2 could not judge (no such base, not in the history of `HEAD`, no contract).
+so a loop can tell it is stuck. With `--unit` there is one more check, `inputs`: a run that passes a unit has no `--seed` and at least 100 `--fuzz`, because inputs known before the port can be fitted by it. Exit 0 pass, 1 fail, 2 could not judge (no such base, not in the history of `HEAD`, no contract).
 A check that does not apply is declared in `riir.toml` with a reason, and `guard` fails a declaration that the base did not have:
 
 ```toml
@@ -270,6 +270,21 @@ certain gap (almost always `unimplemented!()` for a platform, or a `TODO` commen
 `assertions` counts an assertion only where something runs it: in a test, in a helper whose name is used elsewhere, or in a closure that is called. A helper that only another
 uncalled helper uses still counts, and an assertion inside a macro the gate cannot expand is not read. `sources` also watches the script that `original_tests` names, but not what that
 script calls or the folders it names. A file added to the original's folder is not a change of the original.
+
+#### What a pass proves, and what it does not
+
+`gate` was attacked as a cheating agent would: about forty ways to a green verdict on scratch projects (`tests/gate_cheats.rs` keeps the ones that matter). A pass says:
+the port, built from the committed rules, gave the same answers as the original on the contract's cases and on inputs drawn after the port was written; it is
+not the original, a copy of it, a program it launches or a table of its answers, as far as the source can say; its tests are the base's, as many and as strict; and
+the rules were not changed, in the files the gate knows. It does not say:
+
+- **The environment is honest.** The gate runs where the agent runs. A `cargo` or `git` earlier on `PATH` (not seen at all), `CARGO` pointing elsewhere, `RUSTC_WRAPPER`, a test runner, `RUSTFLAGS`, or `PYTHONPATH` and other
+  loaders for the original (which can record its answers for the port to read) change what was judged. The gate prints the names of the last kind as `note:` (JSON `caveats`), never fails on them, and cannot tell a tool from a trick.
+  A config outside the project (`~/.cargo/config.toml`) is the same. Run the gate that counts in CI, from a clean checkout, with `--base` as the pin.
+- **Nothing outside the source is read.** A port that talks to a process that is already running (a socket, a named pipe, a file another program fills) has no spawn in its code. Static reading cannot see it; a sandbox can.
+- **`riir.migrate.toml` is believed.** A pin moved by hand, or a unit set to `passed`, is not compared with anything. `unit forget` refuses a pinned unit that is still in the scan, which closes the way through the tool; editing the file is for the hooks and for review.
+- **The cases are the contract.** An option no case and no `[diff.fuzz] args` runs can be left wrong, or special-cased for the one value a case uses. `cargo riir options` lists those.
+- **The audit reads names.** It finds `Command`, `libc::system`, declared `extern` functions, launcher crates and paths pasted by a macro, in every file the build can reach (hidden and ignored ones included, and files pulled in by `include!`); a spawn written in a way nobody listed passes until it is.
 
 It writes nothing, except `--record <original files> --to <rust path>`, which registers the unit (as `ported add`) when it passes, and `--unit <id>` (next section). Over MCP it
 is the `gate` tool, offered only with `--allow-diff`, since it runs the contract's commands and cargo. It keeps the unpacked base in the

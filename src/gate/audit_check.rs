@@ -23,7 +23,11 @@ fn base_report(ctx: &Context) -> Result<Option<AuditReport>, String> {
         return Ok(None);
     };
     // A base with nothing to audit (no Rust yet) had no runtimes and started no process.
-    Ok(audit::audit_with(&tree, &Options::default()).ok())
+    let everything = Options {
+        everything: true,
+        ..Options::default()
+    };
+    Ok(audit::audit_with(&tree, &everything).ok())
 }
 
 /// The numbers in a message change with every attempt; what it says does not.
@@ -57,6 +61,7 @@ pub(super) fn audit(ctx: &Context) -> Check {
     let options = Options {
         original: Some(original),
         corpus,
+        everything: true,
     };
     let report = match audit::audit_with(&ctx.dir, &options) {
         Ok(r) => r,

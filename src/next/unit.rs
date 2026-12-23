@@ -1,6 +1,6 @@
 //! `cargo riir unit`: the moves between states, and the two halves of `gate --unit`.
 
-use super::state::{self, Note, State};
+use super::state::{self, Note, State, Status};
 use super::{PLAN_FILE, mark_ported, pick, progress};
 use crate::scan::{self, ScanOptions};
 use anyhow::{Result, bail};
@@ -89,11 +89,30 @@ pub fn run(dir: &Path, action: Action) -> Result<ExitCode> {
             println!("{id} is {back} again.");
         }
         Action::Forget { id } => {
+            still_there(dir, &id)?;
             state::update(dir, |s| s.forget(&id))?;
             println!("Forgot {id}: it is pending again, as if the tool had never seen it.");
         }
     }
     Ok(ExitCode::SUCCESS)
+}
+
+/// `forget` is for a unit the scan no longer finds. One that is still there and has its rules
+/// frozen would be pinned again at a commit with other rules, which is the way round the pin.
+fn still_there(dir: &Path, id: &str) -> Result<()> {
+    let st = state::load(dir)?;
+    if !matches!(st.status(id), Status::Pinned | Status::Porting) {
+        return Ok(());
+    }
+    let report = scan::scan(dir, &ScanOptions { all_dirs: false })?;
+    let found =
+        report.units.iter().any(|u| u.id == id) || report.cycles.iter().flatten().any(|c| c == id);
+    if found {
+        bail!(
+            "{id} is still in the scan and its rules are frozen at the pin: forgetting it would let it be pinned again at other rules. Split or rename the original first; to put it aside, `cargo riir unit park {id} --reason ...`"
+        );
+    }
+    Ok(())
 }
 
 fn pin(dir: &Path, id: &str, typed: &str) -> Result<()> {
