@@ -356,6 +356,8 @@ git bisect run sh -c 'cargo build --release || exit 125
   `[diff.fuzz] generator = "python3 gen.py"` adds inputs from a program that prints one input for the seed in
   `RIIR_SEED`: `--fuzz N` is then N in all, half from it and half mutated. A generator that fails, hangs, prints
   nothing or repeats an input stops the run with the seed, since less would be covered than the report says.
+  To find the options nobody runs, put `help = "--help"` in `[diff]` and run `cargo riir options`: see
+  [references/options.md](references/options.md).
 
 ## Library-level differential property test (Rust calling both)
 

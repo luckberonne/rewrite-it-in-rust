@@ -315,6 +315,14 @@ With a generator, `--fuzz N` is N inputs in all: half from the generator, half m
 corpus has nothing to mutate), and the report counts both. The same seed gives the same inputs if the generator is
 deterministic. A generator that fails, takes longer than `timeout`, prints nothing, prints more than 1 MiB or repeats an
 input stops the run with the seed to try it by hand: less would be covered than the run says.
+Which options does no case run? With `help = "--help"` in `[diff]` (or `help = { old = "-h", new = "--help" }`),
+`cargo riir options` runs both programs' help and reads the options out of it: the ones the original documents and
+the port does not, the other way round, and the ones no `[[diff.case]]` and no `[diff.fuzz] args` runs (a port that
+accepts a flag and ignores it is what a case list misses). It prints a `[diff.fuzz] args` list to paste, with a warning
+on options that write or delete. Help text has no standard, so it counts the lines that start like an option and could
+not be read, and says so when it found none. It is a report; `--fail-on-untested-options` makes it a gate.
+Set `LC_ALL=C` in `[diff.env]` first if the original translates its help.
+
 If the original can't run in CI, or is about to be retired, record it once: `cargo riir diff --save-old
 tests/original.jsonl` runs only the original, and `old_recorded = "tests/original.jsonl"` in `riir.toml`
 compares the port with that file. It is text, one line per line of output, so a git diff shows what changed. A

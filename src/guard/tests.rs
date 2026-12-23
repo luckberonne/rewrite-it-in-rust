@@ -69,6 +69,16 @@ fn fuzzing_fewer_options_loosens() {
 }
 
 #[test]
+fn the_help_option_is_only_for_a_report() {
+    passes("", "help = \"--help\"\n");
+    passes("help = \"--help\"\n", "");
+    passes(
+        "help = \"--help\"\n",
+        "help = { old = \"-h\", new = \"--help\" }\n",
+    );
+}
+
+#[test]
 fn removing_the_generator_loosens() {
     let with = "[diff.fuzz]\ngenerator = \"python3 gen.py\"\n";
     loosens(with, "", "generator");

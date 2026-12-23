@@ -19,6 +19,7 @@ mod fuzz_args;
 mod gaps;
 mod generator;
 mod groups;
+mod help;
 mod input;
 mod known;
 mod mask;
@@ -62,6 +63,7 @@ pub use fuzz_args::check_options;
 pub use gaps::unverified;
 pub use generator::FuzzGenerator;
 pub use groups::{Failure, FailureGroup};
+pub use help::{Help, Side, run_help};
 pub use known::{
     Known, KnownAs, KnownFailures, KnownList, Update, save_known, verdict as known_verdict,
 };
@@ -171,6 +173,8 @@ pub struct DiffOptions {
     pub fuzz: usize,
     /// Options to combine in generated cases (`[diff.fuzz] args`), each one a list of words.
     pub fuzz_args: Vec<Vec<String>>,
+    /// How to ask each program for its options (`[diff] help`), for `cargo riir options`.
+    pub help: Option<Help>,
     /// A program that prints one input for the seed in `RIIR_SEED` (`[diff.fuzz] generator`).
     pub fuzz_generator: Option<String>,
     /// Seed for the mutations; `None` picks one, and the report says which.
@@ -213,6 +217,7 @@ impl Default for DiffOptions {
             dir: None,
             fuzz: 0,
             fuzz_args: Vec::new(),
+            help: None,
             fuzz_generator: None,
             seed: None,
             shrink: true,
