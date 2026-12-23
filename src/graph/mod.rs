@@ -5,6 +5,7 @@
 //! "port this first" must be true or say that it may not be.
 
 mod c;
+mod cycles;
 mod go;
 mod index;
 mod js;
@@ -17,6 +18,7 @@ mod ruby;
 mod tests;
 mod waves;
 
+pub use cycles::{Cut, CycleAdvice};
 pub(crate) use js::strip_js_comments;
 pub use jvm::JvmScope;
 pub use paths::{dir_of, normalize_path, strip_ext};
@@ -27,7 +29,7 @@ pub use ruby::RubyConstant;
 use crate::lang::Lang;
 use index::{Index, family};
 use serde::Serialize;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RawImport {
@@ -142,6 +144,8 @@ pub struct UnitNode {
     pub code: usize,
     /// Internal units this one depends on.
     pub deps: Vec<usize>,
+    /// How many imports lead to each of `deps`, in the same order.
+    pub refs: Vec<usize>,
     /// How many internal units depend on this one.
     pub used_by: usize,
     /// 0 = leaf (depends on nothing internal). Port in ascending wave order.
@@ -228,6 +232,8 @@ pub struct Graph {
     pub units: Vec<UnitNode>,
     /// Groups of unit indices that form cycles (size > 1).
     pub cycles: Vec<Vec<usize>>,
+    /// What to do about each of `cycles`, in the same order.
+    pub advice: Vec<CycleAdvice>,
 }
 
 /// Finds the units an import refers to.
@@ -300,6 +306,8 @@ impl<'a> Resolver<'a> {
 #[derive(Default, Clone)]
 struct Links {
     deps: BTreeSet<usize>,
+    /// Imports that lead to each unit in `deps`.
+    refs: BTreeMap<usize, usize>,
     types: BTreeSet<usize>,
     vendored: BTreeSet<String>,
     unresolved: BTreeSet<Unresolved>,
@@ -330,7 +338,12 @@ impl Links {
                     .push((Unresolved::new(file, &import.written(), INSIDE), units));
             }
             Target::Units(units) if only_types => self.types.extend(units),
-            Target::Units(units) => self.deps.extend(units),
+            Target::Units(units) => {
+                for &u in &units {
+                    *self.refs.entry(u).or_default() += 1;
+                }
+                self.deps.extend(units);
+            }
             Target::Unknown(reason) if !only_types => {
                 self.doubt(file, &import.written(), reason);
             }
@@ -393,6 +406,11 @@ pub fn build(files: &[GraphFile], project: &Project) -> Graph {
     for (i, (unit, mut links)) in units.iter_mut().zip(links).enumerate() {
         links.settle(i);
         unit.types = links.types.into_iter().collect();
+        unit.refs = links
+            .deps
+            .iter()
+            .map(|d| links.refs.get(d).copied().unwrap_or(1))
+            .collect();
         unit.deps = links.deps.into_iter().collect();
         unit.vendored = links.vendored.into_iter().collect();
         unit.unresolved = links.unresolved.into_iter().collect();
@@ -408,5 +426,10 @@ pub fn build(files: &[GraphFile], project: &Project) -> Graph {
         }
     }
     let cycles = waves::assign(&mut units);
-    Graph { units, cycles }
+    let advice = cycles::advise(&units, &cycles);
+    Graph {
+        units,
+        cycles,
+        advice,
+    }
 }

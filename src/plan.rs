@@ -1,5 +1,6 @@
 //! `cargo riir plan`: turn a scan into a leaf-first migration plan (Markdown).
 
+mod insight;
 mod merge;
 mod write;
 
@@ -40,7 +41,8 @@ pub(crate) fn cell(text: &str) -> String {
     code(text).replace('|', "\\|")
 }
 
-fn list_all_command(opts: &PlanOptions) -> String {
+/// `cargo riir plan` with the path and flags that select what is planned.
+fn plan_command(opts: &PlanOptions) -> String {
     let mut command = "cargo riir plan".to_string();
     let path = opts.path.to_string_lossy();
     if path != "." {
@@ -56,8 +58,11 @@ fn list_all_command(opts: &PlanOptions) -> String {
     if opts.all_dirs {
         command.push_str(" --all-dirs");
     }
-    command.push_str(" --per-wave 0");
     command
+}
+
+fn list_all_command(opts: &PlanOptions) -> String {
+    plan_command(opts) + " --per-wave 0"
 }
 
 fn files_cell(u: &Unit) -> String {
@@ -244,6 +249,8 @@ Already Rust. Go touch grass. 🦀"
         return md;
     }
 
+    insight::resume(&mut md, r, opts);
+
     // ── Strategy ──
     let _ = writeln!(md, "## Strategy\n");
     for l in r
@@ -337,7 +344,7 @@ is below.\n"
                     files_cell(u),
                     thousands(u.code),
                     u.used_by,
-                    u.reasons.join("; ")
+                    insight::why(u)
                 );
             }
             if units.len() > listed.len() {
@@ -350,21 +357,7 @@ is below.\n"
             }
             md.push('\n');
         }
-        if !r.cycles.is_empty() {
-            let _ = writeln!(md, "### Dependency cycles to break first\n");
-            for c in r.cycles.iter().take(10) {
-                let _ = writeln!(
-                    md,
-                    "- {}",
-                    c.iter().map(|id| code(id)).collect::<Vec<_>>().join(" ↔ ")
-                );
-            }
-            let _ = writeln!(
-                md,
-                "\nPull the shared part into its own module (or invert a dependency behind an interface) \
-so each side can be ported on its own.\n"
-            );
-        }
+        insight::cycles(&mut md, r);
         unresolved_section(&mut md, r, opts);
     }
     if !r.not_analyzed.is_empty() {

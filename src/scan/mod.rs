@@ -129,6 +129,8 @@ pub struct ScanReport {
     pub dependencies: Vec<Dependency>,
     pub units: Vec<Unit>,
     pub cycles: Vec<Vec<String>>,
+    /// What to do about each of `cycles`, in the same order: port it whole, or the cheapest cuts.
+    pub cycle_advice: Vec<graph::CycleAdvice>,
     pub unresolved: UnresolvedCount,
     pub not_analyzed: Vec<NotAnalyzed>,
     /// Generated source files left out of every count.
@@ -591,6 +593,7 @@ pub fn scan(root: &Path, opts: &ScanOptions) -> Result<ScanReport> {
         dependencies,
         units,
         cycles,
+        cycle_advice: g.advice,
         unresolved,
         not_analyzed,
         generated_files: generated.len(),
