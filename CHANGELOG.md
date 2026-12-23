@@ -8,6 +8,7 @@
 - Clearer wording when `clean_env` fixed a single variable.
 - The demo GIF is recorded from `scripts/demo/` with 0.7.0 output.
 - The README is shorter; the reference moved to `docs/` (install, in-depth, tribunal). README.es.md and README.zh-CN.md follow the same structure.
+- A Nix flake: `nix run github:luckberonne/rewrite-it-in-rust` and `nix profile install` give `cargo-riir` on x86_64 and aarch64 Linux and macOS.
 
 ## 0.7.0 — 2026-12-23
 
