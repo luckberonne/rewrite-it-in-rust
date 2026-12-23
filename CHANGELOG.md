@@ -9,6 +9,8 @@
 - The demo GIF is recorded from `scripts/demo/` with 0.7.0 output.
 - The README is shorter; the reference moved to `docs/` (install, in-depth, tribunal). README.es.md and README.zh-CN.md follow the same structure.
 - The site shows 0.7.0: what the tool does and that it does not translate code, the CLI first in the install section, and tabs for steps, options, guard and JSON. It says the port is checked against the original on the inputs you run, not proved equivalent. Phones: the Copy button no longer hides the end of a command, and the menu links stay visible without JavaScript.
+||||||| 93050ec
+- A Nix flake: `nix run github:luckberonne/rewrite-it-in-rust` and `nix profile install` give `cargo-riir` on x86_64 and aarch64 Linux and macOS.
 
 ## 0.7.0 — 2026-12-23
 
