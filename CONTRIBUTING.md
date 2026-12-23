@@ -53,7 +53,9 @@ The CLI must keep `#![forbid(unsafe_code)]` and must not use the network.
 1. In a pull request, put the new version wherever `git grep -nF` finds the old one (not in the
    history of `CHANGELOG.md`), run `cargo check` to update `Cargo.lock`, and give the `Unreleased`
    section of the changelog its number. **Build binaries** runs on that pull request: it builds the
-   files of the release without releasing them.
+   files of the release without releasing them. If the output of `scan` or `diff` changed, redo
+   `assets/demo.gif` with `scripts/demo/record.sh` (needs docker; the script is the tape and its pins) and
+   look at its frames.
 2. Merge it and wait until CI and **Build binaries** pass on `main`.
 3. Tag that commit: `git tag vX.Y.Z && git push origin vX.Y.Z`. **Release** builds the files again and
    creates the GitHub release with all of them, then **Publish to npm and the MCP Registry** starts.
