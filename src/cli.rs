@@ -57,6 +57,11 @@ pub enum Command {
         /// scripts and tests that only serve the crates of a port in progress.
         #[arg(long)]
         all_dirs: bool,
+        /// Where the program spends its time: `file,function,seconds` rows, or collapsed stacks
+        /// (py-spy `--format raw`, perf with stackcollapse, async-profiler `--collapsed`). Adds the
+        /// most a port of each module could speed the program up, as a ceiling.
+        #[arg(long, value_name = "FILE")]
+        profile: Option<PathBuf>,
     },
     /// Write a leaf-first migration plan in Markdown.
     Plan {
@@ -74,6 +79,11 @@ pub enum Command {
         per_wave: usize,
         #[arg(long)]
         all_dirs: bool,
+        /// Where the program spends its time: `file,function,seconds` rows, or collapsed stacks
+        /// (py-spy `--format raw`, perf with stackcollapse, async-profiler `--collapsed`). Adds the
+        /// most a port of each module could speed the program up, as a ceiling.
+        #[arg(long, value_name = "FILE")]
+        profile: Option<PathBuf>,
     },
     /// Find Rust equivalents for libraries or concepts (requests, express, libcurl, fuzzing…).
     Crates {
@@ -307,8 +317,12 @@ pub fn run(cmd: Command) -> Result<ExitCode> {
             all_dirs,
             card,
             badge,
+            profile,
         } => {
-            let report = scan::scan(&path, &ScanOptions { all_dirs })?;
+            let mut report = scan::scan(&path, &ScanOptions { all_dirs })?;
+            if let Some(file) = &profile {
+                crate::profile::attach(&mut report, file)?;
+            }
             if json {
                 println!("{}", serde_json::to_string_pretty(&report)?);
             } else {
@@ -345,8 +359,12 @@ pub fn run(cmd: Command) -> Result<ExitCode> {
             force,
             per_wave,
             all_dirs,
+            profile,
         } => {
-            let report = scan::scan(&path, &ScanOptions { all_dirs })?;
+            let mut report = scan::scan(&path, &ScanOptions { all_dirs })?;
+            if let Some(file) = &profile {
+                crate::profile::attach(&mut report, file)?;
+            }
             let opts = PlanOptions {
                 per_wave,
                 path: &path,

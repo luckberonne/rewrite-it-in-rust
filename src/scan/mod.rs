@@ -131,6 +131,9 @@ pub struct ScanReport {
     pub cycles: Vec<Vec<String>>,
     /// What to do about each of `cycles`, in the same order: port it whole, or the cheapest cuts.
     pub cycle_advice: Vec<graph::CycleAdvice>,
+    /// Where the time goes, when `--profile` was given.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub profile: Option<crate::profile::ProfileReport>,
     pub unresolved: UnresolvedCount,
     pub not_analyzed: Vec<NotAnalyzed>,
     /// Generated source files left out of every count.
@@ -594,6 +597,7 @@ pub fn scan(root: &Path, opts: &ScanOptions) -> Result<ScanReport> {
         units,
         cycles,
         cycle_advice: g.advice,
+        profile: None,
         unresolved,
         not_analyzed,
         generated_files: generated.len(),
