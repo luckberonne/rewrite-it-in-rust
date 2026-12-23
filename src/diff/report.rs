@@ -298,6 +298,11 @@ pub fn markdown(r: &DiffReport, show: usize) -> String {
     if let Some(slower) = slower_text(&r.slower_cases) {
         let _ = writeln!(md, "- {slower}");
     }
+    if let Some(parallel) = &r.parallel {
+        for note in parallel.lines() {
+            let _ = writeln!(md, "- {note}");
+        }
+    }
     if let Some(f) = &r.fuzz {
         let _ = writeln!(
             md,

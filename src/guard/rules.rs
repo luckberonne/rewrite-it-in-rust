@@ -62,6 +62,7 @@ fn section(base: &Section, cur: &Section, out: &mut Verdict) {
         timeout,
         timeout_factor,
         runs,
+        serial: _, // only decides which cases run together
         float_tolerance,
         replace: _, // `tables::all`
         compare: _, // `tables::all`

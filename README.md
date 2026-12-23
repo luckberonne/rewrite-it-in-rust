@@ -319,6 +319,14 @@ says when and where the original ran. With `old_sources = ["legacy"]`, so is one
 While you fix the port, `--case 'tests/parity/gen-*'`, `--failed` and `--fail-fast` run less. A partial run never
 passes for a full one: the report says `12 of 340 inputs`, `--record` refuses it, and it exits with 3, not 0.
 
+A big corpus can run `--jobs 4`: four cases at a time, and a report, JSON, JUnit, history and exit status that are
+those of `--jobs 1` for the same `--seed`, apart from times. The default stays at one case at a time, because the
+tool can't know that your programs share nothing: a port that writes `./out.txt` would race with itself. What it can
+see it keeps apart: cases with the same input file never run together, and neither does anything when
+`[diff.files] compare` lists paths (every case may write them). For the rest, say `serial = true` under `[diff]` or in a
+`[[diff.case]]`. A load can cause a timeout, so a case that times out, dies or answers differently while others run is
+run again alone before it is reported, and no speed is claimed from cases that ran together. `--fail-fast` runs in order.
+
 In CI, `--junit riir-junit.xml` writes a report any JUnit viewer shows, and the action installs
 the prebuilt binary (checksum verified). [`examples/github-actions/riir.yml`](examples/github-actions/riir.yml)
 is a ready workflow: scan, parity with generated inputs, status, audit, and the reports as an artifact.

@@ -245,6 +245,8 @@ pub(super) fn run_one(
         Ok(c) => c,
         Err(e) => return RunOutput::failed(e.to_string()),
     };
+    // Ended with the run, also if we are interrupted.
+    let _listed = super::reaper::group(child.id());
     if let (Some(data), Some(mut stdin)) = (stdin_data, child.stdin.take()) {
         thread::spawn(move || {
             let _ = stdin.write_all(&data);
@@ -338,7 +340,7 @@ pub(super) fn broken(who: &str, r: &RunOutput) -> Option<String> {
 }
 
 /// What happened when a case ran.
-pub(super) struct CaseRun {
+pub(crate) struct CaseRun {
     /// The first run of each program: the ones that get compared.
     pub(super) old: RunOutput,
     pub(super) new: RunOutput,
@@ -350,6 +352,20 @@ pub(super) struct CaseRun {
     pub(super) changes: Vec<String>,
     /// What would hide those changes, when they are of a known kind.
     pub(super) masks: Vec<Mask>,
+}
+
+impl CaseRun {
+    /// It has what a loaded machine causes: a timeout, a program that could not start or was
+    /// killed, or an answer that changed between runs. Before it counts, it runs again alone.
+    pub(super) fn doubtful(&self) -> bool {
+        let strained = |r: &RunOutput| {
+            r.timed_out.is_some()
+                || r.lingers.is_some()
+                || r.spawn_error.is_some()
+                || r.signal == Some(9)
+        };
+        strained(&self.old) || strained(&self.new) || !self.changes.is_empty()
+    }
 }
 
 /// Run both programs on a case, `runs` times when the first one completes. `index` decides who
@@ -370,6 +386,7 @@ pub(super) fn run_case(
         .as_ref()
         .and_then(|input| Original::read(input, at(opts.dir.as_deref(), input)).ok());
     let original = original.as_ref();
+    let _protected = original.and_then(Original::protect);
     let mut limits = Limits::new(case, opts);
     let mut pair = |round: usize| {
         let old = |limit| match recording {
