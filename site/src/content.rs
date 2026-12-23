@@ -296,7 +296,7 @@ pub mod shared {
 
     pub const AUDIT: &[&str] = &[
         "$ cargo riir audit --fail-under 90",
-        "🦀 cargo riir audit — 160 files, 35,365 lines",
+        "🦀 cargo riir audit — 164 files, 35,662 lines",
         "",
         "  Crab purity: 96/100 🦀 CERTIFIED CRAB",
         "",
@@ -315,11 +315,11 @@ pub mod shared {
         "  other runtimes              0",
         "",
         "  Hotspots:",
-        "   src/diff/mod.rs      unsafe 0 · unwrap 0 · clone 10 · as 1 · raw ptr 0",
         "   src/audit/mod.rs     unsafe 0 · unwrap 0 · clone 2 · as 12 · raw ptr 0",
+        "   src/diff/run.rs      unsafe 0 · unwrap 0 · clone 10 · as 0 · raw ptr 0",
         "   src/diff/cases.rs    unsafe 0 · unwrap 0 · clone 9 · as 1 · raw ptr 0",
-        "   src/mcp.rs           unsafe 0 · unwrap 0 · clone 9 · as 0 · raw ptr 0",
         "   src/scan/mod.rs      unsafe 0 · unwrap 0 · clone 9 · as 0 · raw ptr 0",
+        "   src/mcp.rs           unsafe 0 · unwrap 0 · clone 9 · as 0 · raw ptr 0",
         "   src/verdict.rs       unsafe 0 · unwrap 0 · clone 0 · as 12 · raw ptr 0",
         "   src/deps/jvm.rs      unsafe 0 · unwrap 3 · clone 0 · as 0 · raw ptr 0",
         "   src/graph/jvm/mod.rs unsafe 0 · unwrap 3 · clone 0 · as 0 · raw ptr 0",
