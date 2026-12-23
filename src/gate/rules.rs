@@ -57,8 +57,11 @@ pub(super) fn sources(ctx: &Context) -> Check {
             }
         }
     }
+    problems.extend(other_original(ctx));
+    problems.extend(newcomers(ctx));
     problems.extend(ported_units(ctx));
     problems.extend(lints(ctx));
+    problems.extend(super::manifest::changes(ctx));
     if problems.is_empty() {
         return Check::pass(
             "sources",
@@ -89,6 +92,124 @@ fn watched(ctx: &Context) -> Vec<PathBuf> {
         paths.extend(suite_files(ctx, line));
     }
     paths
+}
+
+/// `--original` pointing somewhere else than the contract's `[gate] original`: the audit would
+/// look for the original's code in the port against a program that is not the original.
+fn other_original(ctx: &Context) -> Vec<String> {
+    let (Some(given), Some(named)) = (&ctx.req.original, &ctx.keys.original) else {
+        return Vec::new();
+    };
+    let clean = |p: &Path| -> PathBuf {
+        let full = std::path::absolute(ctx.dir.join(p)).unwrap_or_else(|_| p.to_path_buf());
+        full.components()
+            .filter(|c| !matches!(c, std::path::Component::CurDir))
+            .collect()
+    };
+    // `--original` is relative to where the gate runs, the contract's key to the project.
+    let given_here = std::path::absolute(given).unwrap_or_else(|_| given.clone());
+    if clean(given) == clean(named) || clean(&given_here) == clean(named) {
+        return Vec::new();
+    }
+    vec![format!(
+        "--original {} is not the original of the contract ([gate] original = {})",
+        given.display(),
+        named.display()
+    )]
+}
+
+/// The folders of the original: what a file added there can shadow. A single file's own folder
+/// counts unless it is the project's.
+fn original_folders(ctx: &Context) -> Vec<PathBuf> {
+    let named = ctx
+        .req
+        .original
+        .clone()
+        .or_else(|| ctx.keys.original.clone());
+    let Some(path) = named.map(|p| relative(&ctx.dir, &ctx.dir, &p)) else {
+        return Vec::new();
+    };
+    if ctx.dir.join(&path).is_dir() {
+        return vec![path];
+    }
+    match path.parent() {
+        Some(parent) if !parent.as_os_str().is_empty() => vec![parent.to_path_buf()],
+        _ => Vec::new(),
+    }
+}
+
+/// What a run of the original leaves in its folder, and what a tool puts in a project.
+fn is_generated(name: &str) -> bool {
+    name.starts_with('.')
+        || matches!(name, "__pycache__" | "node_modules" | "target")
+        || [".pyc", ".pyo", ".class", ".o"]
+            .iter()
+            .any(|e| name.ends_with(e))
+}
+
+/// Whether a file of that name can be found by name by what runs the original: a module, a script,
+/// a header, a build file. Logs, editor leftovers, coverage data and the binaries a C original is
+/// built into are not: a run of the original or of its build leaves them and nothing loads them.
+fn is_loadable(name: &str) -> bool {
+    const BUILD: &[&str] = &[
+        "Makefile",
+        "makefile",
+        "GNUmakefile",
+        "CMakeLists.txt",
+        "package.json",
+    ];
+    const SOURCE: &[&str] = &[
+        "py", "pyc", "pyo", "pyw", "pth", "pyd", "js", "mjs", "cjs", "node", "rb", "pm", "pl",
+        "php", "lua", "sh", "bash", "zsh", "c", "h", "cc", "cpp", "cxx", "hpp", "hh", "mk",
+    ];
+    // A shared library is loaded by name only with a name of the interpreter's own (`json.cpython-312-x86_64-linux-gnu.so`).
+    let extension_module =
+        name.ends_with(".so") && (name.contains(".cpython-") || name.contains(".abi3."));
+    BUILD.contains(&name)
+        || extension_module
+        || name
+            .rsplit_once('.')
+            .is_some_and(|(_, e)| SOURCE.contains(&e))
+}
+
+/// Files under `dir` that are not generated, relative to the project.
+fn present(root: &Path, dir: &Path, out: &mut Vec<PathBuf>) {
+    let Ok(entries) = std::fs::read_dir(root.join(dir)) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if is_generated(&name) {
+            continue;
+        }
+        let path = dir.join(&name);
+        match entry.file_type() {
+            Ok(t) if t.is_dir() => present(root, &path, out),
+            Ok(_) if is_loadable(&name) => out.push(path),
+            Ok(_) => {}
+            Err(_) => {}
+        }
+    }
+}
+
+/// A file that the original's folder did not have: the original imports modules by name, and a
+/// `json.py` or `collections.py` next to it is found before the library. It can record every
+/// answer of the original for the port to read.
+fn newcomers(ctx: &Context) -> Vec<String> {
+    let mut out = Vec::new();
+    for folder in original_folders(ctx) {
+        let Ok(Some(was)) = ctx.base.files(&folder).map(|f| f.or(Some(Vec::new()))) else {
+            continue;
+        };
+        let mut now = Vec::new();
+        present(&ctx.dir, &folder, &mut now);
+        out.extend(
+            now.into_iter()
+                .filter(|f| !was.contains(f))
+                .map(|f| format!("{} is new in the original's folder: a module there shadows what the original imports", f.display())),
+        );
+    }
+    out
 }
 
 /// The files that the command running the original's own tests names: a script or a config

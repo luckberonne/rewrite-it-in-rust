@@ -1,6 +1,6 @@
 //! `cargo riir unit`: the moves between states, and the two halves of `gate --unit`.
 
-use super::state::{self, Note, State};
+use super::state::{self, Note, State, Status};
 use super::{PLAN_FILE, mark_ported, pick, progress};
 use crate::scan::{self, ScanOptions};
 use anyhow::{Result, bail};
@@ -27,7 +27,13 @@ pub enum Action {
     /// Take a unit back from the parked ones, to the state it had.
     Unpark { id: String },
     /// Drop the entry of a unit that was split or renamed. Never one that passed.
-    Forget { id: String },
+    Forget {
+        id: String,
+        /// For a person who pinned the wrong cases: drop the entry of a unit that is still in the
+        /// scan, to pin it again. The agent hooks refuse this flag.
+        #[arg(long)]
+        restart: bool,
+    },
 }
 
 fn git(dir: &Path, args: &[&str]) -> Option<std::process::Output> {
@@ -88,12 +94,33 @@ pub fn run(dir: &Path, action: Action) -> Result<ExitCode> {
             let back = state::update(dir, |s| s.unpark(&id))?;
             println!("{id} is {back} again.");
         }
-        Action::Forget { id } => {
+        Action::Forget { id, restart } => {
+            if !restart {
+                still_there(dir, &id)?;
+            }
             state::update(dir, |s| s.forget(&id))?;
             println!("Forgot {id}: it is pending again, as if the tool had never seen it.");
         }
     }
     Ok(ExitCode::SUCCESS)
+}
+
+/// `forget` is for a unit the scan no longer finds. One that is still there and has its rules
+/// frozen would be pinned again at a commit with other rules, which is the way round the pin.
+fn still_there(dir: &Path, id: &str) -> Result<()> {
+    let st = state::load(dir)?;
+    if !matches!(st.status(id), Status::Pinned | Status::Porting) {
+        return Ok(());
+    }
+    let report = scan::scan(dir, &ScanOptions { all_dirs: false })?;
+    let found =
+        report.units.iter().any(|u| u.id == id) || report.cycles.iter().flatten().any(|c| c == id);
+    if found {
+        bail!(
+            "{id} is still in the scan and its rules are frozen at the pin: forgetting it would let it be pinned again at other rules. Split or rename the original first; to put it aside, `cargo riir unit park {id} --reason ...`. A person who pinned the wrong cases starts over with `cargo riir unit forget {id} --restart`"
+        );
+    }
+    Ok(())
 }
 
 fn pin(dir: &Path, id: &str, typed: &str) -> Result<()> {
@@ -142,4 +169,32 @@ pub fn start_gate(dir: &Path, id: &str, base: Option<&str>) -> Result<String> {
 /// After `gate --unit`: record the run. Only a passing one makes the unit `passed`.
 pub fn finish_gate(dir: &Path, id: &str, passed: bool, fingerprint: &str) -> Result<Note> {
     state::update(dir, |s: &mut State| s.record(id, passed, fingerprint))
+}
+
+/// A word of warning when the pin of the unit is not what the committed history of
+/// `riir.migrate.toml` says it was: the file is believed, so a pin moved by hand shows here.
+/// `None` when the file has no history (not committed yet) or never said anything else.
+pub fn pin_caveat(dir: &Path, id: &str) -> Option<String> {
+    let now = state::load(dir).ok()?.unit.get(id)?.pin.clone()?;
+    let log = git(dir, &["log", "--format=%H", "--", state::FILE])?;
+    for commit in String::from_utf8_lossy(&log.stdout).lines() {
+        let spec = format!("{commit}:./{}", state::FILE);
+        let shown = git(dir, &["show", &spec])?;
+        let Ok(old) = toml::from_str::<State>(&String::from_utf8_lossy(&shown.stdout)) else {
+            continue;
+        };
+        if let Some(was) = old.unit.get(id).and_then(|e| e.pin.as_deref())
+            && was != now
+        {
+            let short = |h: &str| h.chars().take(10).collect::<String>();
+            return Some(format!(
+                "the pin of {id} is {}, and {} said {} in the history of {}: was it moved by hand? Read the history of that file",
+                short(&now),
+                short(commit),
+                short(was),
+                state::FILE
+            ));
+        }
+    }
+    None
 }

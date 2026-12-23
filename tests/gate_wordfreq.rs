@@ -247,9 +247,7 @@ fn a_unit_becomes_passed_only_when_the_gate_passes_it() {
         "--original",
         "legacy",
         "--fuzz",
-        "10",
-        "--seed",
-        "1",
+        "100",
     ];
 
     // A wrong port fails and the unit is being ported, not passed.
