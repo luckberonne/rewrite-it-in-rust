@@ -19,9 +19,14 @@ pub(super) fn cargo(dir: &Path, args: &[&str], target: Option<&Path>) -> Output 
         .current_dir(dir)
         .env("CARGO_TERM_COLOR", "never")
         .stdin(Stdio::null());
-    if let Some(target) = target {
-        cmd.env("CARGO_TARGET_DIR", target);
-    }
+    // The contract runs `./target/...`: a build that went to the user's own target folder would
+    // leave an old binary there for `diff` to judge.
+    match target {
+        Some(target) => cmd.env("CARGO_TARGET_DIR", target),
+        None => cmd
+            .env_remove("CARGO_TARGET_DIR")
+            .env_remove("CARGO_BUILD_TARGET_DIR"),
+    };
     match cmd.output() {
         Ok(out) => Output {
             ok: out.status.success(),
