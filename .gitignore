@@ -11,3 +11,4 @@ mutants.out.old/
 /examples/js-to-rust-semver/alt/*/target/
 /examples/js-to-rust-semver/node_modules/
 /examples/js-to-rust-semver/corpus_*/
+/result

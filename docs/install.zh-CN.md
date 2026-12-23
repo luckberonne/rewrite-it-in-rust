@@ -23,6 +23,7 @@ npx skills add luckberonne/rewrite-it-in-rust
 npm install -g cargo-riir           # 预编译二进制，不需要 Rust 工具链
 cargo binstall cargo-riir           # 同一个二进制，通过 cargo-binstall 安装
 cargo install --locked --git https://github.com/luckberonne/rewrite-it-in-rust cargo-riir   # 从源码编译
+nix run github:luckberonne/rewrite-it-in-rust -- --help   # 使用 Nix flakes；也可以用 `nix profile install` 安装
 ```
 
 也可以从 [Releases](https://github.com/luckberonne/rewrite-it-in-rust/releases/latest) 下载 Linux、macOS、Windows 的预编译版本。在 Linux 上，npm 和 GitHub Action 安装的是静态版本（`-musl`），可在任何发行版上运行，包括 Alpine；在 `-gnu` 版本无法运行的系统上，cargo-binstall 也会选用它。`-gnu` 版本扫描稍快，但需要 glibc 2.34 或更高（Ubuntu 22.04+、Debian 12+）。v0.5.3 及更早的版本只有 `-gnu`。

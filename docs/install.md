@@ -24,6 +24,16 @@ git clone https://github.com/luckberonne/rewrite-it-in-rust
 cp -r rewrite-it-in-rust/skills/* ~/.claude/skills/      # or your agent's skills directory
 ```
 
+**The CLI** (optional: the skills work without it, they are just faster with it)
+
+```bash
+npm install -g cargo-riir           # prebuilt binary, no Rust toolchain needed
+cargo binstall cargo-riir           # same binary, through cargo-binstall
+cargo install --locked --git https://github.com/luckberonne/rewrite-it-in-rust cargo-riir   # from source
+nix run github:luckberonne/rewrite-it-in-rust -- --help   # with Nix flakes; or `nix profile install` it
+cargo riir --help                   # or cargo-riir --help
+```
+
 
 Or grab a prebuilt binary for Linux (x86_64, ARM64), macOS (Apple Silicon) or Windows from
 [Releases](https://github.com/luckberonne/rewrite-it-in-rust/releases/latest) and put `cargo-riir` on your `PATH`.
