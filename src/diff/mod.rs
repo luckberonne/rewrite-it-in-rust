@@ -9,6 +9,7 @@ mod accept;
 mod cases;
 mod compare;
 mod compare_as;
+mod conditions;
 mod console;
 mod env;
 mod exec;
@@ -47,6 +48,7 @@ pub use compare_as::{CompareAs, CompareNotes, Format, JsonPath};
 pub(crate) use compare_as::{
     Forgiven, compare_rules, file_output, forgiven, hides_all, json_rules, spots,
 };
+pub use conditions::{Conditions, Setting};
 pub use console::print;
 pub use files::{FileRules, Ignore};
 pub use findings::Shrunk;
@@ -164,6 +166,8 @@ pub struct DiffOptions {
     pub files: FileRules,
     /// The part of the contract to run.
     pub select: Selection,
+    /// What the command line replaced of the contract (`inputs`, `old`, `new`).
+    pub replaced: Vec<&'static str>,
 }
 
 impl Default for DiffOptions {
@@ -195,6 +199,7 @@ impl Default for DiffOptions {
             shrink: true,
             files: FileRules::default(),
             select: Selection::default(),
+            replaced: Vec::new(),
         }
     }
 }
@@ -443,6 +448,8 @@ pub struct DiffReport {
     pub slower_cases: Vec<SlowerCase>,
     pub runs: usize,
     pub cases: Vec<CaseResult>,
+    /// The locale and time zone the programs saw, and what the command line replaced.
+    pub conditions: Conditions,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub fuzz: Option<FuzzSummary>,
 }
@@ -870,6 +877,7 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
         slower_cases,
         runs: rounds.len(),
         cases,
+        conditions: Conditions::of(opts),
         fuzz,
     })
 }

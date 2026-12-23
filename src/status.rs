@@ -29,6 +29,14 @@ pub struct Record {
     /// Why the run shows no parity even where nothing differs. Lines from older versions have none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub unverified: Vec<String>,
+    /// `LC_ALL=unset LANG=C TZ=UTC`: the locale and time zone the run used. Lines from older versions
+    /// have none, and `status` then says nothing about them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub conditions: Option<String>,
+    /// What the command line replaced of the contract: a run over other inputs or commands is no run
+    /// of the contract.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub replaced: Vec<String>,
 }
 
 fn is_zero(n: &usize) -> bool {
@@ -88,6 +96,8 @@ pub fn record(dir: &Path, r: &DiffReport) -> Result<PathBuf> {
         speedup: r.speedup,
         speed: r.speed,
         unverified: unverified(r),
+        conditions: Some(r.conditions.key()),
+        replaced: r.conditions.replaced.clone(),
     };
     let path = dir.join(HISTORY);
     if let Some(parent) = path.parent() {
@@ -159,16 +169,37 @@ pub fn utc(secs: u64) -> String {
     )
 }
 
-/// One bar per run: how much of the corpus matched.
+/// One bar per run: how much of the corpus matched. Where the conditions of the run changed, a `│`
+/// ends the trend: the bars on both sides were not measured the same way.
 pub fn sparkline(records: &[Record]) -> String {
     const BARS: [char; 8] = ['▁', '▂', '▃', '▄', '▅', '▆', '▇', '█'];
-    records
-        .iter()
-        .map(|r| {
-            let share = r.matched as f64 / r.total.max(1) as f64;
-            BARS[((share * 7.0).round() as usize).min(7)]
-        })
-        .collect()
+    let mut text = String::new();
+    for (i, r) in records.iter().enumerate() {
+        if i > 0 && changed(&records[i - 1], r).is_some() {
+            text.push('│');
+        }
+        let share = r.matched as f64 / r.total.max(1) as f64;
+        text.push(BARS[((share * 7.0).round() as usize).min(7)]);
+    }
+    text
+}
+
+/// How the conditions of `now` differ from those of the run `before`, if they do. Lines from older
+/// versions did not record them: nothing is said about those.
+pub fn changed(before: &Record, now: &Record) -> Option<String> {
+    let mut parts = Vec::new();
+    if let (Some(a), Some(b)) = (&before.conditions, &now.conditions)
+        && a != b
+    {
+        parts.push(format!("{a} → {b}"));
+    }
+    if before.replaced != now.replaced {
+        parts.push(match now.replaced.as_slice() {
+            [] => "back to the contract's own inputs and commands".to_string(),
+            what => format!("{} replaced on the command line", what.join(", ")),
+        });
+    }
+    (!parts.is_empty()).then(|| parts.join("; "))
 }
 
 /// The first failing run after the last passing one, when the latest run fails.
@@ -244,6 +275,8 @@ mod tests {
             speedup: None,
             speed: None,
             unverified: Vec::new(),
+            conditions: None,
+            replaced: Vec::new(),
         }
     }
 
@@ -251,6 +284,28 @@ mod tests {
     fn formats_dates_in_utc() {
         assert_eq!(utc(0), "1970-01-01 00:00");
         assert_eq!(utc(951_782_400 + 3_660), "2000-02-29 01:01");
+    }
+
+    #[test]
+    fn a_change_of_conditions_ends_the_trend() {
+        let mut runs = [rec(4, 0), rec(4, 0), rec(2, 2)];
+        assert_eq!(sparkline(&runs), "██▅");
+        // Old lines say nothing about their conditions.
+        runs[1].conditions = Some("LC_ALL=unset LANG=C TZ=UTC".into());
+        assert_eq!(sparkline(&runs), "██▅");
+        runs[2].conditions = Some("LC_ALL=unset LANG=es_ES.UTF-8 TZ=unset".into());
+        assert_eq!(sparkline(&runs), "██│▅");
+        assert!(changed(&runs[1], &runs[2]).is_some_and(|c| c.contains("→ LC_ALL=unset LANG=es")));
+        runs[2].replaced = vec!["inputs".into()];
+        assert!(changed(&runs[1], &runs[2]).is_some_and(|c| c.contains("inputs replaced")));
+    }
+
+    #[test]
+    fn old_lines_still_load() {
+        let old = r#"{"time":1,"commit":null,"total":3,"matched":3,"accepted":0,"failed":0,"speedup":null,"speed":null}"#;
+        let r: Record = serde_json::from_str(old).unwrap();
+        assert!(r.conditions.is_none() && r.replaced.is_empty());
+        assert!(!serde_json::to_string(&r).unwrap().contains("conditions"));
     }
 
     #[test]
