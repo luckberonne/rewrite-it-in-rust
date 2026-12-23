@@ -2,6 +2,7 @@
 
 mod classify;
 mod count;
+mod frameworks;
 mod gui;
 mod left_out;
 mod license;
@@ -178,7 +179,8 @@ impl ScanReport {
                 out.push(u);
             }
         }
-        out.sort_by_key(|u| !u.certain);
+        // A unit that is only headers has little to port on its own: the modules come first.
+        out.sort_by_key(|u| (!u.certain, score::header_only(&u.files)));
         out.truncate(n);
         out
     }
@@ -316,6 +318,7 @@ pub fn scan(root: &Path, opts: &ScanOptions) -> Result<ScanReport> {
         manifests.extend(one.manifest);
     }
     files.sort_by(|a, b| a.rel.cmp(&b.rel));
+    frameworks::leave_out(&mut files, &mut left_out);
     // The walk lists files in an order of its own on each system.
     left_out.sort_by(|a: &LeftOut, b| a.file.cmp(&b.file));
     let not_counted = unknown.report(files.iter().map(|f| f.bytes).sum());
