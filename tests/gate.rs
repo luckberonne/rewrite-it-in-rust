@@ -126,12 +126,22 @@ fn a_right_port_passes_every_check() {
     let (code, r) = gate(&dir, &base, &[]);
     assert_eq!(code, 0, "{r:#}");
     assert_eq!(r["passed"], true);
-    assert_eq!(r["checks"].as_array().unwrap().len(), 8);
+    assert_eq!(r["checks"].as_array().unwrap().len(), 11);
     for id in [
-        "sources", "guard", "build", "diff", "compared", "audit", "clippy", "tests",
+        "sources",
+        "guard",
+        "build",
+        "diff",
+        "compared",
+        "audit",
+        "gaps",
+        "clippy",
+        "tests",
+        "assertions",
     ] {
         assert_eq!(status(&r, id), "pass", "{id}: {r:#}");
     }
+    assert_eq!(status(&r, "original_tests"), "n/a", "{r:#}");
     assert_eq!(r["seed"], 1);
     let _ = std::fs::remove_dir_all(&dir);
 }

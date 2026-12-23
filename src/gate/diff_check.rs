@@ -6,26 +6,30 @@ use super::project::Built;
 use crate::diff::DiffReport;
 
 /// The run, or the check that says why there is none.
-fn report<'a>(ctx: &'a Context, id: &'static str) -> Result<&'a DiffReport, Check> {
+fn report<'a>(ctx: &'a Context, id: &'static str) -> Result<&'a DiffReport, Box<Check>> {
     // A build that failed leaves the last good binary behind, and diff would judge that one.
     if let Built::Failed(_) = ctx.built() {
-        return Err(Check::not_checked(
-            id,
-            "the build failed, so the port to compare is not the code you have",
-        )
-        .fix("fix the build first"));
+        return Err(Box::new(
+            Check::not_checked(
+                id,
+                "the build failed, so the port to compare is not the code you have",
+            )
+            .fix("fix the build first"),
+        ));
     }
     match ctx.diff() {
         Ok(r) => Ok(r),
-        Err(e) => Err(Check::not_checked(id, format!("`diff` could not run: {e}"))
-            .fix("fix the contract's commands, or run `cargo riir diff` to see why")),
+        Err(e) => Err(Box::new(
+            Check::not_checked(id, format!("`diff` could not run: {e}"))
+                .fix("fix the contract's commands, or run `cargo riir diff` to see why"),
+        )),
     }
 }
 
 pub(super) fn diff(ctx: &Context) -> Check {
     let r = match report(ctx, "diff") {
         Ok(r) => r,
-        Err(check) => return check,
+        Err(check) => return *check,
     };
     if r.failed == 0 && r.known == 0 && r.partial.is_none() {
         let fuzz = r.fuzz.as_ref().map_or(0, |f| f.generated);
@@ -92,7 +96,7 @@ fn accepted(r: &DiffReport) -> String {
 pub(super) fn compared(ctx: &Context) -> Check {
     let r = match report(ctx, "compared") {
         Ok(r) => r,
-        Err(check) => return check,
+        Err(check) => return *check,
     };
     if ctx.recorded() {
         return Check::not_checked(

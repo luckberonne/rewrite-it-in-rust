@@ -69,6 +69,7 @@ pub(super) fn audit(ctx: &Context) -> Check {
         max_original: Some(0),
         max_answers: Some(0),
         max_runtimes: Some(runtimes_before),
+        max_gaps: None,
     };
     let mut found = gates.failures(&report);
     let was = base.as_ref().map(spawns_by_file).unwrap_or_default();

@@ -249,18 +249,27 @@ where the cases were pinned, before the port: the gate compares with that commit
 help. It runs every check, even when one fails, and each is `pass`, `fail`, `not checked` (which fails) or `n/a`:
 `sources` (the original's files, `riir.ported.toml`, `build.rs`, `.cargo/config.toml`, `rust-toolchain*`, `clippy.toml` and `[lints]` are as at the base),
 `guard`, `build`, `diff` (the whole contract plus `--fuzz`, default 200, a new seed each time, printed), `compared` (a complete run that compared real
-output; with `old_recorded` nothing can be fuzzed, so it is `not checked` unless declared `n/a`), `audit` (no code of the original, no copied answers, no runtimes or processes the base lacked), `clippy` (also: no new `#[allow]`) and
-`tests` (they pass, as many run as at the base, none newly ignored). `--json` adds a `fingerprint`: the same problem gives the same text at the next attempt,
+output; with `old_recorded` nothing can be fuzzed, so it is `not checked` unless declared `n/a`), `audit` (no code of the original, no copied answers, no runtimes or processes the base lacked), `gaps` (see below), `clippy` (also: no new `#[allow]`),
+`tests` (they pass, as many run as at the base, none newly ignored), `assertions` (the text of the base's tests, see below) and `original_tests`. `--json` adds a `fingerprint`: the same problem gives the same text at the next attempt,
 so a loop can tell it is stuck. Exit 0 pass, 1 fail, 2 could not judge (no such base, not in the history of `HEAD`, no contract).
 A check that does not apply is declared in `riir.toml` with a reason, and `guard` fails a declaration that the base did not have:
 
 ```toml
 [gate]
 original = "legacy"            # what `audit --original` reads; or pass --original
+original_tests = "pytest legacy/tests --port ./target/debug/port"   # optional: the original's own suite, run against the port
+original_tests_count = 41      # optional: how many tests it has; fewer running fails
 [[gate.skip]]
 check = "audit"
 reason = "the original is a service we cannot ship"
 ```
+
+`gaps` reads the shape of the code and `assertions` the text of the tests; neither runs anything, so both have limits. `gaps` fails on what is certain
+(`todo!()`, a panic or a comment that says the work is not done) and only lists the rest, and a mature crate has some: of 205 crates in a local cargo registry, 33 have a
+certain gap (almost always `unimplemented!()` for a platform, or a `TODO` comment). Padding is found when a line only moves names (`let _d = _a + _b;`), not when it calls something.
+`assertions` counts an assertion only where something runs it: in a test, in a helper whose name is used elsewhere, or in a closure that is called. A helper that only another
+uncalled helper uses still counts, and an assertion inside a macro the gate cannot expand is not read. `sources` also watches the script that `original_tests` names, but not what that
+script calls or the folders it names. A file added to the original's folder is not a change of the original.
 
 It writes nothing, except `--record <original files> --to <rust path>`, which registers the unit (as `ported add`) when it passes. Over MCP it
 is the `gate` tool, offered only with `--allow-diff`, since it runs the contract's commands and cargo. It keeps the unpacked base in the
