@@ -41,5 +41,11 @@ pub fn unverified(r: &DiffReport) -> Vec<String> {
             some_of(&portable(&r.uncompared_files))
         ));
     }
+    if r.limited > 0 {
+        gaps.push(format!(
+            "{} case(s) hit the same limit on both sides and were not compared: raise `timeout`",
+            r.limited
+        ));
+    }
     gaps
 }

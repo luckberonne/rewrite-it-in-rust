@@ -81,7 +81,7 @@ fn number() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| {
         Regex::new(
-            "(?i)^(n|num|number|int|integer|float|count|lines|bytes|seconds|secs|depth|jobs|port|width|columns|cols|size|limit|max|min|duration|uint|u?int(8|16|32|64))$",
+            "(?i)^(n|num|number|int|integer|float|count|lines|bytes|seconds|secs|depth|jobs|port|width|columns|cols|size|limit|max|min|duration|uint|u?int(8|16|32|64)|bits|level|len|length|levels|threads|ms|msec|millis|offset|total|rate|factor|ratio|timeout|delay|percent|pct|seed|nbits|nbytes)$",
         )
         .expect("a fixed pattern")
     })
@@ -94,6 +94,11 @@ fn value(opt: &Opt) -> Option<String> {
         return None;
     }
     let inner = hint.trim_matches(['<', '>', '[', ']', '{', '}']);
+    let counted = opt
+        .text
+        .trim_start()
+        .to_lowercase()
+        .starts_with("number of");
     let choices: Vec<&str> = inner.split(['|', ',']).collect();
     let plain = |c: &&str| {
         !c.is_empty()
@@ -104,7 +109,7 @@ fn value(opt: &Opt) -> Option<String> {
         return Some(choices[0].to_string());
     }
     Some(
-        if number().is_match(inner) {
+        if counted || number().is_match(inner) {
             "{number}"
         } else {
             "{word}"

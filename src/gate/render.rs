@@ -21,12 +21,7 @@ pub fn text(r: &Report) -> String {
     );
     for c in &r.checks {
         out.push_str(&line(c));
-        if c.status.blocks() {
-            // One example that the reason already says is not said twice.
-            for d in c.details.iter().filter(|d| !c.reason.contains(d.as_str())) {
-                out.push_str(&format!("{}\n", dim(&format!("{:24}{}", "", clip(d)))));
-            }
-        }
+        out.push_str(&examples(c));
     }
     out.push('\n');
     if r.passed {
@@ -61,8 +56,29 @@ pub fn text(r: &Report) -> String {
     out
 }
 
+/// What to read under a check. A failure shows its first examples; what a check lists to be read
+/// is shown even when it passes, because a pass that hides a doubt is no use.
+fn examples(c: &Check) -> String {
+    const LISTED: usize = 8;
+    let mut out = String::new();
+    let shown: Vec<&String> = if c.status.blocks() && !c.details.is_empty() {
+        c.details.iter().collect()
+    } else {
+        c.listed.iter().take(LISTED).collect()
+    };
+    // One example that the reason already says is not said twice.
+    for d in shown.iter().filter(|d| !c.reason.contains(d.as_str())) {
+        out.push_str(&format!("{}\n", dim(&format!("{:29}{}", "", clip(d)))));
+    }
+    if !c.status.blocks() && c.listed.len() > LISTED {
+        let more = format!("… {} more in --json", c.listed.len() - LISTED);
+        out.push_str(&format!("{}\n", dim(&format!("{:29}{more}", ""))));
+    }
+    out
+}
+
 fn line(c: &Check) -> String {
-    format!("  {} {:<9} {}\n", mark(c.status), c.id, clip(&c.reason))
+    format!("  {} {:<14} {}\n", mark(c.status), c.id, clip(&c.reason))
 }
 
 /// A line of a report is one line of a screen.

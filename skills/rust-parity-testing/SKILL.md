@@ -3,7 +3,7 @@ name: rust-parity-testing
 description: Prove that a Rust port behaves exactly like the program it replaces - characterization and golden tests, differential testing (cargo riir diff and a riir.toml parity contract for CLIs, proptest/hypothesis/fast-check for libraries), mutation testing with cargo-mutants, differential fuzzing with cargo-fuzz, snapshot tests with insta, shadow traffic, float tolerances, normalising non-determinism, and performance parity with hyperfine/criterion. Use whenever porting code to Rust, reviewing a port, or when someone claims a port "works" without evidence.
 license: MIT
 metadata:
-  version: "0.7.0"
+  version: "0.7.1"
   repository: "https://github.com/luckberonne/rewrite-it-in-rust"
 ---
 
@@ -139,6 +139,7 @@ or changes its answer. A crash of the original can be accepted only with `differ
 Unless stderr is compared (`stderr = "strict"`, the same as `compare_stderr = true` or `--compare-stderr`),
 the report says in how many cases it differs and shows the first line. That fails nothing: decide whether
 someone reads those messages, and write `"strict"` or `"ignore"` in the contract.
+When the only difference is the name the program was called by (`./tool: invalid option` against `./tool-mixed: invalid option`, as a mixed build has to have another file name), the report says so and prints the `[[diff.replace]]` for just those names, in just that output (and that case, if it is one).
 
 When a program changes its answer between runs and the change is a timestamp, a duration, a pid, an address,
 a UUID or a temporary path, the report prints the `[[diff.replace]]` entry that masks exactly that. Nothing is
@@ -409,6 +410,10 @@ means the change did not touch the problem. Do not edit the contract, the cases,
 Only the gate marks a unit done (`--record <original files> --to <rust path>`). Over a whole migration, `cargo riir next` picks the unit and
 `gate --unit <id>` compares with the commit it was pinned at (`cargo riir unit pin <id>`) and records the attempt in `riir.migrate.toml`;
 after a lost context, `cargo riir next --resume` says where the work stands. More: docs/in-depth.md.
+Two checks look for what an agent leaves undone to reach green. `gaps` fails on `todo!()`, panics that say "not implemented", comments that admit a stub, and empty or constant
+bodies where the original works; it lists, with file and line, what is only suspicious: read that list, it does not fail. `assertions` compares the text of the base's tests: an assertion removed or loosened,
+a test emptied, `#[ignore]`, `#[cfg(..)]`, `#[should_panic]` or an early `return` that is new all fail. Fix the port, never the test. A base with no tests says so ("NOTHING WAS PROTECTED"): write tests before porting.
+`[gate] original_tests = "<command>"` runs the original's own suite against the port (no skips, as many as `original_tests_count`). `cargo riir audit --max-gaps 0` gates the certain gaps alone.
 
 ## Differential fuzzing
 

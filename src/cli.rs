@@ -293,7 +293,7 @@ pub enum Command {
     },
     /// One verdict on a ported unit: pass, fail, or could not judge. For an agent in a loop and for CI.
     #[command(
-        after_help = "Compares with BASE, the commit where the cases were pinned before the port, and not with the working\ntree alone: an agent that wants green can edit the rules. Every check runs, even when one fails:\n  sources   the original's files, riir.ported.toml and the build's rules are as at the base\n  guard     the contract, cases, corpus and known failures are no weaker than at the base\n  build     `cargo build` (`--release` when the contract runs target/release)\n  diff      the whole contract with --fuzz, nothing known to fail\n  compared  that run was complete and compared real output\n  audit     no code of the original, no copied answers, no runtimes or processes the base lacked\n  clippy    `cargo clippy -- -D warnings`\n  tests     `cargo test` passes, no fewer tests run than at the base, none newly ignored\nA check that could not look is not a pass. One that does not apply is declared in riir.toml:\n  [[gate.skip]]\n  check = \"audit\"\n  reason = \"…\"\nand `guard` fails a skip that the base did not have. Nothing is written, except with --record.\n\nExit status:\n  0  every check passed\n  1  one failed, or could not look\n  2  could not judge: no such base, not in the history of HEAD, no contract, no git"
+        after_help = "Compares with BASE, the commit where the cases were pinned before the port, and not with the working\ntree alone: an agent that wants green can edit the rules. Every check runs, even when one fails:\n  sources   the original's files, riir.ported.toml and the build's rules are as at the base\n  guard     the contract, cases, corpus and known failures are no weaker than at the base\n  build     `cargo build` (`--release` when the contract runs target/release)\n  diff      the whole contract with --fuzz, nothing known to fail\n  compared  that run was complete and compared real output\n  audit     no code of the original, no copied answers, no runtimes or processes the base lacked\n  gaps      no todo!(), no panic that says \"not implemented\", no empty body where the original works; doubts are listed\n  clippy    `cargo clippy -- -D warnings`\n  tests     `cargo test` passes, no fewer tests run than at the base, none newly ignored\n  assertions  the text of the base's tests: nothing removed or loosened, nothing newly ignored, hidden or emptied\n  original_tests  with `original_tests` in [gate]: the original's own suite passes against the port, none skipped\nA check that could not look is not a pass. One that does not apply is declared in riir.toml:\n  [[gate.skip]]\n  check = \"audit\"\n  reason = \"…\"\nand `guard` fails a skip that the base did not have. Nothing is written, except with --record.\n\nExit status:\n  0  every check passed\n  1  one failed, or could not look\n  2  could not judge: no such base, not in the history of HEAD, no contract, no git"
     )]
     Gate {
         /// Project folder: the one with riir.toml and Cargo.toml.
@@ -410,8 +410,9 @@ pub enum Format {
     Json,
 }
 
-/// Exit status of a `diff` that found no difference but left cases out: a CI job with a forgotten
-/// `--case` must not pass.
+/// Exit status of a `diff` that found no difference but left cases out, or could not compare some
+/// because both programs hit the same limit: a CI job with a forgotten `--case`, or one that only
+/// timed out, must not pass. It is not 1: the port was not shown to differ.
 const PARTIAL: u8 = 3;
 
 /// Exit status of a `diff` without new failures whose list of known ones has to shrink. Passing would
@@ -652,6 +653,11 @@ pub fn run(cmd: Command) -> Result<ExitCode> {
             } else if let Some(p) = &report.partial {
                 if quiet {
                     eprintln!("partial run: only {}", p.text());
+                }
+                ExitCode::from(PARTIAL)
+            } else if report.limited > 0 {
+                if quiet && let Some(text) = report.limited_text() {
+                    eprintln!("{text}");
                 }
                 ExitCode::from(PARTIAL)
             } else {
