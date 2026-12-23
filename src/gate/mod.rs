@@ -12,11 +12,14 @@
 
 mod assertions;
 mod audit_check;
+mod caveats;
 mod context;
 mod diff_check;
 mod fingerprint;
 mod gaps_check;
+mod inputs;
 mod loosened;
+mod manifest;
 mod original_tests;
 mod project;
 mod record;
@@ -166,6 +169,9 @@ pub struct Report {
     /// The seed of `--fuzz`: with it the same inputs come back.
     pub seed: Option<u64>,
     pub replay: String,
+    /// What the pass does not cover, said next to it: the environment that changes what was judged.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub caveats: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub recorded: Option<String>,
     /// With `--unit`: where the unit stands after this run, and what to do next.
@@ -176,11 +182,23 @@ pub struct Report {
 /// Run every check. An error means the gate could not judge at all (exit 2): no such base, no
 /// contract, not a repository.
 pub fn judge(req: &Request) -> Result<Report> {
+    judge_for(req, false)
+}
+
+/// `judge`, for a unit when `unit`: the run that passes it must not be one a port can be fitted to.
+fn judge_for(req: &Request, unit: bool) -> Result<Report> {
     let ctx = Context::open(req)?;
-    let checks: Vec<Check> = CHECKS
+    let mut checks: Vec<Check> = CHECKS
         .iter()
         .map(|(id, run)| decide(&ctx, id, *run))
         .collect();
+    if unit {
+        let at = checks
+            .iter()
+            .position(|c| c.id == "compared")
+            .map_or(checks.len(), |i| i + 1);
+        checks.insert(at, inputs::fresh(&ctx));
+    }
     let passed = checks.iter().all(|c| !c.status.blocks());
     let seed = ctx.seed();
     Ok(Report {
@@ -190,6 +208,7 @@ pub fn judge(req: &Request) -> Result<Report> {
         fingerprint: fingerprint::of(&checks),
         look_first: look_first(&checks),
         replay: ctx.replay(seed),
+        caveats: caveats::of(&ctx),
         seed,
         checks,
         recorded: None,
@@ -229,8 +248,9 @@ fn look_first(checks: &[Check]) -> Vec<String> {
 /// `cargo riir gate`.
 pub fn run(req: &Request, json: bool, unit: Option<&str>) -> Result<ExitCode> {
     record::validate(req)?;
-    let mut report = judge(req)?;
+    let mut report = judge_for(req, unit.is_some())?;
     if let Some(id) = unit {
+        report.caveats.extend(crate::next::pin_caveat(&req.dir, id));
         report.unit = Some(crate::next::finish_gate(
             &req.dir,
             id,

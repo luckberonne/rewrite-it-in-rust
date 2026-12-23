@@ -43,6 +43,9 @@ pub fn text(r: &Report) -> String {
             out.push_str(&format!("  - {}\n", clip(l)));
         }
     }
+    for c in &r.caveats {
+        out.push_str(&format!("{}\n", yellow(&format!("note: {c}"))));
+    }
     if let Some(seed) = r.seed {
         out.push_str(&dim(&format!("\nfuzz seed {seed}; replay: {}\n", r.replay)));
     }

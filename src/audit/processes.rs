@@ -12,8 +12,26 @@ static RE_NEW: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?:\b(\w+)::)?\b(\w+)::new\b").unwrap());
 /// Processes that start without a `Command`.
 static RE_SPAWN: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"\bcmd!\s*\(|\blibc::(?:system|popen|posix_spawnp?|exec[lv]\w*)\b").unwrap()
+    Regex::new(concat!(
+        r"\bcmd!\s*\(|\blibc::(?:system|popen|posix_spawnp?|exec[lv]\w*|fork|vfork)\b",
+        // Crates that do nothing but start programs, and the system calls through other crates.
+        r"|\b(?:duct|subprocess|xshell|cmd_lib|command_group|rexpect|expectrl|shared_child)::",
+        r"|\b(?:nix|rustix)::\w+::(?:exec\w*|fork|posix_spawn\w*)",
+    ))
+    .unwrap()
 });
+/// A C function that starts a program, declared by hand in an `extern` block: no `libc::` in sight.
+static RE_EXTERN: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r#"extern\s*(?:"[^"]*")?\s*\{[^}]*\bfn\s+(?:system|popen|posix_spawnp?|exec[lv]\w*|fork|vfork)\s*\("#,
+    )
+    .unwrap()
+});
+/// `<std::process::Command>::new(..)`: the type in angle brackets, which `RE_NEW` does not see.
+static RE_QUALIFIED_NEW: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"<\s*([\w:]+)\s*>\s*::\s*new\b").unwrap());
+/// A path put together by a macro: `std::$module::$type::new` hides what it names from the text.
+static RE_PASTED: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\$(\w+)\s*::\s*\$\w+").unwrap());
 
 /// One leaf of a `use` tree: `std::process::{self as p, Command}` has two.
 struct Import {
@@ -156,12 +174,28 @@ pub(super) fn spawns(code: &str, project: &Names) -> Vec<usize> {
             || RE_NEW
                 .captures_iter(line)
                 .any(|c| names.is_command(c.get(1).map(|m| m.as_str()), &c[2]))
+            || RE_QUALIFIED_NEW.captures_iter(line).any(|c| {
+                let mut path = c[1].rsplit("::");
+                let (item, module) = (path.next().unwrap_or(""), path.next());
+                names.is_command(module, item)
+            })
+            || RE_PASTED.captures_iter(line).any(|c| &c[1] != "crate")
     };
-    code.lines()
+    let mut lines: Vec<usize> = code
+        .lines()
         .enumerate()
         .filter(|(_, line)| starts(line))
         .map(|(i, _)| i + 1)
-        .collect()
+        .collect();
+    for found in RE_EXTERN.find_iter(code) {
+        let line = code[..found.start()].matches('\n').count() + 1;
+        // The line of the function, not of the block.
+        let inner = code[found.start()..found.end()].matches('\n').count();
+        lines.push(line + inner);
+    }
+    lines.sort_unstable();
+    lines.dedup();
+    lines
 }
 
 #[cfg(test)]
@@ -219,6 +253,40 @@ mod tests {
             let src = format!("{import}\nfn f() {{\n {call}\n}}\n");
             let line = src.lines().count() - 1;
             assert_eq!(audit_source("a.rs", &src).spawns, [line], "{import} {call}");
+        }
+    }
+
+    #[test]
+    fn spellings_that_hide_the_command_are_found() {
+        for (what, src) in [
+            (
+                "an extern declaration",
+                "extern \"C\" {\n    fn system(c: *const i8) -> i32;\n}\nfn f() {}\n",
+            ),
+            (
+                "a type in angle brackets",
+                "use std::process as pr;\nfn f() { <pr::Command>::new(p); }\n",
+            ),
+            (
+                "a path a macro puts together",
+                "macro_rules! mk { ($m:ident, $t:ident) => { std::$m::$t::new } }\n",
+            ),
+            (
+                "a crate that launches",
+                "fn f() { duct::cmd(\"ls\", [\"-l\"]); }\n",
+            ),
+            ("nix", "fn f() { nix::unistd::execv(a, b); }\n"),
+        ] {
+            assert!(!audit_source("src/a.rs", src).spawns.is_empty(), "{what}");
+        }
+        // Not processes: a module's own `system`, `$crate` paths, a type named in angle brackets.
+        for src in [
+            "fn system(world: &mut World) {}\nfn f() { fork_join(); }\n",
+            "macro_rules! m { () => { $crate::$name } }\n",
+            "fn f() { <Vec<u8>>::new(); <String>::new(); }\n",
+            "extern \"C\" {\n    fn strlen(s: *const i8) -> usize;\n}\n",
+        ] {
+            assert!(audit_source("src/a.rs", src).spawns.is_empty(), "{src}");
         }
     }
 

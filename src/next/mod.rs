@@ -18,7 +18,7 @@ mod unit;
 
 pub use brief::Brief;
 pub use state::{FILE, Note, State, Status};
-pub use unit::{Action, finish_gate, run as unit, start_gate};
+pub use unit::{Action, finish_gate, pin_caveat, run as unit, start_gate};
 
 use crate::scan::{self, ScanOptions, ScanReport};
 use anyhow::Result;

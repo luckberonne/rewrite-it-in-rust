@@ -154,6 +154,10 @@ pub(super) fn assertions(ctx: &Context) -> Check {
         let same: Vec<&TestFn> = now.iter().filter(|t| t.name == was.name).collect();
         compare_test(was, &same, lost, &mut found);
     }
+    let had = base_tree_count(ctx);
+    if super::suppressed::shadows(&ctx.dir) > had {
+        found.add("a `macro_rules!` takes the name of a standard assertion or panic: the tests call it instead of the real one".to_string());
+    }
     let asserted: usize = tests_before.iter().map(|t| t.asserts.len()).sum();
     if !found.lines.is_empty() {
         return Check::fail("assertions", format!("{} change(s) make the tests check less: {}", found.lines.len(), found.lines[0]))
@@ -199,6 +203,14 @@ fn trivial_new(now: &[TestFn], before: &[TestFn]) -> Vec<String> {
             )
         })
         .collect()
+}
+
+/// Macros named like the standard assertions, at the base.
+fn base_tree_count(ctx: &Context) -> usize {
+    match ctx.base_tree() {
+        Ok(Some(tree)) => super::suppressed::shadows(tree),
+        _ => 0,
+    }
 }
 
 /// The tests of the base. A base with no project had none.

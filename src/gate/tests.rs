@@ -95,6 +95,7 @@ fn the_report_stays_short_when_details_are_long() {
         look_first: vec![],
         seed: None,
         replay: String::new(),
+        caveats: vec![],
         recorded: None,
         unit: None,
     };
@@ -111,6 +112,7 @@ fn failing(unit: Option<crate::next::Note>) -> Report {
         look_first: vec![],
         seed: None,
         replay: String::new(),
+        caveats: vec![],
         recorded: None,
         unit,
     }
