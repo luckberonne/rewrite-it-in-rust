@@ -90,6 +90,9 @@ fn compare_assertions(
                     "test {name}: `{a}` became `{b}`, and it cannot be shown to check as much"
                 )),
             },
+            None if now.dead.contains(a) => out.add(format!(
+                "test {name}: `{a}` is still written but cannot run: it sits in `if false`, `cfg!` or a `#[cfg(..)]`"
+            )),
             None => out.add(format!("test {name}: `{a}` was removed")),
         }
     }

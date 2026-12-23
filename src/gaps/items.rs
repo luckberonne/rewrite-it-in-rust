@@ -8,6 +8,8 @@ pub(crate) struct Func {
     pub line: usize,
     /// Position of the `{` and after the `}`. `None` for a declaration without a body.
     pub body: Option<(usize, usize)>,
+    /// What is between the parentheses of its parameters, as written.
+    pub params: String,
     /// Its own attributes, without spaces: `#[cfg(feature="x")]`.
     pub attrs: Vec<String>,
     /// The attributes of the `mod`, `impl` and `trait` blocks around it, outermost first.
@@ -184,6 +186,14 @@ fn function(
     let body = end
         .filter(|e| code[*e] == '{')
         .map(|open| (open, close_of(code, open)));
+    let params = code
+        .get(skip_space(code, after))
+        .filter(|c| **c == '(')
+        .map(|_| {
+            let open = skip_space(code, after);
+            src.slice(&src.plain, open + 1, close_of(code, open).saturating_sub(1))
+        })
+        .unwrap_or_default();
     let outer: Vec<String> = blocks.iter().flat_map(|b| b.attrs.clone()).collect();
     let test_code = attrs.iter().any(|a| marks_a_test(a) || is_cfg_test(a))
         || outer.iter().any(|a| is_cfg_test(a))
@@ -192,6 +202,7 @@ fn function(
         name,
         line: src.line(at),
         body,
+        params,
         attrs,
         outer,
         test_code,

@@ -149,6 +149,12 @@ mod tests {
     }
 
     #[test]
+    fn a_macro_that_expands_to_todo_is_the_same_gap() {
+        let rust = "macro_rules! later {\n    () => { todo!() };\n}\npub fn a() { later!() }\n";
+        assert_eq!(found(rust, None), [(true, "todo", 2)]);
+    }
+
+    #[test]
     fn a_message_that_says_unsupported_is_read_not_failed() {
         let rust = "pub fn a(x: u8) {\n    if x > 1 { panic!(\"unsupported flag\") }\n}\npub fn b() -> Result<(), String> { Err(\"not implemented yet\".into()) }\n";
         assert_eq!(
@@ -180,6 +186,25 @@ mod tests {
         assert_eq!(found(constant, Some(WORK)), [(true, "constant", 1)]);
         let short = "def parse(a):\n    x = 1\n    y = 2\n    z = 3\n    return x\n";
         assert_eq!(found(rust, Some(short)), [(false, "empty", 1)]);
+    }
+
+    #[test]
+    fn the_shape_of_a_stub_is_read_without_an_original() {
+        let rust = "pub fn a() {\n    panic!(\"boom\")\n}\npub fn b(_x: &str, _y: u8) {}\npub fn c(_x: u8) -> u8 { 0 }\npub fn d(x: &str) {}\npub fn e(&self, _x: u8) {\n    println!();\n}\n";
+        assert_eq!(
+            found(rust, None),
+            [
+                (false, "only-panics", 1),
+                (false, "stub-shaped", 4),
+                (false, "stub-shaped", 5)
+            ]
+        );
+    }
+
+    #[test]
+    fn dummy_lines_do_not_make_a_body_longer() {
+        let rust = "pub fn parse(a: &str) {\n    let _a = 1;\n    let _b = \"x\";\n    let _c: u8 = 3;\n}\n";
+        assert_eq!(found(rust, Some(WORK)), [(true, "empty", 1)]);
     }
 
     #[test]

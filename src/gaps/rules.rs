@@ -42,6 +42,9 @@ static SUSPECT_COMMENT: LazyLock<Regex> = LazyLock::new(|| {
 });
 /// In the text of a documentation comment, only a marker for work to do.
 static SUSPECT_DOC: LazyLock<Regex> = LazyLock::new(|| re(r"(?i)\b(todo|fixme|xxx)\b|^\W*stub\b"));
+static ONLY_PANIC: LazyLock<Regex> = LazyLock::new(|| {
+    re(r"^(?:panic|unreachable)!\s*(?:\(.*\)|\[.*\]|\{.*\})\s*;?$")
+});
 static CONSTANT: LazyLock<Regex> = LazyLock::new(|| {
     re(
         r"^(?:return\s+)?(?:Ok\(\(\)\)|\(\)|None|true|false|-?\d[\d_.]*[a-z0-9]*|\x22\s*\x22(?:\.\w+\(\))?|Default::default\(\)|[A-Z]\w*(?:::<[^>]*>)?::(?:default|new)\(\)|vec!\[\s*\]|Vec::new\(\)|String::new\(\)|Ok\(Default::default\(\)\)|Ok\(Vec::new\(\)\)|Ok\(String::new\(\)\)|Some\(\x22\s*\x22\))\s*;?$",
@@ -91,6 +94,7 @@ pub(super) fn scan_file(src: &Source, parsed: &Parsed, ctx: &Context, out: &mut 
             in_function(src, f, (open, end), (ctx, &sizes), out);
         }
     }
+    outside_functions(src, parsed, ctx, out);
     for c in &src.comments {
         let at = src.starts_of(c.line);
         let inside_test_fn = parsed
@@ -144,6 +148,37 @@ fn unquoted(text: &str) -> String {
         }
     }
     out
+}
+
+/// `todo!()` in a macro, a constant or a closure that no function holds: a `macro_rules!` that
+/// expands to it is the same gap one step removed.
+fn outside_functions(src: &Source, parsed: &Parsed, ctx: &Context, out: &mut Scan) {
+    let code: String = src.code.iter().collect();
+    for m in TODO_MACRO.captures_iter(&code) {
+        let (Some(w), Some(name)) = (m.get(0), m.get(1)) else {
+            continue;
+        };
+        let at = code[..w.start()].chars().count();
+        let held = parsed
+            .funcs
+            .iter()
+            .any(|f| f.body.is_some_and(|(o, e)| o <= at && at < e));
+        let in_test = parsed.test_ranges.iter().any(|(f, t)| *f <= at && at < *t);
+        if held || in_test {
+            continue;
+        }
+        out.gaps.push(gap(
+            true,
+            "todo",
+            ctx.file,
+            src.line(at),
+            format!(
+                "`{}!` outside any function (a macro that expands to it?)",
+                name.as_str()
+            ),
+            "(macro)",
+        ));
+    }
 }
 
 fn clip(text: &str) -> String {
@@ -216,6 +251,7 @@ fn in_function(
         }
     }
     errors_that_say_undone(src, f, (open, end), &called, ctx, out);
+    stub_shaped(src, f, (open, end), ctx, out);
     against_original(src, f, (open, end), shared, out);
 }
 
@@ -259,6 +295,35 @@ fn delegates(code: &str, itself: &str, sizes: &HashMap<String, usize>, was: usiz
     sizes.iter().any(|(name, lines)| {
         name != itself && *lines * 4 >= was && code.contains(&format!("{name}("))
     })
+}
+
+/// A body with nothing but a panic, or an empty or constant one whose every parameter is named
+/// `_x`: the shape of a stub, whatever the original is called.
+fn stub_shaped(src: &Source, f: &Func, (open, end): (usize, usize), ctx: &Context, out: &mut Scan) {
+    let plain = src.slice(&src.plain, open + 1, end - 1);
+    let single = plain.split_whitespace().collect::<Vec<_>>().join(" ");
+    let params: Vec<&str> = f
+        .params
+        .split(',')
+        .map(str::trim)
+        .filter(|p| !p.is_empty() && !p.contains("self"))
+        .collect();
+    let unused = !params.is_empty() && params.iter().all(|p| p.starts_with('_'));
+    let (kind, what) = if ONLY_PANIC.is_match(&single) {
+        ("only-panics", format!("`{}` only panics", f.name))
+    } else if unused && (single.is_empty() || CONSTANT.is_match(&single)) {
+        (
+            "stub-shaped",
+            format!(
+                "`{}` takes only parameters it ignores (`_x`) and does nothing with them",
+                f.name
+            ),
+        )
+    } else {
+        return;
+    };
+    out.gaps
+        .push(gap(false, kind, ctx.file, f.line, what, &f.name));
 }
 
 /// A body that is empty, only a constant, or much shorter than the function it replaces.

@@ -22,8 +22,10 @@ pub(super) struct TestFn {
     pub is_test: bool,
     /// Its own attributes and those of the blocks around it, without spaces.
     pub attrs: Vec<String>,
-    /// Assertions in the order written, without spaces.
+    /// Assertions in the order written, without spaces, that can run.
     pub asserts: Vec<String>,
+    /// Assertions that are written but cannot run: under `if false` or a `#[cfg(..)]`.
+    pub dead: Vec<String>,
     pub let_ignored: usize,
     /// `return` at the top level of the body: an exit before the assertions.
     pub early_returns: usize,
@@ -61,7 +63,7 @@ fn functions(text: &str, file: &str, in_tests: bool) -> Vec<TestFn> {
     let mut out = Vec::new();
     for f in &parsed.funcs {
         let Some((open, end)) = f.body else { continue };
-        let asserts = assertions(&src, open, end);
+        let (asserts, dead) = assertions(&src, open, end);
         let is_test = f.attrs.iter().any(|a| marks_a_test(a));
         if !is_test && !f.test_code && !in_tests && asserts.is_empty() {
             continue;
@@ -74,6 +76,7 @@ fn functions(text: &str, file: &str, in_tests: bool) -> Vec<TestFn> {
             is_test,
             attrs: f.outer.iter().chain(&f.attrs).cloned().collect(),
             asserts,
+            dead,
             let_ignored: LET_IGNORED.find_iter(&body).count(),
             early_returns: top_level_returns(&body),
             empty: body.trim().is_empty(),
@@ -117,16 +120,58 @@ fn normal(text: &str) -> String {
     s
 }
 
-fn assertions(src: &Source, open: usize, end: usize) -> Vec<String> {
+/// Assertions of the body, the ones that can run and the ones that cannot.
+fn assertions(src: &Source, open: usize, end: usize) -> (Vec<String>, Vec<String>) {
     let body: String = src.code[open..end].iter().collect();
-    ASSERT
-        .find_iter(&body)
-        .map(|m| {
-            let from = open + body[..m.start()].chars().count();
-            let paren = from + body[m.start()..m.end()].chars().count() - 1;
-            normal(&src.slice(&src.plain, from, close_of(&src.code, paren)))
-        })
-        .collect()
+    let (mut live, mut dead) = (Vec::new(), Vec::new());
+    for m in ASSERT.find_iter(&body) {
+        let from = open + body[..m.start()].chars().count();
+        let paren = from + body[m.start()..m.end()].chars().count() - 1;
+        let text = normal(&src.slice(&src.plain, from, close_of(&src.code, paren)));
+        if never_runs(&src.code, open, from) {
+            dead.push(text);
+        } else {
+            live.push(text);
+        }
+    }
+    (live, dead)
+}
+
+static NEVER: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^(?:else\s+)?(?:if\s+(?:false|!\s*true|cfg!\s*\(.*\)|0\s*==\s*1|1\s*==\s*0)|while\s+false)$")
+        .expect("a fixed pattern")
+});
+
+/// Whether the statement at `at` sits in a block that is never entered (`if false { .. }`,
+/// `if cfg!(..)`) or carries a `#[cfg(..)]` of its own.
+fn never_runs(code: &[char], body: usize, at: usize) -> bool {
+    let before: String = code[body..at].iter().collect();
+    let tail = before.trim_end();
+    if tail.ends_with(']')
+        && tail
+            .rfind("#[")
+            .is_some_and(|i| tail[i..].starts_with("#[cfg("))
+    {
+        return true;
+    }
+    // The headers of the blocks that are open at `at`, innermost last.
+    let mut headers: Vec<String> = Vec::new();
+    let mut start = 0;
+    for (i, c) in before.char_indices() {
+        match c {
+            '{' => {
+                headers.push(before[start..i].trim().to_string());
+                start = i + 1;
+            }
+            '}' => {
+                headers.pop();
+                start = i + 1;
+            }
+            ';' => start = i + 1,
+            _ => {}
+        }
+    }
+    headers.iter().skip(1).any(|h| NEVER.is_match(h))
 }
 
 /// How many times each assertion is written in the project, test code or not.
@@ -152,5 +197,19 @@ mod tests {
         assert_eq!((a.let_ignored, a.early_returns), (1, 1));
         assert_eq!(fns[1].asserts, ["assert!(ok,\"a,b\")"]);
         assert!(!fns[1].is_test);
+    }
+
+    #[test]
+    fn an_assertion_that_never_runs_is_told_apart() {
+        let text = "#[test]\nfn a() {\n    assert!(live);\n    if false {\n        assert!(dead1);\n    }\n    if x {\n        assert!(live2);\n    } else if cfg!(never) {\n        assert!(dead2);\n    }\n    #[cfg(never)]\n    assert!(dead3);\n    assert!(live3);\n}\n";
+        let a = &functions(text, "t.rs", false)[0];
+        assert_eq!(
+            a.asserts,
+            ["assert!(live)", "assert!(live2)", "assert!(live3)"]
+        );
+        assert_eq!(
+            a.dead,
+            ["assert!(dead1)", "assert!(dead2)", "assert!(dead3)"]
+        );
     }
 }

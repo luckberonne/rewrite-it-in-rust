@@ -45,8 +45,16 @@ pub(super) fn normal(name: &str) -> String {
 pub(super) fn work_lines(code: &str) -> usize {
     code.lines()
         .map(str::trim)
-        .filter(|l| !l.is_empty() && !l.chars().all(|c| "{}();,".contains(c)))
+        .filter(|l| !l.is_empty() && !l.chars().all(|c| "{}();,".contains(c)) && !padding(l))
         .count()
+}
+
+/// `let _a = 1;`: a line that is there to be counted.
+fn padding(line: &str) -> bool {
+    static PAD: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"^let\s+_\w*\s*(?::[^=]+)?=\s*[\w.\x22 -]*\s*;$").expect("a fixed pattern")
+    });
+    PAD.is_match(line)
 }
 
 /// What the original has by function name: the shortest body of that name.
