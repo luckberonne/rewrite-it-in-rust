@@ -26,6 +26,12 @@ impl Used {
         let mut used = Used::default();
         let mut words = vec![opts.old.as_str(), opts.new.as_str()];
         words.extend(opts.cases.iter().map(|c| c.args.as_str()));
+        // A program that remembers is run in steps. `before` is not the program: its words are not options of it.
+        words.extend(
+            opts.cases
+                .iter()
+                .flat_map(|c| c.steps.iter().map(String::as_str)),
+        );
         if let Some(help) = &opts.help {
             words.extend([help.old.as_str(), help.new.as_str()]);
         }
