@@ -264,6 +264,13 @@ check = "audit"
 reason = "the original is a service we cannot ship"
 ```
 
+`gaps` reads the shape of the code and `assertions` the text of the tests; neither runs anything, so both have limits. `gaps` fails on what is certain
+(`todo!()`, a panic or a comment that says the work is not done) and only lists the rest, and a mature crate has some: of 205 crates in a local cargo registry, 33 have a
+certain gap (almost always `unimplemented!()` for a platform, or a `TODO` comment). Padding is found when a line only moves names (`let _d = _a + _b;`), not when it calls something.
+`assertions` counts an assertion only where something runs it: in a test, in a helper whose name is used elsewhere, or in a closure that is called. A helper that only another
+uncalled helper uses still counts, and an assertion inside a macro the gate cannot expand is not read. `sources` also watches the script that `original_tests` names, but not what that
+script calls or the folders it names. A file added to the original's folder is not a change of the original.
+
 It writes nothing, except `--record <original files> --to <rust path>`, which registers the unit (as `ported add`) when it passes. Over MCP it
 is the `gate` tool, offered only with `--allow-diff`, since it runs the contract's commands and cargo. It keeps the unpacked base in the
 temporary folder only while it runs, and its build of the base in `target/riir-gate-base`.
