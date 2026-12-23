@@ -49,10 +49,11 @@ pub(super) fn work_lines(code: &str) -> usize {
         .count()
 }
 
-/// `let _a = 1;`: a line that is there to be counted.
+/// `let _a = 1;` or `let _d = _a + _b;`: a line that is there to be counted. A call is not padding:
+/// `let _guard = lock();` does something.
 fn padding(line: &str) -> bool {
     static PAD: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r"^let\s+_\w*\s*(?::[^=]+)?=\s*[\w.\x22 -]*\s*;$").expect("a fixed pattern")
+        Regex::new(r"^let\s+_\w*\s*(?::[^=]+)?=\s*[\w.\x22 +*/%&|^<>!-]*\s*;$").expect("a fixed pattern")
     });
     PAD.is_match(line)
 }

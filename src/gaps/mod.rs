@@ -203,8 +203,10 @@ mod tests {
 
     #[test]
     fn dummy_lines_do_not_make_a_body_longer() {
-        let rust = "pub fn parse(a: &str) {\n    let _a = 1;\n    let _b = \"x\";\n    let _c: u8 = 3;\n}\n";
+        let rust = "pub fn parse(a: &str) {\n    let _a = 1;\n    let _b = \"x\";\n    let _c: u8 = 3;\n    let _d = _a + _b;\n    let _e = !_c & 1;\n}\n";
         assert_eq!(found(rust, Some(WORK)), [(true, "empty", 1)]);
+        let real = "pub fn parse(a: &str) {\n    let _guard = lock(a);\n}\n";
+        assert_ne!(found(real, Some(WORK)), [(true, "empty", 1)]);
     }
 
     #[test]
