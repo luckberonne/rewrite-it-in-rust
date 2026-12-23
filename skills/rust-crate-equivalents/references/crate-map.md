@@ -297,6 +297,9 @@ Contents: [Python (PyPI)](#python-pypi) · [JavaScript / TypeScript (npm)](#java
 | thor, optparse, dry-cli | `clap` |  |
 | redis | `redis` |  |
 | puma, unicorn, falcon | `tokio`, `hyper` | not needed: the Rust server is the binary |
+| rubocop | — | use cargo clippy for lints and cargo fmt for formatting |
+| rake | — | use Cargo for standard build tasks; port custom Rake tasks separately |
+| bundler | — | Cargo manages dependencies and the lockfile |
 | rb-sys, ffi, magnus | `magnus`, `rb-sys` | native gems -> magnus; see other-languages-to-rust |
 
 ## PHP (Composer)
