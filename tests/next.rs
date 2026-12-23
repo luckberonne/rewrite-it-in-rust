@@ -274,3 +274,23 @@ fn two_runs_at_once_do_not_corrupt_the_state() {
     }
     assert!(!d.0.join("riir.migrate.toml.lock").exists());
 }
+
+#[test]
+fn resume_says_which_unit_passed_and_needs_a_commit() {
+    let d = project();
+    d.write(
+        "riir.migrate.toml",
+        "[unit.x]\nstatus = \"passed\"\nattempts = 1\n",
+    );
+    let (_, text) = riir(&d.0, &["next", "--resume"]);
+    assert!(
+        text.contains("x passed the gate and is not committed yet"),
+        "{text}"
+    );
+    assert!(!text.contains("Nothing in progress.\n"), "{text}");
+    assert_eq!(json(&d.0, &["--resume"])["uncommitted"][0], "x");
+    d.commit();
+    let (_, text) = riir(&d.0, &["next", "--resume"]);
+    assert!(text.contains("Nothing in progress."), "{text}");
+    assert!(!text.contains("not committed"), "{text}");
+}

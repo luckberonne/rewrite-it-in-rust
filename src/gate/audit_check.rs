@@ -90,7 +90,10 @@ pub(super) fn audit(ctx: &Context) -> Check {
         );
     }
     // A check that could not look is not a copy: say what to add, not to rewrite the port.
-    let blind: Vec<&str> = found.iter().filter_map(|f| audit::blind_spot_fix(f)).collect();
+    let blind: Vec<&str> = found
+        .iter()
+        .filter_map(|f| audit::blind_spot_fix(f))
+        .collect();
     let fix = match blind.first() {
         Some(first) if blind.len() == found.len() => first,
         _ => REWRITE,
