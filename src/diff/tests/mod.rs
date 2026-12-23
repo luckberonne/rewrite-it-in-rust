@@ -739,6 +739,7 @@ fn junit_counts_escapes_and_splits_fuzz() {
             args: None,
             generator: None,
         }),
+        parallel: None,
     };
     let x = junit(&r);
     assert!(x.starts_with("<?xml"));

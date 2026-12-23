@@ -96,6 +96,7 @@ args = "--verbose -"                   # appended to the command; no input, so n
 stdin = "tests/parity/big.csv"
 env = { LANG = "C" }
 timeout = 60                           # seconds, for this case only
+serial = true                          # never at the same time as another case (see --jobs)
 
 [diff.files]                           # files written where the commands run; see below
 compare = ["report.html"]
@@ -294,6 +295,12 @@ While you fix the port, run less: `--case 'tests/parity/gen-*'` (repeatable; `*`
 None of them is a verdict. The report says `12 of 340 inputs` and never "Parity holds", `--record` refuses them,
 and the exit status is 3, not 0, when nothing that ran differs. Status 0 means that every case ran and none differs,
 1 that a case differs, 2 that the comparison could not run, 4 that a known failure has to come off its list. Finish with a full run, and quote that one.
+`--jobs N` runs N cases at a time for a big corpus; the report and exit status are those of a run in order. It never
+runs together two cases with the same input file, nor any case when `[diff.files] compare` lists paths. If your programs
+share anything else (a fixed output file in the working directory, a port, a database, a folder they watch), put
+`serial = true` under `[diff]` or in the `[[diff.case]]` that needs it: the tool can't see that from the contract.
+A timeout or an unstable answer under load is confirmed by running the case alone, and no speed is claimed from
+cases that ran together, so measure speed with the default. `--fail-fast` ignores `--jobs`.
 To find the commit that broke one case:
 
 ```bash
@@ -311,6 +318,15 @@ git bisect run sh -c 'cargo build --release || exit 125
   The record also keeps `conditions` (the `LC_ALL`, `LANG` and `TZ` the run saw) and `replaced` (what `--inputs`, `--old` or `--new` replaced of the contract). `status` marks where either changed, with `│` in the trend: runs made under other conditions are not one series. A verdict under the machine's locale may differ elsewhere: fix it with `clean_env` or `[diff.env]`.
   Commit the history to share it (but not `.riir/failed.json`), or add `.riir/` to `.gitignore`. A CI runner starts without it:
   the example workflow keeps it in the Actions cache.
+- While a port lasts months the original keeps changing. `cargo riir ported add legacy/lex.c legacy/lex.h --to src/lex.rs`
+  records the original files (full paths from the project, SHA-256 of each) of a ported unit in `riir.ported.toml`, next to
+  `riir.toml`. Commit it: unlike `.riir/` it is a fact about the project, not a measure of one machine. The file is sorted and
+  one line per file, so branches that port different units merge cleanly. `ported list` shows each unit and whether its originals
+  are as they were; `ported remove src/lex.rs` forgets one. `cargo riir status --drift` exits 1 when an original changed, or is
+  moved or gone (or the Rust side is), names the files and the Rust side to review, and prints the `ported add` to run once the
+  change is ported (adding the same `--to` again replaces the entry). It exits 2 when nothing is registered, so a CI step
+  that checks nothing does not pass. A change of line endings only is shown but does not fail. Directories are not
+  accepted: list the files.
 - `cargo riir diff --fuzz 200` also runs 200 inputs made by mutating the corpus (bit flips, unicode
   and invalid UTF-8, dropped/duplicated/swapped lines, CRLF, edge numbers, splices, repeats, the empty
   input). They run once each and don't count toward the speed. A port fitted to the corpus, down to
@@ -336,6 +352,8 @@ git bisect run sh -c 'cargo build --release || exit 125
   `[diff.fuzz] generator = "python3 gen.py"` adds inputs from a program that prints one input for the seed in
   `RIIR_SEED`: `--fuzz N` is then N in all, half from it and half mutated. A generator that fails, hangs, prints
   nothing or repeats an input stops the run with the seed, since less would be covered than the report says.
+  To find the options nobody runs, put `help = "--help"` in `[diff]` and run `cargo riir options`: see
+  [references/options.md](references/options.md).
 
 ## Library-level differential property test (Rust calling both)
 

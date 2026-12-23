@@ -10,6 +10,8 @@
 //! inputs = ["tests/parity"]          # one case per file
 //! clean_env = true                   # optional: the same environment on every machine
 //! known = "riir-known.toml"          # optional: cases that fail for now (this is the default)
+//! serial = true                      # optional: never run two cases at the same time
+//! help = "--help"                    # optional, for `cargo riir options`: or { old = "-h", new = "--help" }
 //! timeout_factor = 10                # optional: the port gets 10 times the original's time
 //! stderr = "strict"                  # "warn" (default) reports a difference, "ignore" allows it
 //! float_tolerance = 1e-9             # optional
@@ -34,6 +36,11 @@
 //! name = "usage"
 //! args = "--help"
 //! timeout = 60                       # optional: seconds, for this case only
+//! serial = true                      # optional: don't run it with other cases (see --jobs)
+//!
+//! [diff.fuzz]                        # what `--fuzz` makes besides mutated files
+//! args = [["-l"], ["--max", "{number}"]]  # options to combine; {number} and {word} take edge values
+//! generator = "python3 gen.py"       # prints one input for the seed in RIIR_SEED; half of --fuzz
 //!
 //! [diff.fuzz]                        # what `--fuzz` makes besides mutated files
 //! args = [["-l"], ["--max", "{number}"]]  # options to combine; {number} and {word} take edge values
@@ -46,7 +53,7 @@
 //! ```
 
 use crate::diff::{
-    Accept, CaseSpec, CompareAs, DiffOptions, FileRules, Format, Ignore, Known, KnownList,
+    Accept, CaseSpec, CompareAs, DiffOptions, FileRules, Format, Help, Ignore, Known, KnownList,
     Selection, Update, check_options, is_fingerprint,
 };
 use anyhow::{Context, Result, bail};
@@ -88,6 +95,9 @@ pub(crate) struct Section {
     pub(crate) timeout: Option<f64>,
     pub(crate) timeout_factor: Option<f64>,
     pub(crate) runs: Option<usize>,
+    /// Never run two cases at the same time (`--jobs` then changes nothing).
+    #[serde(default)]
+    pub(crate) serial: bool,
     pub(crate) float_tolerance: Option<f64>,
     #[serde(default)]
     pub(crate) replace: Vec<Replace>,
@@ -102,6 +112,30 @@ pub(crate) struct Section {
     #[serde(default)]
     pub(crate) accept: Vec<AcceptEntry>,
     pub(crate) known: Option<PathBuf>,
+    pub(crate) help: Option<HelpKeys>,
+}
+
+/// How to ask for the options: one word for both programs, or one for each.
+#[derive(Deserialize)]
+#[serde(untagged)]
+pub(crate) enum HelpKeys {
+    Both(String),
+    Each { old: String, new: String },
+}
+
+impl HelpKeys {
+    fn read(self) -> Result<Help> {
+        let (old, new) = match self {
+            HelpKeys::Both(both) => (both.clone(), both),
+            HelpKeys::Each { old, new } => (old, new),
+        };
+        for (who, flag) in [("old", &old), ("new", &new)] {
+            if flag.trim().is_empty() {
+                bail!("[diff] help: the option for `{who}` is empty; it is such as \"--help\"");
+            }
+        }
+        Ok(Help { old, new })
+    }
 }
 
 /// What to do when stderr differs. `Strict` is `compare_stderr = true` by another name.
@@ -181,6 +215,9 @@ pub(crate) struct Case {
     #[serde(default)]
     pub(crate) env: BTreeMap<String, String>,
     pub(crate) timeout: Option<f64>,
+    /// Shares something with other cases that the contract can't tell: runs alone.
+    #[serde(default)]
+    pub(crate) serial: bool,
 }
 
 /// What `--fuzz` makes besides mutated files.
@@ -240,6 +277,7 @@ pub fn parse(text: &str, dir: PathBuf) -> Result<DiffOptions> {
         ignore_stderr: d.stderr == Some(Stderr::Ignore),
         ignore_trailing_whitespace: d.ignore_trailing_whitespace,
         ignore_crlf: d.ignore_crlf,
+        serial: d.serial,
         known: Known {
             file: d.known.map(|k| dir.join(k)),
             ..Known::default()
@@ -282,6 +320,7 @@ pub fn parse(text: &str, dir: PathBuf) -> Result<DiffOptions> {
     }
     check_options(&d.fuzz.args)?;
     opts.fuzz_args = d.fuzz.args;
+    opts.help = d.help.map(HelpKeys::read).transpose()?;
     if d.fuzz
         .generator
         .as_deref()
@@ -303,6 +342,7 @@ pub fn parse(text: &str, dir: PathBuf) -> Result<DiffOptions> {
             stdin: c.stdin,
             env: c.env.into_iter().collect(),
             timeout,
+            serial: c.serial,
         });
     }
     for a in d.accept {
@@ -351,6 +391,8 @@ pub struct Overrides {
     pub ignore_crlf: bool,
     pub timeout: Option<f64>,
     pub runs: Option<usize>,
+    /// Cases that run at the same time (`--jobs`). Default: one.
+    pub jobs: Option<usize>,
     /// Generated cases to add (`--fuzz`), and their seed.
     pub fuzz: usize,
     pub seed: Option<u64>,
@@ -412,6 +454,12 @@ pub fn resolve(mut o: Overrides) -> Result<DiffOptions> {
     }
     if let Some(runs) = o.runs {
         opts.runs = runs;
+    }
+    if let Some(jobs) = o.jobs {
+        if jobs == 0 {
+            bail!("--jobs takes a number of cases to run at the same time, 1 or more");
+        }
+        opts.jobs = jobs;
     }
     opts.fuzz = o.fuzz;
     opts.seed = o.seed;
@@ -526,6 +574,20 @@ mod tests {
         assert!(!err.to_string().is_empty());
         let unknown = "[diff]\nold = \"o\"\n[diff.fuzz]\nargz = []\n";
         assert!(parse(unknown, PathBuf::from(".")).is_err());
+    }
+
+    #[test]
+    fn help_is_one_option_or_one_per_program() {
+        let text = |help: &str| format!("[diff]\nold = \"o\"\nnew = \"n\"\nhelp = {help}\n");
+        let read = |help: &str| parse(&text(help), PathBuf::from(".")).map(|o| o.help);
+        let both = read(r#""--help""#).unwrap().unwrap();
+        assert_eq!((both.old.as_str(), both.new.as_str()), ("--help", "--help"));
+        let each = read(r#"{ old = "-h", new = "--help" }"#).unwrap().unwrap();
+        assert_eq!((each.old.as_str(), each.new.as_str()), ("-h", "--help"));
+        assert!(read(r#""  ""#).unwrap_err().to_string().contains("empty"));
+        assert!(read(r#"{ old = "-h" }"#).is_err());
+        let none = parse("[diff]\nold = \"o\"\n", PathBuf::from(".")).unwrap();
+        assert!(none.help.is_none());
     }
 
     #[test]

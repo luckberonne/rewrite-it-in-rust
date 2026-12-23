@@ -19,14 +19,17 @@ mod fuzz_args;
 mod gaps;
 mod generator;
 mod groups;
+mod help;
 mod input;
 mod known;
 mod masked;
 mod notes;
 mod panics;
+mod parallel;
 mod process;
 mod progress;
 mod quiet;
+mod reaper;
 mod recorded;
 mod report;
 mod select;
@@ -60,11 +63,14 @@ pub use fuzz_args::check_options;
 pub use gaps::unverified;
 pub use generator::FuzzGenerator;
 pub use groups::{Failure, FailureGroup};
+pub use help::{Help, Side, run_help};
 pub use known::{
     Known, KnownAs, KnownFailures, KnownList, Update, save_known, verdict as known_verdict,
 };
 pub(crate) use masked::fully_masked;
+pub use parallel::Parallel;
 pub use quiet::{ExitCodeOnly, QuietMatch};
+pub(crate) use recorded::same_but_line_endings;
 pub use recorded::{Drift, DriftedCase, OldRecorded, Saved, drift, save_old};
 pub use report::{
     ALL_BLIND, MOSTLY_EXIT_CODES, NOTHING_COMPARED, ONLY_EXIT_CODES, UNSTABLE, junit, markdown,
@@ -83,10 +89,11 @@ use anyhow::{Result, bail};
 use cases::{build_cases, fuzz_cases};
 use compare::{leaves_nothing, silent_failure};
 use compare_as::Notes;
-use exec::{quoted_placeholder, run_case};
+use exec::{CaseRun, quoted_placeholder, run_case};
 use files::Files;
 use findings::Failures;
 use groups::Sizes;
+use parallel::{Plan, run_ordered};
 use regex::bytes::Regex;
 use serde::{Deserialize, Serialize};
 use signature::Signature;
@@ -111,6 +118,8 @@ pub struct CaseSpec {
     pub env: Vec<(String, String)>,
     /// Instead of [`DiffOptions::timeout`].
     pub timeout: Option<Duration>,
+    /// Never runs at the same time as another case: it shares something the contract can't see.
+    pub serial: bool,
 }
 
 /// A difference kept on purpose. It is counted apart, never hidden.
@@ -165,10 +174,16 @@ pub struct DiffOptions {
     pub fuzz: usize,
     /// Options to combine in generated cases (`[diff.fuzz] args`), each one a list of words.
     pub fuzz_args: Vec<Vec<String>>,
+    /// How to ask each program for its options (`[diff] help`), for `cargo riir options`.
+    pub help: Option<Help>,
     /// A program that prints one input for the seed in `RIIR_SEED` (`[diff.fuzz] generator`).
     pub fuzz_generator: Option<String>,
     /// Seed for the mutations; `None` picks one, and the report says which.
     pub seed: Option<u64>,
+    /// Cases that run at the same time. 1: one after the other, the only way to time them.
+    pub jobs: usize,
+    /// No two cases run at the same time, whatever `jobs` says.
+    pub serial: bool,
     /// Shrink the generated inputs that fail and save one example of each failure. Otherwise every
     /// one is saved as it was generated.
     pub shrink: bool,
@@ -206,8 +221,11 @@ impl Default for DiffOptions {
             dir: None,
             fuzz: 0,
             fuzz_args: Vec::new(),
+            help: None,
             fuzz_generator: None,
             seed: None,
+            jobs: 1,
+            serial: false,
             shrink: true,
             files: FileRules::default(),
             select: Selection::default(),
@@ -487,6 +505,9 @@ pub struct DiffReport {
     pub conditions: Conditions,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub fuzz: Option<FuzzSummary>,
+    /// Set when `--jobs` asked for more than one: what ran together, and what that means for times.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub parallel: Option<Parallel>,
 }
 
 impl DiffReport {
@@ -577,6 +598,7 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
     if let Some(it) = quoted_placeholder(&opts.old).or_else(|| quoted_placeholder(&opts.new)) {
         bail!("don't put quotes around {it}: the path is already passed safely quoted");
     }
+    let _interrupted = reaper::Session::start();
     let specs = build_cases(opts)?;
     if let Some(recording) = &recording {
         recording.check(opts, &specs)?;
@@ -591,6 +613,7 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
     if let Some(f) = &fuzzed {
         specs.extend(f.cases.iter().map(|c| c.0.clone()));
     }
+    let plan = Plan::new(opts, &specs);
     let mut cases: Vec<CaseResult> = Vec::with_capacity(specs.len());
     // Per case: what to report if it turns out that no case compared anything.
     let mut silent: Vec<Option<(Vec<String>, Judged)>> = Vec::with_capacity(specs.len());
@@ -615,23 +638,36 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
     let mut failures = Failures::default();
     let mut slower_cases = Vec::new();
 
-    for (index, case) in specs.iter().enumerate() {
+    let seed_of = |index: usize| {
+        fuzzed
+            .as_ref()
+            .and_then(|f| f.cases.get(index.checked_sub(corpus)?))
+            .map(|c| c.1.as_str())
+    };
+    // Only this runs at the same time as other cases.
+    let work = |index: usize| {
+        let case = &specs[index];
+        let own = opts.for_case(seed_of(index).unwrap_or(&case.name));
+        let runs = if index >= corpus { 1 } else { runs };
+        run_case(case, index, runs, &own, &files, recording.as_ref())
+    };
+    let mut rechecked = Vec::new();
+    run_ordered(&plan, work, CaseRun::doubtful, |index, ran, again| {
+        let case = &specs[index];
         // Generated cases run once: they are there to find differences, and would skew the speed
         // with odd inputs.
         let generated = index >= corpus;
-        let seed = fuzzed
-            .as_ref()
-            .and_then(|f| f.cases.get(index.checked_sub(corpus)?))
-            .map(|c| c.1.as_str());
+        let seed = seed_of(index);
         let covered_as = seed.unwrap_or(&case.name);
         let own = opts.for_case(covered_as);
         let opts = &*own;
-        let runs = if generated { 1 } else { runs };
-        let ran = run_case(case, index, runs, opts, &files, recording.as_ref());
+        if again {
+            rechecked.push(case.name.clone());
+        }
         let (old, new, times) = (&ran.old, &ran.new, &ran.times);
         let old_time = median(times.iter().map(|t| t.0).collect());
         let new_time = median(times.iter().map(|t| t.1).collect());
-        if ran.complete && !generated {
+        if ran.complete && !generated && plan.alone(index) {
             timed += 1;
             old_total += old_time;
             new_total += new_time;
@@ -761,10 +797,8 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
             silent.push(nothing.map(|problems| (problems, judged)));
         }
         cases.push(result);
-        if opts.select.fail_fast && cases.last().is_some_and(CaseResult::fails) {
-            break;
-        }
-    }
+        !(opts.select.fail_fast && cases.last().is_some_and(CaseResult::fails))
+    });
     let ran = cases.len();
     left_out.extend(specs.iter().take(corpus).skip(ran).map(|c| c.name.clone()));
     let generated_left = specs.len() - ran.max(corpus);
@@ -918,5 +952,6 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
         cases,
         conditions: Conditions::of(opts),
         fuzz,
+        parallel: (opts.jobs > 1).then(|| Parallel::of(&plan, &specs, rechecked, timed)),
     })
 }
