@@ -263,9 +263,9 @@ fn hero(p: &Page, prefix: &str) -> String {
     h.push_str(" <span aria-hidden=\"true\">↗</span></a>\n      </div>\n");
 
     h.push_str("      <div class=\"install-line\">\n        <code>");
-    h.push_str(&escape(content::INSTALL_CMD));
+    h.push_str(&escape(content::NPM_CMD));
     h.push_str("</code>\n        <button class=\"copy\" type=\"button\" data-copy=\"");
-    h.push_str(&escape(content::INSTALL_CMD));
+    h.push_str(&escape(content::NPM_CMD));
     h.push_str("\" data-copied=\"");
     h.push_str(&escape(p.hero.copied));
     h.push_str("\">");
@@ -668,8 +668,8 @@ fn closing(p: &Page) -> String {
         "<section class=\"closing\">\n  <div class=\"wrap closing-inner\">\n    <h2>{} <span class=\"accent\">{}</span></h2>\n    <div class=\"install-line\">\n      <code>{}</code>\n      <button class=\"copy\" type=\"button\" data-copy=\"{}\" data-copied=\"{}\">{}</button>\n    </div>\n    <div class=\"cta-row\">\n      <a class=\"btn primary\" href=\"#install\">{}</a>\n      <a class=\"btn ghost\" href=\"{}\" rel=\"noopener\">{} <span aria-hidden=\"true\">↗</span></a>\n    </div>\n  </div>\n</section>\n",
         p.hero.title_a,
         p.hero.title_b,
-        escape(content::INSTALL_CMD),
-        escape(content::INSTALL_CMD),
+        escape(content::NPM_CMD),
+        escape(content::NPM_CMD),
         escape(p.hero.copied),
         p.hero.copy,
         p.hero.cta_primary,
