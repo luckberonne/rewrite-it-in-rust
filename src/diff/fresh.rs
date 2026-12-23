@@ -72,7 +72,12 @@ pub(super) fn check(opts: &DiffOptions, cases: &[CaseSpec]) -> Result<()> {
 
 /// A word that looks like a path of the project. The run starts in an empty directory, so two
 /// programs that can't find it would fail the same way and match: say so before they do.
-fn relative_paths(who: &str, line: &str, opts: &DiffOptions, fixture: Option<&Path>) -> Result<()> {
+pub(super) fn relative_paths(
+    who: &str,
+    line: &str,
+    opts: &DiffOptions,
+    fixture: Option<&Path>,
+) -> Result<()> {
     let dir = opts.dir.as_deref();
     for word in line.split_whitespace() {
         let word = word.trim_matches(['"', '\'']);

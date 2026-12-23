@@ -285,6 +285,8 @@ fn case(b: &Case, c: &Case, global_was: f64, global_is: f64, out: &mut Verdict) 
         timeout,
         serial: _, // only decides which cases run together
         fixture,
+        before,
+        steps,
     } = c;
     let mut changed = Vec::new();
     for (what, differs) in [
@@ -293,6 +295,7 @@ fn case(b: &Case, c: &Case, global_was: f64, global_is: f64, out: &mut Verdict) 
         ("stdin", *stdin != b.stdin),
         ("env", *env != b.env),
         ("fixture", *fixture != b.fixture),
+        ("before", *before != b.before),
     ] {
         if differs {
             changed.push(what);
@@ -303,6 +306,19 @@ fn case(b: &Case, c: &Case, global_was: f64, global_is: f64, out: &mut Verdict) 
             KEY,
             format!("case `{name}` has other {}", changed.join(", ")),
         );
+    }
+    let dropped: Vec<&String> = b.steps.iter().filter(|s| !steps.contains(s)).collect();
+    if !dropped.is_empty() {
+        let list: Vec<&str> = dropped.iter().map(|s| s.as_str()).collect();
+        out.loosened(
+            KEY,
+            format!(
+                "case `{name}` no longer runs the step `{}`",
+                list.join("`, `")
+            ),
+        );
+    } else if *steps != b.steps {
+        out.review(KEY, format!("case `{name}` has other steps"));
     }
     let (was, is) = (
         b.timeout.unwrap_or(global_was),

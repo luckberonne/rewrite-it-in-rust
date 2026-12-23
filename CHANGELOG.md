@@ -18,6 +18,7 @@
 - Suggested masks cover only the case and output where the change was seen.
 - `cargo riir guard`: a narrower or numbered replace is tighter, a wider or un-numbered one is looser.
 - `plan` draws the import graph as a Mermaid diagram, collapsed by directory when it is big, always under 40,000 characters. A diagram you edited, or wrote, stays when the plan is written again.
+- `before` and `steps` in `[[diff.case]]`: run several commands in one fresh directory, compare the exit code and output of every step, and name the step that differs. A line a program prints that looks like the one that names a step is shown with a backslash, so it cannot move the exit status of a step or hide a difference.
 
 ## 0.6.1 — 2026-12-22
 

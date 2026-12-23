@@ -500,6 +500,8 @@ fn fails_like(wanted: &Signature, case: &CaseSpec, opts: &DiffOptions) -> bool {
             complete: true,
             changes: Vec::new(),
             masks: Vec::new(),
+            // Generated cases have an input, and a case with steps has none.
+            steps: Vec::new(),
         };
         Signature::of(&run, &files.judge(&run, opts), opts).as_ref() == Some(wanted)
     })

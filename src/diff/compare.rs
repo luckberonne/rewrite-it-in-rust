@@ -41,8 +41,8 @@ pub(super) fn show_line(line: Option<&Vec<u8>>) -> String {
 
 /// Nothing in the streams and files that get compared.
 pub(super) fn leaves_nothing(r: &RunOutput, opts: &DiffOptions) -> bool {
-    r.stdout.trim_ascii().is_empty()
-        && !(opts.compare_stderr && !r.stderr.trim_ascii().is_empty())
+    r.printed().trim_ascii().is_empty()
+        && !(opts.compare_stderr && !r.printed_err().trim_ascii().is_empty())
         && is_blank(&r.files, &opts.files)
 }
 
@@ -403,17 +403,24 @@ pub(super) fn problems(
         if old.signal.is_some() && new.signal.is_some() {
             problems.push(BOTH_CRASHED.to_string());
         }
-        if (old.code, old.signal) != (new.code, new.signal) {
-            problems.push(format!(
-                "exit status differs: old {}, new {}",
-                exit_name(old),
-                exit_name(new)
-            ));
-        }
-        for (stream, a, b) in compared(run, opts) {
-            if let Some(d) = difference(stream, a, b, opts) {
-                problems.push(format!("{stream} {}", d.differs()));
-                diff.get_or_insert(d);
+        if !run.steps.is_empty() {
+            // Every step has its exit status in the output, so the step that differs is named.
+            let (found, first) = super::steps::problems(run, opts);
+            problems.extend(found);
+            diff = first;
+        } else {
+            if (old.code, old.signal) != (new.code, new.signal) {
+                problems.push(format!(
+                    "exit status differs: old {}, new {}",
+                    exit_name(old),
+                    exit_name(new)
+                ));
+            }
+            for (stream, a, b) in compared(run, opts) {
+                if let Some(d) = difference(stream, a, b, opts) {
+                    problems.push(format!("{stream} {}", d.differs()));
+                    diff.get_or_insert(d);
+                }
             }
         }
         for d in files.diffs.iter().take(FILES_SHOWN) {
@@ -450,6 +457,19 @@ pub(super) fn compared<'a>(
     let mut streams = vec![("stdout", &run.old.stdout[..], &run.new.stdout[..])];
     if opts.compare_stderr {
         streams.push(("stderr", &run.old.stderr[..], &run.new.stderr[..]));
+    }
+    streams
+}
+
+/// One output under comparison: name, old, new.
+pub(super) type Printed<'a> = (&'static str, Cow<'a, [u8]>, Cow<'a, [u8]>);
+
+/// The outputs under comparison as the programs printed them, for what asks whether anything was
+/// compared: the lines that name the steps are ours, and prove nothing.
+pub(super) fn printed<'a>(run: &'a CaseRun, opts: &DiffOptions) -> Vec<Printed<'a>> {
+    let mut streams = vec![("stdout", run.old.printed(), run.new.printed())];
+    if opts.compare_stderr {
+        streams.push(("stderr", run.old.printed_err(), run.new.printed_err()));
     }
     streams
 }

@@ -166,6 +166,7 @@ impl Recording {
             code: recorded.case.exit,
             signal: recorded.case.signal,
             spawn_error: None,
+            stepped: !case.steps.is_empty(),
             ..RunOutput::failed(String::new())
         };
         if let Some(original) = original {

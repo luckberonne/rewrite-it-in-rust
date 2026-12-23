@@ -39,6 +39,7 @@ mod select;
 mod show;
 mod signature;
 mod spelling;
+mod steps;
 mod suggest;
 #[cfg(test)]
 mod tests;
@@ -126,6 +127,12 @@ pub struct CaseSpec {
     pub serial: bool,
     /// Copied into the directory of every run of this case, instead of the one of the contract.
     pub fixture: Option<PathBuf>,
+    /// Run in the directory before the program, instead of the `before` of the contract. An empty
+    /// line: none.
+    pub before: Option<String>,
+    /// Arguments of the commands that run one after the other in the same directory, instead of
+    /// `args`. Each one is compared.
+    pub steps: Vec<String>,
 }
 
 /// A difference kept on purpose. It is counted apart, never hidden.
@@ -201,6 +208,9 @@ pub struct DiffOptions {
     pub fresh: bool,
     /// A directory copied into each of those, which nobody modifies.
     pub fixture: Option<PathBuf>,
+    /// A command that prepares the directory of each run (`git init`), not timed, the same for
+    /// both programs. When it fails the case fails.
+    pub before: Option<String>,
     /// The part of the contract to run.
     pub select: Selection,
     /// What the command line replaced of the contract (`inputs`, `old`, `new`).
@@ -243,6 +253,7 @@ impl Default for DiffOptions {
             files: FileRules::default(),
             fresh: false,
             fixture: None,
+            before: None,
             select: Selection::default(),
             replaced: Vec::new(),
         }
@@ -413,6 +424,8 @@ pub struct FuzzSummary {
     pub seeds: usize,
     /// Accepted cases left out of the seeds: their mutants would repeat the accepted difference.
     pub accepted_skipped: usize,
+    /// Cases with `steps`, which `--fuzz` does not mutate or run.
+    pub steps_skipped: usize,
     pub matched: usize,
     /// Matches where neither program printed anything: most often, both reject the input.
     pub only_exit_code: usize,
@@ -713,11 +726,11 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
         let (problems, first_diff) = compare::problems(&ran, &written, opts);
         let ok = problems.is_empty();
         let names = (case.name.as_str(), covered_as);
-        for (stream, old, new) in compare::compared(&ran, opts) {
-            unused.saw((covered_as, stream), old);
-            unused.saw((covered_as, stream), new);
-            notes.saw(names, stream, "old", old);
-            notes.saw(names, stream, "new", new);
+        for (stream, old, new) in compare::printed(&ran, opts) {
+            unused.saw((covered_as, stream), &old);
+            unused.saw((covered_as, stream), &new);
+            notes.saw(names, stream, "old", &old);
+            notes.saw(names, stream, "new", &new);
         }
         if unused.any_left() || !notes.idle() {
             written.each_text(|who, file, text| {
@@ -728,9 +741,10 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
             });
         }
         if ok {
-            let streams: Vec<_> = compare::compared(&ran, opts)
-                .into_iter()
-                .map(|(_, old, new)| (old, new))
+            let shown = compare::printed(&ran, opts);
+            let streams: Vec<(&[u8], &[u8])> = shown
+                .iter()
+                .map(|(_, old, new)| (&old[..], &new[..]))
                 .collect();
             evidence.matched(&case.name, &streams, Some(&written), seed);
         }
@@ -883,6 +897,7 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
             generated: f.cases.len(),
             seeds: f.seeds,
             accepted_skipped: f.accepted_skipped,
+            steps_skipped: f.steps_skipped,
             matched: generated.iter().filter(|c| c.ok).count(),
             only_exit_code: rejected.matches,
             both_reject: rejected.both_fail,
