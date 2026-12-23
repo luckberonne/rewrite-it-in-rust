@@ -17,6 +17,9 @@ pub fn stop(input: &Value, root: &Path, units: &[String]) -> Result<Option<Value
     let [id] = units else {
         return Ok(None);
     };
+    if !changed_since_last_attempt(root) {
+        return Ok(None);
+    }
     let exe = std::env::current_exe().context("cannot find cargo-riir")?;
     let out = Command::new(exe)
         .args(["gate", "--unit", id])
@@ -39,4 +42,49 @@ pub fn stop(input: &Value, root: &Path, units: &[String]) -> Result<Option<Value
             })))
         }
     }
+}
+
+/// Has anything changed since the gate last wrote `riir.migrate.toml`? Without this, every question the
+/// person asks while a unit is open would run the whole gate again and count as an attempt.
+fn changed_since_last_attempt(root: &Path) -> bool {
+    let Some(marker) = std::fs::metadata(root.join(crate::next::FILE))
+        .and_then(|m| m.modified())
+        .ok()
+    else {
+        return true;
+    };
+    let git = |args: &[&str]| {
+        Command::new("git")
+            .arg("-C")
+            .arg(root)
+            .args(args)
+            .output()
+            .ok()
+            .filter(|o| o.status.success())
+    };
+    let Some(listed) = git(&["ls-files", "-m", "-o", "--exclude-standard", "-z"]) else {
+        return true;
+    };
+    let edited = String::from_utf8_lossy(&listed.stdout)
+        .split('\0')
+        .filter(|f| !f.is_empty() && *f != crate::next::FILE)
+        .any(|f| {
+            std::fs::metadata(root.join(f))
+                .and_then(|m| m.modified())
+                .map_or(true, |t| t >= marker)
+        });
+    let committed = git(&["log", "-1", "--format=%ct"])
+        .and_then(|o| {
+            String::from_utf8_lossy(&o.stdout)
+                .trim()
+                .parse::<u64>()
+                .ok()
+        })
+        .is_none_or(|ct| {
+            let at = marker
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_secs());
+            ct >= at
+        });
+    edited || committed
 }

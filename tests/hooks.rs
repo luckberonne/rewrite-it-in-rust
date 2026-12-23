@@ -292,6 +292,21 @@ fn session_start_says_where_the_work_stands() {
 #[test]
 fn stop_runs_the_gate_once_and_lets_a_passing_unit_stop() {
     let dir = project("stop", Some("pinned"));
+    // Nothing was done since the state file was written: nothing to judge.
+    let state_file = dir.join("riir.migrate.toml");
+    let stamp = |at: std::time::SystemTime| {
+        let file = std::fs::File::options()
+            .write(true)
+            .open(&state_file)
+            .unwrap();
+        file.set_modified(at).unwrap();
+    };
+    let hour = std::time::Duration::from_secs(3600);
+    stamp(std::time::SystemTime::now() + hour);
+    assert_eq!(event(&dir, "stop", false), (0, String::new()));
+    stamp(std::time::SystemTime::now() - hour);
+    // An edit after the state file was written is something to judge.
+    std::fs::write(dir.join("src/main.rs"), "fn main() { /* edited */ }\n").unwrap();
     let (code, out) = event(&dir, "stop", false);
     let v: Value = serde_json::from_str(&out).unwrap_or_else(|_| panic!("{out}"));
     assert_eq!(code, 0);
@@ -300,6 +315,10 @@ fn stop_runs_the_gate_once_and_lets_a_passing_unit_stop() {
     assert!(reason.contains("cargo riir gate --unit x"), "{out}");
     // The second try, after the hook already held the agent once, is let through.
     assert_eq!(event(&dir, "stop", true), (0, String::new()));
+    // Asked again with nothing changed since that attempt, it does not run the gate a second time.
+    assert_eq!(event(&dir, "stop", false), (0, String::new()));
+    let state = std::fs::read_to_string(&state_file).unwrap();
+    assert!(state.contains("attempts = 1"), "{state}");
     // A port that is right makes the unit `passed`, and then nothing holds the agent.
     std::fs::write(dir.join("src/main.rs"), RIGHT).unwrap();
     git(&dir, &["add", "-A"]);
