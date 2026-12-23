@@ -33,7 +33,7 @@ if the user declines, do the same steps by hand as described below.
 | `cargo riir plan [path] -o RIIR_PLAN.md` | Leaf-first migration plan with waves and a checklist; run it again to update it, ticks and notes are kept (`--force` starts over) |
 | `cargo riir crates <names…>` | Rust equivalents of libraries/concepts |
 | `cargo riir diff --old '<cmd> {}' --new '<cmd> {}' --inputs <dir>` | Differential test old vs new: exit code and stdout; stderr too with `--compare-stderr`, and the files written to `{out}` |
-| `cargo riir diff` (with a `riir.toml`) · `--record`, then `cargo riir status` | The same check from the project's parity contract; parity over time, per commit |
+| `cargo riir diff` (with a `riir.toml`) · `--record`, then `cargo riir status` | The same check from the project's parity contract; parity over time, per commit. A program that keeps state in files: `cwd = "fresh"` and `steps` |
 | `cargo riir audit [path] --fail-under 75` | `unsafe`/`unwrap`/transliterated-C smells, CI gate |
 
 If the `riir` MCP server is connected (`cargo riir mcp`), its `scan`, `plan`, `crates`, `status` and
