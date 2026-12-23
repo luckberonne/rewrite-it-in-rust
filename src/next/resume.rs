@@ -7,7 +7,7 @@ use serde::Serialize;
 
 /// What holds whatever the agent remembers. Short, because it is read at the start of every context.
 pub const INVARIANTS: &[&str] = &[
-    "Do not edit what judges the port: riir.toml, its cases, corpus and known failures, the original's files, riir.ported.toml, riir.migrate.toml. `gate` compares with the pinned commit and fails if they changed.",
+    "Do not edit what judges the port: riir.toml, its cases, corpus and known failures, the original's files, riir.ported.toml. `gate` compares with the pinned commit and fails if they changed. Do not edit riir.migrate.toml either: the gate does not compare it, only the tool may write it.",
     "Only `cargo riir gate --unit <id>` decides a unit is done. Do not mark it done, tick it, or run `ported add` yourself.",
     "A difference is never accepted, and the contract never loosened, by the agent: stop and ask the person.",
     "Port what the original does, bugs included. Cleaner Rust is a later pass with the same gate.",

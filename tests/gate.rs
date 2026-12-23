@@ -348,3 +348,37 @@ fn the_text_report_fits_a_screen() {
     assert!(text.lines().count() < 40, "{text}");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// A target folder set in the environment must not decide what `diff` runs: the contract runs
+/// `./target/...`, and a build elsewhere would leave an old binary there to be judged.
+#[test]
+fn a_target_folder_in_the_environment_does_not_hide_a_broken_port() {
+    let (dir, base) = pinned("target-env");
+    port(&dir, RIGHT);
+    let (code, r) = gate(&dir, &base, &[]);
+    assert_eq!(code, 0, "{r:#}");
+    port(&dir, "fn main() {}\n");
+    let elsewhere =
+        std::env::temp_dir().join(format!("riir-gate-elsewhere-{}", std::process::id()));
+    let out = Command::new(env!("CARGO_BIN_EXE_cargo-riir"))
+        .args([
+            "gate",
+            "--fuzz",
+            "10",
+            "--json",
+            "--seed",
+            "1",
+            "--original",
+            "legacy",
+        ])
+        .args(["--base", &base])
+        .current_dir(&dir)
+        .env("NO_COLOR", "1")
+        .env("CARGO_TARGET_DIR", &elsewhere)
+        .output()
+        .unwrap();
+    let r: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(out.status.code(), Some(1), "{r:#}");
+    assert_eq!(status(&r, "diff"), "fail", "{r:#}");
+    let _ = std::fs::remove_dir_all(&elsewhere);
+}
