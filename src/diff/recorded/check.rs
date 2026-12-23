@@ -9,6 +9,7 @@ use super::Recording;
 use super::format::{Case, Source};
 use crate::diff::cases::{clean, collect_inputs};
 use crate::diff::exec::at;
+use crate::diff::fresh;
 use crate::diff::watch::CACHES;
 use crate::diff::{CaseSpec, DiffOptions};
 use crate::sha256::sha256;
@@ -25,17 +26,27 @@ fn source(dir: Option<&Path>, path: &Path) -> Result<Source> {
 }
 
 /// A case as a recording describes it, before it runs.
-pub(super) fn describe(case: &CaseSpec, dir: Option<&Path>) -> Result<Case> {
+pub(super) fn describe(case: &CaseSpec, opts: &DiffOptions) -> Result<Case> {
+    let dir = opts.dir.as_deref();
     let source = |path| source(dir, path);
     Ok(Case {
         name: clean(&case.name),
         args: case.args.clone(),
         input: case.input.as_deref().map(source).transpose()?,
         stdin: case.stdin.as_deref().map(source).transpose()?,
+        fixture: fixture_digest(case, opts)?,
         env: case.env.iter().cloned().collect(),
         exit: None,
         signal: None,
     })
+}
+
+/// The files the directory of each run starts with, if the contract has any.
+fn fixture_digest(case: &CaseSpec, opts: &DiffOptions) -> Result<Option<String>> {
+    let Some(fixture) = fresh::fixture_of(case, opts).filter(|_| opts.fresh) else {
+        return Ok(None);
+    };
+    fresh::digest(&at(opts.dir.as_deref(), fixture)).map(Some)
 }
 
 fn read(dir: Option<&Path>, path: &Path) -> Result<Vec<u8>> {
@@ -205,7 +216,7 @@ impl Recording {
             }
         }
         for spec in cases {
-            let now = describe(spec, opts.dir.as_deref())?;
+            let now = describe(spec, opts)?;
             match recorded.get(now.name.as_str()) {
                 None => changes.add(
                     "not in the recording, so nobody knows what the original answers".to_string(),
@@ -242,6 +253,13 @@ impl Recording {
                 then.clean_env, opts.clean_env
             ));
         }
+        if then.fresh != opts.fresh {
+            changes.everywhere(format!(
+                "`cwd = \"fresh\"` was {} and is now {}",
+                if then.fresh { "set" } else { "not set" },
+                if opts.fresh { "set" } else { "not set" }
+            ));
+        }
         let files = compared_files(opts);
         if then.files != files {
             let list = |files: &[String]| match files {
@@ -267,6 +285,9 @@ impl Recording {
         if then.args != now.args {
             let what = format!("the args were `{}` and are now `{}`", then.args, now.args);
             changes.add(what, &now.name);
+        }
+        if then.fixture != now.fixture {
+            changes.add("the fixture changed".to_string(), &now.name);
         }
         let common: BTreeMap<String, String> = opts.env.iter().cloned().collect();
         let env_then = merged(&self.contents.header.env, &then.env);

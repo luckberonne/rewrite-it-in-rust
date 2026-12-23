@@ -2,6 +2,7 @@
 
 use super::compare::changed_between_runs;
 use super::files::{Files, OUT, Place};
+use super::fresh;
 use super::input::Original;
 use super::process::{group_is_alive, kill_tree};
 use super::recorded::Recording;
@@ -148,9 +149,13 @@ pub(super) fn shell(line: &str) -> Command {
 }
 
 fn shell_command(line: &str, case: &CaseSpec, opts: &DiffOptions, place: &Place) -> Command {
-    let mut command = shell(line);
-    env::apply(&mut command, case, opts, place.out.as_deref());
-    if let Some(dir) = &opts.dir {
+    let line = match &place.root {
+        Some(_) => line.replace(fresh::ROOT, fresh::ROOT_VAR),
+        None => line.to_string(),
+    };
+    let mut command = shell(&line);
+    env::apply(&mut command, case, opts, place);
+    if let Some(dir) = place.cwd.as_ref().or(opts.dir.as_ref()) {
         command.current_dir(dir);
     }
     // A group of its own, so a timeout can kill grandchildren too.

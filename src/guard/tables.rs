@@ -229,6 +229,7 @@ fn case(b: &Case, c: &Case, global_was: f64, global_is: f64, out: &mut Verdict) 
         env,
         timeout,
         serial: _, // only decides which cases run together
+        fixture,
     } = c;
     let mut changed = Vec::new();
     for (what, differs) in [
@@ -236,6 +237,7 @@ fn case(b: &Case, c: &Case, global_was: f64, global_is: f64, out: &mut Verdict) 
         ("input", *input != b.input),
         ("stdin", *stdin != b.stdin),
         ("env", *env != b.env),
+        ("fixture", *fixture != b.fixture),
     ] {
         if differs {
             changed.push(what);

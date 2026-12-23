@@ -15,6 +15,7 @@ mod env;
 mod exec;
 mod files;
 mod findings;
+mod fresh;
 mod fuzz_args;
 mod gaps;
 mod generator;
@@ -117,6 +118,8 @@ pub struct CaseSpec {
     pub timeout: Option<Duration>,
     /// Never runs at the same time as another case: it shares something the contract can't see.
     pub serial: bool,
+    /// Copied into the directory of every run of this case, instead of the one of the contract.
+    pub fixture: Option<PathBuf>,
 }
 
 /// A difference kept on purpose. It is counted apart, never hidden.
@@ -184,6 +187,10 @@ pub struct DiffOptions {
     pub shrink: bool,
     /// The files the programs write, besides those in `{out}`.
     pub files: FileRules,
+    /// Every run of every program starts in a new, empty directory (`cwd = "fresh"`).
+    pub fresh: bool,
+    /// A directory copied into each of those, which nobody modifies.
+    pub fixture: Option<PathBuf>,
     /// The part of the contract to run.
     pub select: Selection,
     /// What the command line replaced of the contract (`inputs`, `old`, `new`).
@@ -222,6 +229,8 @@ impl Default for DiffOptions {
             serial: false,
             shrink: true,
             files: FileRules::default(),
+            fresh: false,
+            fixture: None,
             select: Selection::default(),
             replaced: Vec::new(),
         }

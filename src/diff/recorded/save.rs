@@ -61,11 +61,10 @@ pub fn save_old(opts: &DiffOptions, to: &Path) -> Result<Saved> {
     check_target(opts, to, &name)?;
 
     let specs = build_cases(opts)?;
-    let dir = opts.dir.as_deref();
     // Before anything runs: this is what the original is about to read.
     let about: Vec<Case> = specs
         .iter()
-        .map(|case| describe(case, dir))
+        .map(|case| describe(case, opts))
         .collect::<Result<_>>()?;
     let sources = sources(opts)?;
     let watch = Watch::new(opts, &specs);
@@ -127,6 +126,7 @@ fn header(opts: &DiffOptions) -> Header {
         clean_env: opts.clean_env,
         env: opts.env.iter().cloned().collect(),
         files: compared_files(opts),
+        fresh: opts.fresh,
     }
 }
 
