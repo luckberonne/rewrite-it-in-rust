@@ -213,6 +213,7 @@ fn refuses_the_shell_commands_that_loosen_the_rules() {
         "mv legacy/show.py /tmp/x",
         "cargo test && rm -rf legacy",
         "cargo riir accept .",
+        "cargo riir unit forget legacy/tool --restart",
         "cargo-riir ported add x",
         "cargo riir diff --update-known",
         "cargo riir diff --accept tests/parity/a.txt --reason slow",

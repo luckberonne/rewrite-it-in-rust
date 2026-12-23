@@ -219,7 +219,8 @@ fn redirect_verdict(cmd: &Cmd, cwd: &Path, p: &Protected) -> Option<String> {
 
 fn riir_verdict(words: &[String]) -> Option<String> {
     let sub = riir_sub(words)?;
-    let denied = matches!(sub, "accept" | "ported");
+    let denied = matches!(sub, "accept" | "ported")
+        || (sub == "unit" && words.iter().any(|w| w == "--restart"));
     let updates = words
         .iter()
         .any(|w| w == "--update-known" || w == "--accept" || w.starts_with("--accept="));

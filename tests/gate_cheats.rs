@@ -451,6 +451,12 @@ fn a_pinned_unit_cannot_be_forgotten_to_pin_it_again_at_other_rules() {
         state.contains("pinned"),
         "the entry is still there: {state}"
     );
+    // The way out for a person who pinned the wrong cases, and it says so in the refusal.
+    assert!(text.contains("--restart"), "{text}");
+    let (code, text) = riir(&dir, &["unit", "forget", "legacy/tool", "--restart"]);
+    assert_eq!(code, 0, "{text}");
+    let (code, text) = riir(&dir, &["unit", "pin", "legacy/tool"]);
+    assert_eq!(code, 0, "{text}");
     let _ = std::fs::remove_dir_all(&dir);
 }
 

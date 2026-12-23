@@ -27,7 +27,13 @@ pub enum Action {
     /// Take a unit back from the parked ones, to the state it had.
     Unpark { id: String },
     /// Drop the entry of a unit that was split or renamed. Never one that passed.
-    Forget { id: String },
+    Forget {
+        id: String,
+        /// For a person who pinned the wrong cases: drop the entry of a unit that is still in the
+        /// scan, to pin it again. The agent hooks refuse this flag.
+        #[arg(long)]
+        restart: bool,
+    },
 }
 
 fn git(dir: &Path, args: &[&str]) -> Option<std::process::Output> {
@@ -88,8 +94,10 @@ pub fn run(dir: &Path, action: Action) -> Result<ExitCode> {
             let back = state::update(dir, |s| s.unpark(&id))?;
             println!("{id} is {back} again.");
         }
-        Action::Forget { id } => {
-            still_there(dir, &id)?;
+        Action::Forget { id, restart } => {
+            if !restart {
+                still_there(dir, &id)?;
+            }
             state::update(dir, |s| s.forget(&id))?;
             println!("Forgot {id}: it is pending again, as if the tool had never seen it.");
         }
@@ -109,7 +117,7 @@ fn still_there(dir: &Path, id: &str) -> Result<()> {
         report.units.iter().any(|u| u.id == id) || report.cycles.iter().flatten().any(|c| c == id);
     if found {
         bail!(
-            "{id} is still in the scan and its rules are frozen at the pin: forgetting it would let it be pinned again at other rules. Split or rename the original first; to put it aside, `cargo riir unit park {id} --reason ...`"
+            "{id} is still in the scan and its rules are frozen at the pin: forgetting it would let it be pinned again at other rules. Split or rename the original first; to put it aside, `cargo riir unit park {id} --reason ...`. A person who pinned the wrong cases starts over with `cargo riir unit forget {id} --restart`"
         );
     }
     Ok(())

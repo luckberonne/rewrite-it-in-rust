@@ -39,7 +39,7 @@ pub(super) fn fresh(ctx: &Context) -> Check {
             why.join(", ")
         ),
     )
-    .fix("use --seed and a small --fuzz to debug; the run for `--unit` has neither")
+    .fix("run `cargo riir gate --unit <id>` again with no --seed and --fuzz at least 100 (the default is 200); to replay a failure use `--base <pin>` with that seed")
     .facts(["replayed or short run for a unit".to_string()])
     .details(why)
 }

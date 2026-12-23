@@ -318,7 +318,7 @@ $ cargo riir next --resume                  # state, the rules that hold, and th
 
 `gate --unit` refuses a unit with no pin, a parked or a passed one, and a `--base` that is not the pin. After a failure it says what to do: the
 same fingerprint twice means "start with a fresh context", three times "split the unit", four times "park it and go on" (five attempts also say
-split, six park). A pinned cases commit cannot be changed once the port started; `unit forget` is for a person to start over.
+split, six park). A pinned cases commit cannot be changed once the port started; `unit forget` is for a unit that was split or renamed; a person who pinned the wrong cases uses `unit forget <id> --restart`, which the agent hooks refuse.
 
 ### `/riir:migrate`: one round per unit
 
