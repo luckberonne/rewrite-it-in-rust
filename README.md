@@ -299,7 +299,10 @@ is a ready workflow: scan, parity with generated inputs, status, audit, and the 
 fewer inputs, a longer list of known failures…); see the parity skill.
 `--markdown` prints a summary for the PR. `--record` saves each run, and `cargo riir status` shows
 parity over time and the commit where it broke. A run that left something
-uncompared is kept as such, and `status` does not call it parity.
+uncompared is kept as such, and `status` does not call it parity. The report and the history also say the
+locale and time zone the run used (`LC_ALL`, `LANG`, `TZ`, and nothing else of the environment) and whether
+`--inputs`, `--old` or `--new` replaced the contract's. `status` ends the trend with `│` and says what changed
+when those differ between runs; `clean_env` or `[diff.env]` fix the three variables on every machine.
 
 Parity only proves as much as the tests notice. [cargo-mutants](https://mutants.rs) plants small bugs
 in the port and checks that a test fails for each one; the example's parity test catches 15 of 15.

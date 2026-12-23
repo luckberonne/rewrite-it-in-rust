@@ -182,7 +182,8 @@ pub enum Command {
         after_help = "Exit status of --check-old:\n  0  the recording says what the original does\n  1  the original changed\n  2  the check could not run"
     )]
     Status {
-        /// Project directory (with .riir/history.jsonl) or a history file.
+        /// Project directory (with .riir/history.jsonl) or a history file. A `│` in the trend and a
+        /// `↳` line mark where the locale, the time zone or the replaced inputs and commands changed.
         #[arg(default_value = ".")]
         path: PathBuf,
         /// How many recent runs to list.
@@ -1263,7 +1264,14 @@ fn print_status(records: &[Record], last: usize) {
         dim("Differ"),
         dim("Speed")
     );
-    for r in &records[records.len().saturating_sub(last)..] {
+    let shown = records.len().saturating_sub(last);
+    for (i, r) in records.iter().enumerate().skip(shown) {
+        if let Some(what) = i
+            .checked_sub(1)
+            .and_then(|j| status::changed(&records[j], r))
+        {
+            println!("  {}", yellow(&format!("↳ conditions changed: {what}")));
+        }
         let matched = format!("{}/{}", r.matched, r.total);
         let failed = format!("{:>6}", r.differing());
         println!(
@@ -1283,6 +1291,14 @@ fn print_status(records: &[Record], last: usize) {
         );
     }
     println!();
+    if records.iter().any(|r| !r.replaced.is_empty()) {
+        println!(
+            "  {}",
+            dim(
+                "Runs with inputs or commands replaced on the command line are not runs of the contract."
+            )
+        );
+    }
     match status::standing(records) {
         status::Standing::Holds => println!("  {}", green("Parity holds in the latest run. 🦀")),
         status::Standing::Unverified(why) => println!("  {}", yellow(&why)),
