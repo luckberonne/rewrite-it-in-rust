@@ -251,6 +251,20 @@ pub enum Command {
         #[arg(long)]
         json: bool,
     },
+    /// Read the options both programs document: which the port lacks, and which nothing tests.
+    #[command(
+        after_help = "Needs `help = \"--help\"` in [diff] (or `help = { old = \"-h\", new = \"--help\" }`). Help text has no standard: lines that\nstart like an option and could not be read are counted and shown.\n\nExit status:\n  0  the report was made (it is not a gate)\n  1  --fail-on-untested-options, and an option of the original is run by no case and no [diff.fuzz] args,\n     or no option could be read from its help\n  2  the help could not be run"
+    )]
+    Options {
+        /// Contract to read, or the directory that has it.
+        #[arg(default_value = "riir.toml")]
+        path: PathBuf,
+        #[arg(long)]
+        json: bool,
+        /// Exit 1 when an option of the original is run by no case and no `[diff.fuzz] args`.
+        #[arg(long)]
+        fail_on_untested_options: bool,
+    },
     /// Audit Rust code for unsafe, unwrap, clone and transliterated-C smells.
     Audit {
         #[arg(default_value = ".")]
@@ -608,6 +622,11 @@ pub fn run(cmd: Command) -> Result<ExitCode> {
             base_file,
             json,
         } => crate::guard::run(&path, base, base_file, json),
+        Command::Options {
+            path,
+            json,
+            fail_on_untested_options,
+        } => crate::options::run(&path, json, fail_on_untested_options),
         Command::Audit {
             path,
             json,

@@ -11,6 +11,7 @@
 - `plan`: names the cheapest cut for each dependency cycle (or says to port a small one whole), marks units over 1,000 lines as "split first", and adds a "Resume here" section. `scan --json` gains `cycle_advice`.
 - `plan` and `scan` accept `--profile FILE` (`file,function,seconds` rows, or py-spy `--format raw`): time per module, and the most a port could speed the program up, as a ceiling. Time that cannot be put on a module is shown.
 - Added `cargo riir ported add|list|remove` and `cargo riir status --drift`: tell when an original changed after it was ported.
+- Added `cargo riir options` and the `[diff] help` key: lists the options the port does not document, and those no case or `[diff.fuzz] args` entry runs, with a ready-to-paste `[diff.fuzz] args` list.
 
 ## 0.6.1 — 2026-12-22
 

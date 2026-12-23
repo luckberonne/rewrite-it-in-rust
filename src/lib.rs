@@ -31,6 +31,7 @@ pub mod graph;
 pub mod guard;
 pub mod lang;
 pub mod mcp;
+pub mod options;
 pub mod plan;
 pub mod ported;
 pub mod profile;
