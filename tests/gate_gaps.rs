@@ -363,13 +363,14 @@ fn a_planted_or_disguised_base_is_not_believed() {
     fails("nothing disguised");
 
     // The folder where the gate unpacks the base, with the weaker tests already in it.
+    // The gate names the folder after the real path of the project (/private/var on macOS).
     let sum = Command::new("sh")
         .args([
             "-c",
             "printf %s \"$1\" | { sha256sum 2>/dev/null || shasum -a 256; }",
             "sh",
         ])
-        .arg(&dir)
+        .arg(dir.canonicalize().unwrap())
         .output()
         .unwrap();
     let key = String::from_utf8(sum.stdout).unwrap()[..10].to_string();
