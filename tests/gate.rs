@@ -414,6 +414,24 @@ fn a_new_file_in_the_original_folder_is_listed_without_failing() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+#[test]
+fn an_original_that_is_the_whole_project_does_not_list_the_port() {
+    let (dir, base) = pinned("rootoriginal");
+    port(&dir, RIGHT);
+    std::fs::write(dir.join("src/extra.rs"), "pub fn f() {}\n").unwrap();
+    std::fs::write(dir.join("notes.md"), "notes\n").unwrap();
+    let args = ["--base", &base, "--seed", "1", "--original", "."];
+    let (_, r) = gate_with(&dir, &args);
+    let sources = r["checks"]
+        .as_array()
+        .and_then(|c| c.iter().find(|c| c["id"] == "sources"))
+        .unwrap();
+    assert_eq!(sources["status"], "pass", "{sources:#}");
+    // The port's own files are not new files of the original; a note is.
+    assert_eq!(sources["listed"], serde_json::json!(["notes.md"]), "{sources:#}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// A clone made the way Git for Windows does it: text comes out with CRLF.
 fn crlf_clone(dir: &Path, name: &str) -> PathBuf {
     let to = std::env::temp_dir().join(format!("riir-gate-crlf-{name}-{}", std::process::id()));

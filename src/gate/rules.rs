@@ -135,7 +135,12 @@ fn changed(ctx: &Context, rel: &Path) -> Result<Option<String>, String> {
         Some(files) => files,
         None => vec![rel.to_path_buf()],
     };
+    let root = is_root(rel);
     for file in files {
+        // An original that is the whole project shares it with the port.
+        if root && port_owned(&file) {
+            continue;
+        }
         let was = ctx.base.read(&file).map_err(said)?;
         let now = std::fs::read(ctx.dir.join(&file)).ok();
         match (was, now) {
@@ -160,6 +165,21 @@ fn changed(ctx: &Context, rel: &Path) -> Result<Option<String>, String> {
     Ok(None)
 }
 
+/// `original = "."`: the original's folder is the project's.
+fn is_root(rel: &Path) -> bool {
+    rel.components().all(|c| matches!(c, std::path::Component::CurDir))
+}
+
+/// What a port writes in the project's own folder, which an original kept there does not own: Rust
+/// sources, the manifest, the rules and the state.
+fn port_owned(file: &Path) -> bool {
+    let name = file.file_name().and_then(|n| n.to_str()).unwrap_or("");
+    file.extension().is_some_and(|e| e == "rs")
+        || matches!(name, "Cargo.toml" | "Cargo.lock" | "RIIR_PLAN.md" | ".gitignore")
+        || (name.starts_with("riir") && name.ends_with(".toml"))
+        || file.components().next().is_some_and(|c| c.as_os_str() == "target")
+}
+
 /// Caches that the original's own tools fill when anyone runs it.
 const CACHES: &[&str] = &["__pycache__", "node_modules", "target"];
 
@@ -175,7 +195,8 @@ fn new_files(ctx: &Context) -> Vec<String> {
                 .strip_prefix(&ctx.dir)
                 .map(Path::to_path_buf)
                 .unwrap_or(file);
-            if matches!(ctx.base.read(&rel_file), Ok(None)) {
+            let own = is_root(&rel) && port_owned(&rel_file);
+            if !own && matches!(ctx.base.read(&rel_file), Ok(None)) {
                 found.push(rel_file.display().to_string());
             }
         }
