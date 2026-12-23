@@ -243,6 +243,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(unix)]
     fn a_file_with_a_quote_in_its_name_is_listed_by_that_name() {
         let dir = repo(1);
         std::fs::write(dir.join("we\"ird.py"), "x = 1\n").unwrap();
