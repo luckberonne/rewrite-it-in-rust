@@ -206,17 +206,6 @@ pub(crate) struct FuzzKeys {
     pub(crate) generator: Option<String>,
 }
 
-/// What `--fuzz` makes besides mutated files.
-#[derive(Deserialize, Default)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct FuzzKeys {
-    /// Options to combine in generated cases, each one a list of words: `["--max", "{number}"]`.
-    #[serde(default)]
-    pub(crate) args: Vec<Vec<String>>,
-    /// A program that prints one input for the seed in `RIIR_SEED`.
-    pub(crate) generator: Option<String>,
-}
-
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct AcceptEntry {

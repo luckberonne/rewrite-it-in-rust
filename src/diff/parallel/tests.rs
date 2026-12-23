@@ -79,8 +79,9 @@ fn results_waiting_for_their_turn_are_bounded() {
             true
         },
     );
+    // Twice the jobs, and the one being handed over when the count is taken.
     assert!(
-        widest.load(Ordering::SeqCst) <= 6,
+        widest.load(Ordering::SeqCst) <= 7,
         "{widest:?} held at once"
     );
 }
