@@ -138,14 +138,64 @@ fn one_option_per_program_and_no_help_key() {
 }
 
 #[test]
-fn a_missing_script_has_no_options() {
+fn a_missing_script_means_the_help_could_not_be_run() {
     let dir = setup("broken", &contract("help = \"--help\"\n"));
     std::fs::write(
         dir.join("riir.toml"),
-        "[diff]\nold = \"sh nothing.sh {}\"\nnew = \"sh new.sh {}\"\nhelp = \"--help\"\n",
+        "[diff]\nold = \"./nothing-here {}\"\nnew = \"sh new.sh {}\"\nhelp = \"--help\"\n",
     )
     .unwrap();
     let out = riir(&dir, &["options"]);
-    // `sh` starts and prints that the script is missing: that is its help text. Nothing is read.
-    assert!(text(&out).contains("no option found"), "{}", text(&out));
+    // the shell says 127 for a command it can't find: the help could not be run, and no help text was read.
+    assert_eq!(out.status.code(), Some(2), "{}", text(&out));
+    assert!(text(&out).contains("help command failed"), "{}", text(&out));
+}
+
+/// A contract that keeps its tools in `tools/` and starts every run in a new directory.
+fn fresh_project(name: &str, extra: &str) -> PathBuf {
+    let contract = format!(
+        "[diff]\nold = \"sh {{root}}/tools/old.sh\"\nnew = \"sh {{root}}/tools/new.sh\"\ncwd = \"fresh\"\nhelp = \"--help\"\n{extra}"
+    );
+    let dir = setup(name, &contract);
+    std::fs::create_dir_all(dir.join("tools")).unwrap();
+    for file in ["old.sh", "new.sh"] {
+        std::fs::rename(dir.join(file), dir.join("tools").join(file)).unwrap();
+    }
+    dir
+}
+
+#[test]
+fn a_fresh_contract_with_root_gets_its_help_run() {
+    let dir = fresh_project("root", "\n[[diff.case]]\nname = \"a\"\nargs = \"-a\"\n");
+    let out = riir(&dir, &["options", "--json"]);
+    assert_eq!(out.status.code(), Some(0), "{}", text(&out));
+    let v: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(v["old"]["options"].as_array().unwrap().len(), 4, "{v}");
+}
+
+#[test]
+fn options_run_in_steps_count_as_run() {
+    let case =
+        "\n[[diff.case]]\nname = \"s\"\nsteps = [\"\", \"-a x\", \"--output=f\", \"-n 3\"]\n";
+    let dir = fresh_project("steps", case);
+    let out = riir(&dir, &["options", "--json"]);
+    let v: Value =
+        serde_json::from_slice(&out.stdout).unwrap_or_else(|e| panic!("{e}: {}", text(&out)));
+    assert_eq!(v["untested"], Value::Array(Vec::new()), "{v}");
+    let out = riir(&dir, &["options", "--fail-on-untested-options"]);
+    assert_eq!(out.status.code(), Some(0), "{}", text(&out));
+}
+
+#[test]
+fn a_help_command_that_can_not_run_says_so_and_exits_two() {
+    let dir = fresh_project("gone", "");
+    std::fs::write(
+        dir.join("riir.toml"),
+        "[diff]\nold = \"{root}/tools/missing\"\nnew = \"{root}/tools/missing\"\ncwd = \"fresh\"\nhelp = \"--help\"\n",
+    )
+    .unwrap();
+    let out = riir(&dir, &["options"]);
+    assert_eq!(out.status.code(), Some(2), "{}", text(&out));
+    assert!(text(&out).contains("help command failed"), "{}", text(&out));
+    assert!(!text(&out).contains("no option found"), "{}", text(&out));
 }

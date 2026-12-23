@@ -210,6 +210,10 @@ $ cargo riir diff --old 'python3 legacy/wordfreq.py {}' --new './target/release/
   ⏱  old 0.67s · new 0.12s → 🚀 5.5x faster
   (median of 3 run(s), wall time incl. process start-up; use hyperfine/criterion for real benchmarks)
 
+  ran 45 case(s) · largest input 49 KiB
+  → every input is under 64 KiB (largest: 49 KiB): a port that reads only part of a big file passes. Add one big input.
+  → `--fuzz` was not used: add `--fuzz 200` to try inputs nobody wrote.
+
   Parity holds on every input. Ship the PR, keep the corpus. 🦀
 ```
 
@@ -234,6 +238,8 @@ $ cargo riir diff --old 'python3 legacy/wordfreq.py {}' --new './target/release/
   …
   ⏱  old 0.67s · new 0.10s → 🚀 6.5x faster
   (median of 3 run(s), wall time incl. process start-up; use hyperfine/criterion for real benchmarks)
+
+  ran 45 case(s) · largest input 49 KiB
 
   Blazingly fast and blazingly wrong. Fix the diffs before you post the benchmark.
 ```
@@ -327,7 +333,7 @@ deterministic. A generator that fails, takes longer than `timeout`, prints nothi
 input stops the run with the seed to try it by hand: less would be covered than the run says.
 Which options does no case run? With `help = "--help"` in `[diff]` (or `help = { old = "-h", new = "--help" }`),
 `cargo riir options` runs both programs' help and reads the options out of it: the ones the original documents and
-the port does not, the other way round, and the ones no `[[diff.case]]` and no `[diff.fuzz] args` runs (a port that
+the port does not, the other way round, and the ones no `[[diff.case]]` (`args` or `steps`) and no `[diff.fuzz] args` runs (a port that
 accepts a flag and ignores it is what a case list misses). It prints a `[diff.fuzz] args` list to paste, with a warning
 on options that write or delete. Help text has no standard, so it counts the lines that start like an option and could
 not be read, and says so when it found none. It is a report; `--fail-on-untested-options` makes it a gate.
@@ -365,6 +371,7 @@ is a ready workflow: scan, parity with generated inputs, status, audit, and the 
 ```
 `cargo riir guard --base origin/main` fails a pull request that makes the contract weaker (wider `replace`, higher tolerance,
 fewer inputs, a longer list of known failures…); see the parity skill.
+Before the verdict, the report says what the run had: cases, largest input, options run when the contract has `help`, and what `clean_env` fixed (`TZ=UTC`, `LANG=C`). It adds up to three hints when something is evidently thin (inputs all under 64 KiB, one time zone, options no case runs, no `--fuzz`), and never changes the exit code. `--json` has it as `coverage`.
 `--markdown` prints a summary for the PR. `--record` saves each run, and `cargo riir status` shows
 parity over time and the commit where it broke. A run that left something
 uncompared is kept as such, and `status` does not call it parity. The report and the history also say the

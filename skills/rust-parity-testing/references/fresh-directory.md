@@ -10,7 +10,7 @@
   It can't be combined with `[diff.files] compare`, which would be redundant.
 - **Programs that remember** (a repository, a database, a cache): in the fresh directory, `before = "git init -q"`
   (in `[diff]`, or in a case, where it replaces the global one) prepares it for both programs, outside the measured
-  time; it must exit 0, or the case fails and never matches. `steps = ["add x", "list"]` in a case are arguments of
+  time; it must exit 0, or the case fails and never matches. In a case with an input, `before` sees `{}` and `$RIIR_INPUT` like the program does (a corpus file can be the state a run starts from). An empty step (`""`) runs the program with no arguments. `steps = ["add x", "list"]` in a case are arguments of
   the command, run one after the other in the same directory: the exit status and output of every step are compared,
   and the report names the one that differs (``step 3 `list` stdout differs at line 2``). A step that fails does not
   stop the rest; one that times out, can't start or isn't found does. Each step gets the case's timeout; `steps`

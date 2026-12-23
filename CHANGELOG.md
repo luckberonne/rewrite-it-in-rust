@@ -20,6 +20,10 @@
 - `plan` draws the import graph as a Mermaid diagram, collapsed by directory when it is big, always under 40,000 characters. A diagram you edited, or wrote, stays when the plan is written again.
 - `before` and `steps` in `[[diff.case]]`: run several commands in one fresh directory, compare the exit code and output of every step, and name the step that differs. A line a program prints that looks like the one that names a step is shown with a backslash, so it cannot move the exit status of a step or hide a difference.
 - `plan --history` lists the files that change most and the files that change together without importing each other, from the local git history, with the limits of what was read.
+- `cargo riir diff` states what the run covered (cases, largest input, options run, what `clean_env` fixed) and up to three hints when it is thin; JSON has a new `coverage` field.
+- No "blazingly wrong" tagline nor speed when the differing cases are commands that could not run; no speed for `docker`/`podman` commands (`speed_note`).
+- `cargo riir options` understands `{root}`, `cwd = "fresh"` and `steps`, and exits 2 with "the help command failed" when the help cannot be run.
+- A step in `steps` may be empty, and `before` sees `{}` and `$RIIR_INPUT`.
 
 ## 0.6.1 — 2026-12-22
 

@@ -66,9 +66,6 @@ pub(super) fn check(opts: &DiffOptions, cases: &[CaseSpec]) -> Result<()> {
     }
     for case in cases {
         let name = &case.name;
-        if case.steps.iter().any(|s| s.trim().is_empty()) {
-            bail!("case `{name}`: a step is empty: give the arguments of the command");
-        }
         if !case.steps.is_empty()
             && (!case.args.is_empty() || case.input.is_some() || case.stdin.is_some())
         {
@@ -124,6 +121,8 @@ fn setup(
     let bare = CaseSpec {
         name: case.name.clone(),
         env: case.env.clone(),
+        // `{}` and `$RIIR_INPUT` name the file of the case, as they do in the program.
+        input: case.input.clone(),
         ..CaseSpec::default()
     };
     let r = run_one(line, &bare, limit, opts, place);
@@ -142,9 +141,18 @@ fn setup(
     }
 }
 
+/// How a step is called in reports. An empty one runs the program without arguments.
+fn named(step: &str) -> &str {
+    if step.trim().is_empty() {
+        "(no arguments)"
+    } else {
+        step
+    }
+}
+
 /// What a step looks like in the output.
 fn marker(n: usize, step: &str, exit: Option<&str>) -> String {
-    let step = step.replace('\n', " ");
+    let step = named(step).replace('\n', " ");
     match exit {
         Some(exit) => format!("== step {n}: {step} (exit {exit}) ==\n"),
         None => format!("== step {n}: {step} ==\n"),
@@ -277,7 +285,7 @@ pub(super) fn problems(run: &CaseRun, opts: &DiffOptions) -> (Vec<String>, Optio
             first.get_or_insert(d);
             continue;
         };
-        let name = run.steps.get(n - 1).map_or("?", String::as_str);
+        let name = run.steps.get(n - 1).map_or("?", |s| named(s));
         let label = format!("step {n} `{name}`");
         let marks = |lines: &[Vec<u8>]| lines.get(index).is_some_and(|l| l.starts_with(MARK));
         if line == 0 && stream == "stdout" && marks(&lines_old) && marks(&lines_new) {
@@ -314,7 +322,7 @@ fn exit_difference(run: &CaseRun) -> Option<String> {
     };
     let (old, new) = (exits(&run.old.stdout), exits(&run.new.stdout));
     let at = (0..old.len().max(new.len())).find(|i| old.get(*i) != new.get(*i))?;
-    let name = run.steps.get(at).map_or("?", String::as_str);
+    let name = run.steps.get(at).map_or("?", |s| named(s));
     let shown = |e: &[String]| e.get(at).cloned().unwrap_or_else(|| "not run".to_string());
     Some(format!(
         "step {} `{name}` exit status differs: old {}, new {}",
