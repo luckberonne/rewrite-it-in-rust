@@ -22,7 +22,8 @@ pub fn text(r: &Report) -> String {
     for c in &r.checks {
         out.push_str(&line(c));
         if c.status.blocks() {
-            for d in &c.details {
+            // One example that the reason already says is not said twice.
+            for d in c.details.iter().filter(|d| !c.reason.contains(d.as_str())) {
                 out.push_str(&format!("{}\n", dim(&format!("{:24}{}", "", clip(d)))));
             }
         }

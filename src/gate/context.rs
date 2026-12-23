@@ -105,6 +105,9 @@ impl Context {
 
     pub fn base_name(&self) -> String {
         let short: String = self.base.commit.chars().take(8).collect();
+        if self.base.commit.starts_with(&self.base.name) {
+            return short;
+        }
         format!("{} ({short})", self.base.name)
     }
 

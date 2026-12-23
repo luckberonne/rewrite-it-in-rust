@@ -46,10 +46,9 @@ const BUILD_RULES: &[&str] = &[
 /// The original's sources, `riir.ported.toml` and the build's own rules, against the base.
 pub(super) fn sources(ctx: &Context) -> Check {
     let mut problems = Vec::new();
-    let mut looked = 0;
     for rel in watched(ctx) {
         match changed(ctx, &rel) {
-            Ok(None) => looked += 1,
+            Ok(None) => {}
             Ok(Some(what)) => problems.push(what),
             Err(e) => {
                 return Check::not_checked("sources", e)
@@ -62,7 +61,7 @@ pub(super) fn sources(ctx: &Context) -> Check {
     if problems.is_empty() {
         return Check::pass(
             "sources",
-            format!("{looked} file(s) of the original and the build rules are as at the base"),
+            "the original, riir.ported.toml and the build rules are as at the base".to_string(),
         );
     }
     Check::fail("sources", format!("{} change(s) to what the verdict leans on: {}", problems.len(), problems[0]))

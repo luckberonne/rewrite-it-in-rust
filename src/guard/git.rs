@@ -146,6 +146,23 @@ impl Snapshot {
         Ok(true)
     }
 
+    /// A path of the repository as seen from the contract's folder: `../parity/a` for a file
+    /// beside it. `None` for a hidden file or folder below the common part.
+    fn seen_from_folder(&self, name: &str) -> Option<PathBuf> {
+        let folder: Vec<&str> = self.prefix.split('/').filter(|p| !p.is_empty()).collect();
+        let parts: Vec<&str> = name.split('/').collect();
+        let common = folder
+            .iter()
+            .zip(&parts)
+            .take_while(|(a, b)| a == b)
+            .count();
+        if parts[common..].iter().any(|p| p.starts_with('.')) {
+            return None;
+        }
+        let up = std::iter::repeat_n("..", folder.len() - common);
+        Some(up.chain(parts[common..].iter().copied()).collect())
+    }
+
     /// The files the base had at that path (one file, or a folder's, not hidden), relative to the
     /// contract's folder. `None` when it had nothing there.
     pub fn files(&self, rel: &Path) -> Result<Option<Vec<PathBuf>>> {
@@ -167,12 +184,10 @@ impl Snapshot {
         if !out.status.success() {
             bail!("git cannot list {spot} in {}", self.commit);
         }
-        let from = self.prefix.len();
         let names: Vec<PathBuf> = String::from_utf8_lossy(&out.stdout)
             .split('\0')
             .filter(|n| !n.is_empty())
-            .filter(|n| !n[from..].split('/').any(|p| p.starts_with('.')))
-            .map(|n| PathBuf::from(&n[from..]))
+            .filter_map(|n| self.seen_from_folder(n))
             .collect();
         Ok((!names.is_empty()).then_some(names))
     }
