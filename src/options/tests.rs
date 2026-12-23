@@ -356,3 +356,17 @@ fn a_dash_h_with_another_long_name_is_an_option() {
     assert_eq!(names, ["-h", "-V"]);
     assert_eq!(r.information_skipped, ["--help", "--version"]);
 }
+
+#[test]
+fn hints_that_name_a_quantity_take_numbers() {
+    let help = "  -w SIZE   window\n  -l BITS   lookahead\n  -L LEVEL  effort\n  -p PORT   port\n  -x FOO    Number of things\n  -f FOO    a name\n";
+    let r = analyze(help, help, &contract("o", "n", &[], &[]));
+    let list = r.suggestion.expect("a list");
+    for flag in ["-w", "-l", "-L", "-p", "-x"] {
+        assert!(
+            list.contains(&format!(r#"["{flag}", "{{number}}"]"#)),
+            "{list}"
+        );
+    }
+    assert!(list.contains(r#"["-f", "{word}"]"#), "{list}");
+}

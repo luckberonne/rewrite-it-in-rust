@@ -35,6 +35,9 @@ pub fn print(r: &DiffReport, show: usize) {
         "differ"
     };
     println!("{tally}   {} {} {new}{}", red("✗"), r.failed, r.ways());
+    if let Some(text) = r.limited_text() {
+        println!("  {} {text}", yellow("!"));
+    }
     if let Some(p) = &r.partial {
         println!(
             "  {} {} not run: {}",
@@ -103,6 +106,13 @@ pub fn print(r: &DiffReport, show: usize) {
             println!("  {}", dim(&stderr));
         } else {
             println!("  {} {stderr}", yellow("!"));
+        }
+    }
+    if let Some(text) = r.by_name_text() {
+        let mut lines = text.lines();
+        println!("  {} {}", yellow("!"), lines.next().unwrap_or_default());
+        for line in lines {
+            println!("      {}", dim(line));
         }
     }
     for c in r.failing().iter().take(show) {

@@ -55,6 +55,12 @@ pub(super) struct Shown<'a> {
 pub(super) fn shown<'a>(r: &DiffReport, c: &'a CaseResult) -> Shown<'a> {
     let mut about: Vec<String> = r.group_text(c).into_iter().collect();
     about.extend(known::about(r, c));
+    if let Some(n) = &c.by_name {
+        about.push(format!(
+            "{} differs only in the name the program was called by: old `{}`, new `{}`",
+            n.stream, n.old, n.new
+        ));
+    }
     let shrunk = c.fuzz.as_ref().and_then(|z| z.shrunk.as_ref());
     if let Some(z) = &c.fuzz {
         about.push(format!("from {}: {}", z.from, z.mutations.join(", ")));

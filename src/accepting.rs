@@ -94,6 +94,11 @@ fn judge<'a>(
             "`{name}` is a generated input: accept the corpus case it came from, or add it to the corpus"
         );
     }
+    if let Some(limit) = &case.limit {
+        bail!(
+            "`{name}` was not compared: both programs hit the same limit ({limit}), so there is no difference to accept"
+        );
+    }
     if case.ok {
         bail!("`{name}` matches: there is no difference to accept");
     }
