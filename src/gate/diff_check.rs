@@ -36,7 +36,7 @@ pub(super) fn diff(ctx: &Context) -> Check {
         return Check::pass(
             "diff",
             format!(
-                "{} of {} cases match, plus {fuzz} generated inputs{}",
+                "{} of {} cases match, {fuzz} of them generated inputs{}",
                 r.matched,
                 r.total,
                 accepted(r)
@@ -124,7 +124,7 @@ pub(super) fn compared(ctx: &Context) -> Check {
             "compared",
             format!(
                 "the whole contract ran, {} cases and {fuzz} generated inputs",
-                r.total
+                r.total.saturating_sub(fuzz)
             ),
         );
     };
