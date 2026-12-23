@@ -372,7 +372,8 @@ locale and time zone the run used (`LC_ALL`, `LANG`, `TZ`, and nothing else of t
 `--inputs`, `--old` or `--new` replaced the contract's. `status` ends the trend with `│` and says what changed
 when those differ between runs; `clean_env` or `[diff.env]` fix the three variables on every machine.
 
-Parity only proves as much as the tests notice. [cargo-mutants](https://mutants.rs) plants small bugs
+Parity only proves as much as the tests notice (bugs that a contract written from the docs does not see, and the case that
+would: [blind spots](skills/rust-parity-testing/references/blind-spots.md)). [cargo-mutants](https://mutants.rs) plants small bugs
 in the port and checks that a test fails for each one; the example's parity test catches 15 of 15.
 Then the catch: tested on an English sample only, the naive port *also* scores 7 of 7 while failing
 37 of 47 cases. Mutants change your code, not your inputs. You need both, and the

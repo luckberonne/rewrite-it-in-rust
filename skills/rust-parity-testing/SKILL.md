@@ -248,6 +248,8 @@ A port can print the right summary and write the wrong file. Tell `diff` where t
 - **Each run in a directory of its own, or a program that remembers** (`git`, a database): `cwd = "fresh"`,
   `fixture`, `{root}`, `before` and `steps`. See [references/fresh-directory.md](references/fresh-directory.md).
 
+What none of this notices, bug by bug, and what case to add: [references/blind-spots.md](references/blind-spots.md).
+
 Missing files, extra files, kinds (file, directory, link), contents, link targets and permissions
 have to match; dates and owners are not compared. Text files follow `replace`, `float_tolerance` and
 `ignore_trailing_whitespace`, and the report shows the file and the line. Binary files, and any over 16 MiB,
