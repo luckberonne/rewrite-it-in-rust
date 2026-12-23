@@ -501,3 +501,74 @@ fn a_project_of_generated_code_is_not_called_empty() {
     assert!(!text.contains("No source files here"), "{text}");
     assert!(text.contains("1 generated files left out"), "{text}");
 }
+
+#[test]
+fn amalgamations_and_bundles_are_left_out_and_named() {
+    let body = "int x;\n".repeat(400);
+    let sqlite = format!("/*\n** This file is an amalgamation of many C files.\n*/\n{body}");
+    let bundle = format!(
+        "var v = (e, n) => () => (n || e((n = {{ exports: {{}} }}).exports, n), n.exports);\n{}",
+        "v();\n".repeat(400)
+    );
+    // `main.c` is as large and written by hand: it counts.
+    let project = Project::new(
+        "vendored",
+        &[
+            ("sqlite3.c", &sqlite),
+            ("app.node.js", &bundle),
+            ("main.c", &body),
+        ],
+    );
+
+    let report = project.scan().0;
+    assert_eq!(report["total_code"], 400);
+    assert_eq!(report["files"], 1);
+    let left: Vec<&str> = report["left_out"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| f["file"].as_str().unwrap())
+        .collect();
+    assert_eq!(left, ["app.node.js", "sqlite3.c"]);
+    let text = project.run(&[]);
+    assert!(
+        text.contains("sqlite3.c left out, 400 lines: many sources"),
+        "{text}"
+    );
+    let all = Report(serde_json::from_str(&project.run(&["--json", "--all-dirs"])).unwrap());
+    assert_eq!(all.0["total_code"], 1201);
+}
+
+#[test]
+fn a_small_web_front_end_in_a_sub_package_is_not_a_gui_project() {
+    let core = "int x;\n".repeat(2000);
+    let project = Project::new(
+        "gui-corner",
+        &[
+            ("core.c", &core),
+            (
+                "packages/overlay/package.json",
+                r#"{"name": "overlay", "dependencies": {"preact": "10"}}"#,
+            ),
+            ("packages/overlay/index.js", "run();\n"),
+        ],
+    );
+    let cons = || project.scan().0["verdict"]["cons"].to_string();
+    let penalty = "GUI/frontend code detected";
+
+    let small = cons();
+    assert!(small.contains("small part of the source"), "{small}");
+    assert!(!small.contains(penalty), "{small}");
+
+    // The same front end, now a real part of the source.
+    project.write(
+        "packages/overlay/index.js",
+        "run();\n".repeat(1000).as_bytes(),
+    );
+    assert!(cons().contains(penalty));
+
+    // And one that the root package declares, however small.
+    project.write("packages/overlay/index.js", b"run();\n");
+    project.write("package.json", br#"{"dependencies": {"preact": "10"}}"#);
+    assert!(cons().contains(penalty));
+}
