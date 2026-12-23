@@ -16,8 +16,8 @@ $ cargo riir audit --fail-under 75    # "螃蟹纯度"评分
 **不会**因为"不是 Rust"就拿到绿灯。
 
 [`examples/wordfreq`](../examples/wordfreq) 里有一个 Python 脚本和两个 Rust 移植版本。正确的版本在
-45 个输入上全部一致；草率的版本假设输入只有 ASCII，用英文手动测试时一切正常，遇到第一个带重音的
-单词就错了：`cargo riir diff` 报告 35 处差异，并提示 *"Blazingly fast and blazingly wrong"*。
+47 个输入上全部一致；草率的版本假设输入只有 ASCII，用英文手动测试时一切正常，遇到第一个带重音的
+单词就错了：`cargo riir diff` 报告 37 处差异，并提示 *"Blazingly fast and blazingly wrong"*。
 
 另有两个示例：[`examples/c-to-rust-jsmn`](../examples/c-to-rust-jsmn) 把 C 语言的 JSON 分词器 jsmn 移植到它自己的
 头文件之后；[`examples/js-to-rust-semver`](../examples/js-to-rust-semver) 把 npm 的 `semver` 与同名 crate 对比：
@@ -49,7 +49,7 @@ workflow：scan、带生成输入的一致性检查、status、audit，并把报
 $ cargo riir scan ./jq --card crab.svg --badge crab-badge.svg
 ```
 
-<p align="center"><img src="assets/card-example.svg" alt="jq 的评分卡：94/100，blazingly justified" width="600"></p>
+<p align="center"><img src="../assets/card-example.svg" alt="jq 的评分卡：94/100，blazingly justified" width="600"></p>
 
 两张图片都在本地生成，不依赖任何图片服务。`audit` 也支持这两个参数。
 

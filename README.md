@@ -11,9 +11,6 @@
 
 <p align="center"><b>English</b> · <a href="README.es.md">Español</a> · <a href="README.zh-CN.md">简体中文</a></p>
 
-**Agent skills, a Claude Code plugin and a CLI to move a codebase to Rust one module at a time, and prove
-nothing changed.** It also tells you when not to.
-
 **Agent skills, a Claude Code plugin and a CLI to move a codebase to Rust one module at a time, and check
 that nothing changed.** It also tells you when not to.
 

@@ -16,11 +16,11 @@ Los veredictos van de `🦀🦀🦀 BLAZINGLY JUSTIFIED` a `🛑 PLEASE DON'T (y
 con tests **no** recibe luz verde solo por no estar en Rust.
 
 En [`examples/wordfreq`](../examples/wordfreq) hay un script de Python y dos ports a Rust. El correcto
-coincide en las 45 entradas. El ingenuo asumió ASCII, pasó la prueba manual en inglés y falló con la
+coincide en las 47 entradas. El ingenuo asumió ASCII, pasó la prueba manual en inglés y falló con la
 primera palabra con tilde:
 
 ```console
-  ✓ 10 match   ✗ 35 differ, in 2 ways
+  ✓ 10 match   ✗ 37 differ, in 4 ways
 
   ✗ tests/parity/sigma-marks.txt
      24 cases like this · d79e2069 · stdout: a number
@@ -34,7 +34,7 @@ primera palabra con tilde:
        old:      16 錆
        new: total: 0 words, 0 unique
 
-  ran 45 case(s) · largest input 49 KiB
+  ran 47 case(s) · largest input 49 KiB
 
   Blazingly fast and blazingly wrong. Fix the diffs before you post the benchmark.
 ```
@@ -77,7 +77,7 @@ código, no las entradas. Hacen falta las dos cosas.
 $ cargo riir scan ./jq --card crab.svg --badge crab-badge.svg
 ```
 
-<p align="center"><img src="assets/card-example.svg" alt="Tarjeta de jq: 94 de 100, blazingly justified" width="600"></p>
+<p align="center"><img src="../assets/card-example.svg" alt="Tarjeta de jq: 94 de 100, blazingly justified" width="600"></p>
 
 Las dos imágenes se generan en tu máquina, sin servicios externos. `audit` acepta las mismas opciones.
 
