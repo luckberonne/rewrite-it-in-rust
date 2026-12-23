@@ -20,10 +20,11 @@ const AMALGAMATION: &str = "many sources joined into one file, says its header";
 const BUNDLE: &str = "output of a JavaScript bundler";
 
 /// What an amalgamation says of itself. A tool that makes one talks of "an amalgamation", not
-/// of "this file".
+/// of "this file". People say "an amalgamation of ideas" and join files by hand, so it has to be
+/// one of source files, or generated.
 static AMALGAMATED: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
-        r"this (file|header) (is an? (single[- ]file )?amalgamation of|(is|was) (automatically )?(generated|created|produced|built) by concatenating)",
+        r"this (file|header) (is an? (single[- ]file )?amalgamation of [^.]{0,60}?(source|header) files|(is|was) (automatically )?(generated|produced) by concatenating)",
     )
     .unwrap()
 });
@@ -70,6 +71,14 @@ mod tests {
         // The tool that makes one, and code that only mentions it, are hand-written.
         let tool = "# Creates an amalgamation of the sources.\nimport os\n";
         assert_eq!(reason("a", Lang::Python, tool), None);
+        // People who joined or split files by hand say so in the same words.
+        for code in [
+            "// This file is an amalgamation of ideas from several projects.\n",
+            "# This file is an amalgamation of small helpers.\n",
+            "// This file was created by concatenating a.c and b.c; edit it here.\n",
+        ] {
+            assert_eq!(reason("a", Lang::C, code), None, "{code}");
+        }
         let later = "int x;\n\n\n\n\n\n\n\n\n\n// this file is an amalgamation of nothing\n";
         assert_eq!(reason("a", Lang::C, later), None);
     }
