@@ -346,3 +346,13 @@ fn suggestions_know_what_writes() {
         .collect();
     assert_eq!(writes, ["-o", "-r"]);
 }
+
+/// `sort -h` and `sort -V` are sort modes, not help and version.
+#[test]
+fn a_dash_h_with_another_long_name_is_an_option() {
+    let help = "  -h, --human-numeric-sort  compare human readable numbers\n  -V, --version-sort        natural sort of numbers\n  -n, --numeric-sort        numbers\n      --help     display help\n      --version  output the version\n";
+    let r = analyze(help, help, &contract("tool", "rtool", &["-n"], &[]));
+    let names: Vec<_> = r.untested.iter().map(|o| o.names[0].as_str()).collect();
+    assert_eq!(names, ["-h", "-V"]);
+    assert_eq!(r.information_skipped, ["--help", "--version"]);
+}

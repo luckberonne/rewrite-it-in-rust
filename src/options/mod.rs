@@ -111,11 +111,7 @@ pub fn analyze(old_help: &str, new_help: &str, opts: &DiffOptions) -> Report {
     let (mut untested, mut only_fuzzed, mut information_skipped) =
         (Vec::new(), Vec::new(), Vec::new());
     for opt in &old.options {
-        if opt
-            .names
-            .iter()
-            .any(|n| suggest::INFORMATION.contains(&n.as_str()))
-        {
+        if suggest::is_information(opt) {
             information_skipped.extend(opt.names.iter().cloned());
         } else if used.exercised(&opt.names) {
         } else if used.fuzzed(&opt.names) {

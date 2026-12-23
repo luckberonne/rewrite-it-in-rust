@@ -51,6 +51,17 @@ const NAME_WORDS: [&str; 17] = [
 /// Options that only print help or the version: their text differs on purpose.
 pub const INFORMATION: [&str; 6] = ["--help", "-h", "-?", "--usage", "--version", "-V"];
 
+/// Only prints help or the version. `-h` and `-V` alone mean that, but `sort -h` is
+/// `--human-numeric-sort` and `sort -V` is `--version-sort`: a long name of another meaning decides.
+pub fn is_information(opt: &Opt) -> bool {
+    let known = |n: &String| INFORMATION.contains(&n.as_str());
+    opt.names.iter().all(known)
+        || opt
+            .names
+            .iter()
+            .any(|n| ["--help", "--usage", "--version"].contains(&n.as_str()))
+}
+
 /// The option may write or delete files: running it on the corpus could damage it.
 pub fn may_write(opt: &Opt) -> bool {
     let named = opt
@@ -119,7 +130,12 @@ fn entry(opt: &Opt) -> String {
 /// TOML for the `[diff.fuzz]` table, one option a line. The ones that may write say so.
 pub fn args_list(untested: &[&Opt]) -> String {
     let mut out = String::from("[diff.fuzz]\nargs = [\n");
+    let mut seen = std::collections::HashSet::new();
     for opt in untested {
+        // `--check=quiet` and `--check=silent` are one entry here.
+        if !seen.insert(entry(opt)) {
+            continue;
+        }
         let note = if may_write(opt) {
             "  # may write or delete files: check before keeping it"
         } else {
