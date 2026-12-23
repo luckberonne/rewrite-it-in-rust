@@ -13,6 +13,7 @@ mod save;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use check::same_but_line_endings;
 pub use drift::{Drift, DriftedCase, drift};
 pub use save::{Saved, save_old};
 

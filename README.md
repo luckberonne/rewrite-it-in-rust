@@ -322,6 +322,10 @@ recording made for another command, input, argument or variable is an error, nev
 says when and where the original ran. With `old_sources = ["legacy"]`, so is one made before the original changed;
 `cargo riir status --check-old` runs the original again and shows what it answers now.
 
+A port takes months and the original keeps changing. `cargo riir ported add legacy/lex.c --to src/lex.rs` records which
+originals a Rust unit came from (`riir.ported.toml`, committed), and `cargo riir status --drift` exits 1 when one changed
+since, naming the files and the Rust side to review. After porting the change, run `ported add` again.
+
 While you fix the port, `--case 'tests/parity/gen-*'`, `--failed` and `--fail-fast` run less. A partial run never
 passes for a full one: the report says `12 of 340 inputs`, `--record` refuses it, and it exits with 3, not 0.
 
