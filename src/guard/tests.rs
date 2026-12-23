@@ -69,6 +69,15 @@ fn fuzzing_fewer_options_loosens() {
 }
 
 #[test]
+fn an_input_word_is_the_same_option_as_a_word() {
+    let word = "[diff.fuzz]\nargs = [[\"-g\", \"{word}\"]]\n";
+    let input = "[diff.fuzz]\nargs = [[\"-g\", \"{input_word}\"]]\n";
+    passes(word, input);
+    passes(input, word);
+    loosens(input, "", "-g");
+}
+
+#[test]
 fn the_help_option_is_only_for_a_report() {
     passes("", "help = \"--help\"\n");
     passes("help = \"--help\"\n", "");

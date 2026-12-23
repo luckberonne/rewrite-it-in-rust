@@ -411,6 +411,11 @@ pub struct FuzzArgs {
     pub cases: usize,
     /// Of those generated, the ones with something wrong in them on purpose.
     pub invalid: usize,
+    /// Pairs of the listed options, and how many of them ran together in a case that was valid.
+    pub pairs: usize,
+    pub pairs_run: usize,
+    /// Cases whose `{input_word}` became `{word}` because the input had no word.
+    pub no_input_word: usize,
 }
 
 #[derive(Debug, Clone, Serialize)]

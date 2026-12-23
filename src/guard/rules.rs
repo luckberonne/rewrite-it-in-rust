@@ -179,11 +179,19 @@ fn section(base: &Section, cur: &Section, out: &mut Verdict) {
 
 /// `--fuzz` reaches the options the contract lists, and no others: dropping one stops it.
 fn fuzz_args(base: &Section, now: &[Vec<String>], out: &mut Verdict) {
+    // `{input_word}` is a `{word}` that finds something: swapping them keeps the option.
+    let same = |option: &[String]| -> Vec<String> {
+        option
+            .iter()
+            .map(|t| t.replace("{input_word}", "{word}"))
+            .collect()
+    };
+    let now: Vec<Vec<String>> = now.iter().map(|o| same(o)).collect();
     let dropped: Vec<String> = base
         .fuzz
         .args
         .iter()
-        .filter(|option| !now.contains(option))
+        .filter(|option| !now.contains(&same(option)))
         .map(|option| format!("`{}`", option.join(" ")))
         .collect();
     if !dropped.is_empty() {

@@ -160,6 +160,8 @@ pub(super) struct Fuzzed {
     pub(super) cases: Vec<(CaseSpec, String, Vec<String>, Vec<u8>)>,
     /// The arguments made up for each case, when `[diff.fuzz] args` has any.
     pub(super) sets: Vec<Option<ArgSet>>,
+    /// How many pairs of listed options there are, and how many ran together in a valid case.
+    pub(super) pairs: (usize, usize),
 }
 
 impl Fuzzed {
@@ -226,6 +228,9 @@ impl Fuzzed {
                 .flatten()
                 .filter(|s| s.invalid.is_some())
                 .count(),
+            pairs: self.pairs.0,
+            pairs_run: self.pairs.1,
+            no_input_word: self.sets.iter().flatten().filter(|s| s.no_word).count(),
         })
     }
 }
@@ -300,6 +305,7 @@ pub(super) fn fuzz_cases(opts: &DiffOptions, corpus: &[CaseSpec]) -> Result<Fuzz
     let scratch = fresh_temp_dir()?;
     let mut cases = Vec::new();
     let mut sets = Vec::new();
+    let mut pairs = fuzz_args::Pairs::new(opts.fuzz_args.len(), inputs.len());
     // Apart from the mutations' generator: without `[diff.fuzz] args`, nothing changes.
     let mut args_rng = crate::fuzz::Rng::new(seed ^ ARGS_SALT);
     let plain = CaseSpec {
@@ -323,10 +329,12 @@ pub(super) fn fuzz_cases(opts: &DiffOptions, corpus: &[CaseSpec]) -> Result<Fuzz
             spec.stdin = Some(file);
         }
         let set = (!opts.fuzz_args.is_empty()).then(|| {
+            let words = fuzz_args::input_words(&opts.fuzz_args, &data);
             let set = fuzz_args::pick(
                 &opts.fuzz_args,
-                &template.args,
-                &template.env,
+                (&template.args, &template.env),
+                &words,
+                &mut pairs,
                 &mut args_rng,
             );
             set.apply(&mut spec, &set.all());
@@ -347,6 +355,7 @@ pub(super) fn fuzz_cases(opts: &DiffOptions, corpus: &[CaseSpec]) -> Result<Fuzz
         _scratch: scratch,
         cases,
         sets,
+        pairs: pairs.counts(),
     })
 }
 
