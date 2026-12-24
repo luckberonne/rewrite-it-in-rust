@@ -277,7 +277,7 @@ Any other number fails, and so does every skip.
 
 `runs` is for a program that runs other programs. It counts only as far as the base had it, `guard` fails a program added later, and the report lists each place that starts one.
 The code must name the program where it starts it (`Command::new("git")`, or a constant of the same file). `audit` still fails when `runs` has the original, what runs it, or a file of
-the project; when an argument or a string of the port runs the original, its interpreter or a script of the project, also through `sh -c`; and when the port has the string `PATH` in its code other than to read it.
+the project; when an argument or a string of the port runs the original, its interpreter or a script of the project, also through `sh -c`; when any string of the port is the name of that interpreter (`const P: &str = "python3"`); and when the port has the string `PATH` in its code other than to read it.
 It reads text: a command put together while the port runs (`format!`, bytes, a file it reads) is not seen, and a declared shell can run anything, so declare `sh` only when
 the original cannot do without it, and read the places the report lists.
 

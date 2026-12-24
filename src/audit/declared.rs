@@ -266,15 +266,33 @@ impl Original {
         None
     }
 
+    /// What a string names that is handed over from another place of the port: the interpreter
+    /// (`const P: &str = "python3"`, `alias.x=!python3`), or one in the first line of a script
+    /// that the port writes.
+    fn carried(&self, text: &str) -> Option<String> {
+        let line = text.trim().lines().next().unwrap_or("");
+        let words: Vec<&str> = match line.strip_prefix("#!") {
+            Some(rest) => rest.split_whitespace().collect(),
+            None => vec![text.trim()],
+        };
+        words
+            .into_iter()
+            .map(bare)
+            .find(|w| is_one_of(w, &self.interpreters))
+            .map(String::from)
+    }
+
     /// Whether a text that is given to a program, as one argument or part of it, names the
     /// original, what runs it, or a script of the project (any file of it, for a shell).
-    fn argument(&self, text: &str, shell: bool) -> Option<String> {
+    fn argument(&self, text: &str, shell: bool, launcher: bool) -> Option<String> {
         commands(text, 0)
             .iter()
             .flat_map(|c| &c.words)
             .map(|w| bare(w))
             .find(|w| {
-                is_one_of(w, &self.interpreters)
+                // `find legacy -exec {} ;` runs what is in the folder.
+                launcher && self.path != self.root && self.root.join(w).starts_with(&self.path)
+                    || is_one_of(w, &self.interpreters)
                     || self.files.contains(base(w))
                     || self.has(w)
                     || self.is_script(w, shell)
@@ -471,6 +489,14 @@ pub(super) fn judge(
                 out.refused.push(format!(
                     "{place} has a command that runs the original, or what the original needs to run: `{word}`"
                 ));
+            } else if let Some(word) = original
+                .as_ref()
+                .filter(|_| !programs.contains(&l.text))
+                .and_then(|o| o.carried(&l.text))
+            {
+                out.refused.push(format!(
+                    "{place} has `{word}`, which runs the original: with `runs`, no string of the port may name it"
+                ));
             } else if sets_path(&source.code, l) {
                 out.refused.push(format!(
                     "{place} has PATH, and not to read it: a declared program would be whatever the port puts there"
@@ -521,7 +547,7 @@ fn place(
                     if l.text == *name {
                         None
                     } else if (at..end).contains(&l.at) {
-                        o.argument(&l.text, shell)
+                        o.argument(&l.text, shell, launcher)
                     } else {
                         o.whole(&l.text, launcher)
                             .then(|| l.text.trim().to_string())
