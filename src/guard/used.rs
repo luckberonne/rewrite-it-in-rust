@@ -1,13 +1,16 @@
 //! The files the cases use: fixtures, `stdin`, `input` and what the arguments name. Emptying one
-//! after the pin changes what a case checks and none of the contract's text.
+//! after the pin, or adding one to a fixture, changes what a case checks and none of the
+//! contract's text.
+
+mod added;
 
 use super::base::Source;
 use super::content;
 use super::git::{Snapshot, Tracked};
-use super::{Verdict, changed};
+use super::{Verdict, Way, changed};
 use crate::contract::{Cwd, File, Section};
 use anyhow::Result;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Component, Path, PathBuf};
 
 /// A path that the base contract has the cases use, and the key that says so.
@@ -15,8 +18,17 @@ pub struct Use {
     pub path: PathBuf,
     key: &'static str,
     by: String,
-    /// A word of a command that may name a folder of the project's sources too.
-    word: bool,
+    kind: Kind,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    /// A directory copied into each run: what is new in it is seen by the programs too.
+    Fixture,
+    /// `stdin` or `input`.
+    File,
+    /// A word of a command, which may name a folder of the project's sources.
+    Word,
 }
 
 /// What of a path `guard` does not judge here: what other rules of it do, and the original.
@@ -55,8 +67,8 @@ fn below(dir: &Path, text: &Path) -> Option<PathBuf> {
         .then_some(path)
 }
 
-/// The words of a command as a shell splits them, without the ones it writes to.
-fn words(command: &str) -> Vec<String> {
+/// The words of a command as a shell splits them: those it reads, and those it writes to.
+fn words(command: &str) -> (Vec<String>, Vec<String>) {
     let mut all = Vec::new();
     let mut word = String::new();
     let mut quote = None;
@@ -76,12 +88,15 @@ fn words(command: &str) -> Vec<String> {
         }
     }
     all.push(word);
-    let mut written = false;
-    let mut read = Vec::new();
+    let mut next_is_written = false;
+    let (mut read, mut written) = (Vec::new(), Vec::new());
     for word in all.into_iter().filter(|w| !w.is_empty()) {
         if matches!(word.as_str(), ">" | "-o" | "--output") {
-            written = true;
-        } else if std::mem::take(&mut written) || word.starts_with("--output=") {
+            next_is_written = true;
+        } else if std::mem::take(&mut next_is_written) {
+            written.push(word);
+        } else if let Some(path) = word.strip_prefix("--output=") {
+            written.push(path.to_string());
         } else if let Some((option, value)) = word.split_once('=') {
             read.push(value.to_string());
             if !option.starts_with('-') {
@@ -91,7 +106,7 @@ fn words(command: &str) -> Vec<String> {
             read.push(word);
         }
     }
-    read
+    (read, written)
 }
 
 /// The path a word of a command names. With `cwd = "fresh"` the command starts in a directory of
@@ -112,42 +127,66 @@ fn named(dir: &Path, word: &str, fresh: bool) -> Option<PathBuf> {
 fn uses(dir: &Path, section: &Section, own: &BTreeSet<String>) -> Vec<Use> {
     let fresh = section.cwd == Some(Cwd::Fresh);
     let mut all = Vec::new();
-    let mut add = |path: Option<PathBuf>, key, by: String, word| {
+    let mut add = |path: Option<PathBuf>, key, by: String, kind| {
         all.extend(path.map(|path| Use {
             path,
             key,
             by,
-            word,
+            kind,
         }));
     };
     let fixture = section.fixture.as_deref().and_then(|p| below(dir, p));
-    add(fixture, "[diff] fixture", "the fixture".into(), false);
-    for word in section.before.iter().flat_map(|b| words(b)) {
+    add(
+        fixture,
+        "[diff] fixture",
+        "the fixture".into(),
+        Kind::Fixture,
+    );
+    for word in section.before.iter().flat_map(|b| words(b).0) {
         let path = named(dir, &word, fresh);
-        add(path, "[diff] before", "`before`".into(), true);
+        add(path, "[diff] before", "`before`".into(), Kind::Word);
     }
     const KEY: &str = "[[diff.case]]";
     for case in section.cases.iter().filter(|c| !own.contains(&c.name)) {
         let name = &case.name;
-        for (what, path) in [
-            ("fixture", &case.fixture),
-            ("stdin", &case.stdin),
-            ("input", &case.input),
+        for (what, path, kind) in [
+            ("fixture", &case.fixture, Kind::Fixture),
+            ("stdin", &case.stdin, Kind::File),
+            ("input", &case.input, Kind::File),
         ] {
             let path = path.as_deref().and_then(|p| below(dir, p));
-            add(path, KEY, format!("`{what}` of case `{name}`"), false);
+            add(path, KEY, format!("`{what}` of case `{name}`"), kind);
         }
         let commands = std::iter::once(("args", &case.args))
             .chain(case.before.iter().map(|b| ("before", b)))
             .chain(case.steps.iter().map(|s| ("steps", s)));
         for (what, command) in commands {
-            for word in words(command) {
+            for word in words(command).0 {
                 let by = format!("`{what}` of case `{name}`");
-                add(named(dir, &word, fresh), KEY, by, true);
+                add(named(dir, &word, fresh), KEY, by, Kind::Word);
             }
         }
     }
     all
+}
+
+/// The files of the project that a command of the contract writes: a run leaves them there.
+fn written(dir: &Path, section: &Section) -> BTreeSet<PathBuf> {
+    let commands = section
+        .old
+        .iter()
+        .chain(&section.new)
+        .chain(&section.before);
+    let cases = section.cases.iter().flat_map(|c| {
+        std::iter::once(&c.args)
+            .chain(c.before.iter())
+            .chain(c.steps.iter())
+    });
+    commands
+        .chain(cases)
+        .flat_map(|c| words(c).1)
+        .filter_map(|w| named(dir, &w, false))
+        .collect()
 }
 
 impl Elsewhere {
@@ -177,14 +216,14 @@ impl Elsewhere {
         );
         // Where neither says what the original is, the words of its command do.
         if original.is_empty() {
-            let old = section.old.iter().flat_map(|c| words(c));
+            let old = section.old.iter().flat_map(|c| words(c).0);
             original.extend(old.filter_map(|w| named(dir, &w, false)));
         }
         Self { judged, original }
     }
 
     fn has(&self, used: &Use, file: &Path) -> bool {
-        let rust = used.word
+        let rust = used.kind == Kind::Word
             && file != used.path
             && file.extension().is_some_and(|e| e == "rs")
             && ["src", "tests", "benches", "examples"]
@@ -209,7 +248,8 @@ pub(crate) fn judged(dir: &Path, contract: &File) -> Vec<PathBuf> {
     all
 }
 
-/// Say which of the files the cases use are not what the base had.
+/// Say which of the files the cases use are not what the base had, and what the fixtures have
+/// that it did not.
 pub(super) fn compare(source: &Source, dir: &Path, base: &File, out: &mut Verdict) -> Result<()> {
     let used = uses(dir, &base.diff, &out.own.cases);
     if used.is_empty() {
@@ -220,60 +260,136 @@ pub(super) fn compare(source: &Source, dir: &Path, base: &File, out: &mut Verdic
         return Ok(());
     };
     let elsewhere = Elsewhere::of(dir, base, &out.own.files);
-    let tracked = snapshot.tracked(&|p| {
+    let listed = snapshot.tracked(&|p| {
         used.iter()
             .any(|u| u.path.starts_with(p) || p.starts_with(&u.path))
     })?;
+    let tracked: BTreeMap<&Path, &Tracked> = listed.iter().map(|f| (f.path.as_path(), f)).collect();
+    let picked = pick(snapshot, dir, &used, &tracked, &elsewhere, out)?;
+    contents(snapshot, dir, &used, &picked, out)?;
+    new_in_fixtures(
+        snapshot,
+        dir,
+        &used,
+        &written(dir, &base.diff),
+        &elsewhere,
+        out,
+    )
+}
+
+/// The files to compare by content, each with the first use of it. Links, and what is beside the
+/// contract's folder, are followed here as inputs are.
+fn pick<'a>(
+    base: &Snapshot,
+    dir: &Path,
+    used: &[Use],
+    tracked: &BTreeMap<&Path, &'a Tracked<'a>>,
+    elsewhere: &Elsewhere,
+    out: &mut Verdict,
+) -> Result<Vec<(usize, &'a Tracked<'a>)>> {
     let mut seen = BTreeSet::new();
-    for one in &used {
-        judge_one(snapshot, dir, one, &tracked, &elsewhere, &mut seen, out)?;
+    let mut picked = Vec::new();
+    for (i, one) in used.iter().enumerate() {
+        // A link on the way there stands for what was named.
+        let through = one
+            .path
+            .ancestors()
+            .find(|a| tracked.get(a).is_some_and(|f| f.link));
+        let path = through.unwrap_or(&one.path);
+        let mut others = Vec::new();
+        let under = tracked
+            .range(path..)
+            .take_while(|(p, _)| p.starts_with(path));
+        for (&at, &file) in under {
+            if elsewhere.has(one, at) || !seen.insert(at.to_path_buf()) {
+                continue;
+            }
+            if file.link {
+                others.push(at.to_path_buf());
+            } else {
+                picked.push((i, file));
+            }
+        }
+        if path.starts_with("..") && base.has(path)? {
+            others.push(path.to_path_buf());
+        }
+        for other in others {
+            let skip = |f: &Path| f != other && (elsewhere.has(one, f) || seen.contains(f));
+            if let Some(what) = changed(base, dir, &other, &skip)? {
+                let what = format!("{}: {what}", one.by);
+                out.review_file(one.key, what, other, Way::Restore);
+            }
+        }
+    }
+    Ok(picked)
+}
+
+/// Compare the picked files, all at once.
+fn contents(
+    base: &Snapshot,
+    dir: &Path,
+    used: &[Use],
+    picked: &[(usize, &Tracked)],
+    out: &mut Verdict,
+) -> Result<()> {
+    let files: Vec<&Tracked> = picked.iter().map(|p| p.1).collect();
+    let found = content::compare(dir, base, &files)?;
+    let first: BTreeMap<&Path, &Use> = picked
+        .iter()
+        .map(|&(i, f)| (f.path.as_path(), &used[i]))
+        .collect();
+    let mut all: Vec<(PathBuf, String, Way)> = Vec::new();
+    for gone in &found.gone {
+        let what = format!("{} is gone", gone.path.display());
+        all.push((gone.path.clone(), what, Way::Restore));
+    }
+    for (path, what) in found.changed {
+        let way = if found.unrecorded.contains(&path) {
+            Way::Refresh
+        } else {
+            Way::Restore
+        };
+        all.push((path, what, way));
+    }
+    for (path, what, way) in all {
+        if let Some(one) = first.get(path.as_path()) {
+            out.review_file(one.key, format!("{}: {what}", one.by), path, way);
+        }
+    }
+    for (path, what) in found.unknown {
+        if let Some(one) = first.get(path.as_path()) {
+            out.note(format!("{}: {what}", one.by));
+        }
     }
     Ok(())
 }
 
-/// The files of one use, each reported once for the whole contract.
-fn judge_one(
+/// What a fixture has now that the base did not: the programs see it in their directory.
+fn new_in_fixtures(
     base: &Snapshot,
     dir: &Path,
-    used: &Use,
-    tracked: &[Tracked],
+    used: &[Use],
+    written: &BTreeSet<PathBuf>,
     elsewhere: &Elsewhere,
-    seen: &mut BTreeSet<PathBuf>,
     out: &mut Verdict,
 ) -> Result<()> {
-    // A link on the way there stands for what was named.
-    let through = tracked
-        .iter()
-        .find(|f| f.link && used.path.starts_with(&f.path));
-    let path = through.map_or(used.path.as_path(), |f| f.path.as_path());
-    let (links, files): (Vec<&Tracked>, Vec<&Tracked>) = tracked
-        .iter()
-        .filter(|f| f.path.starts_with(path))
-        .filter(|f| !elsewhere.has(used, &f.path) && !seen.contains(&f.path))
-        .partition(|f| f.link);
-    let mut found = content::compare(dir, base, &files)?;
-    for gone in &found.gone {
-        let what = format!("{} is gone", gone.path.display());
-        found.changed.push((gone.path.clone(), what));
-    }
-    // Links, and what is beside the contract's folder, are followed as inputs are.
-    let skip = |f: &Path| elsewhere.has(used, f) || seen.contains(f);
-    let mut others: Vec<&Path> = links.iter().map(|f| f.path.as_path()).collect();
-    if path.starts_with("..") && base.has(path)? {
-        others.push(path);
-    }
-    for other in others {
-        if let Some(what) = changed(base, dir, other, &skip)? {
-            found.changed.push((other.to_path_buf(), what));
+    let mut walked = BTreeSet::new();
+    let mut ignored = added::Ignored::new(base);
+    for one in used.iter().filter(|u| u.kind == Kind::Fixture) {
+        if !walked.insert(&one.path) {
+            continue;
         }
-    }
-    seen.extend(files.iter().chain(&links).map(|f| f.path.clone()));
-    let by = &used.by;
-    for (_, what) in found.changed {
-        out.review(used.key, format!("{by}: {what}"));
-    }
-    for (_, what) in found.unknown {
-        out.note(format!("{by}: {what}"));
+        for path in added::below(base, dir, &one.path, &mut ignored)? {
+            if written.contains(&path) || elsewhere.has(one, &path) {
+                continue;
+            }
+            let what = format!(
+                "{}: {} was added to the fixture since the base",
+                one.by,
+                path.display()
+            );
+            out.review_file(one.key, what, path, Way::Remove);
+        }
     }
     Ok(())
 }
