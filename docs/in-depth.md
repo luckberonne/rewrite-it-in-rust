@@ -304,7 +304,9 @@ the original cannot do without it, and read the places the report lists.
 `gaps` reads the shape of the code and `assertions` the text of the tests; neither runs anything, so both have limits. `gaps` fails on what is certain
 (`todo!()`, a panic or a comment that says the work is not done) and only lists the rest, and a mature crate has some: of 205 crates in a local cargo registry, 33 have a
 certain gap (almost always `unimplemented!()` for a platform, or a `TODO` comment). Padding is found when a line only moves names (`let _d = _a + _b;`), not when it calls something.
-`assertions` counts an assertion only where something runs it: in a test, in a helper whose name is used elsewhere, or in a closure that is called. A helper that only another
+`assertions` also fails when a file that the base had under a `tests`, `testdata` or `snapshots` folder, and that is not a Rust source, was edited or is gone: the expected
+output a test reads can make it agree with anything. New files are fine. A file that the tests write and that is committed shows up too: have them write under `target/`. Expected
+output kept in other folders is not watched. `assertions` counts an assertion only where something runs it: in a test, in a helper whose name is used elsewhere, or in a closure that is called. A helper that only another
 uncalled helper uses still counts, and an assertion inside a macro the gate cannot expand is not read. `sources` also watches the script that `original_tests` names, but not what that
 script calls or the folders it names. A file added to the original's folder is not a change of the original.
 An original or cases in a git submodule are compared with the commit of the submodule that the base names; when that commit is not here, the check says so and does not pass (`git submodule update --init`).

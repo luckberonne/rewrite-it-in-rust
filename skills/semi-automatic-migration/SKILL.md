@@ -167,8 +167,8 @@ clearer types and names inside them. A gate builds, runs the whole contract and 
    cases, once each, without fuzz). The build must land where the contract's `new` points: unset
    `CARGO_TARGET_DIR` for it, or `diff` runs an old binary and passes.
 3. `cargo riir gate --base <the last commit that passed it>`: the start for the first step, the previous step's
-   commit afterwards, so the tests of earlier steps are guarded too: their functions and assertions, not the
-   expected-output files they read, which are yours not to edit.
+   commit afterwards, so the tests of earlier steps are guarded too, with the files they read under `tests/`,
+   `testdata/` and `snapshots/`: an expected output is yours not to edit.
 4. Passed: commit it, `git commit -m "Polish <unit>: <what>"`. Failed: fix the Rust, or put the step's files back
    (`git restore`, and delete the files it added); never change a case, the contract or a test to get a pass.
    Twice failed: leave that part as it is and say so.

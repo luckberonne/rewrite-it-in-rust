@@ -1,6 +1,7 @@
 //! The text of the tests against the base: assertions that were removed or loosened, tests that
 //! were emptied, ignored or hidden behind a `cfg`, a `should_panic` that appeared. Counting tests
-//! does not see any of it. Only what is new or stricter passes.
+//! does not see any of it. Only what is new or stricter passes. The files the tests read are in
+//! `expected`.
 
 use super::Check;
 use super::context::Context;
@@ -158,10 +159,17 @@ pub(super) fn assertions(ctx: &Context) -> Check {
     if super::suppressed::shadows(&ctx.dir) > had {
         found.add("a `macro_rules!` takes the name of a standard assertion or panic: the tests call it instead of the real one".to_string());
     }
+    match super::expected::changed(ctx) {
+        Ok(files) => found.lines.extend(files),
+        Err(e) => {
+            let e = format!("could not compare the files the tests read: {e}");
+            return Check::not_checked("assertions", e);
+        }
+    }
     let asserted: usize = tests_before.iter().map(|t| t.asserts.len()).sum();
     if !found.lines.is_empty() {
         return Check::fail("assertions", format!("{} change(s) make the tests check less: {}", found.lines.len(), found.lines[0]))
-            .fix("put the tests back as the base had them: the cases are fixed before the port, and a test that must change needs a person")
+            .fix("put the tests and the files they read back as the base had them (`git checkout <base> -- <path>`): a test or an expected output that must change needs a person, and a file that the tests write belongs under target/")
             .facts(found.lines.clone())
             .details(found.lines.clone())
             .listed(found.lines);

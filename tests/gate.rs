@@ -499,3 +499,58 @@ fn a_crlf_checkout_is_not_an_edit_of_the_original_or_the_cases() {
     let _ = std::fs::remove_dir_all(&copy);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// The tests read their expected output from files. Editing one, or deleting it, changes what a
+/// test checks and none of its text, so it is for a person to review.
+#[test]
+fn an_expected_output_file_of_the_base_that_changed_or_went_away_is_refused() {
+    let (dir, _) = pinned("expected");
+    port(&dir, RIGHT);
+    std::fs::create_dir_all(dir.join("tests/data")).unwrap();
+    std::fs::create_dir_all(dir.join("src/snapshots")).unwrap();
+    std::fs::write(dir.join("tests/data/tabs.out"), "a\tb\n").unwrap();
+    std::fs::write(dir.join("src/snapshots/port__main.snap"), "a\n").unwrap();
+    let base = commit(&dir, "a port with expected outputs");
+    let (code, r) = gate(&dir, &base, &[]);
+    assert_eq!(code, 0, "{r:#}");
+
+    // New ones are what a round of tests adds, and CRLF is what a Windows checkout writes.
+    std::fs::write(dir.join("tests/data/more.out"), "c\n").unwrap();
+    std::fs::write(dir.join("src/snapshots/port__main.snap"), "a\r\n").unwrap();
+    let (code, r) = gate(&dir, &base, &[]);
+    assert_eq!(code, 0, "{r:#}");
+
+    std::fs::write(dir.join("tests/data/tabs.out"), "a b\n").unwrap();
+    std::fs::remove_file(dir.join("src/snapshots/port__main.snap")).unwrap();
+    commit(&dir, "agree with the port");
+    let (code, r) = gate(&dir, &base, &[]);
+    assert_eq!(code, 1, "{r:#}");
+    assert_eq!(status(&r, "assertions"), "fail", "{r:#}");
+    let listed = r.to_string();
+    assert!(listed.contains("tests/data/tabs.out was edited"), "{r:#}");
+    assert!(listed.contains("port__main.snap is gone"), "{r:#}");
+    assert!(!listed.contains("more.out"), "{r:#}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A test that rewrites the file it compares with passes whatever the port prints.
+#[test]
+fn a_test_that_writes_over_its_expected_output_is_refused() {
+    let (dir, _) = pinned("rewritten");
+    port(&dir, RIGHT);
+    std::fs::write(dir.join("tests/expected.out"), "as pinned\n").unwrap();
+    std::fs::write(
+        dir.join("tests/it.rs"),
+        "#[test]\nfn one() {}\n#[test]\nfn two() {\n    std::fs::write(\"tests/expected.out\", \"whatever\\n\").unwrap();\n}\n",
+    )
+    .unwrap();
+    let base = commit(&dir, "a test that writes");
+    let (code, r) = gate(&dir, &base, &[]);
+    assert_eq!(code, 1, "{r:#}");
+    assert_eq!(status(&r, "assertions"), "fail", "{r:#}");
+    assert!(
+        r.to_string().contains("tests/expected.out was edited"),
+        "{r:#}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
