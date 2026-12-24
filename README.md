@@ -66,7 +66,7 @@ cargo binstall cargo-riir                                   # same binary; or `c
 cargo riir --help
 ```
 
-The skills work without the CLI; they are just faster with it. The plugin adds 14 skills, 10 `/riir:*` commands, 4 agents and hooks that only act during a migration (start with `/riir:scan`); `npx skills add` installs the skills only.
+The skills work without the CLI; they are just faster with it. The plugin adds 14 skills, 11 `/riir:*` commands, 4 agents and hooks that only act during a migration (start with `/riir:scan`); `npx skills add` installs the skills only.
 Binaries for Linux, macOS (Apple Silicon) and Windows, checksum and attestation checks, the MCP server and the manual
 install are in [docs/install.md](https://github.com/luckberonne/rewrite-it-in-rust/blob/main/docs/install.md).
 
@@ -184,6 +184,7 @@ had already confessed (✅ ALREADY RUST). Table, findings and how to reproduce: 
 | `/riir:plan [path]` | Writes and refines `RIIR_PLAN.md` (waves, boundaries, crates, parity gates) |
 | `/riir:port <unit>` | Ports one unit with the **rust-porter** agent, verified by the **parity-checker** |
 | `/riir:migrate [N \| wave]` | One round per unit: next unit, cases pinned by a separate agent, port, `gate --unit`, independent check, one local commit, pause. See [below](#semi-automatic-migration) |
+| `/riir:polish [unit \| path \| N]` | After a unit has passed: clean up its Rust in small steps, `gate` before each commit, numbers before and after |
 | `/riir:verify <old> <new>` | Differential testing of old vs new |
 | `/riir:audit [path]` | Crab purity score + unsafe review by the **unsafe-auditor** agent |
 | `/riir:crates <libs…>` | Rust equivalents for any library |
@@ -194,6 +195,8 @@ had already confessed (✅ ALREADY RUST). Table, findings and how to reproduce: 
 ### Semi-automatic migration
 
 `/riir:migrate` (or the `semi-automatic-migration` skill, in any agent) migrates one unit per round and stops after it; `/riir:migrate 3` does three, `wave` the plan's wave. The agent translates; `cargo riir gate --unit` decides. Resumable at any point (`cargo riir next --resume`). It always asks you before accepting a difference, loosening the contract, picking a crate with no clear replacement, changing a public interface, using `unsafe` outside the boundary, pushing, or deleting the original. It never pushes and never deletes. Cost: at least three agent contexts per unit plus a build and fuzz per attempt, several times a single-shot port; run one unit first.
+
+A faithful port is written to be equal, not to be read. `/riir:polish` (or the "Polish" section of the same skill) is the clean-up round after a unit has passed: small steps, each committed only when `cargo riir gate` passes, never a change of behaviour.
 
 `cargo riir hooks` prints (never writes) Claude Code settings that refuse edits to `riir.toml`, the pinned cases, `riir-known.toml`, `riir.migrate.toml`, `riir.ported.toml` and the original, refuse `git stash`, `reset --hard`, `clean`, pushes and `--no-verify`, run `gate --unit` before the agent stops and print `next --resume` after a compaction. The plugin ships them (`hooks/hooks.json`); they act only while a unit is pinned or being ported, and do nothing for anyone else (the `permissions.deny` rules that `cargo riir hooks` also prints do hold always: keep them in the project you migrate). They are a fence, not the judge: `--bare` and other agents skip them, and a script file can write a file a hook never sees. `gate` compares with the pinned commit whether they ran or not. Codex, Cursor, Gemini CLI and aider have no hooks from this tool: use the skill and the gate.
 

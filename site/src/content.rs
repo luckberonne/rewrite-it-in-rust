@@ -1002,7 +1002,7 @@ pub static EN: Page = Page {
             Card {
                 tag: "Claude Code",
                 title: "Plugin: skills, commands and agents",
-                body: "14 skills, 10 <code>/riir:*</code> commands and 4 subagents. Start with <code>/riir:scan</code>.",
+                body: "14 skills, 11 <code>/riir:*</code> commands and 4 subagents. Start with <code>/riir:scan</code>.",
                 code: PLUGIN_CMD,
                 note: "Inside a Claude Code session.",
             },
@@ -1388,7 +1388,7 @@ pub static ES: Page = Page {
             Card {
                 tag: "Claude Code",
                 title: "Plugin: skills, comandos y agentes",
-                body: "14 skills, 10 comandos <code>/riir:*</code> y 4 subagentes. Empezá con <code>/riir:scan</code>.",
+                body: "14 skills, 11 comandos <code>/riir:*</code> y 4 subagentes. Empezá con <code>/riir:scan</code>.",
                 code: PLUGIN_CMD,
                 note: "Dentro de una sesión de Claude Code.",
             },
@@ -1771,7 +1771,7 @@ pub static ZH: Page = Page {
             Card {
                 tag: "Claude Code",
                 title: "插件：技能、命令和代理",
-                body: "14 个技能、10 个 <code>/riir:*</code> 命令和 4 个子代理。从 <code>/riir:scan</code> 开始。",
+                body: "14 个技能、11 个 <code>/riir:*</code> 命令和 4 个子代理。从 <code>/riir:scan</code> 开始。",
                 code: PLUGIN_CMD,
                 note: "在 Claude Code 会话里执行。",
             },

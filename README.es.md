@@ -63,7 +63,7 @@ cargo binstall cargo-riir                                   # el mismo binario; 
 cargo riir --help
 ```
 
-Las skills funcionan sin la CLI; con ella van más rápido. El plugin trae 14 skills, 10 comandos `/riir:*`, 4 agentes y hooks que solo actúan durante una migración (empezá con `/riir:scan`); `npx skills add` instala solo las skills. Binarios, verificación de checksums y firmas, servidor MCP e instalación a mano: [docs/install.es.md](https://github.com/luckberonne/rewrite-it-in-rust/blob/main/docs/install.es.md) (la versión al día, en inglés, es [docs/install.md](https://github.com/luckberonne/rewrite-it-in-rust/blob/main/docs/install.md)).
+Las skills funcionan sin la CLI; con ella van más rápido. El plugin trae 14 skills, 11 comandos `/riir:*`, 4 agentes y hooks que solo actúan durante una migración (empezá con `/riir:scan`); `npx skills add` instala solo las skills. Binarios, verificación de checksums y firmas, servidor MCP e instalación a mano: [docs/install.es.md](https://github.com/luckberonne/rewrite-it-in-rust/blob/main/docs/install.es.md) (la versión al día, en inglés, es [docs/install.md](https://github.com/luckberonne/rewrite-it-in-rust/blob/main/docs/install.md)).
 
 ## Primer comando
 
@@ -145,13 +145,15 @@ Skills: `rewrite-it-in-rust` (orquestador), `should-i-rewrite-it-in-rust`, `rust
 `python-to-rust`, `js-ts-to-rust`, `go-to-rust`, `java-kotlin-to-rust`, `other-languages-to-rust`, `semi-automatic-migration`.
 El detalle de cada una está en el [README en inglés](README.md#whats-inside).
 
-Comandos: `/riir:scan`, `/riir:plan`, `/riir:port`, `/riir:migrate`, `/riir:verify`, `/riir:audit`, `/riir:crates`,
+Comandos: `/riir:scan`, `/riir:plan`, `/riir:port`, `/riir:migrate`, `/riir:polish`, `/riir:verify`, `/riir:audit`, `/riir:crates`,
 `/riir:should-i`, `/riir:convince-my-boss` y `/riir:evangelize` (la Rust Evangelism Strike Force
 revisa tu repo en personaje… y después te dice la verdad).
 
 ### Migración semiautomática
 
 `/riir:migrate` (o la skill `semi-automatic-migration`, en cualquier agente) migra una unidad por vuelta y pausa; `/riir:migrate 3` hace tres, `wave` la ola del plan. El agente traduce; `cargo riir gate --unit` decide. Se puede retomar en cualquier punto (`cargo riir next --resume`). Siempre te pregunta antes de aceptar una diferencia, aflojar el contrato, elegir un crate sin reemplazo claro, cambiar una interfaz pública, usar `unsafe` fuera del borde, subir cambios o borrar el original; nunca sube ni borra nada. Costo: al menos tres contextos de agente por unidad más un build y fuzz por intento, varias veces lo que cuesta un port de una sola pasada; probá con una unidad.
+
+Un port fiel está escrito para ser igual, no para leerse. `/riir:polish` (o la sección "Polish" de la misma skill) es la vuelta de limpieza después de que una unidad pasó: pasos chicos, cada uno con commit solo si `cargo riir gate` pasa, y sin cambiar el comportamiento.
 
 `cargo riir hooks` imprime (no escribe) la configuración de Claude Code que niega editar `riir.toml`, los casos fijados, `riir-known.toml`, `riir.migrate.toml`, `riir.ported.toml` y el original, y `git stash`, `reset --hard`, `clean`, `push` y `--no-verify`; corre `gate --unit` antes de que el agente pare e imprime `next --resume` tras una compactación. El plugin los trae (`hooks/hooks.json`) y actúan solo mientras una unidad está fijada o en port (las reglas `permissions.deny` que imprime también `cargo riir hooks` valen siempre: ponelas solo en el proyecto que migrás). Son una valla, no el juez: `--bare` y otros agentes no los corren, y un script puede escribir un archivo sin que el hook lo vea. `gate` compara con el commit fijado haya corrido el hook o no. Codex, Cursor, Gemini CLI y aider no tienen hooks de esta herramienta: usá la skill y el gate. Detalle en inglés: [docs/in-depth.md](docs/in-depth.md).
 

@@ -69,6 +69,17 @@ replace `core::ffi::c_int` etc. with Rust integer types inside the core; remove
 | Mutable global config / singletons | pass a `&Config`; `OnceLock` if it must be global |
 | `as` casts between integer sizes | `try_from` / `From`; keep `as` only when truncation is the intended (ported) behaviour, with a `// PARITY:` note |
 
+## A port that mirrors the original's file
+
+A literal port of a script is often one long file with one struct that holds everything.
+
+- Split by responsibility, not by size. A child module of the struct's module (`app/dates.rs` next to `app.rs`)
+  can hold another `impl` block and sees the private fields: moving a method there changes only `use` lines and
+  `pub(super)`.
+- Then give each group of fields its own type, and pass that instead of the whole struct.
+- Remove what only pointed at the original: line numbers passed around and never used, names that mean nothing
+  outside it. The messages a user sees and the `// PARITY:` comments stay.
+
 ## Keep behaviour while cleaning
 
 Idiomatic rewrites are where silent behaviour changes sneak in:
