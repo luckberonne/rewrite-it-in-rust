@@ -6,7 +6,8 @@
 //! and then on generated inputs like the ones the gate makes. Whatever differs is not the port's.
 
 use super::save::{REFUSED, steady};
-use crate::diff::{DiffOptions, DiffReport, Known, run};
+use crate::diff::cases::accept_for;
+use crate::diff::{CaseSpec, DiffOptions, DiffReport, Known, run};
 use anyhow::Result;
 use serde::Serialize;
 
@@ -46,10 +47,14 @@ pub fn self_check(opts: &DiffOptions) -> Result<SelfCheck> {
         notes: Vec::new(),
         report: None,
     };
-    match steady(&opts) {
+    let cases: Vec<CaseSpec> = match steady(&opts) {
         Ok(ran) => {
             out.cases = ran.specs.len();
             out.runs = ran.runs;
+            // A crash that the contract accepts is one here too, and the gate makes no input out
+            // of a case with an accepted difference.
+            let accepted = |c: &CaseSpec| accept_for(&opts, &c.name).is_some();
+            ran.specs.iter().filter(|c| !accepted(c)).cloned().collect()
         }
         Err(e) => {
             let text = format!("{e:#}");
@@ -60,8 +65,16 @@ pub fn self_check(opts: &DiffOptions) -> Result<SelfCheck> {
             out.problems.push(why.to_string());
             return Ok(out);
         }
+    };
+    if cases.is_empty() {
+        out.problems.push(
+            "every case has an entry in [[diff.accept]], so nothing is left to compare".to_string(),
+        );
+        return Ok(out);
     }
     opts.accept = Vec::new();
+    opts.inputs = Vec::new();
+    opts.cases = cases;
     opts.fuzz = fuzz;
     opts.runs = 1;
     let report = run(&opts)?;

@@ -404,7 +404,7 @@ pub(super) fn save_finding(
     let dir = opts.dir.as_deref();
     write_whole(&at(dir, &rel), data)?;
     let (args, env) = replay;
-    if !args.is_empty() || !env.is_empty() {
+    if !args.is_empty() || !env.is_empty() || !spec.unset.is_empty() {
         let path = rel.display().to_string().replace('\\', "/");
         let text = fuzz_args::case_toml(spec, &spec.name, &path, args, env);
         write_whole(&at(dir, &replay_path(&rel)), text.as_bytes())?;

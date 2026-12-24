@@ -144,6 +144,11 @@ pub(super) fn input_id(case: &CaseSpec, data: &[u8]) -> String {
         hash.add(Some(name.as_bytes()));
         hash.add(Some(value.as_bytes()));
     }
+    // Only when there are some: the other names on a list stay what they were.
+    for name in &case.unset {
+        hash.add(Some(b"unset"));
+        hash.add(Some(name.as_bytes()));
+    }
     // With an input, that is what was mutated, and stdin is a file of the contract.
     let stdin = case.stdin.as_ref().map(|p| clean(&p.to_string_lossy()));
     match &case.input {

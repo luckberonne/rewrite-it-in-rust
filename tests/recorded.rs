@@ -460,6 +460,20 @@ stdin = "words.txt"
         // A program that does not start is not an unsteady one.
         let (code, shown) = check("", &[]);
         assert_eq!(code, Some(2), "{shown}");
+        // A crash that the contract accepts is no reason to say that it is not steady.
+        let contract = "[diff]\nold = 'case {} in *b.txt) kill -SEGV $$;; esac; cat {}'\nnew = 'cat {}'\ninputs = ['corpus']\n";
+        write(&dir, "riir.toml", contract);
+        assert!(dir.join("corpus/b.txt").is_file());
+        let live = json(&dir, &[]);
+        let mut cases = live["cases"].as_array().unwrap().iter();
+        let crash = cases.find(|c| c["input"] == "corpus/b.txt");
+        let accept = format!(
+            "{contract}[[diff.accept]]\ncase = 'corpus/b.txt'\nreason = 'the original crashes'\ndifference = {}\n",
+            crash.unwrap()["difference"]
+        );
+        write(&dir, "riir.toml", accept);
+        let v = json(&dir, &["--self-check", "--fuzz", "20"]);
+        assert_eq!(v["steady"], true, "{v}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

@@ -185,6 +185,27 @@ fn a_case_can_run_without_a_variable() {
     .unwrap();
     let v = diff(&dir, &machine);
     assert_eq!((&v["matched"], &v["failed"]), (&1.into(), &0.into()), "{v}");
+    // What prepares the case runs without it too, and so does the case that replays a finding.
+    std::fs::write(dir.join("in.txt"), "one\ntwo\n").unwrap();
+    std::fs::write(
+        dir.join("riir.toml"),
+        "[diff]\ncwd = 'fresh'\nold = 'cat'\nnew = 'cat; echo x'\nenv = { MODE = 'fast' }\n[[diff.case]]\nname = 'bare'\nstdin = 'in.txt'\nbefore = 'test -z \"${MODE+set}\"'\nunset = ['MODE']\n",
+    )
+    .unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_cargo-riir"))
+        .args(["diff", "--fuzz", "2", "--seed", "1"])
+        .current_dir(&dir)
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&out.stdout);
+    assert!(!said.contains("the preparation failed"), "{said}");
+    let replay = std::fs::read_dir(dir.join(".riir/findings"))
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .find(|p| p.to_string_lossy().ends_with(".case.toml"))
+        .expect("the case is next to the finding");
+    let replay = std::fs::read_to_string(replay).unwrap();
+    assert!(replay.contains("unset = [\"MODE\"]"), "{replay}");
     let refused = |case: &str, why: &str| {
         let toml =
             format!("[diff]\nold = 'true'\nnew = 'true'\n[[diff.case]]\nname = 'x'\n{case}\n");
