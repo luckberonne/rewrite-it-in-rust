@@ -58,7 +58,11 @@ fn release(ctx: &Context) -> bool {
 }
 
 /// `cargo build` as the gate runs it, with `features` as flags.
-pub(super) fn build_args<'a>(ctx: &Context, format: &'a str, features: &'a [String]) -> Vec<&'a str> {
+pub(super) fn build_args<'a>(
+    ctx: &Context,
+    format: &'a str,
+    features: &'a [String],
+) -> Vec<&'a str> {
     let mut args = vec!["build", "--message-format", format];
     if release(ctx) {
         args.push("--release");

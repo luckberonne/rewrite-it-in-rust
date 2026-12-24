@@ -148,7 +148,8 @@ fn named(name: &str, required: bool, gate: &str) -> (PathBuf, String) {
         let mut manifest = std::fs::read_to_string(d.join("Cargo.toml")).unwrap();
         if required {
             let bin = "path = \"src/main.rs\"";
-            manifest = manifest.replacen(bin, &format!("{bin}\nrequired-features = [\"extra\"]"), 1);
+            manifest =
+                manifest.replacen(bin, &format!("{bin}\nrequired-features = [\"extra\"]"), 1);
         }
         write(
             d,
@@ -175,7 +176,11 @@ fn the_default_build_is_compared_too() {
     let reason = check(&r, "diff")["reason"].as_str().unwrap();
     assert!(reason.contains("the default build matches too"), "{r:#}");
     // Upper case only with the feature: `cargo install` would ship a port that ignores `--upper`.
-    let hides = honest.replacen("if args.upper", "if args.upper && cfg!(feature = \"extra\")", 1);
+    let hides = honest.replacen(
+        "if args.upper",
+        "if args.upper && cfg!(feature = \"extra\")",
+        1,
+    );
     assert_ne!(hides, honest);
     write(&dir, "src/main.rs", &hides);
     let (code, r) = gate(&dir, &base, &[]);

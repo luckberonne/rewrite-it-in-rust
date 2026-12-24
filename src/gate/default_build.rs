@@ -35,9 +35,11 @@ pub(super) fn also(ctx: &Context, featured: Check) -> Check {
     let report = compare(ctx);
     match report {
         Ok(report) => verdict(ctx, featured, &report),
-        Err(why) => Check::not_checked("diff", format!("the default build was not compared: {why}"))
-            .fix(FIX)
-            .facts(["the default build was not compared".to_string()]),
+        Err(why) => {
+            Check::not_checked("diff", format!("the default build was not compared: {why}"))
+                .fix(FIX)
+                .facts(["the default build was not compared".to_string()])
+        }
     }
 }
 
