@@ -140,3 +140,86 @@ fn what_a_feature_hides_is_checked_once_the_contract_names_it() {
     assert!(out.contains("`features` no longer has `extra`"), "{out}");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// A project whose contract names the feature `extra` from the pin on. `required` puts the port's
+/// binary behind that feature.
+fn named(name: &str, required: bool, gate: &str) -> (PathBuf, String) {
+    project(name, |d| {
+        let mut manifest = std::fs::read_to_string(d.join("Cargo.toml")).unwrap();
+        if required {
+            let bin = "path = \"src/main.rs\"";
+            manifest = manifest.replacen(bin, &format!("{bin}\nrequired-features = [\"extra\"]"), 1);
+        }
+        write(
+            d,
+            "Cargo.toml",
+            &format!("{manifest}\n[features]\nextra = []\n"),
+        );
+        let toml = std::fs::read_to_string(d.join("riir.toml")).unwrap();
+        let named = toml.replacen(
+            "[gate]",
+            &format!("[gate]\nfeatures = [\"extra\"]\n{gate}"),
+            1,
+        );
+        assert_ne!(named, toml);
+        write(d, "riir.toml", &named);
+    })
+}
+
+#[test]
+fn the_default_build_is_compared_too() {
+    let (dir, base) = named("default", false, "");
+    let honest = std::fs::read_to_string(dir.join("src/main.rs")).unwrap();
+    let (_, r) = gate(&dir, &base, &[]);
+    assert_eq!(check(&r, "diff")["status"], "pass", "{r:#}");
+    let reason = check(&r, "diff")["reason"].as_str().unwrap();
+    assert!(reason.contains("the default build matches too"), "{r:#}");
+    // Upper case only with the feature: `cargo install` would ship a port that ignores `--upper`.
+    let hides = honest.replacen("if args.upper", "if args.upper && cfg!(feature = \"extra\")", 1);
+    assert_ne!(hides, honest);
+    write(&dir, "src/main.rs", &hides);
+    let (code, r) = gate(&dir, &base, &[]);
+    assert_eq!(code, 1, "{r:#}");
+    assert_eq!(check(&r, "diff")["status"], "fail", "{r:#}");
+    let reason = check(&r, "diff")["reason"].as_str().unwrap();
+    assert!(reason.contains("the default build"), "{r:#}");
+    // What is left in `target/` is the build with the features.
+    let (code, out, _) = riir(&dir, &["diff"]);
+    assert_eq!(code, 0, "{out}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_unit_that_only_exists_behind_a_feature_is_declared() {
+    // Not declared: the binary that the featured build left is not taken for the default one.
+    let (dir, base) = named("behind", true, "");
+    let (code, r) = gate(&dir, &base, &[]);
+    assert_eq!(code, 1, "{r:#}");
+    let reason = check(&r, "diff")["reason"].as_str().unwrap();
+    assert!(reason.contains("the default build"), "{r:#}");
+    let _ = std::fs::remove_dir_all(&dir);
+    let skip = "skip = [{ check = \"default_build\", reason = \"a binary of the feature\" }]\n";
+    let (dir, base) = named("declared", true, skip);
+    let (_, r) = gate(&dir, &base, &[]);
+    assert_eq!(check(&r, "diff")["status"], "pass", "{r:#}");
+    let reason = check(&r, "diff")["reason"].as_str().unwrap();
+    assert!(
+        reason.contains("the default build was not compared (declared: a binary of the feature)"),
+        "{r:#}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_feature_that_no_package_has_is_named_by_the_build() {
+    let (dir, base) = project("typo", |d| {
+        let toml = std::fs::read_to_string(d.join("riir.toml")).unwrap();
+        let named = toml.replacen("[gate]", "[gate]\nfeatures = [\"typo\"]", 1);
+        write(d, "riir.toml", &named);
+    });
+    let (code, r) = gate(&dir, &base, &[]);
+    assert_eq!(code, 1, "{r:#}");
+    let reason = check(&r, "build")["reason"].as_str().unwrap();
+    assert!(reason.contains("typo"), "{r:#}");
+    let _ = std::fs::remove_dir_all(&dir);
+}

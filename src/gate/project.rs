@@ -57,6 +57,16 @@ fn release(ctx: &Context) -> bool {
     std::fs::read_to_string(&ctx.contract).is_ok_and(|t| t.contains("target/release"))
 }
 
+/// `cargo build` as the gate runs it, with `features` as flags.
+pub(super) fn build_args<'a>(ctx: &Context, format: &'a str, features: &'a [String]) -> Vec<&'a str> {
+    let mut args = vec!["build", "--message-format", format];
+    if release(ctx) {
+        args.push("--release");
+    }
+    args.extend(features.iter().map(String::as_str));
+    args
+}
+
 pub(super) fn compile(ctx: &Context) -> Built {
     if !ctx.dir.join("Cargo.toml").is_file() {
         return Built::Failed(
@@ -64,13 +74,8 @@ pub(super) fn compile(ctx: &Context) -> Built {
                 .fix("run the gate from the folder of the Cargo project and riir.toml, or declare `build` not applicable in [[gate.skip]]"),
         );
     }
-    let mut args = vec!["build", "--message-format", "short"];
-    if release(ctx) {
-        args.push("--release");
-    }
     let features = features::flags(&ctx.keys.features);
-    args.extend(features.iter().map(String::as_str));
-    let out = cargo(&ctx.dir, &args, None);
+    let out = cargo(&ctx.dir, &build_args(ctx, "short", &features), None);
     if let Some(e) = out.error {
         return Built::Failed(Check::not_checked("build", e));
     }
@@ -78,9 +83,14 @@ pub(super) fn compile(ctx: &Context) -> Built {
         return Built::Ok;
     }
     let errors = problems(&out.text, "error");
+    // A feature that no package has is not a line of a file.
     let first = errors
         .first()
         .cloned()
+        .or_else(|| {
+            let said = out.text.lines().find_map(|l| l.strip_prefix("error: "))?;
+            Some(said.to_string())
+        })
         .unwrap_or_else(|| "cargo build failed".into());
     Built::Failed(
         Check::fail("build", format!("`cargo build` fails: {first}"))
