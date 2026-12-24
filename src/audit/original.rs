@@ -89,6 +89,18 @@ fn files(dir: &Path, port_root: &Path, unreadable: &mut Vec<String>) -> Vec<Path
     files
 }
 
+/// The programs of the original, with the language of each. `dir` may be a single file.
+pub(super) fn program_files(dir: &Path, port_root: &Path) -> Vec<(PathBuf, crate::lang::Lang)> {
+    files(dir, port_root, &mut Vec::new())
+        .into_iter()
+        .filter_map(|file| {
+            let text = read_text(&file).ok()?;
+            let lang = language(&file, &text)?;
+            Some((file, lang))
+        })
+        .collect()
+}
+
 pub(super) fn compare(dir: &Path, port_root: &Path, port: &Port) -> Result<OriginalReport> {
     let shown = dir.display().to_string();
     let dir = dir

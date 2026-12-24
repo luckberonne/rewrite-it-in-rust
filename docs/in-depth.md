@@ -259,10 +259,24 @@ A check that does not apply is declared in `riir.toml` with a reason, and `guard
 original = "legacy"            # what `audit --original` reads; or pass --original
 original_tests = "pytest legacy/tests --port ./target/debug/port"   # optional: the original's own suite, run against the port
 original_tests_count = 41      # optional: how many tests it has; fewer running fails
+original_tests_expected_failures = 2   # optional: how many of them the suite marks as expected to fail (pytest xfail, TAP TODO)
+runs = ["git", "tput"]         # optional: programs the original starts, which the port may start too
 [[gate.skip]]
 check = "audit"
 reason = "the original is a service we cannot ship"
 ```
+
+The original has to be in the repository: what is outside is in no commit, and `sources` cannot say that it did not change. A link in the original or in the
+cases is compared as a link, and then what it leads to is compared as well; one that leads to something no commit has fails while that something exists.
+
+`original_tests_expected_failures` is the number that the suite gives when it runs against the original, `xfailed` and `xpassed` together; `original_tests_count` includes them.
+Any other number fails, and so does every skip.
+
+`runs` is for a program that runs other programs. It counts only as far as the base had it, `guard` fails a program added later, and the report lists each place that starts one.
+The code must name the program where it starts it (`Command::new("git")`, or a constant of the same file). `audit` still fails when `runs` has the original, what runs it, or a file of
+the project; when an argument or a string of the port runs the original, its interpreter or a script of the project, also through `sh -c`; and when the port changes `PATH`.
+It reads text: a command put together while the port runs (`format!`, bytes, a file it reads) is not seen, and a declared shell can run anything, so declare `sh` only when
+the original cannot do without it, and read the places the report lists.
 
 `gaps` reads the shape of the code and `assertions` the text of the tests; neither runs anything, so both have limits. `gaps` fails on what is certain
 (`todo!()`, a panic or a comment that says the work is not done) and only lists the rest, and a mature crate has some: of 205 crates in a local cargo registry, 33 have a
@@ -284,9 +298,9 @@ the rules were not changed, in the files the gate knows. It does not say:
 - **Nothing outside the source is read.** A port that talks to a process that is already running (a socket, a named pipe, a file another program fills) has no spawn in its code. Static reading cannot see it; a sandbox can.
 - **`riir.migrate.toml` is believed.** A pin moved by hand, or a unit set to `passed`, is not compared with anything. `unit forget` refuses a pinned unit that is still in the scan, which closes the way through the tool; editing the file is for the hooks and for review. `gate --unit` adds a note when the pin differs from one the committed history of the file gave.
 - **The cases are the contract.** An option no case and no `[diff.fuzz] args` runs can be left wrong, or special-cased for the one value a case uses. `cargo riir options` lists those.
-- **The audit reads names.** It finds `Command`, `libc::system`, declared `extern` functions, launcher crates and paths pasted by a macro, in every file the build can reach (hidden and ignored ones included, and files pulled in by `include!`); a spawn written in a way nobody listed passes until it is.
+- **The audit reads names.** It finds `Command`, `libc::system`, declared `extern` functions, launcher crates and paths pasted by a macro, in every file the build can reach (hidden and ignored ones included, and files pulled in by `include!`); a spawn written in a way nobody listed passes until it is. With `runs`, what a declared program is told to do is read the same way.
 
-It writes nothing, except `--record <original files> --to <rust path>`, which registers the unit (as `ported add`) when it passes, and `--unit <id>` (next section). Over MCP it
+PATH is the project's folder, or its `riir.toml` or `Cargo.toml`. It writes nothing, except `--record <original files> --to <rust path>`, which registers the unit (as `ported add`) when it passes, and `--unit <id>` (next section). Over MCP it
 is the `gate` tool, offered only with `--allow-diff`, since it runs the contract's commands and cargo. It keeps the unpacked base in the
 temporary folder only while it runs, and its build of the base in `target/riir-gate-base`.
 

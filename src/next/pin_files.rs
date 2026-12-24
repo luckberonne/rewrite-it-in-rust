@@ -64,7 +64,8 @@ fn status(dir: &Path, path: &Path) -> Option<Vec<(bool, String)>> {
 
 /// The files under `path` on disk, caches left out, relative to `dir`.
 fn on_disk(dir: &Path, path: &Path, out: &mut Vec<String>) {
-    if path.is_file() {
+    // A link is one entry of the commit, whatever it leads to.
+    if path.is_file() || path.is_symlink() {
         if let Ok(rel) = path.strip_prefix(dir) {
             out.push(rel.to_string_lossy().replace('\\', "/"));
         }

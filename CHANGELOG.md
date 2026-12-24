@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- `gate`: links in the original and in the cases are compared as links, and what they lead to is compared too. An untouched link used to be reported as edited.
+- `gate`: `runs = ["git", "tput"]` in `[gate]` declares the programs that the original starts, so a port that starts them can pass `audit`. It counts only when the base has it; the original, its interpreter and scripts of the project still fail, also through `sh -c`.
+- `gate`: `original_tests_expected_failures = N` in `[gate]` for suites with `xfail` or TAP `# TODO` tests. Another number, or a skip, fails.
+- `gate`: PATH may be the project's `riir.toml` or `Cargo.toml`; another file there says what is wrong instead of "Not a directory".
+- `gate`: when the original is outside the repository, `sources` says where to put it.
+- `guard` reports an added `runs` entry and a higher `original_tests_expected_failures` as looser.
+
 ## 0.7.1 — 2026-12-23
 
 - `plan` shows units registered with `cargo riir ported` as done. A box you ticked yourself stays when the tool unticks its own.

@@ -6,6 +6,7 @@
 //! the contract does not compile until the guard has decided what it means.
 
 mod base;
+mod frozen;
 mod git;
 mod rules;
 mod tables;
@@ -14,6 +15,7 @@ mod tests;
 
 use anyhow::{Context, Result};
 pub use base::Base;
+pub use frozen::changed;
 pub use git::Snapshot;
 use serde::Serialize;
 use std::path::{Path, PathBuf};

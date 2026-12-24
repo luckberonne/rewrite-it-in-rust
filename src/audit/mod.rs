@@ -12,6 +12,7 @@ use std::sync::LazyLock;
 
 mod carried;
 mod corpus;
+mod declared;
 mod gap_report;
 mod gates;
 mod original;
@@ -23,6 +24,7 @@ mod source;
 mod test_code;
 
 pub use corpus::{Answer, CorpusReport};
+pub use declared::{Declared, Runs, Started};
 pub use gates::{RealPort, blind_spot_fix, print};
 pub use original::{Kind, OriginalReport, Piece};
 use processes::Names;
@@ -97,6 +99,9 @@ pub struct AuditReport {
     /// `file:line` of the code that starts another process. It does not lower the score: many
     /// programs have to. But a port that runs the original passes every parity check.
     pub spawns: Vec<String>,
+    /// Of those, the ones that start a program the contract declares, when it declares any.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub declared: Option<Declared>,
     pub score: u8,
     pub grade: String,
     pub advice: Vec<String>,
@@ -132,6 +137,8 @@ pub struct Options {
     /// Read hidden and ignored files too, and the files that `include!` and `#[path]` pull in:
     /// what a verdict leans on cannot be left out because a `.gitignore` or a dot says so.
     pub everything: bool,
+    /// The programs the port may start.
+    pub runs: Runs,
 }
 
 static RE_UNSAFE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\bunsafe\b").unwrap());
@@ -392,6 +399,20 @@ pub fn audit_with(root: &Path, options: &Options) -> Result<AuditReport> {
     let project = Names::of_project(sources.iter().map(|s| s.code.as_str()));
     let files: Vec<FileAudit> = sources.iter().map(|s| audit_code(s, &project)).collect();
 
+    let declared = (!options.runs.programs.is_empty()).then(|| {
+        let shipped: Vec<&Source> = sources
+            .iter()
+            .filter(|s| !is_build_script(&s.path))
+            .collect();
+        declared::judge(
+            &root,
+            options.original.as_deref(),
+            &options.runs,
+            &shipped,
+            &project,
+        )
+    });
+
     if files.is_empty() {
         bail!("no Rust files to audit under {}", root.display());
     }
@@ -495,6 +516,7 @@ pub fn audit_with(root: &Path, options: &Options) -> Result<AuditReport> {
         counts,
         unsafe_outside_ffi,
         spawns,
+        declared,
         score,
         grade: grade(score).to_string(),
         advice,

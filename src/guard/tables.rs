@@ -2,6 +2,7 @@
 
 use super::Verdict;
 use super::base::Source;
+use super::git::Held;
 use crate::contract::{AcceptEntry, As, Case, Compare, Files, Replace, Section};
 use crate::diff::KnownList;
 use anyhow::{Context, Result};
@@ -394,7 +395,11 @@ pub(super) fn corpus(
         } else {
             current_files(dir, input)
         };
-        let gone: Vec<_> = was.iter().filter(|f| !now.contains(*f)).collect();
+        // A link to a file that is an input too is one case, and `now` has it once.
+        let here = |f: &Held| {
+            now.contains(&f.path) || !removed && f.link && dir.join(&f.path).is_symlink()
+        };
+        let gone: Vec<_> = was.iter().filter(|f| !here(f)).collect();
         if removed {
             out.loosened(
                 KEY,
@@ -408,7 +413,7 @@ pub(super) fn corpus(
             let shown: Vec<_> = gone
                 .iter()
                 .take(3)
-                .map(|f| f.display().to_string())
+                .map(|f| f.path.display().to_string())
                 .collect();
             let more = if gone.len() > 3 { ", …" } else { "" };
             out.loosened(
@@ -435,12 +440,22 @@ fn content(
     source: &Source,
     dir: &Path,
     input: &Path,
-    was: &[PathBuf],
+    was: &[Held],
     now: &BTreeSet<PathBuf>,
     out: &mut Verdict,
 ) -> Result<()> {
     let mut changed = Vec::new();
-    for file in was.iter().filter(|f| now.contains(*f)) {
+    for Held { path: file, link } in was {
+        if *link {
+            // Gone is said by the caller.
+            if dir.join(file).symlink_metadata().is_ok() {
+                changed.extend(source.link_changed(dir, file)?);
+            }
+            continue;
+        }
+        if !now.contains(file) {
+            continue;
+        }
         let (before, after) = (source.read(file)?, std::fs::read(dir.join(file)).ok());
         match (before, after) {
             (Some(a), Some(b)) if !super::same_content(&a, &b) => {

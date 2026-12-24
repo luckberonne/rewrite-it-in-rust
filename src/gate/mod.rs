@@ -31,7 +31,7 @@ mod test_text;
 mod tests;
 mod tests_check;
 
-pub use context::Request;
+pub use context::{Request, project_folder};
 pub use record::Unit;
 pub use render::text;
 

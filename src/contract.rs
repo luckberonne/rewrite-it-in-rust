@@ -100,6 +100,12 @@ pub(crate) struct GateKeys {
     pub(crate) original_tests: Option<String>,
     /// How many tests that suite has: fewer running than this fails.
     pub(crate) original_tests_count: Option<usize>,
+    /// How many of them the suite itself marks as expected to fail (pytest `xfail`, TAP `# TODO`).
+    /// Without it one that fails as expected fails the gate.
+    pub(crate) original_tests_expected_failures: Option<usize>,
+    /// Programs that the original starts and the port may start too, such as `git`.
+    #[serde(default)]
+    pub(crate) runs: Vec<String>,
 }
 
 #[derive(Deserialize, Debug, Clone, PartialEq, Eq)]

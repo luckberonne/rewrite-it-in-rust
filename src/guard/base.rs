@@ -1,6 +1,6 @@
 //! Where the base version comes from: a git ref, or a file.
 
-use super::git::Snapshot;
+use super::git::{Held, Snapshot};
 use anyhow::{Context, Result, bail};
 use std::path::{Path, PathBuf};
 
@@ -80,9 +80,17 @@ impl Source {
 
     /// The files the base had under a path, none when it had nothing there. `None` when the base
     /// cannot say: a copy of the contract has no folder of inputs.
-    pub(crate) fn files(&self, rel: &Path) -> Result<Option<Vec<PathBuf>>> {
+    pub(crate) fn files(&self, rel: &Path) -> Result<Option<Vec<Held>>> {
         match self {
-            Source::Git(s, _) => Ok(Some(s.files(rel)?.unwrap_or_default())),
+            Source::Git(s, _) => Ok(Some(s.held(rel, false)?.unwrap_or_default())),
+            Source::File { .. } => Ok(None),
+        }
+    }
+
+    /// What differs now at a link the base had, or at what it leads to. `None` when nothing does.
+    pub(crate) fn link_changed(&self, dir: &Path, link: &Path) -> Result<Option<String>> {
+        match self {
+            Source::Git(s, _) => super::changed(s, dir, link, &|_| false),
             Source::File { .. } => Ok(None),
         }
     }

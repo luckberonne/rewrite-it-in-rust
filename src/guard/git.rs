@@ -18,6 +18,17 @@ pub struct Snapshot {
     pub tip: String,
 }
 
+/// The mode git gives a symbolic link.
+const LINK: &str = "120000";
+
+/// A file the base had, relative to the contract's folder.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Held {
+    pub path: PathBuf,
+    /// A symbolic link: what git keeps of it is where it leads.
+    pub link: bool,
+}
+
 fn git(dir: &Path, args: &[&str]) -> Result<std::process::Output> {
     Command::new("git")
         // `git replace` can stand another commit in for the base without changing its name.
@@ -75,7 +86,7 @@ fn write_file(into: &Path, rel: &Path, mode: &str, bytes: &[u8]) -> Result<()> {
     {
         use std::os::unix::ffi::OsStrExt;
         use std::os::unix::fs::PermissionsExt;
-        if mode == "120000" {
+        if mode == LINK {
             std::os::unix::fs::symlink(std::ffi::OsStr::from_bytes(bytes), path)?;
             return Ok(());
         }
@@ -261,16 +272,16 @@ impl Snapshot {
     }
 
     /// A path of the repository as seen from the contract's folder: `../parity/a` for a file
-    /// beside it. `None` for a hidden file or folder below the common part.
-    fn seen_from_folder(&self, name: &str) -> Option<PathBuf> {
+    /// beside it. `None` for a hidden file or folder below the common part, unless `hidden`.
+    fn seen_from_folder(&self, name: &str, hidden: bool) -> Option<PathBuf> {
         let folder: Vec<&str> = self.prefix.split('/').filter(|p| !p.is_empty()).collect();
-        let parts: Vec<&str> = name.split('/').collect();
+        let parts: Vec<&str> = name.split('/').filter(|p| !p.is_empty()).collect();
         let common = folder
             .iter()
             .zip(&parts)
             .take_while(|(a, b)| a == b)
             .count();
-        if parts[common..].iter().any(|p| p.starts_with('.')) {
+        if !hidden && parts[common..].iter().any(|p| p.starts_with('.')) {
             return None;
         }
         let up = std::iter::repeat_n("..", folder.len() - common);
@@ -280,11 +291,17 @@ impl Snapshot {
     /// The files the base had at that path (one file, or a folder's, not hidden), relative to the
     /// contract's folder. `None` when it had nothing there.
     pub fn files(&self, rel: &Path) -> Result<Option<Vec<PathBuf>>> {
+        let held = self.held(rel, false)?;
+        Ok(held.map(|files| files.into_iter().map(|f| f.path).collect()))
+    }
+
+    /// `files`, with which of them are links; also the hidden ones, when `hidden`.
+    pub fn held(&self, rel: &Path, hidden: bool) -> Result<Option<Vec<Held>>> {
         let Some(spot) = self.spot(rel) else {
             bail!("`{}` is outside the repository", rel.display());
         };
         // The project's own folder has no path to name: an empty pathspec is an error for git.
-        let mut args = vec!["ls-tree", "-r", "--name-only", "-z", &self.commit];
+        let mut args = vec!["ls-tree", "-r", "-z", &self.commit];
         if !spot.is_empty() {
             args.extend(["--", &spot]);
         }
@@ -292,11 +309,81 @@ impl Snapshot {
         if !out.status.success() {
             bail!("git cannot list {spot} in {}", self.commit);
         }
-        let names: Vec<PathBuf> = String::from_utf8_lossy(&out.stdout)
+        let files: Vec<Held> = String::from_utf8_lossy(&out.stdout)
             .split('\0')
-            .filter(|n| !n.is_empty())
-            .filter_map(|n| self.seen_from_folder(n))
+            .filter_map(|line| line.split_once('\t'))
+            .filter_map(|(meta, name)| {
+                Some(Held {
+                    path: self.seen_from_folder(name, hidden)?,
+                    link: meta.starts_with(LINK),
+                })
+            })
             .collect();
-        Ok((!names.is_empty()).then_some(names))
+        Ok((!files.is_empty()).then_some(files))
+    }
+
+    /// The mode the base stored at a path of the repository, `None` when it had nothing there.
+    fn mode(&self, spot: &str) -> Result<Option<String>> {
+        let out = git(&self.top, &["ls-tree", "-z", &self.commit, "--", spot])?;
+        if !out.status.success() {
+            bail!("git cannot list {spot} in {}", self.commit);
+        }
+        let text = String::from_utf8_lossy(&out.stdout);
+        let line = text
+            .split('\0')
+            .filter_map(|line| line.split_once('\t'))
+            .find(|(_, name)| *name == spot);
+        Ok(line.and_then(|(meta, _)| meta.split(' ').next().map(String::from)))
+    }
+
+    /// Whether the base had a file, a link or a folder at that path. Links on the way are not followed.
+    pub fn has(&self, rel: &Path) -> Result<bool> {
+        match self.spot(rel) {
+            Some(spot) if spot.is_empty() => Ok(true),
+            Some(spot) => Ok(self.mode(&spot)?.is_some()),
+            None => Ok(false),
+        }
+    }
+
+    /// Where a path leads once the links the base had on the way are followed, relative to the
+    /// contract's folder; the base may have nothing there. `None` when it leaves the repository
+    /// or goes round in circles.
+    pub fn follow(&self, rel: &Path) -> Result<Option<PathBuf>> {
+        const HOPS: usize = 40;
+        let Some(spot) = self.spot(rel) else {
+            return Ok(None);
+        };
+        let split =
+            |path: &str| -> Vec<String> { path.split('/').rev().map(String::from).collect() };
+        // Read from the end: what a link leads to goes before what is left of the path.
+        let mut left = split(&spot);
+        let mut at: Vec<String> = Vec::new();
+        let mut hops = 0;
+        while let Some(part) = left.pop() {
+            match part.as_str() {
+                "" | "." => continue,
+                ".." => {
+                    if at.pop().is_none() {
+                        return Ok(None);
+                    }
+                    continue;
+                }
+                _ => at.push(part),
+            }
+            let here = at.join("/");
+            if self.mode(&here)?.is_none_or(|mode| mode != LINK) {
+                continue;
+            }
+            let object = format!("{}:{here}", self.commit);
+            let target = git(&self.top, &["cat-file", "blob", &object])?;
+            let target = String::from_utf8_lossy(&target.stdout).into_owned();
+            hops += 1;
+            if hops > HOPS || target.starts_with('/') || Path::new(&target).is_absolute() {
+                return Ok(None);
+            }
+            at.pop();
+            left.extend(split(&target));
+        }
+        Ok(self.seen_from_folder(&at.join("/"), true))
     }
 }

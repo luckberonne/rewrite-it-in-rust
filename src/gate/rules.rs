@@ -44,6 +44,9 @@ const BUILD_RULES: &[&str] = &[
     ".clippy.toml",
 ];
 
+/// What is outside the repository is in no commit, so nothing can say that it did not change.
+const OUTSIDE: &str = "put a copy of the original in a folder of the project's repository (for example `legacy/`), name it in `[gate] original` and `old`, commit it, and pin the cases at that commit or a later one";
+
 /// The original's sources, `riir.ported.toml` and the build's own rules, against the base.
 pub(super) fn sources(ctx: &Context) -> Check {
     let mut problems = Vec::new();
@@ -52,8 +55,7 @@ pub(super) fn sources(ctx: &Context) -> Check {
             Ok(None) => {}
             Ok(Some(what)) => problems.push(what),
             Err(e) => {
-                return Check::not_checked("sources", e)
-                    .fix("run the gate inside the git repository");
+                return Check::not_checked("sources", e).fix(OUTSIDE);
             }
         }
     }
@@ -137,12 +139,21 @@ fn original_folders(ctx: &Context) -> Vec<PathBuf> {
     let Some(path) = named.map(|p| relative(&ctx.dir, &ctx.dir, &p)) else {
         return Vec::new();
     };
+    let path = through_links(ctx, path);
     if ctx.dir.join(&path).is_dir() {
         return vec![path];
     }
     match path.parent() {
         Some(parent) if !parent.as_os_str().is_empty() => vec![parent.to_path_buf()],
         _ => Vec::new(),
+    }
+}
+
+/// The folder or file itself, when the base had a link to it at `path`.
+fn through_links(ctx: &Context, path: PathBuf) -> PathBuf {
+    match ctx.base.follow(&path) {
+        Ok(Some(real)) => real,
+        _ => path,
     }
 }
 
@@ -193,6 +204,8 @@ fn present(root: &Path, dir: &Path, out: &mut Vec<PathBuf>) {
         let path = dir.join(&name);
         match entry.file_type() {
             Ok(t) if t.is_dir() => present(root, &path, out),
+            // A package is a folder, and a link to one is found by its name as well.
+            Ok(t) if t.is_symlink() && root.join(&path).is_dir() => out.push(path),
             Ok(_) if is_loadable(&name) => out.push(path),
             Ok(_) => {}
             Err(_) => {}
@@ -251,39 +264,13 @@ fn relative(from: &Path, project: &Path, path: &Path) -> PathBuf {
 /// Files that are new are not a change of the original; files that are gone or edited are.
 fn changed(ctx: &Context, rel: &Path) -> Result<Option<String>, String> {
     let said = |e: anyhow::Error| format!("{e:#}");
-    // `files` skips hidden folders such as `.cargo`: a single file is read by its name.
-    let files = match ctx.base.files(rel).map_err(said)? {
-        Some(files) => files,
-        None => vec![rel.to_path_buf()],
-    };
-    let root = is_root(rel);
-    for file in files {
-        // An original that is the whole project shares it with the port.
-        if root && port_owned(&file) {
-            continue;
-        }
-        let was = ctx.base.read(&file).map_err(said)?;
-        let now = std::fs::read(ctx.dir.join(&file)).ok();
-        match (was, now) {
-            (Some(was), Some(now)) if guard::same_content(&was, &now) => {}
-            (Some(_), Some(_)) => {
-                return Ok(Some(format!(
-                    "{} was edited since the base",
-                    file.display()
-                )));
-            }
-            (Some(_), None) => return Ok(Some(format!("{} is gone", file.display()))),
-            // A file the base lacked: a source that grew is fine, a rule that appeared is not.
-            (None, Some(_)) if is_rule(&file) => {
-                return Ok(Some(format!(
-                    "{} did not exist at the base",
-                    file.display()
-                )));
-            }
-            (None, _) => {}
-        }
+    // A source that grew is fine, a rule that appeared is not.
+    if is_rule(rel) && ctx.dir.join(rel).exists() && !ctx.base.has(rel).map_err(said)? {
+        return Ok(Some(format!("{} did not exist at the base", rel.display())));
     }
-    Ok(None)
+    // An original that is the whole project shares it with the port.
+    let root = is_root(rel);
+    guard::changed(&ctx.base, &ctx.dir, rel, &|file| root && port_owned(file)).map_err(said)
 }
 
 /// `original = "."`: the original's folder is the project's.
@@ -317,7 +304,7 @@ fn new_files(ctx: &Context) -> Vec<String> {
     let mut found = Vec::new();
     for rel in watched(ctx) {
         let mut files = Vec::new();
-        walk(&ctx.dir.join(&rel), &mut files);
+        walk(&ctx.dir.join(through_links(ctx, rel.clone())), &mut files);
         for file in files {
             let rel_file = file
                 .strip_prefix(&ctx.dir)
@@ -334,7 +321,8 @@ fn new_files(ctx: &Context) -> Vec<String> {
     found
 }
 
-/// The files under a folder, not the hidden ones nor the caches. A file path gives nothing.
+/// The files under a folder, not the hidden ones nor the caches. A file path gives nothing, and a
+/// link is itself, not what it leads to.
 fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;
@@ -345,7 +333,7 @@ fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
             continue;
         }
         let path = entry.path();
-        if path.is_dir() {
+        if path.is_dir() && !path.is_symlink() {
             walk(&path, out);
         } else {
             out.push(path);

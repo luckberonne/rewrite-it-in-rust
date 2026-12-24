@@ -166,34 +166,57 @@ impl Names {
     }
 }
 
+/// A place that starts another process.
+pub(super) struct Start {
+    /// From 1.
+    pub line: usize,
+    /// For a `Command::new`: the byte after it, where its argument is. `None` for the other ways.
+    pub after_new: Option<usize>,
+}
+
+/// Everything that starts another process, in the order of the lines.
+pub(super) fn starts(code: &str, project: &Names) -> Vec<Start> {
+    let names = Names::of(code, project);
+    let mut found = Vec::new();
+    let mut from = 0;
+    for (i, line) in code.split_inclusive('\n').enumerate() {
+        let mut add = |after_new: Option<usize>| {
+            found.push(Start {
+                line: i + 1,
+                after_new: after_new.map(|at| from + at),
+            });
+        };
+        if RE_SPAWN.is_match(line) || RE_PASTED.captures_iter(line).any(|c| &c[1] != "crate") {
+            add(None);
+        }
+        for c in RE_NEW.captures_iter(line) {
+            if names.is_command(c.get(1).map(|m| m.as_str()), &c[2]) {
+                add(c.get(0).map(|m| m.end()));
+            }
+        }
+        for c in RE_QUALIFIED_NEW.captures_iter(line) {
+            let mut path = c[1].rsplit("::");
+            let (item, module) = (path.next().unwrap_or(""), path.next());
+            if names.is_command(module, item) {
+                add(c.get(0).map(|m| m.end()));
+            }
+        }
+        from += line.len();
+    }
+    for block in RE_EXTERN.find_iter(code) {
+        // The line of the function, not of the block.
+        found.push(Start {
+            line: code[..block.end()].matches('\n').count() + 1,
+            after_new: None,
+        });
+    }
+    found.sort_by_key(|s| s.line);
+    found
+}
+
 /// The lines (from 1) that start another process.
 pub(super) fn spawns(code: &str, project: &Names) -> Vec<usize> {
-    let names = Names::of(code, project);
-    let starts = |line: &str| {
-        RE_SPAWN.is_match(line)
-            || RE_NEW
-                .captures_iter(line)
-                .any(|c| names.is_command(c.get(1).map(|m| m.as_str()), &c[2]))
-            || RE_QUALIFIED_NEW.captures_iter(line).any(|c| {
-                let mut path = c[1].rsplit("::");
-                let (item, module) = (path.next().unwrap_or(""), path.next());
-                names.is_command(module, item)
-            })
-            || RE_PASTED.captures_iter(line).any(|c| &c[1] != "crate")
-    };
-    let mut lines: Vec<usize> = code
-        .lines()
-        .enumerate()
-        .filter(|(_, line)| starts(line))
-        .map(|(i, _)| i + 1)
-        .collect();
-    for found in RE_EXTERN.find_iter(code) {
-        let line = code[..found.start()].matches('\n').count() + 1;
-        // The line of the function, not of the block.
-        let inner = code[found.start()..found.end()].matches('\n').count();
-        lines.push(line + inner);
-    }
-    lines.sort_unstable();
+    let mut lines: Vec<usize> = starts(code, project).iter().map(|s| s.line).collect();
     lines.dedup();
     lines
 }

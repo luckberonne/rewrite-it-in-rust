@@ -26,6 +26,23 @@ pub struct Request {
     pub record: Option<super::record::Unit>,
 }
 
+/// The folder to judge: the one given, or the one of a `riir.toml` or `Cargo.toml` that was given.
+pub fn project_folder(path: PathBuf) -> Result<PathBuf> {
+    if !path.is_file() {
+        return Ok(path);
+    }
+    let name = path.file_name().unwrap_or_default();
+    if name != contract::FILE && name != "Cargo.toml" {
+        bail!(
+            "{} is a file: give the folder of the project ({} was read as PATH; `--to` takes one Rust path, and `--record` only files of the original)",
+            path.display(),
+            path.display()
+        );
+    }
+    let folder = path.parent().filter(|p| !p.as_os_str().is_empty());
+    Ok(folder.unwrap_or(Path::new(".")).to_path_buf())
+}
+
 pub(super) struct Context {
     pub req: Request,
     /// Absolute.
@@ -121,6 +138,20 @@ impl Context {
     pub fn skipped(&self, id: &str) -> Option<&str> {
         let skip = self.keys.skip.iter().find(|s| s.check == id)?;
         Some(&skip.reason)
+    }
+
+    /// The programs the port may start: `runs` of the contract, as far as the base had them. One
+    /// that was added since is a change of the rules, whatever `guard` was told to skip.
+    pub fn runs(&self) -> Vec<String> {
+        let pinned = match self.base.read(Path::new(contract::FILE)) {
+            Ok(Some(bytes)) => contract::raw(&String::from_utf8_lossy(&bytes))
+                .map(|file| file.gate.runs)
+                .unwrap_or_default(),
+            _ => Vec::new(),
+        };
+        let mut runs = self.keys.runs.clone();
+        runs.retain(|p| pinned.contains(p));
+        runs
     }
 
     /// The seed of the run, when there was one: the one asked for, or the one the run drew.

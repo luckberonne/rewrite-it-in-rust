@@ -413,7 +413,8 @@ after a lost context, `cargo riir next --resume` says where the work stands. Mor
 Two checks look for what an agent leaves undone to reach green. `gaps` fails on `todo!()`, panics that say "not implemented", comments that admit a stub, and empty or constant
 bodies where the original works; it lists, with file and line, what is only suspicious: read that list, it does not fail. `assertions` compares the text of the base's tests: an assertion removed or loosened,
 a test emptied, `#[ignore]`, `#[cfg(..)]`, `#[should_panic]` or an early `return` that is new all fail. Fix the port, never the test. A base with no tests says so ("NOTHING WAS PROTECTED"): write tests before porting.
-`[gate] original_tests = "<command>"` runs the original's own suite against the port (no skips, as many as `original_tests_count`). `cargo riir audit --max-gaps 0` gates the certain gaps alone.
+`[gate] original_tests = "<command>"` runs the original's own suite against the port (no skips, as many as `original_tests_count`; tests the suite marks as expected to fail need `original_tests_expected_failures = <how many>`).
+A port of a program that starts others (`git`, `tput`) needs `runs = ["git", "tput"]` in `[gate]`, committed with the cases: added later, it fails. `cargo riir audit --max-gaps 0` gates the certain gaps alone.
 
 ## Differential fuzzing
 
