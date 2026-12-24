@@ -47,6 +47,9 @@ pub fn deny() -> Value {
         "Bash(*riir diff * --accept*)",
         "Bash(*riir diff --accept*)",
         "Bash(*riir accept *)",
+        // Only the tool writes what passed and what is ported.
+        "Edit(**/riir.migrate.toml)",
+        "Edit(**/riir.ported.toml)",
     ])
 }
 
@@ -55,7 +58,7 @@ What these cannot stop (the gate is the judge, they are a fence):
   - a shell command that builds the path at run time, a script file that writes a frozen file, `xargs rm`, `git apply` or `patch`;
   - any agent or mode that does not run Claude Code's hooks (`claude --bare`, other agents, an editor);
   - a person editing the files by hand, which is allowed: the rules freeze for the agent, not for you.
-The hooks act while riir.migrate.toml has a unit that is pinned or being ported. With the file and no such unit they refuse only\nthe person's steps (`unit reopen`, `unit answer`, `unit forget --restart`, `diff --accept`); without the file, nothing.
+The hooks act while riir.migrate.toml has a unit that is pinned or being ported. With the file and no such unit they refuse only\nthe person's steps (`unit reopen`, `unit answer`, `unit forget --restart`, `diff --accept`) and writes to\nriir.migrate.toml and riir.ported.toml; without the file, nothing.
 The `permissions.deny` rules (printed without --plugin) hold in every session that reads these settings, migrating or not: put them in the settings of the project being migrated, and take them out when it is done.
 `cargo riir gate --unit` compares with the pinned commit whether they ran or not.";
 

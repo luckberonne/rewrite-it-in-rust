@@ -84,6 +84,9 @@ fn riir_args(words: &[String]) -> Option<Vec<&str>> {
 fn persons_step(words: &[String]) -> Option<String> {
     let args = riir_args(words)?;
     let flag = |f: &str| words.iter().any(|w| w == f);
+    if flag("--help") || flag("-h") {
+        return None;
+    }
     let step = match args.first().copied()? {
         "accept" => "accept",
         "diff" if flag("--accept") || words.iter().any(|w| w.starts_with("--accept=")) => {
@@ -352,10 +355,45 @@ pub fn verdict(command: &str, cwd: &Path, p: &Protected) -> Option<String> {
     })
 }
 
-/// With nothing pinned the rules can be edited, so only the steps that are a person's are refused.
-pub fn persons_only(command: &str, cwd: &Path) -> Option<String> {
-    walk(command, cwd.to_path_buf(), 0, &|cmd, _| {
-        let shows = cmd.words.first().is_some_and(|w| is(w, SHOWERS));
-        (!shows).then(|| persons_step(&cmd.words)).flatten()
+/// With nothing pinned the rules can be edited, so only the steps that are a person's are
+/// refused, and writing, moving, removing or restoring a file of `state`.
+pub fn persons_only(command: &str, cwd: &Path, state: &Protected) -> Option<String> {
+    walk(command, cwd.to_path_buf(), 0, &|cmd, cwd| {
+        let words = &cmd.words;
+        let shows = words.first().is_some_and(|w| is(w, SHOWERS));
+        // Of git, only what changes files: stash, push or `--no-verify` are free here.
+        let restores = !shows
+            && git_sub(words).is_some_and(|(_, sub)| {
+                matches!(sub, "checkout" | "switch" | "restore" | "rm" | "mv")
+            });
+        let writes = restores
+            .then(|| git_verdict(words, cwd, state))
+            .flatten()
+            .or_else(|| write_verdict(words, cwd, state))
+            .or_else(|| redirect_verdict(cmd, cwd, state))
+            .or_else(|| script_verdict(cmd, state));
+        (!shows)
+            .then(|| persons_step(words))
+            .flatten()
+            .or_else(|| writes.map(|_| super::guarded::BY_THE_TOOL.to_string()))
     })
+}
+
+/// The places `command` goes: the folder each of its commands runs in, after a literal `cd`, and
+/// what its words and redirections name, such as the folder of `--dir`. In a repository with
+/// several projects the session need not be in the one a command reaches.
+pub fn reaches(command: &str, cwd: &Path) -> Vec<PathBuf> {
+    let found = std::cell::RefCell::new(Vec::new());
+    walk(command, cwd.to_path_buf(), 0, &|cmd, cwd| {
+        let mut found = found.borrow_mut();
+        found.push(cwd.to_path_buf());
+        for word in cmd.words.iter().chain(&cmd.redirects) {
+            let name = word
+                .split_once('=')
+                .map_or(word.as_str(), |(_, value)| value);
+            found.push(resolve(cwd, name));
+        }
+        None
+    });
+    found.into_inner()
 }

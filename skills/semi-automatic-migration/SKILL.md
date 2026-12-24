@@ -204,7 +204,7 @@ comment with its code. Stop after about six steps, or earlier when the next one 
 **End.** Run `cargo riir gate --base <start>` again: it judges the round as a whole. Show the numbers before and
 after. None may get worse without saying why; if none got better, there was nothing to polish: say so. Tell the
 person the unit, the steps kept and dropped, the suspected bugs of the original and what is left, then stop (ask
-before the next unit). Never push. No unit is in progress, so the hooks freeze no file and only the gate holds the rules; they still refuse you `unit reopen`, `unit answer`, `unit forget --restart` and accepting a difference.
+before the next unit). Never push. No unit is in progress, so the hooks freeze no rule or case and only the gate holds them; they still refuse you `unit reopen`, `unit answer`, `unit forget --restart`, accepting a difference and writing `riir.migrate.toml` or `riir.ported.toml` by hand.
 
 ## What it costs
 
