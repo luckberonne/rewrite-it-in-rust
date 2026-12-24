@@ -110,12 +110,15 @@ fn by_index<'a>(
                 file.path.clone(),
                 format!("{shown}: under a git filter, so it was not compared"),
             )),
-            Some(_) => out.changed.push((
+            Some(_) => {
+                out.unrecorded.push(file.path.clone());
+                out.changed.push((
                 file.path.clone(),
                 format!(
                     "{shown} is under a git filter and was written since git checked it out, so it could not be compared (`git status` records it again if it holds the same)"
                 ),
-            )),
+                ));
+            }
         }
     }
     Ok(())

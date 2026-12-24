@@ -241,7 +241,7 @@ impl Snapshot {
     }
 
     /// The path in the repository of one relative to the contract's folder.
-    fn spot(&self, rel: &Path) -> Option<String> {
+    pub(super) fn spot(&self, rel: &Path) -> Option<String> {
         let mut parts: Vec<String> = self
             .prefix
             .split('/')
@@ -269,7 +269,7 @@ impl Snapshot {
         self.read_spot(&spot)
     }
 
-    fn read_spot(&self, spot: &str) -> Result<Option<Vec<u8>>> {
+    pub(super) fn read_spot(&self, spot: &str) -> Result<Option<Vec<u8>>> {
         match self.within(spot)? {
             Some((_, "")) => return Ok(None),
             Some((module, rest)) => return module.repo()?.read_spot(rest),

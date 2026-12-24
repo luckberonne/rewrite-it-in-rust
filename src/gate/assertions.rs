@@ -134,6 +134,7 @@ fn compare_test(
 
 const FIX_TESTS: &str = "put the tests and the files they read back as the base had them (`git checkout <base> -- <path>`): a test or an expected output that must change needs a person (commit it and use `gate --base <that commit>`, or a person runs `unit reopen` and pins again), and a file that the tests write belongs under target/";
 const FIX_FILES: &str = "put it back, or if it must change: commit it and `gate --base <that commit>`; for a unit a person runs `unit reopen` and pins again";
+const FIX_UNRECORDED: &str = "`git status`, then gate again (it records an unchanged file); else put it back, or commit it and `gate --base <that commit>`";
 
 pub(super) fn assertions(ctx: &Context) -> Check {
     let before = match base_tests(ctx) {
@@ -171,10 +172,10 @@ pub(super) fn assertions(ctx: &Context) -> Check {
     };
     let asserted: usize = tests_before.iter().map(|t| t.asserts.len()).sum();
     // Short when only files changed: the summary clips a long line.
-    let fix = if found.lines.is_empty() {
-        FIX_FILES
-    } else {
-        FIX_TESTS
+    let fix = match (found.lines.is_empty(), files.unrecorded) {
+        (false, _) => FIX_TESTS,
+        (true, false) => FIX_FILES,
+        (true, true) => FIX_UNRECORDED,
     };
     found.lines.extend(files.changed);
     if !found.lines.is_empty() {

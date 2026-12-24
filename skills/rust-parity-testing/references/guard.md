@@ -13,7 +13,9 @@ Each loosening is one line, and the exit status is 1: wider, new or changed `rep
 entry that stops comparing byte for byte; `stderr` or `compare_stderr` lowered; `ignore_crlf`, `ignore_trailing_whitespace`
 or `ignore_permissions` turned on; `clean_env` turned off; a removed `[[diff.case]]`, input, compared file or `old_sources`, an option removed from `[diff.fuzz] args`, a removed `[diff.fuzz] generator`;
 fewer files in an input folder, or files that are still there with other content ("changed, review it"); the same for the files the cases use: a `fixture`,
-a case's `stdin` and `input`, and what the words of `args`, `before` and `steps` name among the files of the base (with `cwd = "fresh"`, after `{root}/`); a longer list of known failures (or one that now fails another way, or is `[intermittent]`);
+a case's `stdin` and `input`, and what the words of `args`, `before` and `steps` name among the files of the base (with `cwd = "fresh"`, after `{root}/`);
+a file added to a `fixture` that the base's `.gitignore` does not ignore. A word that names a folder leaves out the `.rs` files under
+its `src`, `tests`, `benches` and `examples`; a longer list of known failures (or one that now fails another way, or is `[intermittent]`);
 a changed `old` command or `old_recorded` (the path, or what the file says). More checks, higher strictness and a shorter list
 pass. A change it cannot judge (`new`, `[diff.env]`, a case's `args`, replace order) prints "changed, review it" and fails too.
 Every key of the contract is classified in the code, so a new key does not compile until the guard knows what it means.
