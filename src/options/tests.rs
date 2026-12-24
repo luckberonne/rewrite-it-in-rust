@@ -401,6 +401,19 @@ fn flags_only_shown_in_use_count() {
     );
 }
 
+/// An example can start other programs, and their options are not of this one.
+#[test]
+fn options_of_other_programs_in_an_example_are_not_its_own() {
+    let help = "Usage: conv [-a | -b] FILE\n   or: conv -c | -d DIR\n\nExamples:\n  curl -sL http://x/conv --compressed | conv -q - | grep -v '^#'\n  find . -name '*.yml' -print0 | xargs -0 ./bin/conv --to json; ls -l\n  LANG=C conv -e 'a|b' -z && rm --force x\n  tar -xf x.tgz\n";
+    assert_eq!(
+        names(help),
+        ["-a", "-b", "-c", "-d", "-q", "--to", "-e", "-z"]
+    );
+    // Nobody says how it is called: a pipeline is not read, and one command is.
+    let help = "Examples:\n  curl -sL x | conv -q\n  conv --to json x\n";
+    assert_eq!(names(help), ["--to"]);
+}
+
 #[test]
 fn an_option_only_shown_in_use_needs_a_case_too() {
     let help = "usage: tool [-q] [--max N] FILE\n";

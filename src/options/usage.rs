@@ -37,12 +37,24 @@ fn are_letters(text: &str) -> bool {
     once.len() == letters.len() && (rises(|c| *c) || rises(char::to_ascii_lowercase))
 }
 
+/// What runs the program in an example, and is not its name.
+const RUNNERS: [&str; 10] = [
+    "python", "python3", "node", "perl", "ruby", "php", "java", "sh", "bash", "env",
+];
+
+/// A line that shows the program in use.
+struct Shown<'a> {
+    text: &'a str,
+    /// It is part of the usage, which is only about the program. An example can start others.
+    usage: bool,
+}
+
 /// The lines that show the program in use: the ones of the usage, those under a heading that says
 /// examples, and any that starts with a prompt.
-fn shown<'a>(lines: &[&'a str]) -> Vec<&'a str> {
+fn shown<'a>(lines: &[&'a str]) -> Vec<Shown<'a>> {
     let mut out = Vec::new();
-    // How far the heading of the block is indented.
-    let mut block: Option<usize> = None;
+    // How far the heading of the block is indented, and whether it is the usage.
+    let mut block: Option<(usize, bool)> = None;
     for line in lines {
         let text = line.trim_start();
         if text.is_empty() {
@@ -58,19 +70,101 @@ fn shown<'a>(lines: &[&'a str]) -> Vec<&'a str> {
             })
         });
         if heading {
-            block = Some(indent(line));
+            let usage = !lower.starts_with("example");
+            block = Some((indent(line), usage));
             // `Usage of tool:` and `usage: tool -q` are on the same line.
-            out.extend(text.split_once(':').map(|(_, rest)| rest));
-        } else if block.is_some_and(|at| indent(line) > at) {
+            let rest = text.split_once(':').map(|(_, rest)| rest);
+            out.extend(rest.map(|text| Shown { text, usage }));
+        } else if let Some((_, usage)) = block.filter(|(at, _)| indent(line) > *at) {
             // The options themselves, and what they do, were read already.
             if !starts_like_option(text) {
-                out.push(text);
+                out.push(Shown { text, usage });
             }
         } else {
             block = None;
             if text.starts_with("$ ") {
-                out.push(text);
+                out.push(Shown { text, usage: false });
             }
+        }
+    }
+    out
+}
+
+/// The last part of a path, when it can be a program and not an address.
+fn program(word: &str) -> &str {
+    if word.contains("://") {
+        return "";
+    }
+    word.rsplit(['/', '\\']).next().unwrap_or(word)
+}
+
+/// How the program is called, going by the usage: `conv` of `usage: ./conv [-q] FILE`.
+fn called<'a>(shown: &[Shown<'a>]) -> BTreeSet<&'a str> {
+    let is_name = |w: &&str| {
+        w.starts_with(|c: char| c.is_ascii_alphanumeric() || c == '_' || c == '.' || c == '/')
+            && w.chars().any(|c| c.is_ascii_lowercase())
+    };
+    let first = shown.iter().filter(|s| s.usage).find_map(|s| {
+        let words = s.text.split_whitespace().take_while(is_name);
+        let names: BTreeSet<&str> = words
+            .take(3)
+            .map(program)
+            .filter(|w| !RUNNERS.contains(w) && !w.is_empty())
+            .collect();
+        (!names.is_empty()).then_some(names)
+    });
+    first.unwrap_or_default()
+}
+
+/// The commands of a line: what is between `|`, `;` and `&`, unless brackets or quotes are open.
+fn commands(line: &str) -> Vec<&str> {
+    let mut out = Vec::new();
+    let (mut start, mut depth, mut quote) = (0, 0usize, None);
+    let mut before = ' ';
+    for (i, c) in line.char_indices() {
+        match (quote, c) {
+            (Some(q), _) if q == c => quote = None,
+            (Some(_), _) => {}
+            // `don't` opens nothing.
+            (None, '\'' | '"')
+                if (before.is_whitespace() || before == '=') && line[i + 1..].contains(c) =>
+            {
+                quote = Some(c);
+            }
+            (None, '[' | '(' | '{') => depth += 1,
+            (None, ']' | ')' | '}') => depth = depth.saturating_sub(1),
+            (None, '|' | ';' | '&') if depth == 0 => {
+                out.push(&line[start..i]);
+                start = i + 1;
+            }
+            _ => {}
+        }
+        before = c;
+    }
+    out.push(&line[start..]);
+    out
+}
+
+/// What a line gives to the program: `curl -sL x | conv -q` only gives it `-q`.
+fn given<'a>(line: &Shown<'a>, names: &BTreeSet<&str>) -> Vec<&'a str> {
+    let all = commands(line.text);
+    let one = all.len() == 1;
+    let mut ours = line.usage || names.is_empty() && one;
+    let mut out = Vec::new();
+    for (i, command) in all.into_iter().enumerate() {
+        let text = command.trim_start();
+        let mut words = text.split_whitespace();
+        let named = words.find(|w| names.contains(program(w)));
+        if let Some(word) = named {
+            ours = true;
+            let at = word.as_ptr() as usize - command.as_ptr() as usize + word.len();
+            out.push(&command[at..]);
+            continue;
+        }
+        // `tool -a | -b FILE` is a choice.
+        ours &= i == 0 || text.starts_with(['-', '[', '{', '<', '(']);
+        if ours {
+            out.push(command);
         }
     }
     out
@@ -90,7 +184,9 @@ pub(super) fn add(lines: &[&str], options: &mut Vec<Opt>) {
             });
         }
     };
-    for line in shown(lines) {
+    let shown = shown(lines);
+    let called = called(&shown);
+    for line in shown.iter().flat_map(|line| given(line, &called)) {
         let mut rest = line.to_string();
         for group in cluster().captures_iter(line) {
             if are_letters(&group[1]) {

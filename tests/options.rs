@@ -230,6 +230,17 @@ fn works_before_the_port_exists() {
     // It still says which options have no case.
     let out = riir(&dir, &["options", "--fail-on-untested-options"]);
     assert_eq!(out.status.code(), Some(1), "{}", text(&out));
+    // With all of them, a port that does not start is no pass for a build.
+    let every = |name: &str| format!("[[diff.case]]\nname = \"{name}\"\nargs = \"{name}\"\n");
+    let mut toml = std::fs::read_to_string(dir.join("riir.toml")).unwrap();
+    for name in ["-n 3", "-o x"] {
+        toml.push_str(&every(name));
+    }
+    std::fs::write(dir.join("riir.toml"), toml).unwrap();
+    let out = riir(&dir, &["options"]);
+    assert_eq!(out.status.code(), Some(0), "{}", text(&out));
+    let out = riir(&dir, &["options", "--fail-on-untested-options"]);
+    assert_eq!(out.status.code(), Some(2), "{}", text(&out));
 }
 
 #[test]

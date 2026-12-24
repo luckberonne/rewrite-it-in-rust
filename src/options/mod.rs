@@ -316,7 +316,8 @@ fn describe(opt: &Opt) -> String {
     line
 }
 
-/// `cargo riir options`. Exit 0 unless the help could not be run, or `fail_on_untested` and
+/// `cargo riir options`. Exit 0 unless the help could not be run (before the port exists, the
+/// original's is enough without `fail_on_untested`), or `fail_on_untested` and
 /// there are options that nothing runs (or none could be read, so nothing is known to be run).
 pub fn run(path: &Path, json: bool, fail_on_untested: bool) -> Result<ExitCode> {
     let file = if path.is_dir() {
@@ -335,13 +336,13 @@ pub fn run(path: &Path, json: bool, fail_on_untested: bool) -> Result<ExitCode> 
     // The cases are written before the port: then the original says what they have to cover.
     let (new, why) = match diff::run_help(&opts, diff::Side::New) {
         Ok(text) => (Some(text), None),
-        Err(e) if e.is::<diff::NotThere>() => (None, Some(format!("{e:#}"))),
+        Err(e) if e.is::<diff::NotThere>() => (None, Some(e)),
         Err(e) => return Err(e.context("the port's help")),
     };
     let mut report = analyze(&old, new.as_deref(), &opts);
-    if let Some(why) = why {
+    if let Some(why) = &why {
         report.notes.push(format!(
-            "the port was not read, so nothing is said about it. If it exists by now, correct this: {why}"
+            "the port was not read, so nothing is said about it. If it exists by now, correct this: {why:#}"
         ));
     }
     if json {
@@ -349,11 +350,12 @@ pub fn run(path: &Path, json: bool, fail_on_untested: bool) -> Result<ExitCode> 
     } else {
         print!("{}", report.text());
     }
-    Ok(
-        if fail_on_untested && (!report.untested.is_empty() || report.nothing_found()) {
-            ExitCode::from(1)
-        } else {
-            ExitCode::SUCCESS
-        },
-    )
+    if !fail_on_untested {
+        return Ok(ExitCode::SUCCESS);
+    }
+    if !report.untested.is_empty() || report.nothing_found() {
+        return Ok(ExitCode::from(1));
+    }
+    // A build that can fail is about a port, and nothing was asked to this one.
+    why.map_or(Ok(ExitCode::SUCCESS), |e| Err(e.context("the port's help")))
 }
