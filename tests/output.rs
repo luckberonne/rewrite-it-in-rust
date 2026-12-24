@@ -178,3 +178,31 @@ replace = [
     assert_eq!(json(&dir, &[])["unused_replace"], serde_json::json!([]));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// Generated inputs go by the name of the case they come from: an entry for `fuzz:*` never applies,
+/// and the warning says why.
+#[test]
+fn a_mask_for_generated_cases_is_told_how_they_are_named() {
+    let dir = project(
+        "scoped-fuzz",
+        "[diff]\nold = 'cat {}'\nnew = 'cat {}'\ninputs = ['corpus']\nruns = 1\nreplace = [{ pattern = 'o', with = '0', case = 'fuzz:*' }]\n",
+    );
+    std::fs::create_dir_all(dir.join("corpus")).unwrap();
+    std::fs::write(dir.join("corpus/a.txt"), "some words to mutate\n").unwrap();
+    let shown = String::from_utf8(riir(&dir, &["--fuzz", "20"]).stdout).unwrap();
+    assert!(shown.contains("`o in fuzz:*` matched nothing"), "{shown}");
+    assert!(
+        shown.contains("goes by the name of the case it was made from"),
+        "{shown}"
+    );
+    // Another scope that matches nothing is a typo, as before.
+    std::fs::write(
+        dir.join("riir.toml"),
+        "[diff]\nold = 'cat {}'\nnew = 'cat {}'\ninputs = ['corpus']\nruns = 1\nreplace = [{ pattern = 'o', with = '0', case = 'corpus/none*' }]\n",
+    )
+    .unwrap();
+    let shown = String::from_utf8(riir(&dir, &[]).stdout).unwrap();
+    assert!(shown.contains("matched nothing"), "{shown}");
+    assert!(!shown.contains("made from"), "{shown}");
+    let _ = std::fs::remove_dir_all(&dir);
+}

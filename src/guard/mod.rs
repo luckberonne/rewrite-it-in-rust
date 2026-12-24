@@ -6,21 +6,25 @@
 //! the contract does not compile until the guard has decided what it means.
 
 mod base;
+mod content;
 mod frozen;
 mod git;
 mod rules;
 mod tables;
 #[cfg(test)]
 mod tests;
+mod used;
 
 use anyhow::{Context, Result};
 pub use base::Base;
+pub use content::{blob_ids, compare as compare_content};
 pub use frozen::changed;
-pub use git::Snapshot;
+pub use git::{Snapshot, Tracked, piped};
 use serde::Serialize;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+pub(crate) use used::judged;
 
 /// One way the contract is weaker than the base, or changed in a way the guard cannot judge.
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]

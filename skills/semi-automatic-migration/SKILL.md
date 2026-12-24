@@ -171,14 +171,16 @@ passed, under the same gate (in Claude Code: `/riir:polish`). How to write the c
 
 **Start.** The unit is `passed` in `riir.migrate.toml`, no unit is `pinned` or `porting` (`cargo riir next --resume`)
 and `git status --short` prints nothing. Note `git rev-parse HEAD`: the start of the round. Run
-`cargo riir gate --base <start>` once; a round does not start on a failing tree. Without a unit named, take the
+`cargo riir gate --base <start>` once; a round does not start on a failing tree. When the contract has no
+`[gate] original`, give every `gate` of the round `--original <the original's folder>`: without it `audit` is not
+checked, and the gate fails. Without a unit named, take the
 passed unit with the worst files in `cargo riir audit --json` (`riir.ported.toml` says which Rust is which unit).
 Write down the numbers to compare at the end: lines of each Rust file, the audit's counts and score, tests, and
 the warnings of `cargo clippy -- -W clippy::pedantic` (plain clippy is already clean, or the gate fails). A
 faithful port can have a high score already: then what there is to gain is in the size of its files and its tests.
 
 **Each step**, one at a time, in this order as far as they apply: tests, dead code out, code moved into modules,
-clearer types and names inside them. A gate builds, runs the whole contract and fuzzes: it can take minutes.
+clearer types and names inside them. A gate builds, runs the whole contract and fuzzes: it can take minutes, fewer with `--jobs 8`.
 
 1. Change one file, or about 200 lines. Moving code whole into a new module (only `use` and visibility change)
    may be larger: one module per step, with nothing rewritten in the same step (new tests of it may go along).
@@ -186,14 +188,14 @@ clearer types and names inside them. A gate builds, runs the whole contract and 
    cases, once each, without fuzz). The build must land where the contract's `new` points: unset
    `CARGO_TARGET_DIR` for it, or `diff` runs an old binary and passes.
 3. `cargo riir gate --base <the last commit that passed it>`: the start for the first step, the previous step's
-   commit afterwards, so the tests of earlier steps are guarded too: their functions and assertions, not the
-   expected-output files they read, which are yours not to edit.
+   commit afterwards, so the tests of earlier steps are guarded too, with the files they read under `tests/`,
+   `testdata/` and `snapshots/`: an expected output is yours not to edit.
 4. Passed: commit it, `git commit -m "Polish <unit>: <what>"`. Failed: fix the Rust, or put the step's files back
    (`git restore`, and delete the files it added); never change a case, the contract or a test to get a pass.
    Twice failed: leave that part as it is and say so.
 
-A port with no tests (the gate says NOTHING WAS PROTECTED) gets them first, as its own step, for the code you are
-about to move or rewrite. The expected values are what the original answers (run it, with the contract's
+Before you move or rewrite code, see that a test covers it, and where none does, add one first, as its own step: a
+port with no tests (the gate says NOTHING WAS PROTECTED) starts there. The expected values are what the original answers (run it, with the contract's
 environment), not what the code ought to do. Tests that run the built program survive any move inside it; the
 last gate still says NOTHING WAS PROTECTED, because the start of the round had none of them.
 

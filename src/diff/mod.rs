@@ -72,6 +72,7 @@ pub(crate) use compare_as::{
 pub use conditions::{Conditions, Setting};
 pub use console::print;
 pub use coverage::Coverage;
+pub(crate) use files::fresh_temp_dir;
 pub use files::{FileRules, Ignore};
 pub use findings::Shrunk;
 pub use fuzz_args::check_options;

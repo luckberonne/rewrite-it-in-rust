@@ -62,8 +62,14 @@ impl<'a> Unused<'a> {
 pub fn unused_text(patterns: &[String]) -> Option<String> {
     let list: Vec<String> = patterns.iter().map(|p| format!("`{p}`")).collect();
     (!list.is_empty()).then(|| {
+        // ` in fuzz:…` is how an entry limited to such a `case` is written.
+        let why = if patterns.iter().any(|p| p.contains(" in fuzz:")) {
+            " (a generated input goes by the name of the case it was made from, not `fuzz:…`: to cover it, name that case or leave `case` out)"
+        } else {
+            ""
+        };
         format!(
-            "replace {} matched nothing in any output: a typo, or an entry to remove",
+            "replace {} matched nothing in any output: a typo, or an entry to remove{why}",
             list.join(", ")
         )
     })

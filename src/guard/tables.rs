@@ -9,7 +9,7 @@ use anyhow::{Context, Result};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
-const DEFAULT_KNOWN: &str = "riir-known.toml";
+pub(super) const DEFAULT_KNOWN: &str = "riir-known.toml";
 const TIMEOUT: f64 = 10.0;
 
 pub(super) fn all(base: &Section, cur: &Section, out: &mut Verdict) {

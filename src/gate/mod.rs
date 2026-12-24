@@ -16,6 +16,7 @@ mod caveats;
 mod context;
 mod default_build;
 mod diff_check;
+mod expected;
 mod features;
 mod fingerprint;
 mod gaps_check;

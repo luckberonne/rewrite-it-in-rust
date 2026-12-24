@@ -266,14 +266,17 @@ fn a_crash_of_what_the_driver_runs_is_seen_whatever_the_drivers_language() {
     let go = prints(&["panic: boom", "", "goroutine 1 [running]:", "main.main()"]);
     let die = prints(&["boom at tool.pl line 1."]);
     let no_ending = prints(&["boom at original/dsf line 1."]);
-    for (name, dies) in [("go", go), ("die", die), ("shebang", no_ending)] {
+    let bare = no_ending.clone();
+    let cases = [
+        ("go", go, "#!/usr/bin/env perl\ndie 'boom';\n"),
+        ("die", die, "#!/usr/bin/env perl\ndie 'boom';\n"),
+        ("shebang", no_ending, "#!/usr/bin/env perl\ndie 'boom';\n"),
+        ("bare", bare, "use strict;\nmy $x = 1;\ndie 'boom';\n"),
+    ];
+    for (name, dies, script) in cases {
         let dir = project(name, &dies, "stderr = 'strict'\n");
         std::fs::create_dir_all(dir.join("original")).unwrap();
-        std::fs::write(
-            dir.join("original/dsf"),
-            "#!/usr/bin/env perl\ndie 'boom';\n",
-        )
-        .unwrap();
+        std::fs::write(dir.join("original/dsf"), script).unwrap();
         // The command reads as Python: `sh` runs the file whatever its name.
         std::fs::rename(dir.join("old.sh"), dir.join("drive.py")).unwrap();
         let toml = std::fs::read_to_string(dir.join("riir.toml")).unwrap();

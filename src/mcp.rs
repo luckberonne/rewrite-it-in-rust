@@ -835,6 +835,7 @@ fn gate_tool(a: GateArgs) -> Result<Output> {
         base: a.base,
         fuzz: a.fuzz.filter(|n| *n > 0).unwrap_or(200),
         seed: a.seed,
+        jobs: None,
         original: a.original.map(|p| std::path::absolute(&p).unwrap_or(p)),
         corpus: Vec::new(),
         record: None,
