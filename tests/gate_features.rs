@@ -141,6 +141,8 @@ fn what_a_feature_hides_is_checked_once_the_contract_names_it() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+// The original of the fixture runs on Unix, as for the other tests that compare it.
+#[cfg(unix)]
 /// A project whose contract names the feature `extra` from the pin on. `required` puts the port's
 /// binary behind that feature.
 fn named(name: &str, required: bool, gate: &str) -> (PathBuf, String) {
@@ -167,6 +169,7 @@ fn named(name: &str, required: bool, gate: &str) -> (PathBuf, String) {
     })
 }
 
+#[cfg(unix)]
 #[test]
 fn the_default_build_is_compared_too() {
     let (dir, base) = named("default", false, "");
@@ -194,6 +197,7 @@ fn the_default_build_is_compared_too() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_unit_that_only_exists_behind_a_feature_is_declared() {
     // Not declared: the binary that the featured build left is not taken for the default one.
