@@ -121,9 +121,20 @@ fn mentions(text: &str, file: &str) -> bool {
 
 /// What the code of a file says of the port: an import of one of its names, or the path of what
 /// it builds.
-fn port_signs(code: &str, path: &str, ports: &BTreeSet<String>) -> BTreeSet<String> {
+fn port_signs(
+    code: &str,
+    path: &str,
+    ports: &BTreeSet<String>,
+    crates: &[String],
+) -> BTreeSet<String> {
     let mut found = BTreeSet::new();
     for target in named_imports::targets(code, path) {
+        // The loader that napi-rs writes in the folder of the crate: `require('../port')`.
+        let loader = |folder: &&String| {
+            let rest = target.strip_prefix(folder.as_str());
+            matches!(rest, Some("" | "/index" | "/index.node"))
+        };
+        found.extend(crates.iter().find(loader).cloned());
         found.extend(
             target
                 .split('/')
@@ -240,6 +251,8 @@ struct Project<'a> {
     /// The files that git has or would take.
     files: Vec<String>,
     ports: BTreeSet<String>,
+    /// The folders of the port's crates, other than the project's own.
+    crates: Vec<String>,
 }
 
 impl<'a> Project<'a> {
@@ -272,6 +285,10 @@ impl<'a> Project<'a> {
             original,
             old,
             new,
+            crates: files
+                .iter()
+                .filter_map(|f| f.strip_suffix("/Cargo.toml").map(String::from))
+                .collect(),
             files,
             ports,
         }
@@ -402,8 +419,13 @@ impl<'a> Project<'a> {
             let Some(now) = self.code_of(file) else {
                 continue;
             };
-            let before = port_signs(&named_imports::code(before, file), file, &self.ports);
-            if let Some(name) = port_signs(&now, file, &self.ports)
+            let before = port_signs(
+                &named_imports::code(before, file),
+                file,
+                &self.ports,
+                &self.crates,
+            );
+            if let Some(name) = port_signs(&now, file, &self.ports, &self.crates)
                 .difference(&before)
                 .next()
             {
@@ -572,7 +594,7 @@ mod tests {
     #[test]
     fn a_name_of_the_port_is_an_import_or_what_it_builds() {
         let ports = BTreeSet::from(["_rs".to_string()]);
-        let signs = |t: &str| !port_signs(t, "a.py", &ports).is_empty();
+        let signs = |t: &str| !port_signs(t, "a.py", &ports, &[]).is_empty();
         assert!(signs("from _rs import one\n"));
         assert!(signs("run(['target/release/_rs'])\n"));
         assert!(!signs(

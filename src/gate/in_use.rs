@@ -7,7 +7,7 @@ use crate::contract::{self, Connect};
 use crate::next::{Reach, UNUSED};
 use std::path::Path;
 
-const HOW: &str = "connect it: change the unit's file or what imports it so that they call the port, or the build so that it links the port; keep what the original did";
+const HOW: &str = "connect it: change the unit's file or what imports it so that they call the port, or the build so that it links the port; keep what the original did. Two honest cases give no sign: a leaf of a program that is rewritten whole (a person sets `connect = \"end\"` in [gate] before the pin) and a C file that forwards to the port and stays in the build (a person adds `[[gate.skip]] check = \"in_use\"` with the reason)";
 
 /// `each`, when the contract on disk or the pinned one says so.
 fn each(ctx: &Context) -> bool {

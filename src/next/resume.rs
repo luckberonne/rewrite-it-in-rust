@@ -174,6 +174,12 @@ pub fn text(a: &Answer) -> String {
         };
         out.push_str(&format!("{what}: {m}\n"));
     }
+    if !a.reopened.is_empty() {
+        out.push_str(&format!(
+            "Reopened, to be pinned and gated again: {}\n",
+            a.reopened.join(", ")
+        ));
+    }
     unused_text(&mut out, a);
     questions_text(&mut out, &a.questions);
     if let Some(r) = &a.resume {

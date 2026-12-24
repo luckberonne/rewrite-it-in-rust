@@ -15,13 +15,30 @@ fn hash_comments(path: &str) -> bool {
         || path.ends_with("CMakeLists.txt")
 }
 
-/// The code without its comments and, in Python, its docstrings. Strings stay.
-pub(crate) fn code(text: &[u8], path: &str) -> String {
-    let s: Vec<char> = String::from_utf8_lossy(text).chars().collect();
+/// The code of a file twice, byte for byte alike but for what strings hold.
+struct Tokens {
+    /// Without comments and, in Python, docstrings.
+    code: String,
+    /// The same with the inside of every string blanked: what is found here is code.
+    bare: String,
+}
+
+impl Tokens {
+    fn push(&mut self, c: char) {
+        self.code.push(c);
+        self.bare.push(c);
+    }
+}
+
+fn tokens(text: &str, path: &str) -> Tokens {
+    let s: Vec<char> = text.chars().collect();
     let hash = hash_comments(path);
     let python = matches!(kind(path), "py" | "pyw");
     let script = matches!(kind(path), "js" | "jsx" | "ts" | "tsx" | "mjs" | "cjs");
-    let mut out = String::new();
+    let mut out = Tokens {
+        code: String::new(),
+        bare: String::new(),
+    };
     let mut i = 0;
     let starts = |i: usize, t: &str| t.chars().enumerate().all(|(n, c)| s.get(i + n) == Some(&c));
     while i < s.len() {
@@ -45,37 +62,55 @@ pub(crate) fn code(text: &[u8], path: &str) -> String {
         let regex = script
             && c == '/'
             && out
+                .code
                 .trim_end()
                 .chars()
                 .last()
                 .is_none_or(|p| "(,=:[!&|?{};+-*%<>~^".contains(p));
-        if matches!(c, '"' | '\'' | '`') || regex {
-            let triple = python && (starts(i, "\"\"\"") || starts(i, "'''"));
-            let width = if triple { 3 } else { 1 };
-            let line = out.rsplit('\n').next().unwrap_or("");
-            // A string that is a statement of its own says nothing to the program.
-            let docstring = triple && line.trim().is_empty();
-            let quote: String = std::iter::repeat_n(c, width).collect();
-            let mut end = i + width;
-            while end < s.len() && !starts(end, &quote) {
-                if s[end] == '\\' {
-                    end += 1;
-                } else if s[end] == '\n' && !triple && c != '`' {
-                    break;
-                }
-                end += 1;
-            }
-            let end = (end + width).min(s.len());
-            if !docstring {
-                out.extend(&s[i..end]);
-            }
-            i = end;
+        if !(matches!(c, '"' | '\'' | '`') || regex) {
+            out.push(c);
+            i += 1;
             continue;
         }
-        out.push(c);
-        i += 1;
+        let triple = python && (starts(i, "\"\"\"") || starts(i, "'''"));
+        let width = if triple { 3 } else { 1 };
+        let line = out.code.rsplit('\n').next().unwrap_or("").trim_start();
+        // A string that is a statement of its own says nothing to the program, raw or not.
+        let docstring = triple && line.len() <= 2 && line.chars().all(|p| "rRuUbBfF".contains(p));
+        let prefix = line.len();
+        let quote: String = std::iter::repeat_n(c, width).collect();
+        let mut end = i + width;
+        while end < s.len() && !starts(end, &quote) {
+            if s[end] == '\\' {
+                end += 1;
+            } else if s[end] == '\n' && !triple && c != '`' {
+                break;
+            }
+            end += 1;
+        }
+        let inside = end.min(s.len());
+        let end = (end + width).min(s.len());
+        if docstring {
+            out.code.truncate(out.code.len() - prefix);
+            out.bare.truncate(out.bare.len() - prefix);
+        } else {
+            for (at, &ch) in s.iter().enumerate().take(end).skip(i) {
+                out.code.push(ch);
+                if at < i + width || at >= inside || ch == '\n' {
+                    out.bare.push(ch);
+                } else {
+                    out.bare.extend(std::iter::repeat_n(' ', ch.len_utf8()));
+                }
+            }
+        }
+        i = end;
     }
     out
+}
+
+/// The code without its comments and, in Python, its docstrings. Strings stay.
+pub(crate) fn code(text: &[u8], path: &str) -> String {
+    tokens(&String::from_utf8_lossy(text), path).code
 }
 
 fn regex(pattern: &str) -> Regex {
@@ -135,15 +170,26 @@ pub(crate) fn without_ending(path: &str) -> &str {
     path
 }
 
+/// Is the match code? One that starts inside a string is not: `"moved from 'x'"` imports nothing.
+fn starts_outside_a_string(at: &regex::Captures, code: &str, bare: &str) -> bool {
+    let all = at.get(0).map_or("", |m| m.as_str());
+    let lead = all.len() - all.trim_start().len();
+    let i = at.get(0).map_or(0, |m| m.start()) + lead;
+    bare.as_bytes().get(i) == code.as_bytes().get(i)
+}
+
 /// The modules and files that the code of `path` imports, as paths: `pkg/a`, `hex.h`.
 pub(crate) fn targets(code: &str, path: &str) -> Vec<String> {
+    let Tokens { code, bare } = tokens(code, path);
+    // Matched on the code with its strings, where the names are, and kept when it starts outside one.
+    let real = |at: &regex::Captures| starts_outside_a_string(at, &code, &bare);
     let mut found = Vec::new();
     match kind(path) {
         "py" | "pyw" => {
             // One statement a line: what is in brackets or after a backslash goes on.
             let mut joined = String::new();
             let mut open = 0i32;
-            for line in code.lines() {
+            for line in bare.lines() {
                 open += line.matches('(').count() as i32 - line.matches(')').count() as i32;
                 joined.push_str(line.trim_end().trim_end_matches('\\'));
                 joined.push(if open > 0 || line.ends_with('\\') {
@@ -179,12 +225,12 @@ pub(crate) fn targets(code: &str, path: &str) -> Vec<String> {
                     }
                 }
             }
-            for c in DYNAMIC.captures_iter(code) {
+            for c in DYNAMIC.captures_iter(&code).filter(real) {
                 found.push(python(path, &c[1], &c[2]));
             }
         }
         "js" | "jsx" | "ts" | "tsx" | "mjs" | "cjs" => {
-            for c in SCRIPT.captures_iter(code) {
+            for c in SCRIPT.captures_iter(&code).filter(real) {
                 let spec = &c[1];
                 found.push(if spec.starts_with('.') {
                     without_ending(&beside(path, 0, spec)).to_string()
@@ -195,10 +241,19 @@ pub(crate) fn targets(code: &str, path: &str) -> Vec<String> {
             }
         }
         "c" | "h" | "cc" | "cpp" | "cxx" | "hpp" | "hh" => {
-            found.extend(INCLUDE.captures_iter(code).map(|c| beside("", 0, &c[1])));
+            found.extend(
+                INCLUDE
+                    .captures_iter(&code)
+                    .filter(real)
+                    .map(|c| beside("", 0, &c[1])),
+            );
         }
         "pl" | "pm" => {
-            found.extend(PERL.captures_iter(code).map(|c| c[1].replace("::", "/")));
+            found.extend(
+                PERL.captures_iter(&code)
+                    .filter(real)
+                    .map(|c| c[1].replace("::", "/")),
+            );
         }
         _ => {}
     }
@@ -256,6 +311,32 @@ mod tests {
             plain
         );
         assert!(of("# import a\n'''\nimport b\n'''\n", "m.py").is_empty());
+    }
+
+    #[test]
+    fn what_a_string_holds_is_no_code() {
+        for text in [
+            "OPEN = \"(\"\nSMILEY = ':('\nfrom pkg import a\n",
+            "# (\nfrom pkg import a\n",
+        ] {
+            assert_eq!(of(text, "m.py"), ["pkg", "pkg/a"], "{text}");
+        }
+        for text in [
+            "HINT = \"to try: import zz\"\n",
+            "HELP = \"\"\"\nfrom zz import a\n\"\"\"\n",
+            "def f():\n    r\"\"\"import zz\"\"\"\n",
+            "x = \"import_module('zz')\"\n",
+        ] {
+            assert!(of(text, "m.py").is_empty(), "{text}");
+        }
+        assert!(
+            of(
+                "const hint = \"moved from 'zz'\";\nlog(`require('zz')`);\n",
+                "a.js"
+            )
+            .is_empty()
+        );
+        assert_eq!(of("x = import_module(\"zz\")\n", "m.py"), ["zz"]);
     }
 
     #[test]

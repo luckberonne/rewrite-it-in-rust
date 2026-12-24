@@ -34,11 +34,13 @@ pub enum Action {
         #[arg(long)]
         restart: bool,
     },
-    /// For a person whose cases or driver turned out wrong before the unit passed: take the pin back.
-    /// The unit is pending again, the rules can be edited, and it is pinned like the first time.
-    /// The gate shows the reason. The agent hooks refuse it.
+    /// For a person whose cases or driver turned out wrong: take the pin back, also of a unit that
+    /// passed. It is pending again, the rules can be edited, and it is pinned and gated like the
+    /// first time. Several at once when they share a driver. The gate shows the reason. The agent
+    /// hooks refuse it.
     Reopen {
-        id: String,
+        #[arg(required = true, value_name = "ID")]
+        ids: Vec<String>,
         #[arg(long)]
         reason: String,
     },
@@ -132,11 +134,40 @@ pub fn run(dir: &Path, action: Action) -> Result<ExitCode> {
             state::note(dir, |s| s.forget(&id))?;
             println!("Forgot {id}: it is pending again, as if the tool had never seen it.");
         }
-        Action::Reopen { id, reason } => {
-            let id = lead_of(dir, &id)?;
-            state::note(dir, |s| s.reopen(&id, &reason))?;
+        Action::Reopen { ids, reason } => {
+            let mut leads = Vec::new();
+            for id in ids {
+                let lead = lead_of(dir, &id)?;
+                if !leads.contains(&lead) {
+                    leads.push(lead);
+                }
+            }
+            // All or none. One that is reopened already is left as it is, so that the command a
+            // refused pin prints can name them all.
+            state::note(dir, |s| {
+                let mut taken = 0;
+                for id in &leads {
+                    if !s.is_reopened(id) {
+                        s.reopen(id, &reason)?;
+                        taken += 1;
+                    }
+                }
+                if taken == 0 {
+                    s.reopen(&leads[0], &reason)?;
+                }
+                Ok(())
+            })?;
+            let pins: Vec<String> = leads
+                .iter()
+                .map(|id| format!("`cargo riir unit pin {id}`"))
+                .collect();
             println!(
-                "{id} is pending again and its rules can be edited. Correct them, prove them with `cargo riir diff --self-check`, commit, and `cargo riir unit pin {id}`."
+                "{} pending again and the rules can be edited. Correct them, prove them with `cargo riir diff --self-check`, commit, and {}. Each is judged by `gate --unit` again.",
+                match leads.as_slice() {
+                    [one] => format!("{one} is"),
+                    _ => format!("{} are", leads.join(", ")),
+                },
+                pins.join(", ")
             );
         }
         Action::Ask { question, unit } => {
@@ -254,7 +285,7 @@ fn pin(dir: &Path, id: &str, typed: &str) -> Result<()> {
         );
     };
     let mut p = progress(&st, plan.as_deref());
-    mark_ported(&mut p, &report, dir);
+    mark_ported(&mut p, &st, &report, dir);
     if g.members.iter().all(|u| p.done.contains(&u.id)) {
         bail!("{} is already ported: nothing to pin", g.lead);
     }

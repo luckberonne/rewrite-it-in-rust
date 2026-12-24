@@ -343,6 +343,13 @@ fn the_gate_says_it_and_fails_when_the_contract_connects_each_unit() {
     p.write("riir.toml", &each);
     let (code, text) = p.riir(&["gate", "--unit", "app/calc"]);
     assert!(code == 1 && text.contains("FAIL        in_use"), "{text}");
+    let report = p.riir(&["gate", "--unit", "app/calc", "--json"]).1;
+    for way in [
+        "connect = \\\"end\\\"",
+        "[[gate.skip]] check = \\\"in_use\\\"",
+    ] {
+        assert!(report.contains(way), "{way}: {report}");
+    }
 
     p.write("app/calc.py", "from port import calc\n");
     let (code, text) = p.riir(&["gate", "--unit", "app/calc"]);
@@ -521,6 +528,27 @@ fn a_driver_that_judged_a_passed_unit_is_not_the_reopened_units_own() {
         text.contains("`drivers/main.py` changed: it judged pkg/b too"),
         "{text}"
     );
+    // The way out it names works, with a plan that has the passed unit ticked.
+    assert!(
+        text.contains("`cargo riir unit reopen pkg/a pkg/b --reason"),
+        "{text}"
+    );
+    p.write(
+        "RIIR_PLAN.md",
+        "| | Module | Files |\n|---|---|---|\n| [x] | `pkg/b` | `pkg/b.py` |\n",
+    );
+    p.ok(&["unit", "reopen", "pkg/a", "pkg/b", "--reason", "driver"]);
+    let text = p.ok(&["next"]);
+    assert!(
+        text.contains("Reopened, to be pinned and gated again: pkg/a (driver), pkg/b (driver)"),
+        "{text}"
+    );
+    assert!(!text.contains("passed,"), "{text}");
+    p.commit();
+    p.ok(&["unit", "pin", "pkg/a"]);
+    p.commit();
+    let text = p.ok(&["unit", "pin", "pkg/b"]);
+    assert!(text.contains("Pinned pkg/b"), "{text}");
 }
 
 #[test]
@@ -564,4 +592,46 @@ fn guard_fails_when_connect_each_is_taken_back() {
         &format!("{CONTRACT}[gate]\nconnect = \"each\"\n"),
     );
     p.ok(&["guard", "--base", "HEAD"]);
+}
+
+#[test]
+fn a_string_is_no_import_and_no_name_of_the_port() {
+    let p = library("strings");
+    p.write("js/b.js", "module.exports = 1;\n");
+    p.commit();
+    p.passed("lib/leaf");
+    p.passed("js/b");
+    let both = ["js/b", "lib/leaf"];
+    assert_eq!(p.not_in_use(), both);
+    for (file, above) in [
+        ("lib/app.py", "OPEN = \"(\"\n"),
+        ("lib/app.py", "SMILEY = \":(\"\n"),
+        ("lib/leaf.py", "HINT = \"to try: import _rs\"\n"),
+        ("lib/leaf.py", "HELP = \"\"\"\nimport _rs\n\"\"\"\n"),
+        ("lib/leaf.py", "r\"\"\"\nfrom _rs import one\n\"\"\"\n"),
+        ("js/b.js", "const hint = \"moved from '_rs'\";\n"),
+    ] {
+        let was = p.read(file);
+        p.write(file, &format!("{above}{was}"));
+        assert_eq!(p.not_in_use(), both, "{file}: {above}");
+        p.write(file, &was);
+    }
+}
+
+#[test]
+fn a_module_replaced_by_the_loader_of_the_crate_is_in_use() {
+    let p = library("napi");
+    p.write("js/lib/b.js", "module.exports = 1;\n");
+    p.write("port/Cargo.toml", "[package]\nname = \"b-napi\"\n");
+    p.write("port/index.js", "module.exports = require('./b.node');\n");
+    p.commit();
+    p.passed("js/lib/b");
+    assert_eq!(p.not_in_use(), ["js/lib/b"]);
+    for loader in ["../../port", "../../port/index.js"] {
+        p.write(
+            "js/lib/b.js",
+            &format!("module.exports = require('{loader}');\n"),
+        );
+        assert_eq!(p.not_in_use(), Vec::<String>::new(), "{loader}");
+    }
 }

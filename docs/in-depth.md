@@ -339,12 +339,13 @@ a file, a module (`-m`) or the program that its `main` builds.
 
 This reads files and runs nothing. An import or a call that never runs cannot be told from one that does. Wiring it
 cannot see gives no sign: a C file that hands each function to the port and stays in the build, a file name assembled
-at run time, a build that compiles by pattern. A program wired that way can skip the check for good with
+at run time (`require(path.join(…))`, a tsconfig alias), a build that compiles by pattern, a list of a Makefile turned
+into a wildcard. The list of weaker rules compares the rules of the contract, not the driver files. A program wired that way can skip the check for good with
 `[[gate.skip]] check = "in_use"`.
 
 A reopened unit is pinned again at `HEAD` even when others have passed, if the rules are no weaker than theirs:
 `guard` against the pin of the newest passed unit (what changed before it was in force when that unit passed), and the original unchanged. A program that the commands run and that a passed unit had may not change unless that unit
-is reopened too. What the unit's first pin brought (its cases and inputs) may change. A rule that is weaker than at any
+is reopened too (`unit reopen a b c`; a reopened unit is not passed until it is gated again). What the unit's first pin brought (its cases and inputs) may change. A rule that is weaker than at any
 other passed pin, or at an earlier pin of the unit, is not refused: `unit pin` and `next --resume` print it for the person.
 
 What a driver in a folder of drivers or tests imports, or names, from that folder is part of the driver and is not
@@ -363,7 +364,7 @@ only the tool should write it: keep it out of the agent's reach with a hook, and
 $ cargo riir unit pin <id>                  # after committing the cases; refuses a unit that waits on unported ones, and uncommitted, untracked or ignored files of the contract (named)
 $ cargo riir gate --unit <id>               # compares with the pin, records the attempt; the only way to `passed`
 $ cargo riir unit park <id> --reason "…"    # `unpark` undoes it, and `forget` too for a unit that was split
-$ cargo riir unit reopen <id> --reason "…"  # a person takes the pin back to correct a case or a driver of a unit that has not passed; the gate shows the reason
+$ cargo riir unit reopen <id>… --reason "…" # a person takes the pin back, also of a passed unit, to correct a case or a driver; pin and gate again
 $ cargo riir unit ask "…"                   # a question for the person, on disk; `cargo riir unit answer <number> "…"` keeps what they said
 $ cargo riir next --resume                  # questions, state, the rules that hold, and the brief of the unit in progress
 ```

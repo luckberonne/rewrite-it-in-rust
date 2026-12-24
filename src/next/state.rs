@@ -263,8 +263,8 @@ impl State {
     }
 
     /// A person takes the pin back, to correct the cases or the driver: the unit is pending again
-    /// and is pinned like the first time. Not a unit that passed: it was judged by the contract
-    /// that is about to change. Other units may have: pinning again holds the rules to theirs.
+    /// and is pinned and gated like the first time, also when it had passed. Pinning again holds
+    /// the rules to those of the units that still stand passed.
     pub fn reopen(&mut self, id: &str, reason: &str) -> Result<()> {
         if reason.trim().is_empty() {
             bail!(
@@ -276,9 +276,11 @@ impl State {
                 "{id} is not pinned: change its cases and its driver, there is nothing to reopen"
             );
         };
-        let (Status::Pinned | Status::Porting, Some(pin)) = (e.status, e.pin.take()) else {
+        let (Status::Pinned | Status::Porting | Status::Passed, Some(pin)) =
+            (e.status, e.pin.take())
+        else {
             bail!(
-                "{id} is {}: only a unit that is pinned or being ported is reopened",
+                "{id} is {}: only a unit that is pinned, being ported or passed is reopened",
                 e.status
             );
         };
@@ -290,7 +292,16 @@ impl State {
         e.attempts = 0;
         e.repeats = 0;
         e.fingerprint = None;
+        e.in_use = None;
         Ok(())
+    }
+
+    /// The units that were reopened and are not pinned again, with what was wrong.
+    pub fn reopened(&self) -> impl Iterator<Item = (&str, &Entry)> {
+        self.unit
+            .iter()
+            .filter(|(id, _)| self.is_reopened(id))
+            .map(|(id, e)| (id.as_str(), e))
     }
 
     /// The unit was reopened and is not pinned again yet: it goes before any other.
@@ -606,7 +617,7 @@ mod tests {
     }
 
     #[test]
-    fn a_pin_is_taken_back_with_a_reason_and_only_before_any_pass() {
+    fn a_pin_is_taken_back_with_a_reason_also_after_a_pass() {
         let mut s = pinned("a");
         s.record("a", false, "x").unwrap();
         assert!(s.reopen("a", " ").is_err());
@@ -622,8 +633,10 @@ mod tests {
         s.pin("b", "def", &[], &[]).unwrap();
         s.record("a", true, "").unwrap();
         // Another unit passed with the same contract: the usual case.
-        assert!(s.reopen("a", "too late").is_err());
+        s.reopen("a", "its driver was wrong").unwrap();
         s.reopen("b", "the driver").unwrap();
+        assert!(s.is_reopened("a") && s.is_reopened("b"));
+        assert_eq!(s.passed().count(), 0);
     }
 
     #[test]

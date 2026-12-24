@@ -65,6 +65,9 @@ pub struct Answer {
     /// `[gate] connect`, when the person has said it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub connect: Option<crate::contract::Connect>,
+    /// Units whose pin a person took back, to be pinned and gated again, with the reason.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub reopened: Vec<String>,
     /// With `--resume`: the rules that are weaker than the ones a passed unit was judged by.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub weaker: Vec<String>,
@@ -102,12 +105,19 @@ pub(crate) fn progress(st: &State, plan: Option<&str>) -> Progress {
     p
 }
 
-/// Units of the scan whose every file is ported and unchanged (`riir.ported.toml`).
-pub(crate) fn mark_ported(p: &mut Progress, r: &ScanReport, dir: &Path) {
+/// Units of the scan whose every file is ported and unchanged (`riir.ported.toml`). One that was
+/// reopened is not done, whatever was recorded or ticked when it passed.
+pub(crate) fn mark_ported(p: &mut Progress, st: &State, r: &ScanReport, dir: &Path) {
     let files = crate::ported::finished(dir);
     for u in &r.units {
         if !u.files.is_empty() && u.files.iter().all(|f| files.contains(f)) {
             p.done.insert(u.id.clone());
+        }
+    }
+    for (id, e) in st.reopened() {
+        p.done.remove(id);
+        for member in &e.members {
+            p.done.remove(member);
         }
     }
 }
@@ -187,7 +197,7 @@ pub fn answer(
     let plan_text = std::fs::read_to_string(&plan_path).ok();
     let (r, by_hand) = survey(path, plan_text.as_deref(), &st, all_dirs)?;
     let mut p = progress(&st, plan_text.as_deref());
-    mark_ported(&mut p, &r, dir);
+    mark_ported(&mut p, &st, &r, dir);
     let groups = pick::groups(&r);
     let mut notes = missing(dir, &plan_path, &r);
     notes.extend(by_hand);
@@ -241,6 +251,13 @@ pub fn answer(
         brief,
         nothing,
         not_in_use,
+        reopened: st
+            .reopened()
+            .map(|(id, e)| {
+                let why = e.reopened.last().map_or("", |r| r.reason.as_str());
+                format!("{id} ({why})")
+            })
+            .collect(),
         weaker,
         connect: crate::contract::connect(dir),
         not_committed: if want_resume {

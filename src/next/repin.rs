@@ -124,7 +124,9 @@ pub fn weaker(dir: &Path, st: &State, id: Option<&str>) -> Vec<String> {
         }
     }
     // And what the unit itself was pinned with before it was reopened.
-    if let Some((id, e)) = id.and_then(|id| Some((id, st.unit.get(id)?))) {
+    let this = id.and_then(|id| Some((id, st.unit.get(id)?)));
+    let taken_back = st.reopened();
+    for (id, e) in this.into_iter().chain(taken_back) {
         for earlier in &e.reopened {
             let units = pins.entry(earlier.pin.as_str()).or_default();
             if !units.contains(&id) {
@@ -186,6 +188,7 @@ pub fn check(dir: &Path, st: &State, id: &str, commit: &str) -> Result<()> {
         .and_then(|t| contract::raw(&t).ok())
         .and_then(|f| f.gate.original);
     let mut found = BTreeSet::new();
+    let mut others = BTreeSet::new();
     // The newest: no other passed pin comes after it.
     let newest = passed.iter().filter(|(_, pin)| {
         !passed
@@ -235,15 +238,11 @@ pub fn check(dir: &Path, st: &State, id: &str, commit: &str) -> Result<()> {
             };
             if !same {
                 found.insert(format!(
-                    "`{}` changed: it judged {} too, so reopen {} as well or leave it as it was",
+                    "`{}` changed: it judged {} too",
                     helper.display(),
-                    units.join(", "),
-                    if units.len() == 1 {
-                        "that unit"
-                    } else {
-                        "those units"
-                    }
+                    units.join(", ")
                 ));
+                others.extend(units.iter().map(|u| u.to_string()));
             }
         }
     }
@@ -251,8 +250,17 @@ pub fn check(dir: &Path, st: &State, id: &str, commit: &str) -> Result<()> {
         return Ok(());
     }
     let shown: Vec<String> = found.iter().take(6).cloned().collect();
+    let reopen = if others.is_empty() {
+        String::new()
+    } else {
+        let all: Vec<String> = others.into_iter().collect();
+        format!(
+            "\nTo change a program that judged them too, a person reopens them together: `cargo riir unit reopen {id} {} --reason \"…\"`",
+            all.join(" ")
+        )
+    };
     bail!(
-        "{id} cannot be pinned with these rules: units that passed were judged by stronger ones. Only the cases and inputs that {id} brought may change, and a program that no other passed unit had.\n  {}\nUndo these changes, or a person starts the unit over with `cargo riir unit forget {id} --restart` and judges the passed units again",
+        "{id} cannot be pinned with these rules: units that passed were judged by stronger ones. Only the cases and inputs that {id} brought may change, and a program that no other passed unit had.\n  {}\nUndo these changes, or a person starts the unit over with `cargo riir unit forget {id} --restart` and judges the passed units again{reopen}",
         shown.join("\n  ")
     )
 }

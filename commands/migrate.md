@@ -31,5 +31,7 @@ Read and follow the **semi-automatic-migration** skill, step by step. It is resu
 - Ask the person (and wait) for exactly what the skill's third rule lists, and whether to go on between
   units (unless `N` or `wave` was given). Nothing else: not the plan, not the hooks, not the cases. Keep each
   question with `cargo riir unit ask` before you ask it, and the answer with `cargo riir unit answer`.
+- Taking a pin back, also of a unit that passed (`cargo riir unit reopen <ids> --reason "…"`), is the person's step: ask
+  them to run it. The hooks refuse it to you.
 
 Finish with the summary of the last round and the output of `cargo riir next` (what is left).
