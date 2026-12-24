@@ -208,7 +208,10 @@ pub(super) fn keep_crash(opts: &DiffOptions, fuzzed: &Fuzzed, cases: &mut [CaseR
     let worst = cases
         .iter()
         .enumerate()
-        .filter_map(|(i, c)| c.crash.as_ref().map(|crash| (i, !crash.compared)))
+        .filter_map(|(i, c)| {
+            let crash = c.crash.as_ref().filter(|crash| !crash.expected)?;
+            Some((i, !crash.compared))
+        })
         .min_by_key(|(i, mentioned)| (*mentioned, fuzzed.cases[*i].3.len()));
     let Some((i, _)) = worst else {
         return;

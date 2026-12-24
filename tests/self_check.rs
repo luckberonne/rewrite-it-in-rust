@@ -150,7 +150,12 @@ fn a_signal_on_a_generated_input_is_a_crash_whatever_is_compared() {
     let (code, shown) = check(&dir, "60");
     assert_eq!(code, Some(1), "{shown}");
     assert!(shown.contains("signal 11"), "{shown}");
-    assert!(shown.contains("A signal can only be accepted"), "{shown}");
+    assert!(
+        shown.contains("a port cannot be asked to die of a signal"),
+        "{shown}"
+    );
+    // Only generated inputs die: an entry for one case would be no way out.
+    assert!(!shown.contains("[[diff.accept]]"), "{shown}");
     assert!(!shown.contains("in two ways"), "{shown}");
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -178,5 +183,79 @@ fn fuzzing_a_case_without_a_file_says_that_case_picked_none() {
         .unwrap();
     let said = String::from_utf8_lossy(&out.stderr);
     assert!(said.contains("among those `--case` picks"), "{said}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Lines of stderr, printed by the original before it fails.
+fn prints(lines: &[&str]) -> String {
+    let lines: Vec<String> = lines.iter().map(|l| format!("'{l}'")).collect();
+    format!("printf '%s\\n' {} >&2; exit 1", lines.join(" "))
+}
+
+#[test]
+fn croak_and_a_thrown_text_are_crashes() {
+    let croak = prints(&[
+        "bad input at p.pl line 2.",
+        "\tmain::f() called at p.pl line 2",
+    ]);
+    let thrown = prints(&[
+        "/w/t.js:1",
+        "throw \"bad input\"",
+        "^",
+        "bad input",
+        "(Use `node --trace-uncaught ...` to show where the exception was thrown)",
+        "",
+        "Node.js v22.24.0",
+    ]);
+    for (name, dies) in [("croak", croak), ("thrown", thrown)] {
+        let dir = project(name, &dies, "stderr = 'strict'\n");
+        let (code, shown) = check(&dir, "60");
+        assert_eq!(code, Some(1), "{shown}");
+        assert!(shown.contains("bad input"), "{shown}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+#[test]
+fn what_only_looks_like_a_trace_passes() {
+    let at_line = prints(&["config error at settings.ini line 3."]);
+    let linter = prints(&["warning: unused", "    at app.js:3:9", "1 problem"]);
+    let stack = prints(&["SyntaxError: bad JSON", "    at main (/w/n.js:3:8)"]);
+    for (name, dies) in [("atline", at_line), ("linter", linter), ("estack", stack)] {
+        let dir = project(name, &dies, "stderr = 'strict'\n");
+        let (code, shown) = check(&dir, "60");
+        assert_eq!(code, Some(0), "{shown}");
+        assert!(!shown.contains("dies on"), "{shown}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+#[test]
+fn a_crash_that_the_contract_expects_passes_and_is_counted() {
+    let dir = project(
+        "expected",
+        TRACE,
+        "stderr = 'strict'\nexpected_crashes = ['KeyError: 1']\n",
+    );
+    let (code, shown) = check(&dir, "60");
+    assert_eq!(code, Some(0), "{shown}");
+    assert!(shown.contains("`expected_crashes`"), "{shown}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_data_file_of_the_command_is_not_the_path_of_the_original() {
+    let dir = project(
+        "data",
+        "echo 'see conf.ini' >&2; exit 2",
+        "stderr = 'strict'\n",
+    );
+    std::fs::write(dir.join("conf.ini"), "x\n").unwrap();
+    let toml = std::fs::read_to_string(dir.join("riir.toml")).unwrap();
+    let toml = toml.replace("sh old.sh {}", "sh old.sh {} conf.ini");
+    std::fs::write(dir.join("riir.toml"), toml).unwrap();
+    let (code, shown) = check(&dir, "60");
+    assert_eq!(code, Some(0), "{shown}");
+    assert!(!shown.contains("prints its own path"), "{shown}");
     let _ = std::fs::remove_dir_all(&dir);
 }

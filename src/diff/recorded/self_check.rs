@@ -146,7 +146,7 @@ fn crashes(
         report.cases.iter().filter(move |c| {
             c.crash
                 .as_ref()
-                .is_some_and(|crash| crash.compared == compared)
+                .is_some_and(|crash| !crash.expected && crash.compared == compared)
         })
     };
     let count = |compared: bool| {
@@ -171,16 +171,33 @@ fn crashes(
     };
     let (mut problems, mut notes) = (Vec::new(), Vec::new());
     if let Some(example) = example(true) {
-        let signal = dead(true).any(|c| c.crash.as_ref().is_some_and(|x| x.signal));
-        let accept = if signal {
-            "A signal can only be accepted: an [[diff.accept]] entry for a case, with the `difference` a port's run gives"
+        let signal = |c: &CaseResult| c.crash.as_ref().is_some_and(|x| x.signal);
+        let ways_out = if dead(true).any(signal) {
+            // An accepted difference is of a case: it says nothing of a generated input.
+            let case = if dead(true).any(|c| signal(c) && c.fuzz.is_none()) {
+                " For a case of the contract, a signal can also be accepted: an [[diff.accept]] entry with the `difference` a port's run gives"
+            } else {
+                ""
+            };
+            format!(
+                "Make the driver answer to any input: a port cannot be asked to die of a signal.{case}"
+            )
         } else {
-            "If that is how the original answers bad input, accept it in riir.toml: `stderr = \"warn\"` under [diff], and a port only needs the same exit status and stdout; or, for one case, [[diff.accept]] with `case` and `reason`"
+            "Make the driver answer to any input: catch the error, print one line and exit with a status. If this is how the original answers, and the port is to print what is compared here, say so in riir.toml: `expected_crashes = [\"<text of that stderr>\"]` under [diff], which changes nothing that is compared. If the port only needs the same exit status and stdout: `stderr = \"warn\"`".to_string()
         };
         problems.push(format!(
-            "the original dies on {}, and the gate would ask the port to die the same way:{example}\n      \
-             Make the driver answer to any input: catch the error, print one line and exit with a status. {accept}",
+            "the original dies on {}, and the gate would ask the port to die the same way:{example}\n      {ways_out}",
             count(true)
+        ));
+    }
+    let expected = report
+        .cases
+        .iter()
+        .filter(|c| c.crash.as_ref().is_some_and(|x| x.expected))
+        .count();
+    if expected > 0 {
+        notes.push(format!(
+            "{expected} input(s) end as `expected_crashes` says the original answers"
         ));
     }
     if let Some(example) = example(false).filter(|_| !opts.ignore_stderr) {

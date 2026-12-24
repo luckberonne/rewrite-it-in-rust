@@ -108,6 +108,8 @@ pub struct DiffOptions {
     pub before: Option<String>,
     /// The part of the contract to run.
     pub select: Selection,
+    /// Texts of a stderr that `--self-check` is not to take for the original dying.
+    pub(crate) expected_crashes: Vec<String>,
     /// Both sides are the original, and `--self-check` reads what else it says.
     pub(crate) self_check: bool,
     /// What the command line replaced of the contract (`inputs`, `old`, `new`).
@@ -139,6 +141,7 @@ impl Default for DiffOptions {
             accept: Vec::new(),
             known: Known::default(),
             dir: None,
+            expected_crashes: Vec::new(),
             self_check: false,
             fuzz: 0,
             fuzz_args: Vec::new(),

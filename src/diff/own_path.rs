@@ -8,17 +8,17 @@ use super::DiffOptions;
 use super::compare::prepare;
 use super::exec::{RunOutput, at};
 use super::mask::Side;
+use super::traceback;
 use std::path::Path;
 
-/// The first file of the command that an output under comparison names, after the rules of the
-/// contract.
+/// The program or script of the command, when an output under comparison names it, after the rules
+/// of the contract. Not the other files a command names: a data file is not the original.
 pub(super) fn of(command: &str, run: &RunOutput, opts: &DiffOptions) -> Option<String> {
-    let mut files = command
-        .split_whitespace()
-        .map(|word| word.trim_matches(['\'', '"']))
-        .map(|word| word.strip_prefix("./").unwrap_or(word))
-        .filter(|word| word.contains(['/', '.']))
-        .filter(|word| at(opts.dir.as_deref(), Path::new(word)).is_file());
+    let word = traceback::program(command).1?;
+    let word = word.strip_prefix("./").unwrap_or(word);
+    if !word.contains(['/', '.']) || !at(opts.dir.as_deref(), Path::new(word)).is_file() {
+        return None;
+    }
     let mut streams = vec![("stdout", &run.stdout)];
     if opts.compare_stderr {
         streams.push(("stderr", &run.stderr));
@@ -32,5 +32,5 @@ pub(super) fn of(command: &str, run: &RunOutput, opts: &DiffOptions) -> Option<S
             .iter()
             .any(|line| line.windows(word.len()).any(|w| w == word.as_bytes()))
     };
-    files.find(|word| holds(word)).map(str::to_string)
+    holds(word).then(|| word.to_string())
 }

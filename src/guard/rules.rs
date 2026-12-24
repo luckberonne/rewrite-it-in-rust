@@ -135,6 +135,7 @@ fn section(base: &Section, cur: &Section, out: &mut Verdict) {
         clean_env,
         compare_stderr,
         stderr,
+        expected_crashes,
         ignore_trailing_whitespace,
         ignore_crlf,
         timeout,
@@ -206,6 +207,15 @@ fn section(base: &Section, cur: &Section, out: &mut Verdict) {
                 level_name(was),
                 level_name(is)
             ),
+        );
+    }
+    for text in expected_crashes
+        .iter()
+        .filter(|t| !base.expected_crashes.contains(t))
+    {
+        out.review(
+            KEY,
+            format!("`expected_crashes` has `{text}` now: `diff --self-check` says nothing of it"),
         );
     }
     flag(
