@@ -262,6 +262,7 @@ A check that does not apply is declared in `riir.toml` with a reason, and `guard
 original = "legacy"            # what `audit --original` reads; or pass --original
 original_tests = "pytest legacy/tests --port ./target/debug/port"   # optional: the original's own suite, run against the port
 original_tests_count = 41      # optional: how many tests it has; fewer running fails
+connect = "each"                # optional: "each" fails a unit the program does not use, "end" lists it
 original_tests_expected_failures = 2   # optional: how many of them the suite marks as expected to fail (pytest xfail, TAP TODO)
 runs = ["git", "tput"]         # optional: programs the original starts, which the port may start too
 [[gate.skip]]
@@ -320,6 +321,26 @@ commands to run. For a language whose imports the scan does not read (Perl, C#�
 name and its files is a unit for `next`, `unit` and `gate`, in the order you wrote them, and the brief says that nobody read what it needs. When nothing can be ported it says why (a cycle too big, a parked unit others wait for). It works without `RIIR_PLAN.md` and without
 `riir.toml`, and says what is missing.
 
+#### Passed, and in use
+
+A unit passes because the port behaves like the original. That says nothing about the program calling it. `gate --unit`
+looks at what changed since the pin: the unit's own files (comments apart), an import of them that a file of the program
+no longer has, or a line of a build file (`Makefile`, `CMakeLists.txt`, `setup.py`, `package.json`…) that names the file
+or its object. Nothing uses the unit and `old` runs it: the port is the program, and the check does not apply. Otherwise
+the report has a `NOT IN USE` line, the original's own tests are said to say nothing of the unit, and `next`, `plan` and
+`unit pin` count it until one of those changes is there, or a whole program that needs it passes. With
+`[gate] connect = "each"` the gate fails instead. This reads files and runs nothing: a change that does not wire the port
+counts, and wiring it cannot see (a file name assembled at run time, a build that compiles by pattern, an import spread
+over several lines) does not.
+
+A reopened unit is pinned again at `HEAD` even when others have passed, if the rules are no weaker than theirs:
+`guard` against each of their pins, and the originals and the programs the commands run unchanged. What the unit's
+first pin brought (its cases, inputs and drivers) may change.
+
+What a driver in a folder of drivers or tests imports, or names, from that folder is part of the driver and is not
+counted as work, unless something else there uses it. `next --resume` lists what is not committed. Questions and
+answers in the state are notes: nothing checks who ran `unit answer`.
+
 The state is `riir.migrate.toml`, next to `riir.toml`. Commit it, like `riir.ported.toml` and for the same reason: it is a fact about the project that
 CI, a colleague and the agent after a crash need (`.riir/` holds what one machine measured). Only the tool writes it, under a lock file and through
 a rename, so two runs at once do not lose each other's change. A unit with no entry is pending; the others are `pinned` (with the commit of its cases),
@@ -332,7 +353,7 @@ only the tool should write it: keep it out of the agent's reach with a hook, and
 $ cargo riir unit pin <id>                  # after committing the cases; refuses a unit that waits on unported ones, and uncommitted, untracked or ignored files of the contract (named)
 $ cargo riir gate --unit <id>               # compares with the pin, records the attempt; the only way to `passed`
 $ cargo riir unit park <id> --reason "…"    # `unpark` undoes it, and `forget` too for a unit that was split
-$ cargo riir unit reopen <id> --reason "…"  # a person takes the pin back to correct a case or a driver, before any port passed; the gate shows the reason
+$ cargo riir unit reopen <id> --reason "…"  # a person takes the pin back to correct a case or a driver of a unit that has not passed; the gate shows the reason
 $ cargo riir unit ask "…"                   # a question for the person, on disk; `cargo riir unit answer <number> "…"` keeps what they said
 $ cargo riir next --resume                  # questions, state, the rules that hold, and the brief of the unit in progress
 ```

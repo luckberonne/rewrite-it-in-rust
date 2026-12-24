@@ -34,7 +34,7 @@ pub enum Action {
         #[arg(long)]
         restart: bool,
     },
-    /// For a person whose cases or driver turned out wrong before any port passed: take the pin back.
+    /// For a person whose cases or driver turned out wrong before the unit passed: take the pin back.
     /// The unit is pending again, the rules can be edited, and it is pinned like the first time.
     /// The gate shows the reason. The agent hooks refuse it.
     Reopen {

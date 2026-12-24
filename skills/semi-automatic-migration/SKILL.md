@@ -44,6 +44,7 @@ start, a crash, a compaction or another agent. Find the line and go to that step
 | `riir.migrate.toml` has an uncommitted change that makes a unit `passed` | step 7 (that round is not finished) |
 | a unit `[porting]` or `[pinned]` | step 3 (the cases are committed; read its attempts and failure) |
 | a unit is pending, `riir.toml` or cases uncommitted, or its pin was taken back | step 2 (check what is there, finish it) |
+| units "passed, not in use yet" | ask `connect` if the contract has none (below), and say which units they are |
 | nothing in progress | step 1 |
 
 ## One round, one unit
@@ -94,7 +95,9 @@ $ cargo riir unit pin <id>
 
 From here the rules freeze. (`unit pin` refuses uncommitted, untracked or git-ignored cases and inputs, naming them, and a unit that waits on unported ones; `unit park` refuses a name the scan does not know.)
 Cases or a driver that turn out wrong before any port passed: ask the person to run
-`cargo riir unit reopen <id> --reason "…"`, correct them, and do this step again. The gate shows the reason.
+`cargo riir unit reopen <id> --reason "…"`, correct them, and do this step again. The gate shows the reason. Other
+units may have passed: the pin then refuses rules weaker than theirs, except the cases, inputs and drivers that this
+unit brought.
 
 **3. Port.** A different role, with the brief of `next` and the language skill (in Claude Code: `rust-porter`).
 Write the Rust behind the existing interface with a switch to fall back to the original while it bakes (for a
@@ -102,6 +105,20 @@ standalone program, the new binary next to the old script is the switch). Do not
 edit the pinned files. Types that other units will share go first, and stay as they are.
 
 **4. Gate.** `cargo riir gate --unit <id> --original <path of the original> --record <original files> --to <rust path>`.
+**Passed is not used.** A port can pass every check while the program still runs the original: the cases go
+through a driver. `gate --unit` looks whether, since the pin, the unit's files changed, something stopped importing
+them, or the build changed what it says of them, and prints `NOT IN USE` when it saw none. It runs nothing to know
+this, so it is no proof either way. When to connect is the person's decision, asked once per project and written in
+`[gate]` before a pin:
+
+- `connect = "each"`: connect each unit as it passes (a library, a long hybrid). The gate fails a unit not seen in use.
+- `connect = "end"`: switch at the end (a program rewritten from its leaves). The unit passes and stays listed.
+
+Without the key, ask when `next` first lists a unit, and do not guess. An answer the person gave about one unit
+("leave this one unwired") is about that unit: never carry it over to another. `cargo riir next` counts the units not
+in use, and the migration is not finished while there is one. Nothing checks who ran `unit answer`: record only what
+the person said, in their words.
+
 It builds, runs the whole contract with fuzzing against the port with the switch on "new", audits for copied code,
 runs clippy and the tests, and compares all of it with the pin. Exit 0: passed (and the unit is registered).
 Exit 1: it failed, with reasons. Exit 2: it could not judge (no contract, no git): fix that, it is not a pass.
