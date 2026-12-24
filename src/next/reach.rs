@@ -34,7 +34,7 @@ pub struct NotInUse {
     pub why: String,
 }
 
-pub const UNUSED: &str = "no sign of it since the pin: its files are there, their code does not name the port, what imported it was not seen to stop, and no build file stopped naming it. Code that never runs cannot be told from code that does";
+pub const UNUSED: &str = "no sign of it since the pin: its files are there, their code does not name the port or newly import a module that does, what imported it was not seen to stop, and no build file stopped naming it. Code that never runs cannot be told from code that does";
 
 /// Files that say what is compiled and linked.
 const BUILD_FILES: &[&str] = &[
@@ -182,6 +182,41 @@ fn changed_since(dir: &Path, pin: &str) -> Option<Vec<String>> {
     git_list(dir, &[&args[..], &tail].concat())
 }
 
+/// The files at the oldest pin of the migration.
+fn at_first_pin(dir: &Path, st: &State) -> BTreeSet<String> {
+    let pins: Vec<&str> = st
+        .unit
+        .values()
+        .flat_map(|e| {
+            e.pin
+                .iter()
+                .chain(e.reopened.iter().map(|r| &r.pin))
+                .map(String::as_str)
+        })
+        .collect();
+    if pins.is_empty() {
+        return BTreeSet::new();
+    }
+    let args = ["merge-base", "--octopus"];
+    let Some(first) = git_list(dir, &[&args[..], &pins].concat()) else {
+        return BTreeSet::new();
+    };
+    let first = first.concat();
+    let tree = [
+        "ls-tree",
+        "-r",
+        "--name-only",
+        "-z",
+        first.trim(),
+        "--",
+        ".",
+    ];
+    git_list(dir, &tree)
+        .unwrap_or_default()
+        .into_iter()
+        .collect()
+}
+
 /// The names the port goes by: its packages, libraries, programs and Python modules.
 fn port_names(dir: &Path, files: &[String]) -> BTreeSet<String> {
     let mut names = BTreeSet::new();
@@ -251,12 +286,14 @@ struct Project<'a> {
     /// The files that git has or would take.
     files: Vec<String>,
     ports: BTreeSet<String>,
+    /// The files that the original had, as far as can be told.
+    before: BTreeSet<String>,
     /// The folders of the port's crates, other than the project's own.
     crates: Vec<String>,
 }
 
 impl<'a> Project<'a> {
-    fn read(dir: &'a Path, r: &'a ScanReport) -> Self {
+    fn read(dir: &'a Path, st: &State, r: &'a ScanReport) -> Self {
         let file = std::fs::read_to_string(dir.join(contract::FILE))
             .ok()
             .and_then(|t| contract::raw(&t).ok());
@@ -279,8 +316,20 @@ impl<'a> Project<'a> {
                 ports.remove(part);
             }
         }
+        // The frozen copy says what the original had; without one, the oldest pin does.
+        let mut before: BTreeSet<String> = files
+            .iter()
+            .filter_map(|f| {
+                let rest = Path::new(f).strip_prefix(original.as_deref()?).ok()?;
+                Some(rest.to_string_lossy().into_owned())
+            })
+            .collect();
+        if before.is_empty() {
+            before = at_first_pin(dir, st);
+        }
         Self {
             dir,
+            before,
             r,
             original,
             old,
@@ -383,6 +432,32 @@ impl<'a> Project<'a> {
             && Lang::from_path(Path::new(path)).is_some_and(|l| l != Lang::Rust)
     }
 
+    /// One level of indirection: the file newly imports a module of the program that names the
+    /// port, such as the one that loads the extension. A file the original had is not one: an
+    /// import of another ported unit says nothing about this one.
+    fn through_a_module(
+        &self,
+        file: &str,
+        now: &str,
+        before: &str,
+        files: &[String],
+    ) -> Option<(&str, String)> {
+        let then = named_imports::targets(before, file);
+        let now = named_imports::targets(now, file);
+        self.files
+            .iter()
+            .filter(|m| !files.contains(m) && self.is_caller(m))
+            .filter(|m| !self.before.iter().any(|f| Path::new(m).ends_with(f)))
+            .filter(|m| {
+                now.iter().any(|t| named_imports::names(t, m))
+                    && !then.iter().any(|t| named_imports::names(t, m))
+            })
+            .find_map(|m| {
+                let signs = port_signs(&self.code_of(m)?, m, &self.ports, &self.crates);
+                Some((m.as_str(), signs.into_iter().next()?))
+            })
+    }
+
     fn code_of(&self, path: &str) -> Option<String> {
         let text = std::fs::read(self.dir.join(path)).ok()?;
         Some(named_imports::code(&text, path))
@@ -419,12 +494,13 @@ impl<'a> Project<'a> {
             let Some(now) = self.code_of(file) else {
                 continue;
             };
-            let before = port_signs(
-                &named_imports::code(before, file),
-                file,
-                &self.ports,
-                &self.crates,
-            );
+            let code_before = named_imports::code(before, file);
+            if let Some((module, name)) = self.through_a_module(file, &now, &code_before, files) {
+                return Ok(Some(format!(
+                    "`{file}` imports `{module}` since the pin, which names the port `{name}`"
+                )));
+            }
+            let before = port_signs(&code_before, file, &self.ports, &self.crates);
             if let Some(name) = port_signs(&now, file, &self.ports, &self.crates)
                 .difference(&before)
                 .next()
@@ -517,7 +593,7 @@ pub fn of_passed(
     r: &ScanReport,
     judged: Option<&str>,
 ) -> BTreeMap<String, Reach> {
-    let project = Project::read(dir, r);
+    let project = Project::read(dir, st, r);
     let ids: BTreeSet<&str> = st.passed_leads().chain(judged).collect();
     let mut all: BTreeMap<String, Reach> = ids
         .iter()

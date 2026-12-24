@@ -178,7 +178,7 @@ pub fn run(dir: &Path, action: Action) -> Result<ExitCode> {
                 s.ask(unit.or(current).as_deref(), &question)
             })?;
             println!(
-                "Question {number} is kept in {}: `cargo riir next --resume` shows it. Once the person answers, `cargo riir unit answer {number} \"…\"`.",
+                "Question {number} is kept in {}: `cargo riir next --resume` shows it. The person keeps their answer with `cargo riir unit answer {number} \"…\"` (the agent hooks refuse it to an agent).",
                 state::FILE
             );
         }
@@ -312,6 +312,18 @@ fn pin(dir: &Path, id: &str, typed: &str) -> Result<()> {
     })?;
     let short: String = commit.chars().take(10).collect();
     println!("Pinned {lead} at {short}. Port it, then `cargo riir gate --unit {lead}`.");
+    let programs = super::repin::changed_programs(dir, &st, &lead, &commit)?;
+    if let Some(was) = st.unit.get(&lead).and_then(|e| e.reopened.last())
+        && !programs.is_empty()
+    {
+        let before: String = was.pin.chars().take(10).collect();
+        println!(
+            "Programs that the commands run changed since the pin at {before}: show this to the person (`git diff {before} {short}`)."
+        );
+        for program in programs {
+            println!("  {program}");
+        }
+    }
     let weaker = super::repin::weaker(dir, &st, Some(&lead));
     if !weaker.is_empty() {
         println!("Weaker than what passed units were judged by: show this to the person.");

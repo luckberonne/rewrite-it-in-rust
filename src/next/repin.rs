@@ -162,6 +162,32 @@ pub fn weaker(dir: &Path, st: &State, id: Option<&str>) -> Vec<String> {
         .collect()
 }
 
+/// The programs that the commands run and that are not what they were at the pin that was taken
+/// back, with that pin. The rules can be equal and the port still be judged by another program.
+pub fn changed_programs(dir: &Path, st: &State, id: &str, commit: &str) -> Result<Vec<String>> {
+    let Some(was) = st.unit.get(id).and_then(|e| e.reopened.last()) else {
+        return Ok(Vec::new());
+    };
+    let before = Snapshot::open(dir, &was.pin)?;
+    let now = Snapshot::open(dir, commit)?;
+    let mut programs = BTreeSet::new();
+    for (pin, snapshot) in [(was.pin.as_str(), &before), (commit, &now)] {
+        let inputs = input_files(snapshot)?;
+        programs.extend(judges(dir, pin)?.0.difference(&inputs).cloned());
+    }
+    let mut changed = Vec::new();
+    for program in programs {
+        let same = match (before.read(&program)?, now.read(&program)?) {
+            (Some(a), Some(b)) => guard::same_content(&a, &b),
+            (a, b) => a.is_none() && b.is_none(),
+        };
+        if !same {
+            changed.push(program.display().to_string());
+        }
+    }
+    Ok(changed)
+}
+
 /// Refuse the pin when a unit that passed had stronger rules.
 pub fn check(dir: &Path, st: &State, id: &str, commit: &str) -> Result<()> {
     let passed: Vec<(&str, &str)> = st

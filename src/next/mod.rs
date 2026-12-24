@@ -106,7 +106,7 @@ pub(crate) fn progress(st: &State, plan: Option<&str>) -> Progress {
 }
 
 /// Units of the scan whose every file is ported and unchanged (`riir.ported.toml`). One that was
-/// reopened is not done, whatever was recorded or ticked when it passed.
+/// reopened is not done until it passes again, whatever was recorded or ticked when it passed.
 pub(crate) fn mark_ported(p: &mut Progress, st: &State, r: &ScanReport, dir: &Path) {
     let files = crate::ported::finished(dir);
     for u in &r.units {
@@ -114,7 +114,7 @@ pub(crate) fn mark_ported(p: &mut Progress, st: &State, r: &ScanReport, dir: &Pa
             p.done.insert(u.id.clone());
         }
     }
-    for (id, e) in st.reopened() {
+    for (id, e) in st.unproven() {
         p.done.remove(id);
         for member in &e.members {
             p.done.remove(member);

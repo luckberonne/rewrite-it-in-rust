@@ -327,7 +327,7 @@ A unit passes because the port behaves like the original. That says nothing abou
 looks for one of four signs, since the pin:
 
 - the unit's files are gone (a header may stay);
-- their code names the port now: an import of its crate or Python module, or the path of what it builds;
+- their code names the port now: an import of its crate or Python module, or the path of what it builds, or a new import of a module that the original did not have and that does one of those (one step, no further);
 - files of the program imported them, and none does now, all of them together (Python, JavaScript, TypeScript, Perl);
 - a build file (`Makefile`, `CMakeLists.txt`, `setup.py`, `build.rs`…) named a file or its object, and none does now.
 
@@ -345,12 +345,12 @@ into a wildcard. The list of weaker rules compares the rules of the contract, no
 
 A reopened unit is pinned again at `HEAD` even when others have passed, if the rules are no weaker than theirs:
 `guard` against the pin of the newest passed unit (what changed before it was in force when that unit passed), and the original unchanged. A program that the commands run and that a passed unit had may not change unless that unit
-is reopened too (`unit reopen a b c`; a reopened unit is not passed until it is gated again). What the unit's first pin brought (its cases and inputs) may change. A rule that is weaker than at any
+is reopened too (`unit reopen a b c`; a reopened unit counts as ported again only when it passes the gate; its pin also prints the programs that changed since the one taken back). What the unit's first pin brought (its cases and inputs) may change. A rule that is weaker than at any
 other passed pin, or at an earlier pin of the unit, is not refused: `unit pin` and `next --resume` print it for the person.
 
 What a driver in a folder of drivers or tests imports, or names, from that folder is part of the driver and is not
 counted as work, unless something else in the project imports it. `next --resume` lists what is not committed. Questions and
-answers in the state are notes: nothing checks who ran `unit answer`.
+answers in the state are notes: nothing but the agent hooks stops an agent from running `unit answer`.
 
 The state is `riir.migrate.toml`, next to `riir.toml`. Commit it, like `riir.ported.toml` and for the same reason: it is a fact about the project that
 CI, a colleague and the agent after a crash need (`.riir/` holds what one machine measured). Only the tool writes it, under a lock file and through
@@ -371,7 +371,7 @@ $ cargo riir next --resume                  # questions, state, the rules that h
 
 `gate --unit` refuses a unit with no pin, a parked or a passed one, and a `--base` that is not the pin. After a failure it says what to do: the
 same fingerprint twice means "start with a fresh context", three times "split the unit", four times "park it and go on" (five attempts also say
-split, six park). A pinned cases commit cannot be changed once the port started; `unit forget` is for a unit that was split or renamed in the original (another name in the plan is not another unit); a person who pinned the wrong cases uses `unit reopen <id> --reason "…"`, or `unit forget <id> --restart` once a port passed. The agent hooks refuse both. An answer is a note: no check reads it.
+split, six park). A pinned cases commit cannot be changed once the port started; `unit forget` is for a unit that was split or renamed in the original (another name in the plan is not another unit); a person who pinned the wrong cases uses `unit reopen <id> --reason "…"`, or `unit forget <id> --restart` once a port passed. The agent hooks refuse both, and `unit answer`, also when nothing is pinned. An answer is a note: no check reads it.
 
 ### `/riir:migrate`: one round per unit
 
@@ -386,8 +386,8 @@ always asks the person is in the skill's third rule. It costs at least three age
 plugin ships. The hooks run `cargo-riir hooks check <event>`: `PreToolUse` refuses edits of `riir.toml`, `riir-known.toml`, `riir.migrate.toml`,
 `riir.ported.toml`, the original (`[gate] original`, `old_sources`, `old_recorded` and files named in `old`) and existing cases (new case files are
 allowed: cases are append-only), and shell commands that write them or run `git stash`, `reset --hard`, `clean`, `push`, `--no-verify`, `checkout` of
-them, `riir accept`, `riir ported`, `--update-known`, `--accept`; `Stop` runs `gate --unit` once, and only if a file or a commit is newer than the last attempt (a second stop goes through, so the agent can stop to ask
-you something; a question you ask while a unit is open does not run the gate again); `SessionStart` prints `next --resume`. They act only when `riir.migrate.toml` has a unit that is `pinned` or `porting`, so they do nothing
+them, `riir accept`, `riir ported`, `unit reopen`, `unit answer`, `unit forget --restart`, `--update-known`, `--accept`; `Stop` runs `gate --unit` once, and only if a file or a commit is newer than the last attempt (a second stop goes through, so the agent can stop to ask
+you something; a question you ask while a unit is open does not run the gate again); `SessionStart` prints `next --resume`. They act when `riir.migrate.toml` has a unit that is `pinned` or `porting`. With the file and no such unit they refuse only the person's steps (`accept`, `--accept`, `unit reopen`, `unit answer`, `unit forget --restart`), and without the file they do nothing
 for a user who is not migrating. A refusal is a JSON answer with exit 0, because exit 2 blocks and a failing check must never block: if `cargo-riir` is
 missing or too old, the printed command exits 0. The command is read like a shell reads it (quotes, `>`, heredocs, `sh -c`, `$(…)`, `cd`, `*` and `?`, symlinks), so `sed -i`, `tee`, `cp`, `mv`, `rm`, `find -delete`, `git -C … stash` and a one-line `python3 -c` that names a frozen file and writes are refused, and a commit message that mentions `push` is not. Not covered: a path built at run time, a script file that writes a frozen file, `xargs rm`, `git apply`, `patch`, `claude --bare`, other agents. The original is frozen only as far as the contract names it: set `[gate] original = "<its folder>"`.
 The `permissions.deny` rules that `cargo riir hooks` also prints (not `--plugin`) hold even where hooks do not run, and in every session that reads those settings, migrating or not; keep them in the project being migrated. The gate judges either way.

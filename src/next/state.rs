@@ -304,6 +304,15 @@ impl State {
             .map(|(id, e)| (id.as_str(), e))
     }
 
+    /// Every unit whose pin was taken back and that has not passed since, whatever it is now:
+    /// pending, pinned, being ported or parked. Nothing recorded before counts for it.
+    pub fn unproven(&self) -> impl Iterator<Item = (&str, &Entry)> {
+        self.unit
+            .iter()
+            .filter(|(_, e)| e.status != Status::Passed && !e.reopened.is_empty())
+            .map(|(id, e)| (id.as_str(), e))
+    }
+
     /// The unit was reopened and is not pinned again yet: it goes before any other.
     pub fn is_reopened(&self, id: &str) -> bool {
         self.unit

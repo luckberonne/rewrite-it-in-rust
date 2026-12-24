@@ -5,8 +5,8 @@
 //! that does not know the subcommand, a damaged state file) must let the work go on, because exit 2
 //! blocks a tool call: so a deliberate block is a JSON answer, never an exit code, and the printed
 //! command turns any other failure into exit 0. A hook that hampered someone who is not migrating
-//! would be worse than none: `check` does nothing unless `riir.migrate.toml` has a unit that is
-//! pinned or being ported.
+//! would be worse than none: `check` does nothing without a `riir.migrate.toml`, and while none of
+//! its units is pinned or being ported it refuses only the steps that are a person's.
 //!
 //! These are a fence, not a judge. The gate compares with the pinned commit and decides.
 
@@ -87,7 +87,15 @@ fn answer(event: Event, raw: &str) -> Result<Option<Value>> {
     };
     let units = active_units(&root);
     if units.is_empty() {
-        return Ok(None);
+        // Nothing is frozen, but an agent that takes a pin back now could change the rules before
+        // it pins again.
+        let command = input["tool_input"]["command"].as_str();
+        return Ok(match (event, input["tool_name"].as_str(), command) {
+            (Event::PreToolUse, Some("Bash"), Some(c)) => {
+                shell::persons_only(c, &cwd).map(|r| deny(&r))
+            }
+            _ => None,
+        });
     }
     match event {
         Event::PreToolUse => Ok(guarded::pre_tool_use(&input, &root, &cwd).map(|r| deny(&r))),

@@ -635,3 +635,73 @@ fn a_module_replaced_by_the_loader_of_the_crate_is_in_use() {
         assert_eq!(p.not_in_use(), Vec::<String>::new(), "{loader}");
     }
 }
+
+/// One level of indirection: a new module loads the extension and the units import that.
+#[test]
+fn a_new_module_that_loads_the_port_puts_its_importers_in_use() {
+    let p = library("through");
+    p.passed("lib/leaf");
+    p.commit();
+    p.passed("lib/other");
+    p.commit();
+    let other = p.read("lib/other.py");
+    p.write("lib/loader.py", "from lib import _rs as rs\n");
+    p.write(
+        "lib/leaf.py",
+        &format!("from lib.loader import rs\n{}", p.read("lib/leaf.py")),
+    );
+    assert_eq!(p.not_in_use(), ["lib/other"]);
+    // A module that does not name the port says nothing.
+    p.write("lib/helper.py", "import os\n");
+    p.write("lib/other.py", &format!("from lib import helper\n{other}"));
+    assert_eq!(p.not_in_use(), ["lib/other"]);
+    // Nor does an import of another unit, ported or not, that names the port itself.
+    p.write("lib/other.py", &format!("from lib import leaf\n{other}"));
+    p.write("lib/leaf.py", "from lib import _rs\n");
+    assert_eq!(p.not_in_use(), ["lib/other"]);
+}
+
+/// Taken back is not done until it passes again, whatever was recorded or ticked when it passed.
+#[test]
+fn a_reopened_unit_is_not_done_parked_or_pinned_again() {
+    let p = library("unproven");
+    p.write(
+        "RIIR_PLAN.md",
+        "| | Module | Files |\n|---|---|---|\n| [x] | `lib/leaf` | `lib/leaf.py` |\n",
+    );
+    p.commit();
+    p.write("RIIR_PLAN.md", "");
+    p.passed("lib/leaf");
+    p.write(
+        "RIIR_PLAN.md",
+        "| | Module | Files |\n|---|---|---|\n| [x] | `lib/leaf` | `lib/leaf.py` |\n",
+    );
+    p.commit();
+    p.ok(&["unit", "reopen", "lib/leaf", "--reason", "driver"]);
+    let before = |p: &Project| p.next()["counts"]["done_elsewhere"].as_u64().unwrap();
+    assert_eq!(before(&p), 0);
+    p.ok(&["unit", "park", "lib/leaf", "--reason", "later"]);
+    assert_eq!(before(&p), 0);
+    assert_eq!(p.next()["counts"]["parked"], 1);
+    p.ok(&["unit", "unpark", "lib/leaf"]);
+    p.ok(&["unit", "pin", "lib/leaf"]);
+    assert_eq!(before(&p), 0);
+    assert_eq!(p.next()["brief"]["unit"], "lib/leaf");
+}
+
+/// The rules can be the same and the port still judged by another program.
+#[test]
+fn pinning_a_reopened_unit_names_the_programs_that_changed() {
+    let p = library("programs");
+    p.passed("lib/leaf");
+    p.commit();
+    p.ok(&["unit", "reopen", "lib/leaf", "--reason", "driver"]);
+    p.write("drivers/main.py", "print(2)\n");
+    p.commit();
+    let text = p.ok(&["unit", "pin", "lib/leaf"]);
+    assert!(
+        text.contains("Programs that the commands run changed")
+            && text.contains("\n  drivers/main.py"),
+        "{text}"
+    );
+}

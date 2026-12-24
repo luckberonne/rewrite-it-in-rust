@@ -151,7 +151,7 @@ $ cargo riir diff --new './target/release/wordfreq-naive {}'
 
 `/riir:migrate`（或任何 Agent 里的 `semi-automatic-migration` 技能）每一轮迁移一个单元，然后暂停；`/riir:migrate 3` 连做三个，`wave` 做完计划中的一波。Agent 负责翻译，由 `cargo riir gate --unit` 裁决。任何时刻都可以续上（`cargo riir next --resume`）。接受差异、放宽契约、在没有明确替代品时选 crate、改公共接口、在边界之外使用 `unsafe`、推送或删除原代码之前，它一定会先问你；它从不推送，也从不删除。成本：每个单元至少三个 Agent 上下文，每次尝试还要构建和模糊测试，是一次性移植的数倍；先跑一个单元看看。
 
-`cargo riir hooks` 只打印、不写入 Claude Code 配置：拒绝修改 `riir.toml`、已固定的用例、`riir-known.toml`、`riir.migrate.toml`、`riir.ported.toml` 和原代码，拒绝 `git stash`、`reset --hard`、`clean`、`push` 和 `--no-verify`；在 Agent 停下前运行 `gate --unit`，压缩上下文后打印 `next --resume`。插件自带这些 hooks（`hooks/hooks.json`），只在有单元被固定或正在移植时生效（`cargo riir hooks` 一并打印的 `permissions.deny` 规则始终生效：只放进被迁移的项目）。它们是围栏，不是裁判：`--bare` 和其他 Agent 不会运行它们，脚本也能写入 hook 看不到的文件。无论 hooks 是否运行，`gate` 都会与固定的提交比较。Codex、Cursor、Gemini CLI 和 aider 没有本工具提供的 hooks：用技能加 gate。详见英文文档 [docs/in-depth.md](docs/in-depth.md)。
+`cargo riir hooks` 只打印、不写入 Claude Code 配置：拒绝修改 `riir.toml`、已固定的用例、`riir-known.toml`、`riir.migrate.toml`、`riir.ported.toml` 和原代码，拒绝 `git stash`、`reset --hard`、`clean`、`push` 和 `--no-verify`；在 Agent 停下前运行 `gate --unit`，压缩上下文后打印 `next --resume`。插件自带这些 hooks（`hooks/hooks.json`），在有单元被固定或正在移植时生效；其他时候，在有迁移的项目里只拒绝属于人的步骤（`unit reopen`、`unit answer`、`unit forget --restart`、`diff --accept`）（`cargo riir hooks` 一并打印的 `permissions.deny` 规则始终生效：只放进被迁移的项目）。它们是围栏，不是裁判：`--bare` 和其他 Agent 不会运行它们，脚本也能写入 hook 看不到的文件。无论 hooks 是否运行，`gate` 都会与固定的提交比较。Codex、Cursor、Gemini CLI 和 aider 没有本工具提供的 hooks：用技能加 gate。详见英文文档 [docs/in-depth.md](docs/in-depth.md)。
 
 ## 规则
 

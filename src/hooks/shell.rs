@@ -58,14 +58,48 @@ fn git_sub(words: &[String]) -> Option<(usize, &str)> {
     None
 }
 
-fn riir_sub(words: &[String]) -> Option<&str> {
+/// What follows `riir` or `cargo-riir`, without the options and the folder of `--dir`.
+fn riir_args(words: &[String]) -> Option<Vec<&str>> {
     let at = words
         .iter()
         .position(|w| base(w) == "riir" || base(w) == "cargo-riir")?;
-    words[at + 1..]
-        .iter()
-        .find(|w| !w.starts_with('-'))
-        .map(String::as_str)
+    let mut rest = words[at + 1..].iter();
+    let mut args = Vec::new();
+    while let Some(w) = rest.next() {
+        match w.as_str() {
+            "--dir" => {
+                rest.next();
+            }
+            o if o.starts_with('-') => {}
+            // `cargo-riir riir …`, as cargo runs it.
+            "riir" if args.is_empty() => {}
+            word => args.push(word),
+        }
+    }
+    Some(args)
+}
+
+/// The steps that are a person's whatever the state of the units: they take a pin back, write
+/// down an answer in their name, or accept a difference.
+fn persons_step(words: &[String]) -> Option<String> {
+    let args = riir_args(words)?;
+    let flag = |f: &str| words.iter().any(|w| w == f);
+    let step = match args.first().copied()? {
+        "accept" => "accept",
+        "diff" if flag("--accept") || words.iter().any(|w| w.starts_with("--accept=")) => {
+            "diff --accept"
+        }
+        "unit" => match args.get(1).copied()? {
+            "reopen" => "unit reopen",
+            "answer" => "unit answer",
+            "forget" if flag("--restart") => "unit forget --restart",
+            _ => return None,
+        },
+        _ => return None,
+    };
+    Some(format!(
+        "`riir {step}` is the person's step: it changes what the gate compares, or speaks for them. Show them the command and why, and let them run it"
+    ))
 }
 
 fn git_verdict(words: &[String], cwd: &Path, p: &Protected) -> Option<String> {
@@ -217,21 +251,17 @@ fn redirect_verdict(cmd: &Cmd, cwd: &Path, p: &Protected) -> Option<String> {
     })
 }
 
+/// While a unit is pinned or being ported, also what marks work as done.
 fn riir_verdict(words: &[String]) -> Option<String> {
-    let sub = riir_sub(words)?;
-    let denied = matches!(sub, "accept" | "ported")
-        || (sub == "unit" && words.iter().any(|w| w == "--restart" || w == "reopen"));
-    let updates = words
-        .iter()
-        .any(|w| w == "--update-known" || w == "--accept" || w.starts_with("--accept="));
-    if denied || updates {
+    if let Some(why) = persons_step(words) {
+        return Some(why);
+    }
+    let sub = *riir_args(words)?.first()?;
+    let updates = words.iter().any(|w| w == "--update-known");
+    if sub == "ported" || updates {
         return Some(format!(
             "`riir {}` changes what the gate compares or marks work as done: only the gate does that, and a difference is accepted by the person",
-            if updates {
-                "diff --update-known/--accept"
-            } else {
-                sub
-            }
+            if updates { "diff --update-known" } else { sub }
         ));
     }
     None
@@ -279,12 +309,19 @@ fn simple(cmd: &Cmd, cwd: &Path, p: &Protected) -> Option<String> {
         .or_else(|| script_verdict(cmd, p))
 }
 
-fn checked(command: &str, mut cwd: PathBuf, p: &Protected, depth: usize) -> Option<String> {
+/// Every simple command of `command`, also those a shell, `eval` or `$(…)` runs, with the folder
+/// it runs in. The first that `judge` refuses.
+fn walk(
+    command: &str,
+    mut cwd: PathBuf,
+    depth: usize,
+    judge: &dyn Fn(&Cmd, &Path) -> Option<String>,
+) -> Option<String> {
     if depth > 4 {
         return None;
     }
     for cmd in parse(command) {
-        if let Some(why) = simple(&cmd, &cwd, p) {
+        if let Some(why) = judge(&cmd, &cwd) {
             return Some(why);
         }
         let eval = (cmd.words.first().map(String::as_str) == Some("eval"))
@@ -295,7 +332,7 @@ fn checked(command: &str, mut cwd: PathBuf, p: &Protected, depth: usize) -> Opti
             .chain(cmd.subs.iter().cloned());
         let nested = inner
             .into_iter()
-            .find_map(|t| checked(&t, cwd.clone(), p, depth + 1));
+            .find_map(|t| walk(&t, cwd.clone(), depth + 1, judge));
         if nested.is_some() {
             return nested;
         }
@@ -310,5 +347,15 @@ fn checked(command: &str, mut cwd: PathBuf, p: &Protected, depth: usize) -> Opti
 }
 
 pub fn verdict(command: &str, cwd: &Path, p: &Protected) -> Option<String> {
-    checked(command, cwd.to_path_buf(), p, 0)
+    walk(command, cwd.to_path_buf(), 0, &|cmd, cwd| {
+        simple(cmd, cwd, p)
+    })
+}
+
+/// With nothing pinned the rules can be edited, so only the steps that are a person's are refused.
+pub fn persons_only(command: &str, cwd: &Path) -> Option<String> {
+    walk(command, cwd.to_path_buf(), 0, &|cmd, _| {
+        let shows = cmd.words.first().is_some_and(|w| is(w, SHOWERS));
+        (!shows).then(|| persons_step(&cmd.words)).flatten()
+    })
 }

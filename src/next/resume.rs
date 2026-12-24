@@ -60,7 +60,7 @@ fn questions_text(out: &mut String, asked: &[Asked]) {
     };
     let (done, open): (Vec<&Asked>, Vec<&Asked>) = asked.iter().partition(|q| q.answer.is_some());
     if !open.is_empty() {
-        out.push_str("\nWaiting for the person (ask again if nobody has; `cargo riir unit answer <number> \"…\"` keeps the answer):\n");
+        out.push_str("\nWaiting for the person (ask again if nobody has; they keep the answer with `cargo riir unit answer <number> \"…\"`, which the agent hooks refuse to an agent):\n");
         for q in open {
             out.push_str(&format!("  {}.{} {}\n", q.number, about(q), q.question));
         }

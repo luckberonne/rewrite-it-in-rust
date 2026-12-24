@@ -40,7 +40,7 @@ start, a crash, a compaction or another agent. Find the line and go to that step
 
 | What you see | Go to |
 |---|---|
-| a question waits for the person | show it to them and stop; keep the answer with `cargo riir unit answer <number> "…"` |
+| a question waits for the person | show it to them and stop; they keep the answer with `cargo riir unit answer <number> "…"` |
 | `riir.migrate.toml` has an uncommitted change that makes a unit `passed` | step 7 (that round is not finished) |
 | a unit `[porting]` or `[pinned]` | step 3 (the cases are committed; read its attempts and failure) |
 | a unit is pending, `riir.toml` or cases uncommitted, or its pin was taken back | step 2 (check what is there, finish it) |
@@ -109,7 +109,7 @@ edit the pinned files. Types that other units will share go first, and stay as t
 **4. Gate.** `cargo riir gate --unit <id> --original <path of the original> --record <original files> --to <rust path>`.
 **Passed is not used.** A port can pass every check while the program still runs the original: the cases go
 through a driver. `gate --unit` looks, since the pin, for a sign that the program uses the port: the unit's files are
-gone, their code names the port, nothing imports them any more, or the build stopped naming them. An edit is no sign.
+gone, their code names the port (or newly imports a new module that does), nothing imports them any more, or the build stopped naming them. An edit is no sign.
 With none it prints `NOT IN USE`. It runs nothing, so it is no proof either way. When to connect is the person's decision, asked once per project and written in
 `[gate]` before a pin:
 
@@ -118,7 +118,7 @@ With none it prints `NOT IN USE`. It runs nothing, so it is no proof either way.
 
 Without the key, ask when `next` first lists a unit, and do not guess. An answer the person gave about one unit
 ("leave this one unwired") is about that unit: never carry it over to another. `cargo riir next` counts the units not
-in use, and the migration is not finished while there is one. Nothing checks who ran `unit answer`: record only what
+in use, and the migration is not finished while there is one. `unit answer` is theirs to run (the hooks refuse it to you). Record only what
 the person said, in their words.
 
 It builds, runs the whole contract with fuzzing against the port with the switch on "new", audits for copied code,

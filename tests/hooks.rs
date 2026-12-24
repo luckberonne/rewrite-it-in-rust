@@ -367,3 +367,42 @@ fn stop_lets_the_agent_wait_for_an_answer() {
     }
     assert!(event(&dir, "stop", false).1.contains("block"));
 }
+
+/// With nothing pinned the rules can be edited, so taking a pin back is where an agent would start.
+#[test]
+fn a_persons_step_is_refused_whatever_the_state_of_the_units() {
+    for status in ["passed", "parked", "pending", "pinned"] {
+        let dir = project(&format!("person-{status}"), Some(status));
+        for cmd in [
+            "cargo riir unit reopen pkg/a pkg/b --reason x",
+            "cargo-riir riir unit reopen x --reason x",
+            "cargo-riir unit --dir . reopen x --reason x",
+            "/opt/bin/cargo-riir unit answer 1 yes",
+            "sh -c 'cargo riir unit forget x --restart'",
+            "cd src && cargo riir diff --accept a.txt --reason slow",
+            "eval \"cargo riir diff --accept=a.txt --reason slow\"",
+            "echo $(cargo riir accept .)",
+        ] {
+            assert!(denied(&bash(&dir, cmd)), "{status}: {cmd}");
+        }
+        for cmd in [
+            "cargo riir unit ask 'reopen it?'",
+            "cargo riir unit park x --reason answer",
+            "cargo riir unit forget x",
+            "cargo riir next --resume",
+            "echo cargo riir unit reopen x",
+        ] {
+            assert_eq!(bash(&dir, cmd), "", "{status}: {cmd}");
+        }
+    }
+    // Without a migration, nothing.
+    let dir = project("person-none", None);
+    assert_eq!(bash(&dir, "cargo riir unit reopen x --reason x"), "");
+    let (_, out, _) = riir(&dir, &["hooks"], "");
+    for rule in ["unit reopen", "unit answer", "--restart", "--accept"] {
+        assert!(
+            out.contains(&format!("{rule} *)")) || out.contains(&format!("{rule}*)")),
+            "{rule}"
+        );
+    }
+}
