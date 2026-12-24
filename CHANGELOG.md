@@ -4,6 +4,12 @@
 
 Semi-automatic migration: the tool says which unit comes next, an agent ports it, and a gate compares it with the original under a contract fixed beforehand. A person answers the questions and reviews.
 
+**Checks that passed with 0.7.1 and can fail now**
+
+- `guard` fails when a file that the cases use (`fixture`, `stdin`, `input`, paths in `args`, `before` and `steps`) was edited or removed since the base, or a file was added to a fixture. Files kept in Git LFS are compared by their pointer.
+- `audit` finds more ways of starting a process (crates such as `duct` or `xshell`, `nix`, `fork`, functions declared in `extern` blocks), so `--max-spawns` can fail.
+- `options` reads the options that only the usage line or an example shows, so `--fail-on-untested-options` can report options it missed before.
+
 **The gate**
 
 - Added `cargo riir gate --base <commit>`: one verdict (pass, fail or could not judge) on a ported unit, against the commit where its cases were pinned. It checks the original and the build rules, the contract, build, comparison with the original, processes and copied code, gaps, clippy, tests, assertions and, with `[gate] original_tests`, the original's own tests. `--json`, a stable fingerprint of the failure, `--record`, `--jobs N`. Also as a tool of `cargo riir mcp --allow-diff`.
@@ -30,8 +36,7 @@ Semi-automatic migration: the tool says which unit comes next, an agent ports it
 - `scan`, `plan` and `next` leave out what only judges the port: the frozen copy of the original when a live one is there, drivers, helpers, generators and the corpus. Each one is named; `--all-dirs` counts them.
 - Python: a name imported through a package's `__init__` leads to the module it comes from, so a package that imports its extension there is no longer one big cycle.
 - `audit` lists gaps (`--max-gaps N`, `gaps` in `--json`). With `--original` in a project with a `riir.toml` it shows what the gate's audit check fails on.
-- `options` works before the port exists, and reads the options that only the usage line or an example shows. With `--fail-on-untested-options`, a port that does not start is still an error.
-- `guard` compares the contents of the files that the cases use (`fixture`, `stdin`, `input`, paths in `args`, `before` and `steps`) with the base, and reports files added to a fixture. Files kept in Git LFS are compared by their pointer.
+- `options` works before the port exists. With `--fail-on-untested-options`, a port that does not start is still an error.
 - `guard`: fixed every input reported as gone when `inputs` points outside the contract's folder; a CRLF checkout is no longer an edit.
 
 ## 0.7.1 — 2026-12-23
