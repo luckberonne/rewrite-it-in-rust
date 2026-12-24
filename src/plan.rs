@@ -88,6 +88,20 @@ fn files_cell(u: &Unit) -> String {
 }
 
 /// What the inventory and the waves do not cover.
+/// Units that passed the gate and that the program was not seen to use.
+fn unused(md: &mut String, opts: &PlanOptions) {
+    let plan = std::fs::read_to_string(opts.path.join(crate::next::PLAN_FILE)).ok();
+    let units = crate::next::unused_in(opts.path, plan.as_deref());
+    if units.is_empty() {
+        return;
+    }
+    let _ = writeln!(md, "Passed, not in use yet ({}):\n", units.len());
+    for u in &units {
+        let _ = writeln!(md, "- {}: {}.", cell(&u.unit), u.why);
+    }
+    md.push('\n');
+}
+
 fn left_out(md: &mut String, r: &ScanReport) {
     let mut notes = Vec::new();
     if !r.not_counted.is_empty() {
@@ -225,6 +239,7 @@ Keep this file in the repo and tick the boxes as you go.\n",
         );
     }
     md.push('\n');
+    unused(&mut md, opts);
     left_out(&mut md, r);
     if !r.build_systems.is_empty() {
         let _ = writeln!(md, "Build systems: {}\n", r.build_systems.join(", "));

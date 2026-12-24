@@ -264,9 +264,28 @@ fn pin(dir: &Path, id: &str, typed: &str) -> Result<()> {
     let (lead, members) = (g.lead.clone(), g.ids());
     let by_hand = g.members.iter().filter(|u| crate::plan::is_by_hand(u));
     let files: Vec<String> = by_hand.flat_map(|u| u.files.clone()).collect();
-    state::update(dir, |s| s.pin(&lead, &commit, &members, &files))?;
+    let sources: Vec<String> = g.members.iter().flat_map(|u| u.files.clone()).collect();
+    if st.is_reopened(&lead) {
+        super::repin::check(dir, &st, &lead, &commit)?;
+    }
+    state::update(dir, |s| {
+        s.pin(&lead, &commit, &members, &files)?;
+        if let Some(e) = s.unit.get_mut(&lead) {
+            e.sources = sources;
+        }
+        Ok(())
+    })?;
     let short: String = commit.chars().take(10).collect();
     println!("Pinned {lead} at {short}. Port it, then `cargo riir gate --unit {lead}`.");
+    let unused = super::reach::not_in_use(dir, &state::load(dir)?, &report);
+    if !unused.is_empty() {
+        let ids: Vec<&str> = unused.iter().map(|u| u.unit.as_str()).collect();
+        println!(
+            "{} unit(s) passed and are not in use yet: {}.",
+            ids.len(),
+            ids.join(", ")
+        );
+    }
     Ok(())
 }
 
@@ -288,9 +307,30 @@ pub fn start_gate(dir: &Path, id: &str, base: Option<&str>) -> Result<String> {
     Ok(pin)
 }
 
+/// During `gate --unit`: does the program reach the unit?
+pub fn reach_of(dir: &Path, id: &str) -> Result<super::reach::Reach> {
+    let st = state::load(dir)?;
+    let report = survey(dir)?;
+    let mut all = super::reach::of_passed(dir, &st, &report, Some(id));
+    all.remove(id)
+        .ok_or_else(|| anyhow::anyhow!("{id} has no entry"))
+}
+
 /// After `gate --unit`: record the run. Only a passing one makes the unit `passed`.
-pub fn finish_gate(dir: &Path, id: &str, passed: bool, fingerprint: &str) -> Result<Note> {
-    state::update(dir, |s: &mut State| s.record(id, passed, fingerprint))
+pub fn finish_gate(
+    dir: &Path,
+    id: &str,
+    passed: bool,
+    fingerprint: &str,
+    in_use: bool,
+) -> Result<Note> {
+    state::update(dir, |s: &mut State| {
+        let note = s.record(id, passed, fingerprint)?;
+        if let Some(e) = s.unit.get_mut(id).filter(|_| passed) {
+            e.in_use = Some(in_use);
+        }
+        Ok(note)
+    })
 }
 
 /// A word of warning when the pin of the unit is not what the committed history of

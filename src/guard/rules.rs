@@ -6,7 +6,7 @@
 use super::Verdict;
 use super::base::Source;
 use super::tables;
-use crate::contract::{Cwd, GateKeys, Section, Stderr, raw};
+use crate::contract::{Connect, Cwd, GateKeys, Section, Stderr, raw};
 use anyhow::{Context, Result};
 use std::path::{Path, PathBuf};
 
@@ -54,7 +54,14 @@ fn gate(base: &GateKeys, cur: &GateKeys, out: &mut Verdict) {
         original_tests_count,
         original_tests_expected_failures,
         runs,
+        connect,
     } = cur;
+    if base.connect == Some(Connect::Each) && *connect != Some(Connect::Each) {
+        out.loosened(
+            KEY,
+            "`connect` was \"each\": a unit the program does not use would pass now".into(),
+        );
+    }
     if *original != base.original {
         out.review(KEY, "`original` points somewhere else".into());
     }

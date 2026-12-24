@@ -97,6 +97,7 @@ fn the_report_stays_short_when_details_are_long() {
         replay: String::new(),
         caveats: vec![],
         recorded: None,
+        not_in_use: None,
         unit: None,
     };
     assert!(text(&r).lines().all(|l| l.chars().count() < 200));
@@ -114,6 +115,7 @@ fn failing(unit: Option<crate::next::Note>) -> Report {
         replay: String::new(),
         caveats: vec![],
         recorded: None,
+        not_in_use: None,
         unit,
     }
 }

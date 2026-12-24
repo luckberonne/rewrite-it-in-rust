@@ -260,7 +260,8 @@ fn files(base: &Files, cur: &Files, out: &mut Verdict) {
 
 fn cases(base: &Section, cur: &Section, out: &mut Verdict) {
     const KEY: &str = "[[diff.case]]";
-    for b in &base.cases {
+    let own = out.own.cases.clone();
+    for b in base.cases.iter().filter(|b| !own.contains(&b.name)) {
         let Some(c) = cur.cases.iter().find(|c| c.name == b.name) else {
             out.loosened(KEY, format!("case `{}` was removed", b.name));
             continue;
@@ -392,6 +393,13 @@ pub(super) fn corpus(
             out.note(format!("the base is a file: the files in `{}` were not counted (give a git ref to count them)", input.display()));
             continue;
         };
+        let was: Vec<Held> = was
+            .into_iter()
+            .filter(|f| !out.own.files.contains(&f.path))
+            .collect();
+        if was.is_empty() {
+            continue;
+        }
         let now = if removed {
             BTreeSet::new()
         } else {

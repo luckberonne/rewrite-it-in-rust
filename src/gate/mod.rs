@@ -17,6 +17,7 @@ mod context;
 mod diff_check;
 mod fingerprint;
 mod gaps_check;
+mod in_use;
 mod inputs;
 mod loosened;
 mod manifest;
@@ -174,6 +175,9 @@ pub struct Report {
     pub caveats: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub recorded: Option<String>,
+    /// With `--unit`: the program was not seen to reach the port, or nothing could tell.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub not_in_use: Option<String>,
     /// With `--unit`: where the unit stands after this run, and what to do next.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub unit: Option<crate::next::Note>,
@@ -182,22 +186,24 @@ pub struct Report {
 /// Run every check. An error means the gate could not judge at all (exit 2): no such base, no
 /// contract, not a repository.
 pub fn judge(req: &Request) -> Result<Report> {
-    judge_for(req, false)
+    judge_for(req, None)
 }
 
 /// `judge`, for a unit when `unit`: the run that passes it must not be one a port can be fitted to.
-fn judge_for(req: &Request, unit: bool) -> Result<Report> {
+fn judge_for(req: &Request, unit: Option<&str>) -> Result<Report> {
     let ctx = Context::open(req)?;
     let mut checks: Vec<Check> = CHECKS
         .iter()
         .map(|(id, run)| decide(&ctx, id, *run))
         .collect();
-    if unit {
+    let mut not_in_use = None;
+    if let Some(id) = unit {
         let at = checks
             .iter()
             .position(|c| c.id == "compared")
             .map_or(checks.len(), |i| i + 1);
         checks.insert(at, inputs::fresh(&ctx));
+        not_in_use = in_use::check(&ctx, id, &mut checks);
     }
     let passed = checks.iter().all(|c| !c.status.blocks());
     let seed = ctx.seed();
@@ -212,6 +218,7 @@ fn judge_for(req: &Request, unit: bool) -> Result<Report> {
         seed,
         checks,
         recorded: None,
+        not_in_use,
         unit: None,
     })
 }
@@ -248,7 +255,7 @@ fn look_first(checks: &[Check]) -> Vec<String> {
 /// `cargo riir gate`.
 pub fn run(req: &Request, json: bool, unit: Option<&str>) -> Result<ExitCode> {
     record::validate(req)?;
-    let mut report = judge_for(req, unit.is_some())?;
+    let mut report = judge_for(req, unit)?;
     if let Some(id) = unit {
         report.caveats.extend(crate::next::pin_caveat(&req.dir, id));
         report.unit = Some(crate::next::finish_gate(
@@ -256,6 +263,7 @@ pub fn run(req: &Request, json: bool, unit: Option<&str>) -> Result<ExitCode> {
             id,
             report.passed,
             &report.fingerprint,
+            report.not_in_use.is_none(),
         )?);
     }
     if report.passed {

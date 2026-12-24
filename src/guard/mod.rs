@@ -18,6 +18,7 @@ pub use base::Base;
 pub use frozen::changed;
 pub use git::Snapshot;
 use serde::Serialize;
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -38,6 +39,17 @@ pub struct Verdict {
     pub findings: Vec<Finding>,
     /// What was not compared, and why. They do not fail the check.
     pub notes: Vec<String>,
+    /// What is not compared because it belongs to one unit that is pinned again.
+    #[serde(skip)]
+    pub(crate) own: Own,
+}
+
+/// The cases and files of one unit: they may change when it is pinned again.
+#[derive(Debug, Default, Clone)]
+pub struct Own {
+    pub cases: BTreeSet<String>,
+    /// Relative to the contract's folder.
+    pub files: BTreeSet<PathBuf>,
 }
 
 impl Verdict {
@@ -93,6 +105,11 @@ pub fn same_content(stored: &[u8], working: &[u8]) -> bool {
 
 /// Compare the contract at `path` with `base`.
 pub fn check(path: &Path, base: &Base) -> Result<Verdict> {
+    check_except(path, base, Own::default())
+}
+
+/// `check`, without what is one unit's own.
+pub fn check_except(path: &Path, base: &Base, own: Own) -> Result<Verdict> {
     let dir = path
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
@@ -107,6 +124,7 @@ pub fn check(path: &Path, base: &Base) -> Result<Verdict> {
     let source = base.open(&dir, file)?;
     let mut verdict = Verdict {
         base: source.describe(),
+        own,
         ..Verdict::default()
     };
     let before = source.contract()?;

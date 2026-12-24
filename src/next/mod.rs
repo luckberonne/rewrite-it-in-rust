@@ -10,6 +10,8 @@ mod interface;
 mod lock;
 mod pick;
 mod pin_files;
+mod reach;
+mod repin;
 mod resume;
 mod state;
 mod traps;
@@ -17,8 +19,9 @@ mod uncommitted;
 mod unit;
 
 pub use brief::Brief;
+pub use reach::{NotInUse, Reach, UNUSED};
 pub use state::{FILE, Note, State, Status};
-pub use unit::{Action, finish_gate, pin_caveat, run as unit, start_gate};
+pub use unit::{Action, finish_gate, pin_caveat, reach_of, run as unit, start_gate};
 
 use crate::scan::{self, ScanOptions, ScanReport};
 use anyhow::Result;
@@ -40,6 +43,8 @@ pub struct Counts {
     pub parked: usize,
     /// Ported outside this tool (`riir.ported.toml`, or ticked in the plan).
     pub done_elsewhere: usize,
+    /// Of the passed ones, those the program was not seen to reach.
+    pub not_in_use: usize,
 }
 
 #[derive(Debug, Serialize)]
@@ -56,6 +61,13 @@ pub struct Answer {
     pub parked: Vec<(String, String)>,
     /// What waits for the person; with `--resume`, also what they answered.
     pub questions: Vec<resume::Asked>,
+    pub not_in_use: Vec<NotInUse>,
+    /// `[gate] connect`, when the person has said it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub connect: Option<crate::contract::Connect>,
+    /// With `--resume`: what `git status` lists as not committed.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub not_committed: Vec<String>,
     /// Units that passed the gate and whose pass is not committed yet.
     pub uncommitted: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -178,6 +190,8 @@ pub fn answer(
     notes.extend(by_hand);
     let (mut counts, current) = resume::count(&st, &groups, &p);
     counts.done_elsewhere = counts.done_elsewhere.min(counts.total);
+    let not_in_use = reach::not_in_use(dir, &st, &r);
+    counts.not_in_use = not_in_use.len();
     let done = |id: &str| p.done.contains(id);
     let (brief, nothing, in_progress) = match current {
         Some((idx, status)) => {
@@ -194,7 +208,11 @@ pub fn answer(
                 done,
                 total,
                 blocks,
-            } => (None, nothing(done, total, &blocks, &r), None),
+            } => (
+                None,
+                nothing(done, total, &blocks, &r, not_in_use.len()),
+                None,
+            ),
         },
     };
     for (id, _) in st.unit.iter().filter(|(id, _)| {
@@ -215,6 +233,13 @@ pub fn answer(
         in_progress,
         brief,
         nothing,
+        not_in_use,
+        connect: crate::contract::connect(dir),
+        not_committed: if want_resume {
+            uncommitted::all(dir)
+        } else {
+            Vec::new()
+        },
         parked: p
             .parked
             .iter()
@@ -226,7 +251,13 @@ pub fn answer(
     })
 }
 
-fn nothing(done: usize, total: usize, blocks: &[(String, Block)], r: &ScanReport) -> Vec<String> {
+fn nothing(
+    done: usize,
+    total: usize,
+    blocks: &[(String, Block)],
+    r: &ScanReport,
+    unused: usize,
+) -> Vec<String> {
     if total == 0 {
         return vec![
             "There are no units to port: the scan found no module of a language it can order."
@@ -235,7 +266,11 @@ fn nothing(done: usize, total: usize, blocks: &[(String, Block)], r: &ScanReport
     }
     let mut out = Vec::new();
     if done == total {
-        out.push(if crate::plan::unread(r, &r.units).is_empty() {
+        out.push(if unused > 0 {
+            format!(
+                "All {total} units are ported, but {unused} of them are not in use yet (above): the program still runs the original there."
+            )
+        } else if crate::plan::unread(r, &r.units).is_empty() {
             format!("All {total} units are ported. Nothing is left in this plan.")
         } else {
             format!("All {total} units are ported, but not all of the project is in a unit: see the files named above.")
@@ -255,6 +290,19 @@ fn nothing(done: usize, total: usize, blocks: &[(String, Block)], r: &ScanReport
         out.push("Some imports could not be followed: a unit may wait on one nobody sees (`cargo riir plan` lists them).".into());
     }
     out
+}
+
+/// The units that passed and are not in use, for `plan`.
+pub fn unused_in(dir: &Path, plan: Option<&str>) -> Vec<NotInUse> {
+    let Ok(st) = state::load(dir) else {
+        return Vec::new();
+    };
+    if st.passed().next().is_none() {
+        return Vec::new();
+    }
+    survey(dir, plan, &st, false)
+        .map(|(r, _)| reach::not_in_use(dir, &st, &r))
+        .unwrap_or_default()
 }
 
 /// `cargo riir next`.
