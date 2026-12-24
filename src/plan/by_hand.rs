@@ -4,7 +4,7 @@
 //! What it needs is not known, so the person's order is the order, and the brief says so.
 
 use super::merge::cells;
-use super::rows::{Row, row};
+use super::rows::{Row, Section};
 use super::{cell, code};
 use crate::graph::Unresolved;
 use crate::lang::Lang;
@@ -22,6 +22,14 @@ const LISTED: usize = 40;
 
 /// The language of a unit nobody could tell.
 pub const UNKNOWN: &str = "unknown language";
+
+/// Why the imports of these units are not followed.
+const NOT_READ: &str = "a unit written by hand: its imports are not read";
+
+/// Is it one of these, and not one of the scan?
+pub fn is_by_hand(u: &Unit) -> bool {
+    u.unresolved.iter().any(|i| i.reason == NOT_READ)
+}
 
 /// What the plan's rows add to a scan.
 #[derive(Default)]
@@ -48,7 +56,7 @@ fn unit(row: &Row, files: Vec<String>, dir: &Path) -> Unit {
         .map(|f| Unresolved {
             file: f.clone(),
             import: "whatever it needs".to_string(),
-            reason: "a unit written by hand: its imports are not read",
+            reason: NOT_READ,
         })
         .collect();
     Unit {
@@ -75,6 +83,13 @@ pub fn units(r: &ScanReport, rows: &[Row], dir: &Path, done: &dyn Fn(&str) -> bo
     let mut out = ByHand::default();
     let mut ids: HashSet<&str> = r.units.iter().map(|u| u.id.as_str()).collect();
     let owner = |file: &str| r.units.iter().find(|u| u.files.iter().any(|f| f == file));
+    // A driver, the frozen copy, code that a tool writes: `left_out` names files and folders.
+    let left_out = |file: &String| {
+        r.left_out.iter().any(|l| {
+            file.strip_prefix(l.file.as_str())
+                .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+        })
+    };
     let mut taken: HashSet<String> = HashSet::new();
     for row in rows {
         let files: Vec<String> = row
@@ -83,6 +98,11 @@ pub fn units(r: &ScanReport, rows: &[Row], dir: &Path, done: &dyn Fn(&str) -> bo
             .map(|f| f.trim_start_matches("./").replace('\\', "/"))
             .collect();
         if files.is_empty() || ids.contains(row.id.as_str()) {
+            continue;
+        }
+        // A row of an older scan, for something that turned out to be no work. In its own section a
+        // person says that it is.
+        if !row.by_hand && files.iter().all(left_out) {
             continue;
         }
         let done = row.ticked || done(&row.id);
@@ -171,11 +191,13 @@ pub fn unread<'a>(r: &'a ScanReport, units: &[Unit]) -> Vec<(&'a NotAnalyzed, Ve
 /// The rows of `old` that are units written by hand, as they go in the new plan: as the person
 /// wrote them, with the name and the files in code spans.
 pub(super) fn kept(old: &str, r: &ScanReport, dir: &Path) -> Vec<(String, String)> {
+    let mut section = Section::default();
     let rows: Vec<(Vec<&str>, Row)> = old
         .lines()
         .filter_map(|line| {
+            section.see(line);
             let c = cells(line)?;
-            let row = row(&c)?;
+            let row = section.row(&c)?;
             Some((c, row))
         })
         .collect();

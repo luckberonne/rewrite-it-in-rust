@@ -3,6 +3,7 @@
 //! `next` follows the file a person has edited, so a module they moved up goes first and one they
 //! ticked by hand counts as done.
 
+use super::by_hand::SECTION;
 use super::merge::{GONE, cells};
 
 /// A row of a wave table.
@@ -12,6 +13,8 @@ pub struct Row {
     pub ticked: bool,
     /// The paths of its Files cell, which a unit written by hand needs.
     pub files: Vec<String>,
+    /// It is in the section for the units that a person writes. The others are the scan's, or were.
+    pub by_hand: bool,
 }
 
 /// The module of a cell written by `cell`: the text of its code span, with `\|` undone.
@@ -58,25 +61,51 @@ fn files(cell: &str) -> Vec<String> {
 }
 
 /// A row of a module table: `| [ ] | `id` | `file`<br>`file` | …`.
-pub(super) fn row(cells: &[&str]) -> Option<Row> {
+fn row(cells: &[&str]) -> Option<Row> {
     let mark = cells.first()?.strip_prefix('[')?.strip_suffix(']')?;
     Some(Row {
         id: name(cells.get(1)?)?,
         ticked: !mark.trim().is_empty(),
         files: cells.get(2).map(|c| files(c)).unwrap_or_default(),
+        by_hand: false,
     })
+}
+
+/// The heading a line is under.
+#[derive(Default)]
+pub(super) struct Section {
+    gone: bool,
+    by_hand: bool,
+}
+
+impl Section {
+    /// Read the next line.
+    pub(super) fn see(&mut self, line: &str) {
+        let line = line.trim_end();
+        if line.starts_with("## ") {
+            self.gone = line == GONE;
+        }
+        if line.starts_with('#') {
+            self.by_hand = line.starts_with(SECTION);
+        }
+    }
+
+    /// The unit of a row in it.
+    pub(super) fn row(&self, cells: &[&str]) -> Option<Row> {
+        let mut row = row(cells)?;
+        row.by_hand = self.by_hand;
+        Some(row)
+    }
 }
 
 /// Rows of the module tables, in file order. Anything else is skipped, and so are the rows the plan
 /// keeps of modules that are gone.
 pub fn rows(plan: &str) -> Vec<Row> {
-    let mut gone = false;
+    let mut section = Section::default();
     plan.lines()
         .filter_map(|line| {
-            if line.starts_with("## ") {
-                gone = line.trim_end() == GONE;
-            }
-            row(&cells(line)?).filter(|_| !gone)
+            section.see(line);
+            section.row(&cells(line)?).filter(|_| !section.gone)
         })
         .collect()
 }
@@ -106,5 +135,14 @@ mod tests {
         assert_eq!(r[0].files, ["bin/convert.pl", "lib/Convert.pm"]);
         assert_eq!(r[1].files, ["a,b.pl", "c.pl"]);
         assert_eq!(r[2].files, ["a.pl", "b.pl"]);
+    }
+
+    #[test]
+    fn a_row_knows_whether_a_person_wrote_it() {
+        let plan = "### Wave 0 — 1 module\n| [ ] | `a` | `a.py` |\n### Units written by hand\n\n| [ ] | `b` | `b.pl` |\n\
+## No longer in this plan\n| [x] | `c` | `c.py` |\n## Notes\n| [ ] | `d` | `d.py` |\n";
+        let found: Vec<_> = rows(plan).into_iter().map(|r| (r.id, r.by_hand)).collect();
+        let is = |id: &str, by_hand| (id.to_string(), by_hand);
+        assert_eq!(found, [is("a", false), is("b", true), is("d", false)]);
     }
 }

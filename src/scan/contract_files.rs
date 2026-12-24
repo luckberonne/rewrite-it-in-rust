@@ -62,6 +62,27 @@ fn named(command: &str, known: &HashSet<&str>) -> Vec<String> {
     out
 }
 
+/// Does the command give the original to what it runs: `python3 tools/drive.py legacy/tool.py {}`?
+fn names_the_original(command: &str, original: &str) -> bool {
+    shell_words(command)
+        .iter()
+        .flat_map(|w| [inside(w), inside(&w.replace('.', "/"))])
+        .flatten()
+        .any(|w| within(&w, original))
+}
+
+/// What a file that only drives a program is called.
+const DRIVERS: [&str; 11] = [
+    "drive", "driver", "drivers", "harness", "parity", "riir", "shim", "test", "testing", "tests",
+    "wrapper",
+];
+
+fn is_called_a_driver(rel: &str) -> bool {
+    rel.to_ascii_lowercase()
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .any(|word| DRIVERS.contains(&word))
+}
+
 struct Roles {
     /// `[gate] original`, as a path from the project's folder.
     original: Option<String>,
@@ -87,9 +108,16 @@ impl Roles {
         helpers.extend(run(&d.fuzz.generator));
         helpers.extend(run(&file.gate.original_tests));
         helpers.extend(d.cases.iter().flat_map(|c| run(&c.before)));
-        let program = if original.is_some() {
-            // The original is somewhere else, so these only call it.
-            helpers.extend(old.into_iter().chain(new));
+        let program = if let Some(original) = &original {
+            // The original is somewhere else, so these only call it. Unless `original` says a part
+            // of the program and `old` runs the rest of it: `python3 app.py` with `pkg`.
+            let gives = d
+                .old
+                .as_deref()
+                .is_some_and(|c| names_the_original(c, original));
+            let is_driver = |rel: &String| gives || is_called_a_driver(rel);
+            helpers.extend(new.into_iter().filter(|rel| !old.contains(rel)));
+            helpers.extend(old.into_iter().filter(is_driver));
             Vec::new()
         } else {
             old.into_iter().chain(new).collect()
@@ -145,40 +173,89 @@ fn alike(root: &Path, a: &str, b: &str) -> bool {
     2 * a.intersection(&b).count() >= a.len().max(b.len()).max(1)
 }
 
-/// Files of the original's folder that are also somewhere else in the project, at the same path from
-/// some folder. All of them, when that folder has at least half: what is no longer there was ported.
-fn copies(root: &Path, original: &str, files: &[FileRec]) -> HashSet<String> {
-    let (mine, others): (Vec<&FileRec>, Vec<&FileRec>) =
-        files.iter().partition(|f| within(&f.rel, original));
-    let from_folder = |rel: &str| {
-        let rest = rel[original.len()..].trim_start_matches('/');
+/// The program the original was copied from, somewhere else in the project.
+struct Live {
+    /// Where it is: `app` when `legacy/x/y.py` is also `app/x/y.py`.
+    folder: String,
+    /// Its files, and the ones of the original that they are.
+    files: HashSet<String>,
+    copied: HashSet<String>,
+    /// It has at least half of the original: what is no longer there was ported.
+    whole: bool,
+}
+
+/// A file with less code than this is the same in many places: an `__init__.py`.
+const TRIVIAL: usize = 3;
+
+/// The folder with most of the original at the same paths, by lines of code. Tests say nothing: a
+/// port has them as well.
+fn live_copy(root: &Path, original: &str, files: &[&FileRec]) -> Option<Live> {
+    let (mine, others): (Vec<&FileRec>, Vec<&FileRec>) = files
+        .iter()
+        .filter(|f| !f.is_test && f.code > 0)
+        .partition(|f| within(&f.rel, original));
+    let mut found: BTreeMap<&str, Vec<(&FileRec, &str)>> = BTreeMap::new();
+    for f in &mine {
+        let rest = f.rel[original.len()..].trim_start_matches('/');
         // The original can be one file.
         let rest = if rest.is_empty() {
-            rel.rsplit('/').next().unwrap_or(rel)
+            f.rel.rsplit('/').next().unwrap_or(&f.rel)
         } else {
             rest
         };
-        rest.to_string()
-    };
-    let mut live: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
-    for f in mine.iter().filter(|f| !f.is_test) {
-        let rest = from_folder(&f.rel);
-        for o in others.iter().filter(|o| within_end(&o.rel, &rest)) {
+        for o in others.iter().filter(|o| within_end(&o.rel, rest)) {
             if alike(root, &f.rel, &o.rel) {
-                let folder = &o.rel[..o.rel.len() - rest.len()];
-                live.entry(folder).or_default().push(&f.rel);
+                let folder = o.rel[..o.rel.len() - rest.len()].trim_end_matches('/');
+                found.entry(folder).or_default().push((f, &o.rel));
             }
         }
     }
-    let program = mine.iter().filter(|f| !f.is_test).count();
-    let Some(best) = live.values().max_by_key(|found| found.len()) else {
-        return HashSet::new();
-    };
-    if 2 * best.len() >= program {
-        mine.iter().map(|f| f.rel.clone()).collect()
-    } else {
-        best.iter().map(|rel| (*rel).to_string()).collect()
+    let code = |pairs: &[(&FileRec, &str)]| pairs.iter().map(|(f, _)| f.code).sum::<usize>();
+    let (folder, mut pairs) = found.into_iter().max_by_key(|(_, pairs)| code(pairs))?;
+    let whole = 2 * code(&pairs) >= mine.iter().map(|f| f.code).sum();
+    if !whole {
+        pairs.retain(|(f, _)| f.code >= TRIVIAL);
     }
+    (!pairs.is_empty()).then(|| Live {
+        folder: folder.to_string(),
+        files: pairs.iter().map(|(_, rel)| (*rel).to_string()).collect(),
+        copied: pairs.iter().map(|(f, _)| f.rel.clone()).collect(),
+        whole,
+    })
+}
+
+/// A program can be tried on its own source (`inputs = ["src"]`). Then that folder is no corpus:
+/// it is the work to do, and the frozen copy is what is there twice.
+fn drop_live_corpora(root: &Path, original: &str, files: &[FileRec], corpus: &mut Vec<String>) {
+    let all: Vec<&FileRec> = files.iter().collect();
+    let in_corpus = |f: &FileRec| corpus.iter().any(|p| within(&f.rel, p));
+    if !files.iter().any(in_corpus) {
+        return;
+    }
+    let outside: Vec<&FileRec> = files
+        .iter()
+        .filter(|f| within(&f.rel, original) || !in_corpus(f))
+        .collect();
+    if live_copy(root, original, &outside).is_some_and(|l| l.whole) {
+        return;
+    }
+    let Some(live) = live_copy(root, original, &all).filter(|l| l.whole) else {
+        return;
+    };
+    corpus.retain(|p| {
+        let around = live.folder.is_empty() || within(p, &live.folder);
+        let here = files.iter().filter(|f| !f.is_test && within(&f.rel, p));
+        let (of_it, code) = here.fold((0, 0), |(of_it, code), f| {
+            let mine = if live.files.contains(&f.rel) {
+                f.code
+            } else {
+                0
+            };
+            (of_it + mine, code + f.code)
+        });
+        // Samples with a copy of the program among them are still samples.
+        !(around && of_it > 0 && 2 * of_it >= code)
+    });
 }
 
 /// Does the path end with these components?
@@ -197,7 +274,10 @@ pub(super) fn leave_out(root: &Path, files: &mut Vec<FileRec>, left_out: &mut Ve
         return;
     };
     let known: HashSet<&str> = files.iter().map(|f| f.rel.as_str()).collect();
-    let roles = Roles::new(&contract, &known);
+    let mut roles = Roles::new(&contract, &known);
+    if let Some(original) = &roles.original {
+        drop_live_corpora(root, original, files, &mut roles.corpus);
+    }
     let mut why: BTreeMap<String, &'static str> = BTreeMap::new();
     for f in files.iter().filter(|f| !roles.is_original(&f.rel)) {
         let of = |list: &[String]| {
@@ -215,7 +295,17 @@ pub(super) fn leave_out(root: &Path, files: &mut Vec<FileRec>, left_out: &mut Ve
         (rest, *files) = std::mem::take(files)
             .into_iter()
             .partition(|f| why.contains_key(&f.rel));
-        let copied = copies(root, original, files);
+        // Its tests go with it when all of it does.
+        let copied: HashSet<String> =
+            match live_copy(root, original, &files.iter().collect::<Vec<_>>()) {
+                Some(l) if l.whole => files
+                    .iter()
+                    .filter(|f| within(&f.rel, original))
+                    .map(|f| f.rel.clone())
+                    .collect(),
+                Some(l) => l.copied,
+                None => HashSet::new(),
+            };
         // The entry point of the live program is what both commands may run: `NEW=1 python3 app.py`.
         let live = |rel: &str| {
             files.iter().any(|f| {
@@ -283,6 +373,20 @@ mod tests {
         for outside in ["/a", "../a", ".", "a/.."] {
             assert_eq!(inside(outside), None, "{outside}");
         }
+    }
+
+    #[test]
+    fn a_driver_is_given_the_original_or_is_called_one() {
+        for (command, is) in [
+            ("python3 tools/run.py legacy/tool.py {}", true),
+            ("python3 tools/run.py {root}/legacy {}", true),
+            ("python3 -m legacy.tool {}", true),
+            ("python3 legacy2/app.py {}", false),
+        ] {
+            assert_eq!(names_the_original(command, "legacy"), is, "{command}");
+        }
+        assert!(is_called_a_driver("tools/drive_old.py"));
+        assert!(!is_called_a_driver("app/latest.py"));
     }
 
     #[test]

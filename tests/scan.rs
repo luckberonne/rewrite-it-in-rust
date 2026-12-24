@@ -622,3 +622,69 @@ fn what_the_contract_names_is_not_work_to_do() {
     std::fs::remove_dir_all(p.0.join("app")).unwrap();
     assert_eq!(p.scan().units(), ["legacy/tool"]);
 }
+
+/// In doubt a file counts: a unit that is missing is not seen by anybody.
+#[test]
+fn the_contract_does_not_hide_work_to_do() {
+    let tool = "import sys\n\ndef main():\n    print(open(sys.argv[1]).read())\n\nmain()\n";
+    let contract = |old: &str, inputs: &str, original: &str| {
+        format!(
+            "[diff]\nold = '{old}'\nnew = 'target/release/tool {{}}'\ninputs = ['{inputs}']\n[gate]\noriginal = '{original}'\n"
+        )
+    };
+    // An empty file and a test are the same everywhere: they are no live copy.
+    let test = "from tool import main\n\ndef test_main():\n    assert main() is None\n";
+    let toml = contract("python3 legacy/tool.py {}", "corpus", "legacy");
+    let p = Project::new(
+        "contract-trivial",
+        &[
+            ("legacy/__init__.py", ""),
+            ("legacy/tool.py", tool),
+            ("legacy/tests/test_tool.py", test),
+            ("web/__init__.py", ""),
+            ("web/tests/test_tool.py", test),
+            ("web/view.py", "def view():\n    return 1\n"),
+            ("corpus/a.txt", "x\n"),
+            ("riir.toml", &toml),
+        ],
+    );
+    assert!(
+        p.scan().units().contains(&"legacy/tool"),
+        "{:?}",
+        p.scan().units()
+    );
+    // The program is tried on its own source, and that is the live copy.
+    let toml = contract("python3 legacy/tool.py {}", "src", "legacy");
+    let p = Project::new(
+        "contract-own-source",
+        &[
+            ("legacy/tool.py", tool),
+            ("legacy/more.py", "def more():\n    return 2\n"),
+            ("src/tool.py", tool),
+            ("src/more.py", "def more():\n    return 2\n"),
+            ("riir.toml", &toml),
+        ],
+    );
+    let report = p.scan();
+    let mut units = report.units();
+    units.sort_unstable();
+    assert_eq!(units, ["src/more", "src/tool"]);
+    // `original` is a part of the program, and `old` runs the rest of it.
+    let toml = contract("python3 app.py {}", "corpus", "pkg");
+    let p = Project::new(
+        "contract-part",
+        &[
+            ("app.py", "from pkg.tool import main\n\nmain()\n"),
+            ("pkg/__init__.py", ""),
+            ("pkg/tool.py", tool),
+            ("corpus/a.txt", "x\n"),
+            ("riir.toml", &toml),
+        ],
+    );
+    let report = p.scan();
+    let units = report.units();
+    assert!(
+        units.contains(&"app") && units.contains(&"pkg/tool"),
+        "{units:?}"
+    );
+}

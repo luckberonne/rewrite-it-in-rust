@@ -9,7 +9,9 @@ mod rows;
 mod time;
 mod write;
 
-pub use by_hand::{ByHand, UNKNOWN, example, list as file_list, units as units_by_hand, unread};
+pub use by_hand::{
+    ByHand, UNKNOWN, example, is_by_hand, list as file_list, units as units_by_hand, unread,
+};
 pub use rows::{Row, rows};
 pub use write::write;
 
