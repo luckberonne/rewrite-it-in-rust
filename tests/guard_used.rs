@@ -129,3 +129,33 @@ fn what_is_not_a_file_the_cases_read_is_left_alone() {
     assert_eq!(said.matches("a.txt").count(), 1, "{said}");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_file_added_to_a_fixture_is_said() {
+    let extra = "cwd = \"fresh\"\n[[diff.case]]\nname = \"c\"\nfixture = \"fix\"\nargs = \"x > {root}/fix/written.txt\"\n";
+    let dir = pinned("added", extra, &["fix/a.txt"]);
+    write(&dir, ".gitignore", "*.pyc\n");
+    git(&dir, &["add", ".gitignore"]);
+    git(&dir, &["commit", "-q", "-m", "ignore"]);
+    // What the base ignores, and what a run writes there, are no sign of anything.
+    write(&dir, "fix/a.pyc", "cache\n");
+    write(&dir, "fix/written.txt", "by the run\n");
+    write(&dir, "beside.txt", "not in the fixture\n");
+    let (code, said) = guard(&dir);
+    assert_eq!(code, 0, "{said}");
+    // Neither a new ignore file nor git's local excludes hide one.
+    write(&dir, "fix/.skip", "a.txt\n");
+    write(&dir, "fix/sub/.gitignore", "*\n");
+    write(&dir, ".git/info/exclude", ".skip\n");
+    let (code, said) = guard(&dir);
+    assert_eq!(code, 1, "{said}");
+    for file in [".skip", ".gitignore"] {
+        assert!(said.contains(file), "{said}");
+    }
+    assert_eq!(
+        said.matches("was added to the fixture").count(),
+        2,
+        "{said}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}

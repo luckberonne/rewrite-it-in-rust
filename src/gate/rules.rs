@@ -3,7 +3,7 @@
 
 use super::Check;
 use super::context::Context;
-use crate::guard::{self, Base};
+use crate::guard::{self, Base, Way};
 use crate::ported::{self, Ported};
 use std::path::{Path, PathBuf};
 
@@ -38,10 +38,48 @@ pub(super) fn guard(ctx: &Context) -> Check {
         .iter()
         .map(|f| format!("{}: {}", f.key, f.what))
         .collect();
-    Check::fail("guard", format!("{} change(s) make the contract check less: {}", lines.len(), lines[0]))
-        .fix("undo them with `git checkout <base> -- riir.toml`; a difference worth keeping needs a person")
-        .facts(lines.clone())
-        .details(lines)
+    Check::fail(
+        "guard",
+        format!(
+            "{} change(s) make the contract check less: {}",
+            lines.len(),
+            lines[0]
+        ),
+    )
+    .fix(undo(&verdict.findings))
+    .facts(lines.clone())
+    .details(lines)
+}
+
+/// How to undo the findings, the file first: the summary cuts a long line.
+fn undo(findings: &[guard::Finding]) -> String {
+    let files: Vec<_> = findings.iter().filter_map(|f| f.file.as_ref()).collect();
+    // What `git status` may settle comes before what has to be put back.
+    let first = files.iter().find(|f| f.1 == Way::Refresh).or(files.first());
+    let Some((path, way)) = first else {
+        return "undo them with `git checkout <base> -- riir.toml`; a difference worth keeping needs a person".into();
+    };
+    let path = path.display();
+    let how = match way {
+        Way::Restore => format!("`git checkout <base> -- {path}`"),
+        Way::Remove => format!("remove `{path}`"),
+        Way::Refresh => format!(
+            "`git status`, then gate again (it records an unchanged file); else `git checkout <base> -- {path}`"
+        ),
+    };
+    let more = if files.len() > 1 {
+        ", the same for the other files listed"
+    } else {
+        ""
+    };
+    let contract = if files.len() < findings.len() {
+        "; undo the rest in riir.toml"
+    } else {
+        ""
+    };
+    format!(
+        "{how}{more}{contract}; to keep it, a person commits it and runs `gate --base <that commit>` (a unit: `unit reopen`)"
+    )
 }
 
 /// Files that change what `cargo build`, clippy and the tests mean.

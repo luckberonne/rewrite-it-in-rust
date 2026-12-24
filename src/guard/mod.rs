@@ -34,6 +34,18 @@ pub struct Finding {
     /// Where in the contract: `[diff] float_tolerance`, `[[diff.accept]]`, `riir-known.toml`…
     pub key: String,
     pub what: String,
+    /// The file the finding is about, when it is not the contract, and what undoes it.
+    #[serde(skip)]
+    pub(crate) file: Option<(PathBuf, Way)>,
+}
+
+/// How a finding about a file is undone.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Way {
+    Restore,
+    Remove,
+    /// Written since git noted it: it may hold the same.
+    Refresh,
 }
 
 #[derive(Debug, Default, Serialize)]
@@ -70,11 +82,20 @@ impl Verdict {
         self.push("review", key, format!("changed, review it: {what}"));
     }
 
+    /// `review`, of a file that a case uses.
+    pub(crate) fn review_file(&mut self, key: &str, what: String, path: PathBuf, way: Way) {
+        self.review(key, what);
+        if let Some(last) = self.findings.last_mut() {
+            last.file = Some((path, way));
+        }
+    }
+
     fn push(&mut self, kind: &'static str, key: &str, what: String) {
         self.findings.push(Finding {
             kind,
             key: key.to_string(),
             what,
+            file: None,
         });
     }
 

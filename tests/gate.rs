@@ -671,6 +671,9 @@ fn files_stored_through_a_filter_are_not_called_edited() {
     let (code, r) = gate(&dir, &base, &[]);
     assert_eq!(code, 1, "{r:#}");
     assert!(r.to_string().contains("could not be compared"), "{r:#}");
+    // The way out is at the start of the line, which the summary cuts.
+    let first = r["look_first"].to_string();
+    assert!(first.contains("assertions: `git status`"), "{r:#}");
     // A file that was only touched is recorded again by `git status`, and then passes.
     std::fs::write(dir.join("tests/data/big.bin"), "real content\n").unwrap();
     git(&dir, &["status", "--porcelain"]);
@@ -710,5 +713,29 @@ fn what_guard_judges_is_left_to_it_and_a_rename_is_named() {
         "{r:#}"
     );
     assert!(said.contains("unit reopen"), "{r:#}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The fix of `guard` names the file that was edited, not the contract.
+#[test]
+fn the_fix_for_a_file_a_case_uses_names_it() {
+    let (dir, _) = pinned("used-fix");
+    port(&dir, RIGHT);
+    std::fs::write(
+        dir.join("riir.toml"),
+        format!("{CONTRACT}[[diff.case]]\nname = \"c\"\ninput = \"data/in.txt\"\n"),
+    )
+    .unwrap();
+    std::fs::create_dir_all(dir.join("data")).unwrap();
+    std::fs::write(dir.join("data/in.txt"), "what the case reads\n").unwrap();
+    let base = commit(&dir, "a case with an input");
+    std::fs::write(dir.join("data/in.txt"), "").unwrap();
+    let (code, r) = gate(&dir, &base, &[]);
+    assert_eq!(code, 1, "{r:#}");
+    let first = r["look_first"].to_string();
+    assert!(
+        first.contains("guard: `git checkout <base> -- data/in.txt`; to keep it"),
+        "{r:#}"
+    );
     let _ = std::fs::remove_dir_all(&dir);
 }

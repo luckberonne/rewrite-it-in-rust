@@ -257,8 +257,10 @@ is a ready workflow: scan, parity with generated inputs, status, audit, and the 
 `cargo riir guard --base origin/main` fails a pull request that makes the contract weaker (wider `replace`, higher tolerance,
 fewer inputs, a longer list of known failures…); see the parity skill.
 It also compares what the files the cases use have in them: `[diff] fixture` and each case's `fixture`, `stdin` and `input`, and the words of `args`, `before` and `steps` that
-name a file or folder the base had (with `cwd = "fresh"`, those written with `{root}/`). One that was edited or is gone is for a person to look at; new files are not. A word
+name a file or folder the base had (with `cwd = "fresh"`, those written with `{root}/`). One that was edited or is gone is for a person to look at, and so is a file added to a `fixture`,
+since the programs see it: only what the base's own `.gitignore` files ignore, and what a command writes there after `>`, `-o` or `--output`, are passed over. Elsewhere new files are not. A word
 after `>`, `-o` or `--output` is what the case writes and is not compared; a name built by a glob or glued to an option (`-fdata.txt`) is not seen.
+When a word names a folder that has `src`, `tests`, `benches` or `examples` in it, the `.rs` files under those are skipped: they are the project's own code and tests.
 ### `cargo riir gate`: one verdict on a ported unit
 
 `cargo riir gate --base <commit> --original legacy` answers "is this ported unit good?" for an agent in a loop and for CI. `<commit>` is

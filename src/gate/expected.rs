@@ -43,6 +43,8 @@ pub(super) struct Compared {
     pub changed: Vec<String>,
     /// One line for each file that could not be compared.
     pub unknown: Vec<String>,
+    /// One of the changed files may hold the same: `git status` tells.
+    pub unrecorded: bool,
 }
 
 /// Read after the tests ran, so a test that writes over what it compares with is seen too.
@@ -63,6 +65,7 @@ pub(super) fn compare(ctx: &Context) -> Result<Compared, String> {
         }
     }
     let found = guard::compare_content(&ctx.dir, &ctx.base, &plain).map_err(said)?;
+    out.unrecorded = !found.unrecorded.is_empty();
     out.changed.extend(found.changed.into_iter().map(|c| c.1));
     out.unknown.extend(found.unknown.into_iter().map(|u| u.1));
     let gone = found.gone;

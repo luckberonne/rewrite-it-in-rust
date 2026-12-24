@@ -15,6 +15,8 @@ pub struct Compared<'a> {
     pub gone: Vec<&'a Tracked<'a>>,
     /// Each file that could not be compared, with why.
     pub unknown: Vec<(PathBuf, String)>,
+    /// The ones of `changed` that only `git status` can tell about: written since git noted them.
+    pub unrecorded: Vec<PathBuf>,
 }
 
 impl Compared<'_> {
@@ -59,6 +61,10 @@ pub fn blob_ids(base: &Snapshot, paths: &[PathBuf]) -> Result<Vec<Option<String>
     for path in paths.iter().filter(|p| askable(p)) {
         input.extend_from_slice(path.as_os_str().as_encoded_bytes());
         input.push(b'\n');
+    }
+    // No process to start when there is nothing to hash.
+    if input.is_empty() {
+        return Ok(vec![None; paths.len()]);
     }
     let args = ["hash-object", "--no-filters", "--stdin-paths"];
     let out = piped(base.top(), &args, input)?;
