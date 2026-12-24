@@ -141,6 +141,7 @@ pub(crate) fn survey(
     let passed: std::collections::HashSet<&str> = st.passed().collect();
     let found = crate::plan::units_by_hand(&r, &rows, dir, &|id| passed.contains(id));
     let mut notes = found.notes;
+    notes.extend(scan::omissions(&r.left_out));
     for (n, left) in crate::plan::unread(&r, &found.units) {
         notes.push(format!(
             "the scan does not read the imports of {}, so these files are in no unit: {}. Write each unit as a row of {PLAN_FILE}, in the order to port them, such as {}",

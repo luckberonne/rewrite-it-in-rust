@@ -557,3 +557,14 @@ fn a_pin_can_be_taken_back_before_a_port_passes() {
         0
     );
 }
+
+#[test]
+fn what_the_contract_takes_out_of_the_work_is_said() {
+    let d = project();
+    d.write(
+        "riir.toml",
+        "[diff]\nold = \"python3 z.py {}\"\nnew = \"x {}\"\ninputs = [\"y.py\"]\n",
+    );
+    let (_, text) = riir(&d.0, &["next"]);
+    assert!(text.contains("not counted as work: y.py"), "{text}");
+}
