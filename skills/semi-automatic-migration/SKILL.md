@@ -152,7 +152,9 @@ passed, under the same gate (in Claude Code: `/riir:polish`). How to write the c
 
 **Start.** The unit is `passed` in `riir.migrate.toml`, no unit is `pinned` or `porting` (`cargo riir next --resume`)
 and `git status --short` prints nothing. Note `git rev-parse HEAD`: the start of the round. Run
-`cargo riir gate --base <start>` once; a round does not start on a failing tree. Without a unit named, take the
+`cargo riir gate --base <start>` once; a round does not start on a failing tree. When the contract has no
+`[gate] original`, give every `gate` of the round `--original <the original's folder>`: without it `audit` is not
+checked, and the gate fails. Without a unit named, take the
 passed unit with the worst files in `cargo riir audit --json` (`riir.ported.toml` says which Rust is which unit).
 Write down the numbers to compare at the end: lines of each Rust file, the audit's counts and score, tests, and
 the warnings of `cargo clippy -- -W clippy::pedantic` (plain clippy is already clean, or the gate fails). A
@@ -173,8 +175,8 @@ clearer types and names inside them. A gate builds, runs the whole contract and 
    (`git restore`, and delete the files it added); never change a case, the contract or a test to get a pass.
    Twice failed: leave that part as it is and say so.
 
-A port with no tests (the gate says NOTHING WAS PROTECTED) gets them first, as its own step, for the code you are
-about to move or rewrite. The expected values are what the original answers (run it, with the contract's
+Before you move or rewrite code, see that a test covers it, and where none does, add one first, as its own step: a
+port with no tests (the gate says NOTHING WAS PROTECTED) starts there. The expected values are what the original answers (run it, with the contract's
 environment), not what the code ought to do. Tests that run the built program survive any move inside it; the
 last gate still says NOTHING WAS PROTECTED, because the start of the round had none of them.
 
