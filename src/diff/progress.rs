@@ -1,4 +1,4 @@
-//! What shrinking tells the person waiting: a short literal of the input and a line of progress.
+//! What the slow parts tell whoever waits: how shrinking and running the original go.
 
 use crate::ui::thousands;
 use std::io::{IsTerminal, Write};
@@ -74,5 +74,98 @@ impl Progress {
             eprint!("\r\x1b[2K");
             let _ = std::io::stderr().flush();
         }
+    }
+}
+
+/// How many cases have run, when only the original does. A person sees one line that changes; a log
+/// or an agent, a line from time to time, so that a slow original is not taken for a hung one.
+pub(super) struct Count {
+    terminal: bool,
+    next: Instant,
+    every: Duration,
+    shown: bool,
+}
+
+impl Count {
+    pub(super) fn new() -> Self {
+        Self::on(std::io::stderr().is_terminal())
+    }
+
+    fn on(terminal: bool) -> Self {
+        let (first, every) = if terminal {
+            (Duration::from_secs(1), Duration::from_millis(200))
+        } else {
+            (Duration::from_secs(10), Duration::from_secs(30))
+        };
+        Count {
+            terminal,
+            next: Instant::now() + first,
+            every,
+            shown: false,
+        }
+    }
+
+    /// `done` cases of `total` have run in this round.
+    pub(super) fn step(&mut self, done: usize, total: usize, round: usize, rounds: usize) {
+        if let Some(line) = self.line(Instant::now(), done, total, round, rounds) {
+            eprint!("{line}");
+            let _ = std::io::stderr().flush();
+        }
+    }
+
+    fn line(
+        &mut self,
+        now: Instant,
+        done: usize,
+        total: usize,
+        round: usize,
+        rounds: usize,
+    ) -> Option<String> {
+        if now < self.next {
+            return None;
+        }
+        self.next = now + self.every;
+        let text = format!(
+            "  the original: {} of {} cases, run {round} of {rounds}",
+            thousands(done),
+            thousands(total)
+        );
+        if self.terminal {
+            self.shown = true;
+            Some(format!("\r\x1b[2K{text}"))
+        } else {
+            Some(format!("{text}\n"))
+        }
+    }
+}
+
+impl Drop for Count {
+    fn drop(&mut self) {
+        if self.shown {
+            eprint!("\r\x1b[2K");
+            let _ = std::io::stderr().flush();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_slow_original_says_how_far_it_is() {
+        let start = Instant::now();
+        let after = |s| start + Duration::from_secs(s);
+        let mut log = Count::on(false);
+        // Nothing for a run that takes no time, and no flood in a log.
+        assert_eq!(log.line(after(5), 1, 2000, 1, 2), None);
+        let line = "  the original: 1,200 of 2,000 cases, run 1 of 2\n";
+        assert_eq!(log.line(after(20), 1200, 2000, 1, 2).as_deref(), Some(line));
+        assert_eq!(log.line(after(40), 1300, 2000, 1, 2), None);
+        assert!(log.line(after(51), 1400, 2000, 1, 2).is_some());
+        let mut person = Count::on(true);
+        let line = person.line(after(2), 3, 9, 2, 2).unwrap();
+        assert!(line.starts_with('\r') && !line.ends_with('\n'), "{line:?}");
+        person.shown = false;
     }
 }

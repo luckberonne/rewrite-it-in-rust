@@ -1,5 +1,6 @@
 //! `cargo riir plan`: turn a scan into a leaf-first migration plan (Markdown).
 
+mod by_hand;
 mod changes;
 mod graph;
 mod insight;
@@ -8,6 +9,7 @@ mod rows;
 mod time;
 mod write;
 
+pub use by_hand::{ByHand, UNKNOWN, example, list as file_list, units as units_by_hand, unread};
 pub use rows::{Row, rows};
 pub use write::write;
 
@@ -162,11 +164,20 @@ fn unresolved_section(md: &mut String, r: &ScanReport, opts: &PlanOptions) {
 }
 
 pub fn render(r: &ScanReport, opts: &PlanOptions) -> String {
-    render_keeping(r, opts, &HashSet::new())
+    render_keeping(r, opts, &Keep::default())
 }
 
-/// [`render`], listing the modules in `keep` (as code spans) even beyond `per_wave`.
-fn render_keeping(r: &ScanReport, opts: &PlanOptions, keep: &HashSet<String>) -> String {
+/// What a plan that was there says must be in the new one.
+#[derive(Default)]
+struct Keep {
+    /// Modules (as code spans) to list even beyond `per_wave`.
+    listed: HashSet<String>,
+    /// Units written by hand: their name, as a code span, and their row.
+    by_hand: Vec<(String, String)>,
+}
+
+/// [`render`], with what a person did to the previous plan.
+fn render_keeping(r: &ScanReport, opts: &PlanOptions, keep: &Keep) -> String {
     let mut md = String::new();
     let ported = crate::ported::finished(opts.path);
     let v = &r.verdict;
@@ -344,7 +355,7 @@ is below.\n"
             let listed: Vec<&&Unit> = units
                 .iter()
                 .enumerate()
-                .filter(|(i, u)| *i < limit || keep.contains(&cell(&u.id)))
+                .filter(|(i, u)| *i < limit || keep.listed.contains(&cell(&u.id)))
                 .map(|(_, u)| u)
                 .collect();
             for u in &listed {
@@ -373,6 +384,7 @@ is below.\n"
         insight::cycles(&mut md, r);
         unresolved_section(&mut md, r, opts);
     }
+    by_hand::section(&mut md, r, &keep.by_hand);
     if !r.not_analyzed.is_empty() {
         let list: Vec<String> = r
             .not_analyzed

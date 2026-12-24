@@ -24,6 +24,18 @@ pub enum Side {
     New,
 }
 
+/// The program could not be started: there may be none yet.
+#[derive(Debug)]
+pub struct NotThere(String);
+
+impl std::fmt::Display for NotThere {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for NotThere {}
+
 /// What `side` prints for its help option: stdout, then stderr, because some programs (Go's
 /// `flag`) print their usage on stderr. A help option that exits with an error still counts.
 pub fn run_help(opts: &DiffOptions, side: Side) -> Result<String> {
@@ -35,7 +47,10 @@ pub fn run_help(opts: &DiffOptions, side: Side) -> Result<String> {
         Side::New => (&opts.new, &help.new),
     };
     if template.is_empty() {
-        bail!("the original is only recorded: its help can't be run");
+        match side {
+            Side::Old => bail!("the original is only recorded: its help can't be run"),
+            Side::New => bail!(NotThere("the contract has no `new` command".to_string())),
+        }
     }
     let case = CaseSpec {
         name: "help".into(),
@@ -62,7 +77,7 @@ pub fn run_help(opts: &DiffOptions, side: Side) -> Result<String> {
         let _ = std::fs::remove_dir_all(dir);
     }
     if let Some(e) = &run.spawn_error {
-        bail!("`{template} {flag}` did not start: {e}");
+        bail!(NotThere(format!("`{template} {flag}` did not start: {e}")));
     }
     if let Some(limit) = run.timed_out {
         bail!("`{template} {flag}` took more than {limit}");
@@ -71,7 +86,7 @@ pub fn run_help(opts: &DiffOptions, side: Side) -> Result<String> {
     if matches!(run.code, Some(126 | 127 | 9009)) {
         let said = String::from_utf8_lossy(&run.stderr);
         let said = said.trim();
-        bail!(
+        bail!(NotThere(format!(
             "the help command failed: `{template} {flag}` exited with {}{}",
             run.code.unwrap_or_default(),
             if said.is_empty() {
@@ -79,7 +94,7 @@ pub fn run_help(opts: &DiffOptions, side: Side) -> Result<String> {
             } else {
                 format!(": {said}")
             }
-        );
+        )));
     }
     let mut text = String::from_utf8_lossy(&run.stdout).into_owned();
     text.push('\n');

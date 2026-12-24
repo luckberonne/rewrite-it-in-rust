@@ -283,6 +283,7 @@ fn case(b: &Case, c: &Case, global_was: f64, global_is: f64, out: &mut Verdict) 
         input,
         stdin,
         env,
+        unset,
         timeout,
         serial: _, // only decides which cases run together
         fixture,
@@ -295,6 +296,7 @@ fn case(b: &Case, c: &Case, global_was: f64, global_is: f64, out: &mut Verdict) 
         ("input", *input != b.input),
         ("stdin", *stdin != b.stdin),
         ("env", *env != b.env),
+        ("unset", *unset != b.unset),
         ("fixture", *fixture != b.fixture),
         ("before", *before != b.before),
     ] {

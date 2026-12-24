@@ -14,6 +14,8 @@ pub struct CaseSpec {
     /// Piped to stdin, whatever the command looks like.
     pub stdin: Option<PathBuf>,
     pub env: Vec<(String, String)>,
+    /// Variables that this case runs without, wherever they come from.
+    pub unset: Vec<String>,
     /// Instead of [`DiffOptions::timeout`].
     pub timeout: Option<Duration>,
     /// Never runs at the same time as another case: it shares something the contract can't see.

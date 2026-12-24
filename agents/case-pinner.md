@@ -25,17 +25,18 @@ porter who writes their own cases writes the ones their port passes. Follow the 
    arguments. Take real inputs from the repository's own tests and data first. A case is a file in the
    corpus, or a `[[diff.case]]` for arguments with no file. Keep the corpus small enough to read, but with one file of at least 40
    characters of text: the gate's audit cannot look for copied answers in shorter ones, and fails.
-3. Prove them on the original alone: `cargo riir diff --save-old .riir/pinned.json --runs 2`. It runs only the
-   original, twice per case, and refuses a case whose answer changes (a date, a random number, a map order, a
-   path). Make such a case steady with `clean_env`, `[diff.env]`, `replace` masks or by changing the input; if
+3. Prove them, and the driver, on the original alone: `cargo riir diff --self-check`. It runs the original against
+   itself: every case at least twice, more than a second apart, and then 200 generated inputs. It exits 1 when an answer
+   changes (a date, a random number, a map order, a path) or a driver breaks on an odd input. Repeat until it exits 0:
+   after the pin only a person can correct these. Make such a case steady with `clean_env`, `[diff.env]`, `replace` masks or by changing the input; if
    the original is unstable in itself, say so: that is a stop for the person, not a case to drop.
-4. Look at what the cases would miss: run `cargo riir options` when the contract has `help`, and read the
+4. Look at what the cases would miss: run `cargo riir options` when the contract has `help` (the port may not exist yet), and read the
    coverage lines of a run. Add a case for each option or branch nothing exercises.
 5. Do not commit. Report to the caller:
 
 ```
 Unit: <id>   Contract: <new | changed (what)>
-Cases: <n files> + <m arguments-only>   Steady on the original: yes (2 runs each) | no (<which>)
+Cases: <n files> + <m arguments-only>   `--self-check`: exit 0 | 1 (<what is left>)
 What they cover: <branches, edges>   What they do not: <honest list>
 Needs the person: <cases that need real data, an unstable original, anything doubtful>
 ```

@@ -589,3 +589,36 @@ fn a_small_web_front_end_in_a_sub_package_is_not_a_gui_project() {
     project.write("package.json", br#"{"dependencies": {"preact": "10"}}"#);
     assert!(cons().contains(penalty));
 }
+
+/// What judges the port is no work to do, and no unit is there twice.
+#[test]
+fn what_the_contract_names_is_not_work_to_do() {
+    let tool = "import sys\n\ndef main():\n    print(open(sys.argv[1]).read())\n\nmain()\n";
+    let p = Project::new(
+        "contract",
+        &[
+            ("app/tool.py", tool),
+            ("app/extra.py", "def extra():\n    return 1\n"),
+            ("legacy/tool.py", tool),
+            (
+                "tools/drive.py",
+                "import subprocess\nsubprocess.run(['x'])\n",
+            ),
+            ("tools/make_cases.py", "print('case')\n"),
+            ("corpus/a.py", "x = 1\n"),
+            (
+                "riir.toml",
+                "[diff]\nold = 'python3 tools/drive.py legacy/tool.py {}'\nnew = 'target/release/tool {}'\ninputs = ['corpus']\n[diff.fuzz]\ngenerator = 'python3 tools/make_cases.py'\n[gate]\noriginal = 'legacy'\n",
+            ),
+        ],
+    );
+    let report = p.scan();
+    let mut units = report.units();
+    units.sort_unstable();
+    assert_eq!(units, ["app/extra", "app/tool"]);
+    let shown = p.run(&[]);
+    assert!(shown.contains("riir.toml"), "it says why: {shown}");
+    // Without the live copy, the frozen one is what there is to port.
+    std::fs::remove_dir_all(p.0.join("app")).unwrap();
+    assert_eq!(p.scan().units(), ["legacy/tool"]);
+}

@@ -241,6 +241,10 @@ fn files_cases_and_accepts() {
     let case = "[[diff.case]]\nname = \"x\"\nargs = \"-h\"\n";
     loosens(case, "", "was removed");
     reviews(case, "[[diff.case]]\nname = \"x\"\nargs = \"-v\"\n");
+    reviews(
+        case,
+        "[[diff.case]]\nname = \"x\"\nargs = \"-h\"\nunset = [\"HOME\"]\n",
+    );
     loosens(
         case,
         "[[diff.case]]\nname = \"x\"\nargs = \"-h\"\ntimeout = 99\n",

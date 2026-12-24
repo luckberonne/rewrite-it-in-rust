@@ -161,3 +161,44 @@ fn values_must_be_text() {
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// An empty variable is not a missing one, and programs tell them apart.
+#[test]
+fn a_case_can_run_without_a_variable() {
+    let show = "echo \"${HOME-none}|${MODE-none}|${LEFT-none}\"";
+    let contract = |unset: &str, new: &str| {
+        format!(
+            "[diff]\nold = '{show}'\nnew = '{new}'\nenv = {{ MODE = 'fast' }}\n[[diff.case]]\nname = 'bare'\nunset = [{unset}]\n"
+        )
+    };
+    let dir = project(
+        "unset",
+        &contract("'HOME', 'MODE', 'LEFT'", "echo \"none|none|none\""),
+    );
+    let machine = [("HOME", Some("/home/x")), ("LEFT", Some(""))];
+    let v = diff(&dir, &machine);
+    assert_eq!((&v["matched"], &v["failed"]), (&1.into(), &0.into()), "{v}");
+    std::fs::write(
+        dir.join("riir.toml"),
+        contract("", "echo \"/home/x|fast|\""),
+    )
+    .unwrap();
+    let v = diff(&dir, &machine);
+    assert_eq!((&v["matched"], &v["failed"]), (&1.into(), &0.into()), "{v}");
+    let refused = |case: &str, why: &str| {
+        let toml =
+            format!("[diff]\nold = 'true'\nnew = 'true'\n[[diff.case]]\nname = 'x'\n{case}\n");
+        std::fs::write(dir.join("riir.toml"), toml).unwrap();
+        let out = Command::new(env!("CARGO_BIN_EXE_cargo-riir"))
+            .arg("diff")
+            .current_dir(&dir)
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.code(), Some(2), "{said}");
+        assert!(said.contains(why), "{said}");
+    };
+    refused("env = { A = '1' }\nunset = ['A']", "both sets and unsets A");
+    refused("unset = ['A=1']", "not the name of a variable");
+    let _ = std::fs::remove_dir_all(&dir);
+}

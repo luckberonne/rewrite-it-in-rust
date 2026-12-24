@@ -1,6 +1,7 @@
 //! `cargo riir scan`: inventory a codebase and decide what to port first.
 
 mod classify;
+mod contract_files;
 mod count;
 mod frameworks;
 mod gui;
@@ -34,8 +35,8 @@ pub use vendored::LeftOut;
 
 #[derive(Debug, Clone, Default)]
 pub struct ScanOptions {
-    /// Also count vendored and generated code (node_modules, vendor, build…) and the helpers of
-    /// the crates of a port in progress.
+    /// Also count vendored and generated code (node_modules, vendor, build…), the helpers of the
+    /// crates of a port in progress, and what `riir.toml` names to judge it.
     pub all_dirs: bool,
 }
 
@@ -100,6 +101,8 @@ pub struct NotAnalyzed {
     pub language: String,
     pub files: usize,
     pub code: usize,
+    /// Those files: whoever orders them by hand has to know which they are.
+    pub paths: Vec<String>,
 }
 
 /// A source file so big that it can outweigh the rest of the project.
@@ -319,6 +322,9 @@ pub fn scan(root: &Path, opts: &ScanOptions) -> Result<ScanReport> {
     }
     files.sort_by(|a, b| a.rel.cmp(&b.rel));
     frameworks::leave_out(&mut files, &mut left_out);
+    if !opts.all_dirs {
+        contract_files::leave_out(&root, &mut files, &mut left_out);
+    }
     // The walk lists files in an order of its own on each system.
     left_out.sort_by(|a: &LeftOut, b| a.file.cmp(&b.file));
     let not_counted = unknown.report(files.iter().map(|f| f.bytes).sum());
@@ -526,21 +532,22 @@ pub fn scan(root: &Path, opts: &ScanOptions) -> Result<ScanReport> {
         .map(|c| c.iter().map(|&i| ids[i].clone()).collect())
         .collect();
 
-    let mut not_analyzed_map: BTreeMap<Lang, (usize, usize)> = BTreeMap::new();
+    let mut not_analyzed_map: BTreeMap<Lang, (usize, Vec<String>)> = BTreeMap::new();
     for f in files
         .iter()
         .filter(|f| !f.is_test && !f.lang.graph_supported() && f.lang != Lang::Rust)
     {
         let e = not_analyzed_map.entry(f.lang).or_default();
-        e.0 += 1;
-        e.1 += f.code;
+        e.0 += f.code;
+        e.1.push(f.rel.clone());
     }
     let not_analyzed = not_analyzed_map
         .into_iter()
-        .map(|(l, (files, code))| NotAnalyzed {
+        .map(|(l, (code, paths))| NotAnalyzed {
             language: l.name().to_string(),
-            files,
+            files: paths.len(),
             code,
+            paths,
         })
         .collect();
 

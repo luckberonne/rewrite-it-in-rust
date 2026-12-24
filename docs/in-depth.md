@@ -144,7 +144,7 @@ counts hyphens twice"` runs that case, shows it, and appends the entry above, pi
 of the file is left as it was. It refuses a case that matches, is unknown, did not run properly or is already
 accepted, and takes one case at a time. It is not offered through MCP: a person decides.
 
-It also takes `[diff.env]` variables for every case, `[[diff.replace]]` regexes for timestamps and temp
+It also takes `[diff.env]` variables for every case (`env` and `unset = ["HOME"]` in one case), `[[diff.replace]]` regexes for timestamps and temp
 paths (for some `case`s or `output`s only, and with `numbered = true` to keep ids apart), `float_tolerance`, and `[[diff.compare]]` to compare JSON by its values or lines in any order.
 Programs that write files: `{out}` in the commands is a new, empty directory for each run
 (`tool {} {out}/report.json`), and `files = { compare = ["out.json"] }` covers the ones written where the
@@ -203,12 +203,15 @@ corpus has nothing to mutate), and the report counts both. The same seed gives t
 deterministic. A generator that fails, takes longer than `timeout`, prints nothing, prints more than 1 MiB or repeats an
 input stops the run with the seed to try it by hand: less would be covered than the run says.
 Which options does no case run? With `help = "--help"` in `[diff]` (or `help = { old = "-h", new = "--help" }`),
-`cargo riir options` runs both programs' help and reads the options out of it: the ones the original documents and
+`cargo riir options` runs both programs' help (before the port exists, the original's alone) and reads the options out of it, those only shown in the usage or in an example included: the ones the original documents and
 the port does not, the other way round, and the ones no `[[diff.case]]` (`args` or `steps`) and no `[diff.fuzz] args` runs (a port that
 accepts a flag and ignores it is what a case list misses). It prints a `[diff.fuzz] args` list to paste, with a warning
 on options that write or delete. Help text has no standard, so it counts the lines that start like an option and could
 not be read, and says so when it found none. It is a report; `--fail-on-untested-options` makes it a gate.
 Set `LC_ALL=C` in `[diff.env]` first if the original translates its help.
+
+Before you fix the cases, `cargo riir diff --self-check` runs the original against itself: every case at least twice, more than a second apart, then 200
+generated inputs (`--fuzz N`). Whatever differs there is the original or the driver that calls it, and no port could match it. The port does not have to exist.
 
 If the original can't run in CI, or is about to be retired, record it once: `cargo riir diff --save-old
 tests/original.jsonl` runs only the original, and `old_recorded = "tests/original.jsonl"` in `riir.toml`
@@ -312,7 +315,8 @@ followed before those that may hide a dependency, then the order of `RIIR_PLAN.m
 `riir.ported.toml` has and what is parked. It prints the files, lines and an estimate of tokens, who uses the unit, the names it exports as far as a
 line reader can tell (Python, JS/TS, C/C++, Go, Java/Kotlin/Scala; other languages say so), its dependencies and the crates the crate map knows
 for its imports, the skill to follow, the traps of the language, "split first" over about 1,000 lines, types of other units to define first, and the
-commands to run. When nothing can be ported it says why (a cycle too big, a parked unit others wait for). It works without `RIIR_PLAN.md` and without
+commands to run. For a language whose imports the scan does not read (Perl, C#…), `plan` names the files and leaves a table, "Units written by hand": a row with a
+name and its files is a unit for `next`, `unit` and `gate`, in the order you wrote them, and the brief says that nobody read what it needs. When nothing can be ported it says why (a cycle too big, a parked unit others wait for). It works without `RIIR_PLAN.md` and without
 `riir.toml`, and says what is missing.
 
 The state is `riir.migrate.toml`, next to `riir.toml`. Commit it, like `riir.ported.toml` and for the same reason: it is a fact about the project that
@@ -327,17 +331,19 @@ only the tool should write it: keep it out of the agent's reach with a hook, and
 $ cargo riir unit pin <id>                  # after committing the cases; refuses a unit that waits on unported ones, and uncommitted, untracked or ignored files of the contract (named)
 $ cargo riir gate --unit <id>               # compares with the pin, records the attempt; the only way to `passed`
 $ cargo riir unit park <id> --reason "…"    # `unpark` and `forget` (a unit that was split) undo it
-$ cargo riir next --resume                  # state, the rules that hold, and the brief of the unit in progress
+$ cargo riir unit reopen <id> --reason "…"  # a person takes the pin back to correct a case or a driver, before any port passed; the gate shows the reason
+$ cargo riir unit ask "…"                   # a question for the person, on disk; `cargo riir unit answer <number> "…"` keeps what they said
+$ cargo riir next --resume                  # questions, state, the rules that hold, and the brief of the unit in progress
 ```
 
 `gate --unit` refuses a unit with no pin, a parked or a passed one, and a `--base` that is not the pin. After a failure it says what to do: the
 same fingerprint twice means "start with a fresh context", three times "split the unit", four times "park it and go on" (five attempts also say
-split, six park). A pinned cases commit cannot be changed once the port started; `unit forget` is for a unit that was split or renamed; a person who pinned the wrong cases uses `unit forget <id> --restart`, which the agent hooks refuse.
+split, six park). A pinned cases commit cannot be changed once the port started; `unit forget` is for a unit that was split or renamed; a person who pinned the wrong cases uses `unit reopen <id> --reason "…"`, or `unit forget <id> --restart` once a port passed. The agent hooks refuse both. An answer is a note: no check reads it.
 
 ### `/riir:migrate`: one round per unit
 
 `/riir:migrate [N | wave]` in Claude Code, and the `semi-automatic-migration` skill in any agent, run this round and pause after it:
-`next` → cases written by a separate role (`case-pinner`; each case runs twice on the original with `diff --save-old --runs 2`, and the person
+`next` → cases written by a separate role (`case-pinner`; the original has to agree with itself in `diff --self-check`, and the person
 sees the contract of the first unit in its summary) and committed → `unit pin` → port behind the existing interface (`rust-porter`) → `gate --unit` → fix from its
 reasons, with its fresh-context / park ladder → independent check in a new context (`parity-checker`, which may only add cases) → one local commit →
 summary → pause. Start anywhere with `next --resume` and `git status`: the skill says which step each state is. Nothing is pushed or deleted; what

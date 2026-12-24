@@ -38,6 +38,7 @@ pub(super) fn describe(case: &CaseSpec, opts: &DiffOptions) -> Result<Case> {
         before: crate::diff::steps::before_of(case, opts).cloned(),
         steps: case.steps.clone(),
         env: case.env.iter().cloned().collect(),
+        unset: case.unset.clone(),
         exit: None,
         signal: None,
     })
@@ -295,6 +296,14 @@ impl Recording {
         }
         if then.steps != now.steps {
             changes.add("the steps changed".to_string(), &now.name);
+        }
+        if then.unset != now.unset {
+            let names = |list: &[String]| match list {
+                [] => "none".to_string(),
+                list => list.join(", "),
+            };
+            let (was, is) = (names(&then.unset), names(&now.unset));
+            changes.add(format!("`unset` was {was} and is now {is}"), &now.name);
         }
         if then.fixture != now.fixture {
             changes.add("the fixture changed".to_string(), &now.name);

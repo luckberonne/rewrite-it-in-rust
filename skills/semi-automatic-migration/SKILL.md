@@ -13,7 +13,7 @@ The agent translates, one unit at a time. The tool decides whether the unit is r
 only a person can. The CLI is offline and calls no model: everything below runs in your shell.
 
 Needs `cargo-riir` 0.8+ on the PATH, `git`, and the original program able to run (`cargo riir gate` compares
-with it). If a unit's original cannot run anywhere, stop: say it, offer a recording (`--save-old`), do not guess.
+with it). If a unit's original cannot run anywhere, stop: say it, offer a recording (`cargo riir diff --save-old`), do not guess.
 
 ## Rules that never bend
 
@@ -40,9 +40,10 @@ start, a crash, a compaction or another agent. Find the line and go to that step
 
 | What you see | Go to |
 |---|---|
+| a question waits for the person | show it to them and stop; keep the answer with `cargo riir unit answer <number> "…"` |
 | `riir.migrate.toml` has an uncommitted change that makes a unit `passed` | step 7 (that round is not finished) |
 | a unit `[porting]` or `[pinned]` | step 3 (the cases are committed; read its attempts and failure) |
-| a unit is pending, `riir.toml` or cases uncommitted | step 2 (check what is there, finish it) |
+| a unit is pending, `riir.toml` or cases uncommitted, or its pin was taken back | step 2 (check what is there, finish it) |
 | nothing in progress | step 1 |
 
 ## One round, one unit
@@ -52,19 +53,25 @@ and says what to read: files, size, what it exports (keep these names), crates, 
 skill to follow. A cycle is one unit. If it says "split first" (about 1,000 lines or more), or nothing can be
 ported (a cycle too big, a parked unit others wait for), stop and tell the person: splitting changes the
 original or the plan, and that is theirs to decide. No `RIIR_PLAN.md`? Write one (`cargo riir plan . -o RIIR_PLAN.md`:
-it only adds a file; say so) and go on. Do not ask.
+it only adds a file; say so) and go on. Do not ask. A language the scan does not read (Perl, C# and others): the
+plan names the files and has a table for units written by hand. Write one row per unit with its files, in the order to
+port them; from there `next`, `unit` and `gate` treat them like the others, but nobody read what they need: look
+yourself.
 
 **2. Pin.** A role that will not port writes the cases (in Claude Code: the `case-pinner` agent; elsewhere, a
 fresh session told to read only the original and the skill `rust-parity-testing`). It writes `riir.toml` if
 missing and the cases, then proves them on the original alone:
 
 ```console
-$ cargo riir diff --save-old .riir/pinned.json --runs 2
+$ cargo riir diff --self-check
 ```
 
-Every case runs twice on the original and must answer the same; a case that changes is made steady (masks,
-`clean_env`) or removed, and an original that is unstable by itself is a stop for the person. Also check the
-cases cover each option and branch (`cargo riir options`, when the contract has `help`). `[diff] new` must
+It runs the original against itself: every case at least twice, more than a second apart, and then inputs generated like
+the ones the gate makes. The port does not have to exist. Do not pin before it exits 0: a driver that prints a path
+or breaks on an odd input would fail every port, and after the pin only a person can correct it. A case that changes
+is made steady (masks, `clean_env`) or removed, and an original that is unstable by itself is a stop for the person.
+Also check the cases cover each option and branch (`cargo riir options`, when the contract has `help`; it works before
+the port exists). `[diff] new` must
 point where `cargo build` puts the binary (`./target/release/<name>`; the gate builds into `./target` even if
 `CARGO_TARGET_DIR` is set, `cargo riir diff` alone does not), and `.gitignore` must have `target/` and
 `.riir/` (what one machine measured; it is not committed), and for Python `__pycache__/`. The gate needs three
@@ -74,11 +81,11 @@ things from the contract, or it fails for a reason that is not the port:
   cannot with shorter files);
 - `[gate] original = "<the original's folder>"`, so the hooks and the gate both watch it;
 - for a unit that is one module of a program (not its entry point), a small driver that calls only that unit,
-  in both languages, kept outside the original's folders (or `next` lists it as a unit): the whole program
-  cannot run on Rust until every unit exists.
+  in both languages, kept outside the original's folders: the whole program cannot run on Rust until every unit
+  exists.
 
 Do not stop to ask: the contract and the count of cases go in the summary of step 8, where the person can say
-the cases are wrong. Then:
+the cases are wrong. Then commit them (step 7 says how to write the message) and pin:
 
 ```console
 $ git add riir.toml .gitignore <cases> && git commit -m "Pin the cases of <unit>"
@@ -86,6 +93,8 @@ $ cargo riir unit pin <id>
 ```
 
 From here the rules freeze. (`unit pin` refuses uncommitted, untracked or git-ignored cases and inputs, naming them, and a unit that waits on unported ones; `unit park` refuses a name the scan does not know.)
+Cases or a driver that turn out wrong before any port passed: ask the person to run
+`cargo riir unit reopen <id> --reason "…"`, correct them, and do this step again. The gate shows the reason.
 
 **3. Port.** A different role, with the brief of `next` and the language skill (in Claude Code: `rust-porter`).
 Write the Rust behind the existing interface with a switch to fall back to the original while it bakes (for a
@@ -110,7 +119,8 @@ attempts. Follow the advice it prints after each failure:
   Tell the person; go to step 1 for a unit that does not need it.
 
 A difference that looks right, or a case that looks wrong, is not yours to fix: stop and ask. Same for an
-original that turns out to be unstable.
+original that turns out to be unstable. Before you stop to ask anything, keep the question on disk, with what you
+found and the choices: `cargo riir unit ask "…"`. The session may end before the answer; `next --resume` shows both.
 
 **6. Independent check.** A context that neither ported the unit nor wrote its cases (in Claude Code:
 `parity-checker`) tries to break it: more fuzz, planted changes, new inputs. It may **only add** cases (new
@@ -119,7 +129,10 @@ files, new `[[diff.case]]` at the end) and never change or delete one. Then run
 passed). A new case that fails goes back to the porter (step 5 without the attempt count) until this gate passes.
 
 **7. Commit.** One local commit for the unit: the port, `riir.migrate.toml`, `riir.ported.toml`, the cases the
-check added. `git commit -m "Port <unit> to Rust"`. Do not push.
+check added. The message follows the project, not this skill: read its rules (`CONTRIBUTING.md`, `AGENTS.md`,
+`CLAUDE.md`, a commit hook) and the last ones of `git log`, and write yours the same way: language, prefix, length,
+body. Without rules or history, `Port <unit> to Rust`. Add no trailer (`Co-Authored-By`, a tool's name, a session link)
+unless the project's rules ask for it. Do not push.
 
 **8. Summary and pause.** Tell the person, briefly: the unit, attempts, the comparison line of the gate (cases,
 fuzz inputs, what was not compared), `// PARITY:` quirks kept, `unsafe` added, crates chosen, what needs their

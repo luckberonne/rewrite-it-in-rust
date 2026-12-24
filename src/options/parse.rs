@@ -80,14 +80,15 @@ pub fn parse(help: &str) -> Parsed {
     // Far to the right it is part of a description that happens to start with a dash.
     unread.extend(far.iter().map(|l| lines[l.at].trim().to_string()));
     let starts: Vec<usize> = kept.iter().map(|l| l.at).collect();
-    let options = kept
+    let mut options: Vec<Opt> = kept
         .into_iter()
         .map(|l| describe(l, &lines, &starts))
         .collect();
+    super::usage::add(&lines, &mut options);
     Parsed { options, unread }
 }
 
-fn indent(line: &str) -> usize {
+pub(super) fn indent(line: &str) -> usize {
     line.chars()
         .take_while(|c| c.is_whitespace())
         .map(|c| if c == '\t' { 8 } else { 1 })
@@ -108,7 +109,7 @@ fn usual_indent(lines: &[Line]) -> usize {
 
 /// A line that starts with one or two dashes and then something that is not a space or a dash.
 /// What is not an option after all (`-)`) is then counted as unread, not skipped.
-fn starts_like_option(line: &str) -> bool {
+pub(super) fn starts_like_option(line: &str) -> bool {
     let rest = line.trim_start_matches('-');
     let dashes = line.len() - rest.len();
     (1..=2).contains(&dashes) && rest.chars().next().is_some_and(|c| !c.is_whitespace())

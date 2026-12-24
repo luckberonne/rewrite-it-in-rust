@@ -3,13 +3,15 @@
 //! `next` follows the file a person has edited, so a module they moved up goes first and one they
 //! ticked by hand counts as done.
 
-use super::merge::cells;
+use super::merge::{GONE, cells};
 
 /// A row of a wave table.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Row {
     pub id: String,
     pub ticked: bool,
+    /// The paths of its Files cell, which a unit written by hand needs.
+    pub files: Vec<String>,
 }
 
 /// The module of a cell written by `cell`: the text of its code span, with `\|` undone.
@@ -33,17 +35,48 @@ fn unquote(cell: &str) -> Option<String> {
     Some(body.to_string())
 }
 
-/// Rows of the module tables (`| [ ] | `id` | …`), in file order. Anything else is skipped.
+/// A name as the tool writes it, in a code span, or as a person may: bare.
+fn name(cell: &str) -> Option<String> {
+    if cell.contains('`') {
+        return unquote(cell);
+    }
+    let bare = cell.replace("\\|", "|").trim().to_string();
+    (!bare.is_empty()).then_some(bare)
+}
+
+/// The paths of a cell: one to a line (`<br>`), or separated by commas.
+fn files(cell: &str) -> Vec<String> {
+    cell.split("<br>")
+        .flat_map(|line| {
+            // A comma inside a code span is part of the name.
+            match name(line.trim()) {
+                Some(one) if line.trim().starts_with('`') && !one.contains('`') => vec![one],
+                _ => line.split(',').filter_map(|p| name(p.trim())).collect(),
+            }
+        })
+        .collect()
+}
+
+/// A row of a module table: `| [ ] | `id` | `file`<br>`file` | …`.
+pub(super) fn row(cells: &[&str]) -> Option<Row> {
+    let mark = cells.first()?.strip_prefix('[')?.strip_suffix(']')?;
+    Some(Row {
+        id: name(cells.get(1)?)?,
+        ticked: !mark.trim().is_empty(),
+        files: cells.get(2).map(|c| files(c)).unwrap_or_default(),
+    })
+}
+
+/// Rows of the module tables, in file order. Anything else is skipped, and so are the rows the plan
+/// keeps of modules that are gone.
 pub fn rows(plan: &str) -> Vec<Row> {
+    let mut gone = false;
     plan.lines()
         .filter_map(|line| {
-            let c = cells(line)?;
-            let mark = c.first()?.strip_prefix('[')?.strip_suffix(']')?;
-            let ticked = !mark.trim().is_empty();
-            Some(Row {
-                id: unquote(c.get(1)?)?,
-                ticked,
-            })
+            if line.starts_with("## ") {
+                gone = line.trim_end() == GONE;
+            }
+            row(&cells(line)?).filter(|_| !gone)
         })
         .collect()
 }
@@ -60,5 +93,18 @@ mod tests {
         let ids: Vec<_> = r.iter().map(|r| r.id.as_str()).collect();
         assert_eq!(ids, ["a", "b|c", "`we`ird"]);
         assert!(r[0].ticked && !r[1].ticked);
+        assert_eq!(r[0].files, ["a.py"]);
+    }
+
+    #[test]
+    fn a_row_written_by_hand_needs_no_code_spans() {
+        let plan = "| [ ] | convert | bin/convert.pl, lib/Convert.pm |\n\
+| [ ] | `io` | `a,b.pl`<br>`c.pl` | | | |\n| [ ] | `two` | `a.pl`, `b.pl` |\n| [ ] | | x |\n";
+        let r = rows(plan);
+        assert_eq!(r.len(), 3);
+        assert_eq!(r[0].id, "convert");
+        assert_eq!(r[0].files, ["bin/convert.pl", "lib/Convert.pm"]);
+        assert_eq!(r[1].files, ["a,b.pl", "c.pl"]);
+        assert_eq!(r[2].files, ["a.pl", "b.pl"]);
     }
 }

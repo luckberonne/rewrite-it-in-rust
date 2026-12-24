@@ -7,6 +7,16 @@
 - `gate`: `original_tests_expected_failures = N` in `[gate]` for suites with `xfail` or TAP `# TODO` tests. Another number, or a skip, fails.
 - `gate`: PATH may be the project's `riir.toml` or `Cargo.toml`; another file there says what is wrong instead of "Not a directory".
 - `gate`: when the original is outside the repository, `sources` says where to put it.
+- `diff --self-check` runs the original against itself, on the cases and on generated inputs: run it before `unit pin`. The skill, the `case-pinner` agent and `/riir:migrate` do.
+- `next` and `unit` work with languages the scan does not read (Perl, C#…): write the units and their files in the table that `plan` leaves for them. `next` says which files were not read.
+- `unit ask` and `unit answer` keep a question to the person on disk; `next --resume` shows it, and the `Stop` hook lets the agent wait.
+- `unit reopen <id> --reason "…"` takes a pin back to correct a case or a driver before any port passed. The gate shows the reason, and the agent hooks refuse it.
+- `scan`, `plan` and `next` leave out what only judges the port: the frozen copy of the original when a live one is there, the drivers, helpers and generators `riir.toml` runs, and its corpus. Each one is named; `--all-dirs` counts them.
+- Python: a name imported through a package's `__init__` leads to the module it comes from, so a package that imports its extension there is no longer one big cycle.
+- The migration skill writes commits the way the project does, and adds no trailer.
+- `options` works before the port exists, and reads the options that only the usage line or an example shows.
+- `diff --save-old` shows how far it is, says when the recording is very large and why, and does not warn about today's date when the case itself has it.
+- `unset = ["HOME"]` in `[[diff.case]]`: run a case without a variable. `guard` watches it.
 - `guard` reports an added `runs` entry and a higher `original_tests_expected_failures` as looser.
 
 ## 0.7.1 — 2026-12-23

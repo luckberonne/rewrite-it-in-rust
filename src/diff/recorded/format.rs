@@ -78,6 +78,9 @@ pub(super) struct Case {
     /// Besides the one of the header.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(super) env: BTreeMap<String, String>,
+    /// Variables it ran without.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(super) unset: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) exit: Option<i32>,
     #[serde(skip_serializing_if = "Option::is_none")]

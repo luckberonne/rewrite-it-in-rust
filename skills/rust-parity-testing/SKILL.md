@@ -97,7 +97,7 @@ with = "<timestamp>"
 name = "reads stdin, honours LANG"
 args = "--verbose -"                   # appended to the command; no input, so no {}
 stdin = "tests/parity/big.csv"
-env = { LANG = "C" }
+env = { LANG = "C" }                    # and `unset = ["HOME"]` to run without a variable
 timeout = 60                           # seconds, for this case only
 serial = true                          # never at the same time as another case (see --jobs)
 
@@ -278,6 +278,7 @@ It needs a licence, a database or an old runtime that CI doesn't have, or it is 
 once, where it runs, and commit the file:
 
 ```bash
+cargo riir diff --self-check                         # before anything else: is the original steady?
 cargo riir diff --save-old tests/original.jsonl      # runs only the original; the port may not exist yet
 cargo riir diff --old-recorded tests/original.jsonl  # compares the port with it; the original doesn't run
 ```

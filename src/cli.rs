@@ -22,7 +22,7 @@ use std::process::ExitCode;
     bin_name = "cargo riir",
     version,
     about = "🦀 Have you considered rewriting it in Rust? Scan, plan, map crates, diff and audit a migration to Rust.",
-    after_help = "Examples:\n  cargo riir scan ./legacy-app\n  cargo riir plan ./legacy-app -o RIIR_PLAN.md\n  cargo riir crates requests numpy express\n  cargo riir diff --old 'python3 old.py {}' --new './target/release/new {}' --inputs tests/parity\n  cargo riir diff --record   (reads ./riir.toml)\n  cargo riir diff --fuzz 200 (plus 200 mutated inputs)\n  cargo riir diff --save-old tests/original.jsonl\n  cargo riir status\n  cargo riir audit --fail-under 75"
+    after_help = "Examples:\n  cargo riir scan ./legacy-app\n  cargo riir plan ./legacy-app -o RIIR_PLAN.md\n  cargo riir crates requests numpy express\n  cargo riir diff --old 'python3 old.py {}' --new './target/release/new {}' --inputs tests/parity\n  cargo riir diff --record   (reads ./riir.toml)\n  cargo riir diff --fuzz 200 (plus 200 mutated inputs)\n  cargo riir diff --self-check (the original against itself)\n  cargo riir diff --save-old tests/original.jsonl\n  cargo riir status\n  cargo riir audit --fail-under 75"
 )]
 pub struct Cli {
     /// Disable colored output (also honours NO_COLOR).
@@ -119,6 +119,12 @@ pub enum Command {
         #[arg(long, value_name = "FILE",
               conflicts_with_all = ["old_recorded", "cases", "failed", "fail_fast", "json", "markdown", "record", "fuzz", "junit", "known", "update_known"])]
         save_old: Option<PathBuf>,
+        /// Run the original against itself: every case at least twice, more than a second apart, and then
+        /// generated inputs (200, or --fuzz N). Do it before pinning the cases: what differs is the
+        /// original or its driver, and no port could match it. Exit 1 when it is not steady.
+        #[arg(long,
+              conflicts_with_all = ["new", "save_old", "old_recorded", "cases", "failed", "fail_fast", "markdown", "record", "junit", "known", "update_known"])]
+        self_check: bool,
         /// Compare with the answers in FILE, made by --save-old, instead of running the original.
         /// Also `old_recorded` in the contract.
         #[arg(long, value_name = "FILE")]
@@ -204,7 +210,7 @@ pub enum Command {
         /// Run CASE, and add a `[[diff.accept]]` entry for how it differs to the contract. Needs
         /// --reason. Writes only to the end of the file.
         #[arg(long, value_name = "CASE", requires = "reason",
-              conflicts_with_all = ["old", "new", "save_old", "old_recorded", "run_old", "inputs", "compare_stderr", "ignore_trailing_whitespace", "ignore_crlf", "timeout", "runs", "cases", "failed", "fail_fast", "json", "markdown", "record", "fuzz", "seed", "no_shrink", "known", "update_known", "junit"])]
+              conflicts_with_all = ["old", "new", "save_old", "self_check", "old_recorded", "run_old", "inputs", "compare_stderr", "ignore_trailing_whitespace", "ignore_crlf", "timeout", "runs", "cases", "failed", "fail_fast", "json", "markdown", "record", "fuzz", "seed", "no_shrink", "known", "update_known", "junit"])]
         accept: Option<String>,
         /// Why the difference of --accept is fine. It goes in the contract, and is shown with the case.
         #[arg(long, value_name = "TEXT", requires = "accept")]
@@ -244,7 +250,7 @@ pub enum Command {
     },
     /// The next unit to port, with what an agent needs to port it; `--resume` says where the work stands.
     #[command(
-        after_help = "Picks the unit with nothing internal missing: certain leaves first (imports all followed), then the order of\nRIIR_PLAN.md (rows you moved or ticked count), skipping what is ported or parked. A cycle is one unit, ported whole\nif small. A unit that is pinned or being ported comes first. The state is riir.migrate.toml, written only by:\n  cargo riir unit pin <id>               fix the cases at a commit, before the port\n  cargo riir gate --unit <id>            judge it and record the attempt; the only way to `passed`\n  cargo riir unit park <id> --reason …   set it aside; `unpark`, `forget` undo it\nWorks without RIIR_PLAN.md and riir.toml, and says what is missing. Reads the project, writes nothing."
+        after_help = "Picks the unit with nothing internal missing: certain leaves first (imports all followed), then the order of\nRIIR_PLAN.md (rows you moved or ticked count), skipping what is ported or parked. A cycle is one unit, ported whole\nif small. A unit that is pinned or being ported comes first. The state is riir.migrate.toml, written only by:\n  cargo riir unit pin <id>               fix the cases at a commit, before the port\n  cargo riir gate --unit <id>            judge it and record the attempt; the only way to `passed`\n  cargo riir unit park <id> --reason …   set it aside; `unpark`, `forget` undo it\n  cargo riir unit reopen <id> --reason … take the pin back to correct the cases, before a port passes: a person's step\n  cargo riir unit ask \"…\"                keep a question for the person; `unit answer <number> \"…\"` closes it\nA language the scan does not read: write its units in RIIR_PLAN.md (`cargo riir plan` leaves a table for them).\nWorks without RIIR_PLAN.md and riir.toml, and says what is missing. Reads the project, writes nothing."
     )]
     Next {
         /// Project folder.
@@ -551,6 +557,7 @@ pub fn run(cmd: Command) -> Result<ExitCode> {
             old,
             new,
             save_old,
+            self_check,
             old_recorded,
             run_old,
             inputs,
@@ -592,7 +599,7 @@ pub fn run(cmd: Command) -> Result<ExitCode> {
                 new,
                 old_recorded,
                 run_old,
-                save_old: save_old.is_some(),
+                save_old: save_old.is_some() || self_check,
                 inputs,
                 config,
                 compare_stderr,
@@ -619,6 +626,15 @@ pub fn run(cmd: Command) -> Result<ExitCode> {
             if let Some(to) = save_old {
                 print_saved(&diff::save_old(&opts, &to)?);
                 return Ok(ExitCode::SUCCESS);
+            }
+            if self_check {
+                let check = diff::self_check(&opts)?;
+                if json {
+                    println!("{}", serde_json::to_string_pretty(&check)?);
+                } else {
+                    print_self_check(&check, show);
+                }
+                return Ok(ExitCode::from(u8::from(!check.steady)));
             }
             if record {
                 status::check_recordable(&opts)?;
@@ -1405,6 +1421,47 @@ fn print_saved(saved: &diff::Saved) {
         "\n  Commit it, and compare the port with it: `old_recorded = \"{0}\"` under [diff] in riir.toml, \
          or --old-recorded {0}\n",
         saved.file.replace('\\', "/")
+    );
+}
+
+fn print_self_check(check: &diff::SelfCheck, show: usize) {
+    if let Some(report) = check.report.as_ref().filter(|r| r.failed > 0) {
+        println!(
+            "{}\n",
+            yellow("Both sides are the original here: `old` and `new` are two runs of it.")
+        );
+        diff::print(report, show);
+    }
+    println!(
+        "{} {}",
+        orange("🦀 cargo riir diff"),
+        dim("— the original against itself")
+    );
+    println!();
+    if check.steady {
+        let fuzz = check.report.as_ref().and_then(|r| r.fuzz.as_ref());
+        println!(
+            "  {} it answers the same every time: {} cases ({} runs each, more than a second apart) and {} generated inputs{}",
+            green("✓"),
+            thousands(check.cases),
+            check.runs,
+            thousands(fuzz.map_or(0, |f| f.generated)),
+            fuzz.map_or(String::new(), |f| format!(" (seed {})", f.seed))
+        );
+    }
+    for problem in &check.problems {
+        println!("  {} {problem}", red("✗"));
+    }
+    for note in &check.notes {
+        println!("  {} {note}", yellow("!"));
+    }
+    println!(
+        "\n  {}\n",
+        if check.steady {
+            "Commit the contract and its cases, and pin them: `cargo riir unit pin <id>`."
+        } else {
+            "Correct the driver, the case or the contract, and run this again: nothing is pinned yet."
+        }
     );
 }
 
