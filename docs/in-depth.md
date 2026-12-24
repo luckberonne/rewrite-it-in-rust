@@ -334,7 +334,7 @@ counts, and wiring it cannot see (a file name assembled at run time, a build tha
 over several lines) does not.
 
 A reopened unit is pinned again at `HEAD` even when others have passed, if the rules are no weaker than theirs:
-`guard` against each of their pins, and the originals and the programs the commands run unchanged. What the unit's
+`guard` against the pin of the newest passed unit (what changed before it was in force when that unit passed), and the originals and the programs the commands run unchanged. What the unit's
 first pin brought (its cases, inputs and drivers) may change.
 
 What a driver in a folder of drivers or tests imports, or names, from that folder is part of the driver and is not

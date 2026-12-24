@@ -221,6 +221,9 @@ fn a_reopened_unit_is_pinned_again_after_others_passed_but_not_with_weaker_rules
     p.commit();
     let (code, text) = p.riir(&["unit", "pin", "lib/other"]);
     assert!(code != 0 && text.contains("float_tolerance"), "{text}");
+    // The wiring of its own port is a new module it imports, not a reason to refuse.
+    p.write("lib/loader.py", "");
+    p.write("lib/other.py", "from lib import loader\n");
     // Its own case changes, and the shared one does not.
     let own = format!("{CONTRACT}{cases}").replace("args = \"2\"", "args = \"3\"");
     p.write("riir.toml", &own);
@@ -233,6 +236,27 @@ fn a_reopened_unit_is_pinned_again_after_others_passed_but_not_with_weaker_rules
     p.commit();
     let (code, text) = p.riir(&["unit", "pin", "lib/other"]);
     assert!(code != 0 && text.contains("case `leaf`"), "{text}");
+}
+
+#[test]
+fn what_changed_before_the_newest_pass_does_not_hold_up_a_reopen() {
+    let p = library("grown");
+    let case = "[[diff.case]]\nname = \"a\"\nargs = \"1\"\n";
+    p.write("riir.toml", &format!("{CONTRACT}{case}"));
+    p.commit();
+    p.passed("lib/leaf");
+    p.commit();
+    // The command grew into a dispatcher for the second unit, which passed with it.
+    let grown = format!("{}{case}", CONTRACT.replace("main.py", "all.py"));
+    p.write("riir.toml", &grown);
+    p.commit();
+    p.passed("lib/other");
+    p.commit();
+    p.ok(&["unit", "pin", "lib/app"]);
+    p.commit();
+    p.ok(&["unit", "reopen", "lib/app", "--reason", "driver"]);
+    p.commit();
+    p.ok(&["unit", "pin", "lib/app"]);
 }
 
 #[test]

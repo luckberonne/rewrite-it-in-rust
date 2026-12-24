@@ -2,6 +2,11 @@
 //! new ones may be no weaker than theirs. What is the unit's own may change: that is what it was
 //! reopened for.
 //!
+//! "Theirs" are the rules at the newest pin of a passed unit. What changed between an older pin
+//! and that one was already in force when a unit passed with it: a driver that became a
+//! dispatcher, a count that a later unit declared. Holding a reopen to the oldest pin would
+//! refuse every project that grew.
+//!
 //! "Its own" is what the unit's first pin brought: the cases, the inputs and the programs the
 //! commands run that were not there at the nearest pin before it (or at the commit before).
 
@@ -119,7 +124,13 @@ pub fn check(dir: &Path, st: &State, id: &str, commit: &str) -> Result<()> {
         .and_then(|t| contract::raw(&t).ok())
         .and_then(|f| f.gate.original);
     let mut found = BTreeSet::new();
-    for (other, pin) in &passed {
+    // The newest: no other passed pin comes after it.
+    let newest = passed.iter().filter(|(_, pin)| {
+        !passed
+            .iter()
+            .any(|(_, later)| later != pin && before(dir, pin, later))
+    });
+    for (other, pin) in newest {
         let verdict = guard::check_except(&path, &Base::Ref(pin.to_string()), own.clone())?;
         for f in verdict.findings {
             found.insert(format!("{} (since {other}): {}", f.key, f.what));

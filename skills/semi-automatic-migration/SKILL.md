@@ -96,7 +96,7 @@ $ cargo riir unit pin <id>
 From here the rules freeze. (`unit pin` refuses uncommitted, untracked or git-ignored cases and inputs, naming them, and a unit that waits on unported ones; `unit park` refuses a name the scan does not know.)
 Cases or a driver that turn out wrong before any port passed: ask the person to run
 `cargo riir unit reopen <id> --reason "…"`, correct them, and do this step again. The gate shows the reason. Other
-units may have passed: the pin then refuses rules weaker than theirs, except the cases, inputs and drivers that this
+units may have passed: the pin then refuses rules weaker than those of the newest pass, except the cases, inputs and drivers that this
 unit brought.
 
 **3. Port.** A different role, with the brief of `next` and the language skill (in Claude Code: `rust-porter`).

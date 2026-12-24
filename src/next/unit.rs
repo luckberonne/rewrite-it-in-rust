@@ -258,7 +258,11 @@ fn pin(dir: &Path, id: &str, typed: &str) -> Result<()> {
     if g.members.iter().all(|u| p.done.contains(&u.id)) {
         bail!("{} is already ported: nothing to pin", g.lead);
     }
-    if let Some(why) = pick::why_blocked(g, &groups, &p) {
+    // A reopened unit was portable when it was pinned. What it imports now may be the wiring of
+    // its own port, such as the module that loads the extension.
+    if !st.is_reopened(&g.lead)
+        && let Some(why) = pick::why_blocked(g, &groups, &p)
+    {
         bail!("{} cannot be ported yet: it {why}", g.lead);
     }
     let (lead, members) = (g.lead.clone(), g.ids());
