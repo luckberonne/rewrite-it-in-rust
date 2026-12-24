@@ -214,7 +214,7 @@ Before you fix the cases, `cargo riir diff --self-check` runs the original again
 generated inputs (`--fuzz N`). Whatever differs there is the original or the driver that calls it, and no port could match it. The port does not have to exist.
 
 It also fails when the original dies the same way every time: a signal, or, where the contract compares stderr, the trace of Python, Node, Perl, Ruby, Java,
-Go or Rust, which no port can print. It gives one command to replay it. Every language is looked for, because `old` can name a driver that runs the original in another one. A Perl `die` without a newline counts when `old` names `perl`, or when the file it points to is Perl by its ending or its first line. Ways out: make
+Go or Rust, which no port can print. It gives one command to replay it. Every language is looked for, because `old` can name a driver that runs the original in another one. A Perl `die` without a newline counts when `old` names `perl`, or when the file it points to is Perl by its ending or its first line, or, with neither an ending nor `#!`, has a line starting with `use strict`, `use warnings`, `my $`, `package` or `die` near its top. Ways out: make
 the driver answer to any input; `stderr = "warn"`, when a port needs only the same exit status and stdout; or, when that stderr is how the original answers,
 `expected_crashes = ["<text it has>"]` under `[diff]`, which quiets this check for generated inputs and cases alike and changes nothing that is compared. An
 `[[diff.accept]]` entry is for one case, and is the only way for a signal.

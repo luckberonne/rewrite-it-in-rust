@@ -11,7 +11,7 @@ use super::own_path;
 use super::panics;
 use super::{CaseSpec, DiffOptions};
 use regex::Regex;
-use std::io::{BufRead, BufReader, Read};
+use std::io::Read;
 use std::path::Path;
 use std::sync::LazyLock;
 
@@ -110,19 +110,30 @@ struct Perl<'a> {
 
 impl Perl<'_> {
     /// A file that `die` names: by its ending, or, for a script without one that a driver of
-    /// another language runs, by its first line.
+    /// another language runs, by its first line, or by what it says when it has no `#!` either.
     fn script(&self, file: &str) -> bool {
         if [".pl", ".pm", ".t"].iter().any(|e| file.ends_with(e)) || file == "-e" {
             return true;
         }
-        let first = std::fs::File::open(at(self.dir, Path::new(file))).and_then(|f| {
-            let mut line = String::new();
-            BufReader::new(f.take(200)).read_line(&mut line)?;
-            Ok(line)
-        });
-        first.is_ok_and(|l| l.starts_with("#!") && l.contains("perl"))
+        let path = at(self.dir, Path::new(file));
+        let mut head = Vec::new();
+        let read = std::fs::File::open(&path).and_then(|f| f.take(4096).read_to_end(&mut head));
+        if read.is_err() {
+            return false;
+        }
+        let head = String::from_utf8_lossy(&head);
+        match head.lines().next() {
+            Some(first) if first.starts_with("#!") => first.contains("perl"),
+            _ => path.extension().is_none() && PERL_STATEMENT.is_match(&head),
+        }
     }
 }
+
+/// A line that only Perl is likely to start with.
+static PERL_STATEMENT: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r#"(?m)^\s*(use (strict|warnings)\b|my\s+[$@%(]|package\s+[\w:]+\s*;|die\s*["'(])"#)
+        .unwrap()
+});
 
 /// A line of a Node stack: `at f (file.js:3:9)`.
 static NODE_FRAME: LazyLock<Regex> =
