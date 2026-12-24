@@ -702,3 +702,59 @@ fn c_headers_that_are_missing_leave_a_doubt() {
     assert_eq!(deps(&r, "src/d"), [""; 0]);
     assert_eq!(unresolved(&r, "src/e"), ["../../../outside.h"]);
 }
+
+/// Every module of a package takes the compiled extension, or a helper, through the `__init__` that
+/// imports them all: that is not one cycle of the whole package.
+#[test]
+fn a_name_taken_through_init_leads_to_where_it_comes_from() {
+    let p = Project::new(
+        "python-init",
+        &[
+            (
+                "pkg/__init__.py",
+                "from . import _ext\nfrom .base import Base as Root\nfrom .a import A\nfrom .b import B\nfrom .rest import *\nVERSION = '1'\n",
+            ),
+            ("pkg/base.py", "class Base: pass\n"),
+            ("pkg/rest.py", "def helper(): pass\n"),
+            (
+                "pkg/a.py",
+                "from . import _ext\nfrom pkg import Root\nclass A(Root): pass\n",
+            ),
+            ("pkg/b.py", "from pkg import A, helper\nclass B(A): pass\n"),
+            ("pkg/c.py", "from . import VERSION\n"),
+            ("pkg/d.py", "from . import _speed\n"),
+        ],
+    );
+    let r = p.scan();
+    let tangled: Vec<&str> = r
+        .units
+        .iter()
+        .filter(|u| u.tangled)
+        .map(|u| u.id.as_str())
+        .collect();
+    assert!(tangled.is_empty(), "{tangled:?}");
+    assert_eq!(unit(&r, "pkg/a").depends_on, ["pkg/base"]);
+    assert_eq!(unresolved(&r, "pkg/a"), ["._ext"], "no source file has it");
+    assert_eq!(deps(&r, "pkg/b"), ["pkg/a", "pkg/rest"]);
+    // This one is written there.
+    assert_eq!(deps(&r, "pkg/c"), ["pkg/__init__"]);
+    assert_eq!(unresolved(&r, "pkg/d"), ["._speed"]);
+}
+
+/// When nobody can tell where a name comes from, it is the `__init__` that is needed.
+#[test]
+fn an_init_that_cannot_be_read_is_needed_as_a_whole() {
+    let p = Project::new(
+        "python-init-open",
+        &[
+            ("pkg/__init__.py", "def __getattr__(name):\n    return 1\n"),
+            ("pkg/a.py", "from pkg import thing\n"),
+            ("two/__init__.py", "from .x import name\n"),
+            ("two/x.py", "from two import name\n"),
+        ],
+    );
+    let r = p.scan();
+    assert_eq!(deps(&r, "pkg/a"), ["pkg/__init__"]);
+    // They take it from each other: it ends, and nothing is invented.
+    assert_eq!(unit(&r, "two/x").files, ["two/x.py"]);
+}

@@ -1,10 +1,12 @@
 //! Python: `extract` reads the imports of a file and when each one runs, `resolve` finds the
 //! module of this repository that it means.
 
+mod names;
 mod resolve;
 mod statements;
 mod stdlib;
 
+pub use names::Names;
 pub(super) use resolve::Resolver;
 
 use super::RawImport;
@@ -29,16 +31,26 @@ static DYNAMIC: LazyLock<Regex> = LazyLock::new(|| {
         .unwrap()
 });
 
+/// The imports of a file, and the names it gives to who imports it.
 pub(super) fn extract(content: &str, out: &mut Vec<RawImport>) {
+    let statements = statements(content);
+    imports(&statements, out);
+    let names = Names::read(&statements);
+    if names != Names::default() {
+        out.push(RawImport::PyNames(Box::new(names)));
+    }
+}
+
+fn imports(statements: &[Statement], out: &mut Vec<RawImport>) {
     // The blocks around the current statement: how far they are indented, and when they run.
     let mut blocks: Vec<(usize, When)> = Vec::new();
-    for statement in statements(content) {
+    for statement in statements {
         blocks.retain(|(indent, _)| *indent < statement.indent);
         let when = blocks.last().map_or(When::Load, |(_, when)| *when);
         if statement.opens_block {
             blocks.push((statement.indent, block(&statement.text, when)));
         }
-        read(&statement, when, out);
+        read(statement, when, out);
     }
 }
 
@@ -156,7 +168,7 @@ mod tests {
 
     fn imports(src: &str) -> Vec<(String, Vec<String>, usize, When)> {
         let mut out = Vec::new();
-        extract(src, &mut out);
+        super::imports(&statements(src), &mut out);
         out.into_iter()
             .map(|import| match import {
                 RawImport::Py {

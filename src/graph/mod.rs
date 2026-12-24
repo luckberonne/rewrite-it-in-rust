@@ -23,7 +23,7 @@ pub(crate) use js::strip_js_comments;
 pub use jvm::JvmScope;
 pub use paths::{dir_of, normalize_path, strip_ext};
 pub use project::Project;
-pub use python::When;
+pub use python::{Names, When};
 pub use ruby::RubyConstant;
 
 use crate::lang::Lang;
@@ -44,6 +44,8 @@ pub enum RawImport {
         level: usize,
         when: When,
     },
+    /// The names that a Python file gives to who imports it, and where they come from.
+    PyNames(Box<Names>),
     /// JS/TS module specifier
     Js(String),
     /// JS/TS module that only gives types: the compiler erases the import.
@@ -97,6 +99,7 @@ impl RawImport {
             Self::JvmScope(scope) => &scope.package,
             Self::ClassicScript => "(globals)",
             Self::RubyScope { .. } => "(constants)",
+            Self::PyNames(_) => "(names)",
         };
         text.to_string()
     }
@@ -269,7 +272,7 @@ impl<'a> Resolver<'a> {
                 .iter()
                 .filter(|f| f.imports.contains(&RawImport::ClassicScript))
                 .count(),
-            python: python::Resolver::new(index, project),
+            python: python::Resolver::new(index, project, files),
             jvm: jvm::Resolver::new(index, files),
             ruby: ruby::Resolver::new(index, project, files),
             go: go::Resolver::new(index, project, go_imports),
@@ -287,6 +290,7 @@ impl<'a> Resolver<'a> {
                 level,
                 ..
             } => self.python.resolve(from, module, names, *level),
+            RawImport::PyNames(_) => Target::External,
             RawImport::Js(spec) | RawImport::JsTypes(spec) => self.js.resolve(from, spec),
             RawImport::Computed(_) => Target::Unknown(COMPUTED),
             // One script alone has nobody to share globals with.
