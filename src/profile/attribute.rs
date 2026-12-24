@@ -53,7 +53,7 @@ impl ProfileReport {
 /// `1 / (1 − share)`, or `None` for a share of everything.
 pub fn ceiling(share: f64) -> Option<f64> {
     let rest = 1.0 - share;
-    (rest > 1e-9).then(|| 1.0 / rest)
+    (rest > 1e-9).then_some(1.0 / rest)
 }
 
 enum Found {
