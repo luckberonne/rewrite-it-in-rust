@@ -312,7 +312,7 @@ pub enum Command {
     },
     /// One verdict on a ported unit: pass, fail, or could not judge. For an agent in a loop and for CI.
     #[command(
-        after_help = "Compares with BASE, the commit where the cases were pinned before the port, and not with the working\ntree alone: an agent that wants green can edit the rules. Every check runs, even when one fails:\n  sources   the original's files (no new file beside them), riir.ported.toml, the build's rules and what decides the tests in Cargo.toml are as at the base\n  guard     the contract, cases, corpus and known failures are no weaker than at the base\n  build     `cargo build` (`--release` when the contract runs target/release)\n  diff      the whole contract with --fuzz, nothing known to fail\n  compared  that run was complete and compared real output\n  inputs    with --unit only: no --seed and at least 100 --fuzz, so the inputs are not known before the port\n  in_use    with --unit only: since the pin, the unit's files are gone, their code names the port\n            (itself or through a new module), nothing imports them any more or no build file names them, or the unit\n            is the whole program the contract runs; an edit is no sign. When none, a\n            NOT IN USE line, and a failure with `connect = \"each\"` in [gate]. It runs nothing: no proof\n  audit     no code of the original, no copied answers, no runtimes or processes the base lacked\n            (programs the original starts too: `runs = [\"git\"]` in [gate], pinned with the cases)\n  gaps      no todo!(), no panic that says \"not implemented\", no empty body where the original works; doubts are listed\n  clippy    `cargo clippy -- -D warnings`\n            (Cargo features besides the default ones, for build, clippy and tests: `features` in [gate]; diff then\ncompares the default build too)\n  tests     `cargo test` passes, no fewer tests run than at the base, none newly ignored\n  assertions  the text of the base's tests: nothing removed or loosened, nothing newly ignored, hidden or emptied\n  original_tests  with `original_tests` in [gate]: the original's own suite passes against the port, none skipped\n                  (`original_tests_expected_failures`: how many it marks as expected to fail)\nA check that could not look is not a pass. One that does not apply is declared in riir.toml:\n  [[gate.skip]]\n  check = \"audit\"\n  reason = \"…\"\nand `guard` fails a skip that the base did not have. Nothing is written, except with --record.\n\nExit status:\n  0  every check passed\n  1  one failed, or could not look\n  2  could not judge: no such base, not in the history of HEAD, no contract, no git"
+        after_help = "Compares with BASE, the commit where the cases were pinned before the port, and not with the working\ntree alone: an agent that wants green can edit the rules. Every check runs, even when one fails:\n  sources   the original's files (no new file beside them), riir.ported.toml, the build's rules and what decides the tests in Cargo.toml are as at the base\n  guard     the contract, cases, corpus and known failures are no weaker than at the base\n  build     `cargo build` (`--release` when the contract runs target/release)\n  diff      the whole contract with --fuzz, nothing known to fail\n  compared  that run was complete and compared real output\n  inputs    with --unit only: no --seed and at least 100 --fuzz, so the inputs are not known before the port\n  in_use    with --unit only: since the pin, the unit's files are gone, their code names the port\n            (itself or through a new module), nothing imports them any more or no build file names them, or the unit\n            is the whole program the contract runs; an edit is no sign. When none, a\n            NOT IN USE line, and a failure with `connect = \"each\"` in [gate]. It runs nothing: no proof\n  audit     no code of the original, no copied answers, no runtimes or processes the base lacked\n            (programs the original starts too: `runs = [\"git\"]` in [gate], pinned with the cases)\n  gaps      no todo!(), no panic that says \"not implemented\", no empty body where the original works; doubts are listed\n  clippy    `cargo clippy -- -D warnings`\n            (Cargo features besides the default ones, for build, clippy and tests: `features` in [gate]; diff then\ncompares the default build too)\n  tests     `cargo test` passes, no fewer tests run than at the base, none newly ignored\n  assertions  the text of the base's tests: nothing removed or loosened, nothing newly ignored, hidden or emptied; no file the base had under\n            tests/, testdata/ or snapshots/ (Rust sources apart) edited or gone\n  original_tests  with `original_tests` in [gate]: the original's own suite passes against the port, none skipped\n                  (`original_tests_expected_failures`: how many it marks as expected to fail)\nA check that could not look is not a pass. One that does not apply is declared in riir.toml:\n  [[gate.skip]]\n  check = \"audit\"\n  reason = \"…\"\nand `guard` fails a skip that the base did not have. Nothing is written, except with --record.\n\nExit status:\n  0  every check passed\n  1  one failed, or could not look\n  2  could not judge: no such base, not in the history of HEAD, no contract, no git"
     )]
     Gate {
         /// Project folder: the one with riir.toml and Cargo.toml (or one of those two files).
@@ -332,6 +332,11 @@ pub enum Command {
         /// Replay the inputs of a previous run.
         #[arg(long)]
         seed: Option<u64>,
+        /// Run N cases of `diff` at the same time [default: 1], with what `diff --jobs` does and
+        /// warns about.
+        #[arg(long, value_name = "N",
+              value_parser = clap::builder::RangedU64ValueParser::<usize>::new().range(1..))]
+        jobs: Option<usize>,
         /// The original program (a file or folder), for the audit. Default: `original` in `[gate]`.
         #[arg(long, value_name = "PATH")]
         original: Option<PathBuf>,
@@ -785,6 +790,7 @@ pub fn run(cmd: Command) -> Result<ExitCode> {
             unit,
             fuzz,
             seed,
+            jobs,
             original,
             corpus,
             json,
@@ -803,6 +809,7 @@ pub fn run(cmd: Command) -> Result<ExitCode> {
                     base,
                     fuzz,
                     seed,
+                    jobs,
                     original: original.map(absolute),
                     corpus: corpus.into_iter().map(absolute).collect(),
                     record: to.map(|to| crate::gate::Unit {

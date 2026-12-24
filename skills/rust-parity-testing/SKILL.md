@@ -90,6 +90,7 @@ TZ = "America/Argentina/Buenos_Aires"  # the zone production runs in
 pattern = '\d{4}-\d{2}-\d{2}T[\d:.]+Z'
 with = "<timestamp>"
 # case = "tests/parity/report"         # optional, as in [[diff.compare]]: only these cases
+#                                        (an input made by --fuzz counts as the case it was made from)
 # output = "stdout"                    # optional: only stdout, stderr or a file
 # numbered = true                      # each distinct match becomes <timestamp-1>, <timestamp-2>…
 
@@ -233,8 +234,8 @@ like the first, passes: a list of known failures does not guard the cases on it.
 
 A green `diff` means little if the same pull request widened a `replace`, raised a tolerance or emptied the failing input.
 `cargo riir guard --base origin/main` compares `riir.toml` and `riir-known.toml` with the base: one line per loosening,
-exit 1 if any, exit 2 if it could not compare (never a pass). Input files that still exist with other content print
-"changed, review it". The first pull request that adds `riir.toml` has no base: the CI job runs the guard only when the
+exit 1 if any, exit 2 if it could not compare (never a pass). Input files, and the files the cases use (`fixture`, `stdin`,
+`input`, paths in `args`), that have other content print "changed, review it". The first pull request that adds `riir.toml` has no base: the CI job runs the guard only when the
 base has the file. The list of what counts, and the GitHub Actions job: [references/guard.md](references/guard.md).
 
 ### Programs that write files
@@ -413,7 +414,7 @@ Only the gate marks a unit done (`--record <original files> --to <rust path>`). 
 after a lost context, `cargo riir next --resume` says where the work stands. More: docs/in-depth.md.
 Two checks look for what an agent leaves undone to reach green. `gaps` fails on `todo!()`, panics that say "not implemented", comments that admit a stub, and empty or constant
 bodies where the original works; it lists, with file and line, what is only suspicious: read that list, it does not fail. `assertions` compares the text of the base's tests: an assertion removed or loosened,
-a test emptied, `#[ignore]`, `#[cfg(..)]`, `#[should_panic]` or an early `return` that is new all fail. Fix the port, never the test. A base with no tests says so ("NOTHING WAS PROTECTED"): write tests before porting.
+a test emptied, `#[ignore]`, `#[cfg(..)]`, `#[should_panic]` or an early `return` that is new all fail. Fix the port, never the test. A base with no tests says so ("NOTHING WAS PROTECTED"): write tests before porting. A file under `tests/`, `testdata/` or `snapshots/` that the base had, and that was edited or removed, fails too: it is what the tests expect.
 `[gate] original_tests = "<command>"` runs the original's own suite against the port (no skips, as many as `original_tests_count`; tests the suite marks as expected to fail need `original_tests_expected_failures = <how many>`).
 A port of a program that starts others (`git`, `tput`) needs `runs = ["git", "tput"]` in `[gate]`, committed with the cases: added later, it fails. `cargo riir audit --max-gaps 0` gates the certain gaps alone.
 

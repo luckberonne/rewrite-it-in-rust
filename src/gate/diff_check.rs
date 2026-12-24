@@ -27,7 +27,10 @@ fn report<'a>(ctx: &'a Context, id: &'static str) -> Result<&'a DiffReport, Box<
 }
 
 pub(super) fn diff(ctx: &Context) -> Check {
-    let check = featured(ctx);
+    let mut check = featured(ctx);
+    if let Ok(r) = report(ctx, "diff") {
+        check.listed.extend(notes(r, ""));
+    }
     super::default_build::also(ctx, check)
 }
 
@@ -97,6 +100,12 @@ fn featured(ctx: &Context) -> Check {
     })
     .facts(r.groups.iter().map(|g| format!("failure {}", g.failure.id)))
     .details(how)
+}
+
+/// What `diff` says about cases that ran together, when they did.
+pub(super) fn notes<'a>(r: &'a DiffReport, of: &'a str) -> impl Iterator<Item = String> + 'a {
+    let lines = r.parallel.iter().flat_map(|p| p.lines());
+    lines.map(move |line| format!("{of}{line}"))
 }
 
 fn accepted(r: &DiffReport) -> String {

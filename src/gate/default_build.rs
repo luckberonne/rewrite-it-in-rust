@@ -3,6 +3,7 @@
 
 use super::Check;
 use super::context::Context;
+use super::diff_check::notes;
 use super::features;
 use super::project::{build_args, cargo, problems};
 use crate::contract::{self, Overrides};
@@ -65,6 +66,7 @@ fn run(ctx: &Context) -> Result<DiffReport, String> {
         fuzz: if ctx.recorded() { 0 } else { ctx.req.fuzz },
         // The inputs of the first run.
         seed: ctx.seed(),
+        jobs: ctx.req.jobs,
         ..Overrides::default()
     })
     .map_err(|e| format!("{e:#}"))?;
@@ -125,6 +127,7 @@ fn verdict(ctx: &Context, featured: Check, r: &DiffReport) -> Check {
     if r.failed == 0 && r.known == 0 && r.partial.is_none() {
         let mut check = featured;
         check.reason = format!("{}; the default build matches too", check.reason);
+        check.listed.extend(notes(r, "default build: "));
         return check;
     }
     let first = r.groups.first().map_or_else(
@@ -155,4 +158,5 @@ fn verdict(ctx: &Context, featured: Check, r: &DiffReport) -> Check {
     ))
     .facts(facts)
     .details(how)
+    .listed(notes(r, "default build: "))
 }

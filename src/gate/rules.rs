@@ -22,10 +22,16 @@ pub(super) fn guard(ctx: &Context) -> Check {
         }
     };
     if verdict.holds() {
-        return Check::pass(
+        let mut pass = Check::pass(
             "guard",
             format!("the contract is no weaker than {}", ctx.base_name()),
         );
+        if !verdict.notes.is_empty() {
+            let n = verdict.notes.len();
+            pass.reason
+                .push_str(&format!("; {n} note(s) on what was not compared, listed"));
+        }
+        return pass.listed(verdict.notes);
     }
     let lines: Vec<String> = verdict
         .findings

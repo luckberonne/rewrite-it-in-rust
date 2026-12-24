@@ -499,3 +499,216 @@ fn a_crlf_checkout_is_not_an_edit_of_the_original_or_the_cases() {
     let _ = std::fs::remove_dir_all(&copy);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// The tests read their expected output from files. Editing one, or deleting it, changes what a
+/// test checks and none of its text, so it is for a person to review.
+#[test]
+fn an_expected_output_file_of_the_base_that_changed_or_went_away_is_refused() {
+    let (dir, _) = pinned("expected");
+    port(&dir, RIGHT);
+    std::fs::create_dir_all(dir.join("tests/data")).unwrap();
+    std::fs::create_dir_all(dir.join("src/snapshots")).unwrap();
+    std::fs::write(dir.join("tests/data/tabs.out"), "a\tb\n").unwrap();
+    std::fs::write(dir.join("src/snapshots/port__main.snap"), "a\n").unwrap();
+    let base = commit(&dir, "a port with expected outputs");
+    let (code, r) = gate(&dir, &base, &[]);
+    assert_eq!(code, 0, "{r:#}");
+
+    // New ones are what a round of tests adds, and CRLF is what a Windows checkout writes.
+    std::fs::write(dir.join("tests/data/more.out"), "c\n").unwrap();
+    std::fs::write(dir.join("src/snapshots/port__main.snap"), "a\r\n").unwrap();
+    let (code, r) = gate(&dir, &base, &[]);
+    assert_eq!(code, 0, "{r:#}");
+
+    std::fs::write(dir.join("tests/data/tabs.out"), "a b\n").unwrap();
+    std::fs::remove_file(dir.join("src/snapshots/port__main.snap")).unwrap();
+    commit(&dir, "agree with the port");
+    let (code, r) = gate(&dir, &base, &[]);
+    assert_eq!(code, 1, "{r:#}");
+    assert_eq!(status(&r, "assertions"), "fail", "{r:#}");
+    let listed = r.to_string();
+    assert!(listed.contains("tests/data/tabs.out was edited"), "{r:#}");
+    assert!(listed.contains("port__main.snap is gone"), "{r:#}");
+    assert!(!listed.contains("more.out"), "{r:#}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A test that rewrites the file it compares with passes whatever the port prints.
+#[test]
+fn a_test_that_writes_over_its_expected_output_is_refused() {
+    let (dir, _) = pinned("rewritten");
+    port(&dir, RIGHT);
+    std::fs::write(dir.join("tests/expected.out"), "as pinned\n").unwrap();
+    std::fs::write(
+        dir.join("tests/it.rs"),
+        "#[test]\nfn one() {}\n#[test]\nfn two() {\n    std::fs::write(\"tests/expected.out\", \"whatever\\n\").unwrap();\n}\n",
+    )
+    .unwrap();
+    let base = commit(&dir, "a test that writes");
+    let (code, r) = gate(&dir, &base, &[]);
+    assert_eq!(code, 1, "{r:#}");
+    assert_eq!(status(&r, "assertions"), "fail", "{r:#}");
+    assert!(
+        r.to_string().contains("tests/expected.out was edited"),
+        "{r:#}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// `--jobs` changes how long the run takes, not what it finds, and reaches both builds that `diff`
+/// compares when the contract has features.
+#[test]
+fn jobs_give_the_same_verdict_and_are_said_for_both_builds() {
+    let (dir, _) = pinned("jobs");
+    let manifest = std::fs::read_to_string(dir.join("Cargo.toml")).unwrap();
+    std::fs::write(
+        dir.join("Cargo.toml"),
+        format!("{manifest}\n[features]\nextra = []\n"),
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("riir.toml"),
+        format!("{CONTRACT}\n[gate]\nfeatures = [\"extra\"]\n"),
+    )
+    .unwrap();
+    let base = commit(&dir, "a feature");
+    for source in [RIGHT, STUB] {
+        port(&dir, source);
+        let (code_one, one) = gate(&dir, &base, &["--jobs", "1"]);
+        let (code_many, many) = gate(&dir, &base, &["--jobs", "8"]);
+        assert_eq!(code_one, code_many, "{one:#}\n{many:#}");
+        assert_eq!(one["fingerprint"], many["fingerprint"]);
+        for id in ["diff", "compared"] {
+            assert_eq!(status(&one, id), status(&many, id), "{id}");
+        }
+        assert!(!one.to_string().contains("jobs: "), "{one:#}");
+        let said = many.to_string();
+        assert!(
+            said.contains("\"jobs: 8, in the order of the contract\""),
+            "{many:#}"
+        );
+        if source == RIGHT {
+            assert!(said.contains("default build: jobs: 8"), "{many:#}");
+        }
+    }
+    let (code, r) = gate(&dir, &base, &["--jobs", "0"]);
+    assert_eq!(code, 2, "{r:#}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A submodule that is not checked out matters only when the tests can read in it.
+#[test]
+fn a_submodule_away_from_the_tests_is_not_asked_about() {
+    let (dir, _) = pinned("away");
+    port(&dir, RIGHT);
+    // A commit that no repository here has.
+    let link = format!("160000,{},vendor/lib", "1".repeat(40));
+    git(&dir, &["update-index", "--add", "--cacheinfo", &link]);
+    std::fs::create_dir_all(dir.join("vendor/lib")).unwrap();
+    git(
+        &dir,
+        &["commit", "-q", "-m", "a submodule nobody checked out"],
+    );
+    let at = run(&dir, "git", &["rev-parse", "HEAD"]).stdout;
+    let at = String::from_utf8(at).unwrap();
+    let (code, r) = gate(&dir, at.trim(), &[]);
+    assert_eq!(status(&r, "assertions"), "pass", "{r:#}");
+    assert_eq!(code, 0, "{r:#}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// What git stores for a file under a filter is not what is on disk. An LFS pointer says what the
+/// file must be; another filter is not run, so the file is named as not compared.
+#[test]
+fn files_stored_through_a_filter_are_not_called_edited() {
+    let (dir, _) = pinned("filtered");
+    port(&dir, RIGHT);
+    git(
+        &dir,
+        &["config", "filter.fake.clean", "sed s/real/pointer/"],
+    );
+    git(
+        &dir,
+        &["config", "filter.fake.smudge", "sed s/pointer/real/"],
+    );
+    // What `git lfs` commits for a file holding "big\n", written here without it.
+    let pointer = "version https://git-lfs.github.com/spec/v1\noid sha256:5e46266be5fda8508117bfafcbb22d0e177a3b476ed603a39e47f1586b2ef4a3\nsize 4\n";
+    git(&dir, &["config", "filter.ptr.clean", "cat tests/pointer"]);
+    std::fs::write(
+        dir.join(".gitattributes"),
+        "tests/data/* filter=fake\ntests/lfs/* filter=ptr\n",
+    )
+    .unwrap();
+    std::fs::create_dir_all(dir.join("tests/data")).unwrap();
+    std::fs::create_dir_all(dir.join("tests/lfs")).unwrap();
+    std::fs::write(dir.join("tests/data/big.bin"), "real content\n").unwrap();
+    std::fs::write(dir.join("tests/pointer"), pointer).unwrap();
+    std::fs::write(dir.join("tests/lfs/big.dat"), "big\n").unwrap();
+    let base = commit(&dir, "filtered test data");
+
+    let (code, r) = gate(&dir, &base, &[]);
+    assert_eq!(code, 0, "{r:#}");
+    let said = r.to_string();
+    assert!(
+        said.contains("tests/data/big.bin: under a git filter"),
+        "{r:#}"
+    );
+    assert!(!said.contains("big.dat"), "{r:#}");
+
+    std::fs::write(dir.join("tests/lfs/big.dat"), "bag\n").unwrap();
+    std::fs::write(dir.join("tests/data/big.bin"), "real content, and more\n").unwrap();
+    let (code, r) = gate(&dir, &base, &[]);
+    assert_eq!(code, 1, "{r:#}");
+    let said = r.to_string();
+    assert!(said.contains("tests/lfs/big.dat was edited"), "{r:#}");
+    assert!(
+        said.contains("tests/data/big.bin is under a git filter and was written since"),
+        "{r:#}"
+    );
+    // The same size, with only the time of the change to tell: never a pass.
+    std::fs::write(dir.join("tests/lfs/big.dat"), "big\n").unwrap();
+    std::fs::write(dir.join("tests/data/big.bin"), "fake content\n").unwrap();
+    let (code, r) = gate(&dir, &base, &[]);
+    assert_eq!(code, 1, "{r:#}");
+    assert!(r.to_string().contains("could not be compared"), "{r:#}");
+    // A file that was only touched is recorded again by `git status`, and then passes.
+    std::fs::write(dir.join("tests/data/big.bin"), "real content\n").unwrap();
+    git(&dir, &["status", "--porcelain"]);
+    let (code, r) = gate(&dir, &base, &[]);
+    assert_eq!(code, 0, "{r:#}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The known list and the inputs are `guard`'s to judge: a list that shrank after a fix is fine.
+/// A renamed file is said to be one, and the way to keep a change is said.
+#[test]
+fn what_guard_judges_is_left_to_it_and_a_rename_is_named() {
+    let (dir, _) = pinned("guarded");
+    port(&dir, RIGHT);
+    std::fs::write(
+        dir.join("riir.toml"),
+        format!("{CONTRACT}known = \"tests/known.toml\"\n"),
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("tests/known.toml"),
+        "[[case]]\nname = \"corpus/a.txt\"\nfails = \"stdout differs\"\n",
+    )
+    .unwrap();
+    std::fs::write(dir.join("tests/old.out"), "what a test reads\n").unwrap();
+    let base = commit(&dir, "a known failure");
+    std::fs::remove_file(dir.join("tests/known.toml")).unwrap();
+    let (_, r) = gate(&dir, &base, &[]);
+    assert_eq!(status(&r, "assertions"), "pass", "{r:#}");
+
+    std::fs::rename(dir.join("tests/old.out"), dir.join("tests/new.out")).unwrap();
+    let (code, r) = gate(&dir, &base, &[]);
+    assert_eq!(code, 1, "{r:#}");
+    let said = r.to_string();
+    assert!(
+        said.contains("tests/old.out was renamed to tests/new.out"),
+        "{r:#}"
+    );
+    assert!(said.contains("unit reopen"), "{r:#}");
+    let _ = std::fs::remove_dir_all(&dir);
+}

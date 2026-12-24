@@ -18,6 +18,8 @@ pub struct Request {
     /// Generated inputs to add to the contract's cases.
     pub fuzz: usize,
     pub seed: Option<u64>,
+    /// Cases that `diff` runs at the same time (`diff --jobs`). Default: one.
+    pub jobs: Option<usize>,
     /// The original program, for `audit --original`. Default: `[gate] original`.
     pub original: Option<PathBuf>,
     /// More files to look for in the port, as `audit --corpus`.
@@ -203,6 +205,7 @@ impl Context {
                 config: Some(self.contract.clone()),
                 fuzz: if self.recorded() { 0 } else { self.req.fuzz },
                 seed: self.req.seed,
+                jobs: self.req.jobs,
                 ..Overrides::default()
             })
             .map_err(|e| format!("{e:#}"))?;

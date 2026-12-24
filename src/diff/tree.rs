@@ -11,7 +11,7 @@ use std::thread;
 use std::time::Duration;
 
 /// A directory of ours that goes away with its owner.
-pub(super) struct Scratch(pub(super) PathBuf);
+pub(crate) struct Scratch(pub(crate) PathBuf);
 
 impl Drop for Scratch {
     fn drop(&mut self) {

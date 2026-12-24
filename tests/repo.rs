@@ -675,3 +675,20 @@ fn readme_counts_match_the_plugin_and_the_plugin_ships_its_hooks() {
         assert!(hooks["hooks"][event].is_array(), "{event}");
     }
 }
+
+/// A round of polish is followed to the letter: a `gate` without the original fails on `audit`, and
+/// code moved without a test is moved blind.
+#[test]
+fn the_polish_round_names_the_original_and_tests_before_moving_code() {
+    let text = fs::read_to_string(root().join("skills/semi-automatic-migration/SKILL.md")).unwrap();
+    let polish = text
+        .split("\n## ")
+        .find(|section| section.starts_with("Polish"))
+        .unwrap();
+    for said in [
+        "--original <the original's folder>",
+        "Before you move or rewrite code, see that a test covers it",
+    ] {
+        assert!(polish.contains(said), "{said}");
+    }
+}

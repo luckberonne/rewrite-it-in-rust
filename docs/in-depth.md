@@ -214,7 +214,7 @@ Before you fix the cases, `cargo riir diff --self-check` runs the original again
 generated inputs (`--fuzz N`). Whatever differs there is the original or the driver that calls it, and no port could match it. The port does not have to exist.
 
 It also fails when the original dies the same way every time: a signal, or, where the contract compares stderr, the trace of Python, Node, Perl, Ruby, Java,
-Go or Rust, which no port can print. It gives one command to replay it. Every language is looked for, because `old` can name a driver that runs the original in another one. A Perl `die` without a newline counts when `old` names `perl`, or when the file it points to is Perl by its ending or its first line. Ways out: make
+Go or Rust, which no port can print. It gives one command to replay it. Every language is looked for, because `old` can name a driver that runs the original in another one. A Perl `die` without a newline counts when `old` names `perl`, or when the file it points to is Perl by its ending or its first line, or, with neither an ending nor `#!`, has a line starting with `use strict`, `use warnings`, `my $`, `package` or `die` near its top. Ways out: make
 the driver answer to any input; `stderr = "warn"`, when a port needs only the same exit status and stdout; or, when that stderr is how the original answers,
 `expected_crashes = ["<text it has>"]` under `[diff]`, which quiets this check for generated inputs and cases alike and changes nothing that is compared. An
 `[[diff.accept]]` entry is for one case, and is the only way for a signal.
@@ -256,6 +256,9 @@ is a ready workflow: scan, parity with generated inputs, status, audit, and the 
 ```
 `cargo riir guard --base origin/main` fails a pull request that makes the contract weaker (wider `replace`, higher tolerance,
 fewer inputs, a longer list of known failures…); see the parity skill.
+It also compares what the files the cases use have in them: `[diff] fixture` and each case's `fixture`, `stdin` and `input`, and the words of `args`, `before` and `steps` that
+name a file or folder the base had (with `cwd = "fresh"`, those written with `{root}/`). One that was edited or is gone is for a person to look at; new files are not. A word
+after `>`, `-o` or `--output` is what the case writes and is not compared; a name built by a glob or glued to an option (`-fdata.txt`) is not seen.
 ### `cargo riir gate`: one verdict on a ported unit
 
 `cargo riir gate --base <commit> --original legacy` answers "is this ported unit good?" for an agent in a loop and for CI. `<commit>` is
@@ -265,7 +268,7 @@ help. It runs every check, even when one fails, and each is `pass`, `fail`, `not
 `guard`, `build`, `diff` (the whole contract plus `--fuzz`, default 200, a new seed each time, printed), `compared` (a complete run that compared real
 output; with `old_recorded` nothing can be fuzzed, so it is `not checked` unless declared `n/a`), `audit` (no code of the original, no copied answers, no runtimes or processes the base lacked), `gaps` (see below), `clippy` (also: no new `#[allow]`),
 `tests` (they pass, as many run as at the base, none newly ignored), `assertions` (the text of the base's tests, see below) and `original_tests`. `--json` adds a `fingerprint`: the same problem gives the same text at the next attempt,
-so a loop can tell it is stuck. With `--unit` there is one more check, `inputs`: a run that passes a unit has no `--seed` and at least 100 `--fuzz`, because inputs known before the port can be fitted by it. Exit 0 pass, 1 fail, 2 could not judge (no such base, not in the history of `HEAD`, no contract).
+so a loop can tell it is stuck. `--jobs N` runs N cases of `diff` at a time, as `diff --jobs` does (same default of one, same warnings, listed under `diff`); the verdict is the same. With `--unit` there is one more check, `inputs`: a run that passes a unit has no `--seed` and at least 100 `--fuzz`, because inputs known before the port can be fitted by it. Exit 0 pass, 1 fail, 2 could not judge (no such base, not in the history of `HEAD`, no contract).
 A check that does not apply is declared in `riir.toml` with a reason, and `guard` fails a declaration that the base did not have:
 
 ```toml
@@ -305,7 +308,12 @@ the original cannot do without it, and read the places the report lists.
 `gaps` reads the shape of the code and `assertions` the text of the tests; neither runs anything, so both have limits. `gaps` fails on what is certain
 (`todo!()`, a panic or a comment that says the work is not done) and only lists the rest, and a mature crate has some: of 205 crates in a local cargo registry, 33 have a
 certain gap (almost always `unimplemented!()` for a platform, or a `TODO` comment). Padding is found when a line only moves names (`let _d = _a + _b;`), not when it calls something.
-`assertions` counts an assertion only where something runs it: in a test, in a helper whose name is used elsewhere, or in a closure that is called. A helper that only another
+`assertions` also fails when a file that the base had under a `tests`, `testdata` or `snapshots` folder, and that is not a Rust source, was edited or is gone: the expected
+output a test reads can make it agree with anything. New files are fine. A file that the tests write and that is committed shows up too: have them write under `target/`. Expected
+output kept in other folders is not watched, and a test pointed to a new expected file passes, like an edited `let` literal. The known list, the files under `inputs`,
+`old_recorded` and the files the cases use are `guard`'s to judge. An LFS file is compared with its pointer. No other git filter is run, and which files are under one is read from the
+base: while git's index has the base's version of such a file, and the file has the size and time the index noted, the report names it as not compared, so an edit that keeps both
+and is not staged passes. A file written since (even a `touch`) fails as not comparable; `git status` records it again if it holds the same. `assertions` counts an assertion only where something runs it: in a test, in a helper whose name is used elsewhere, or in a closure that is called. A helper that only another
 uncalled helper uses still counts, and an assertion inside a macro the gate cannot expand is not read. `sources` also watches the script that `original_tests` names, but not what that
 script calls or the folders it names. A file added to the original's folder is not a change of the original.
 An original or cases in a git submodule are compared with the commit of the submodule that the base names; when that commit is not here, the check says so and does not pass (`git submodule update --init`).

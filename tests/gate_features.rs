@@ -165,7 +165,9 @@ fn named(name: &str, required: bool, gate: &str) -> (PathBuf, String) {
             1,
         );
         assert_ne!(named, toml);
-        write(d, "riir.toml", &named);
+        // A fixed case for the option the feature hides: the generated ones may all miss it.
+        let upper = "\n[[diff.case]]\nname = \"upper\"\nargs = \"--upper corpus/a.txt\"\n";
+        write(d, "riir.toml", &format!("{named}{upper}"));
     })
 }
 
