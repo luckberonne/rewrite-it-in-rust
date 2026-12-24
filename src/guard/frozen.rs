@@ -51,7 +51,6 @@ fn look(
         }
         let here = dir.join(&file);
         let Some(was) = base.read(&file)? else {
-            // A submodule: a commit of another repository, which has its files.
             continue;
         };
         let what = if link {

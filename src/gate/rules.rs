@@ -12,8 +12,13 @@ pub(super) fn guard(ctx: &Context) -> Check {
     let verdict = match guard::check(&ctx.contract, &Base::Ref(ctx.base.commit.clone())) {
         Ok(v) => v,
         Err(e) => {
-            return Check::not_checked("guard", format!("{e:#}"))
-                .fix("the base must have a riir.toml: pin the cases in a commit before porting");
+            let e = format!("{e:#}");
+            let fix = if e.contains("git submodule update") {
+                UNREAD
+            } else {
+                "the base must have a riir.toml: pin the cases in a commit before porting"
+            };
+            return Check::not_checked("guard", e).fix(fix);
         }
     };
     if verdict.holds() {
@@ -47,6 +52,9 @@ const BUILD_RULES: &[&str] = &[
 /// What is outside the repository is in no commit, so nothing can say that it did not change.
 const OUTSIDE: &str = "put a copy of the original in a folder of the project's repository (for example `legacy/`), name it in `[gate] original` and `old`, commit it, and pin the cases at that commit or a later one";
 
+const UNREAD: &str =
+    "make git able to read the pinned commit here, as the reason says, and run the gate again";
+
 /// The original's sources, `riir.ported.toml` and the build's own rules, against the base.
 pub(super) fn sources(ctx: &Context) -> Check {
     let mut problems = Vec::new();
@@ -55,7 +63,12 @@ pub(super) fn sources(ctx: &Context) -> Check {
             Ok(None) => {}
             Ok(Some(what)) => problems.push(what),
             Err(e) => {
-                return Check::not_checked("sources", e).fix(OUTSIDE);
+                let fix = if e.contains("outside the repository") {
+                    OUTSIDE
+                } else {
+                    UNREAD
+                };
+                return Check::not_checked("sources", e).fix(fix);
             }
         }
     }

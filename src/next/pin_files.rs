@@ -3,7 +3,9 @@
 //! or ignored would not be pinned at all, and the port could write its own.
 
 use crate::contract;
+use crate::guard::Snapshot;
 use anyhow::{Result, bail};
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -42,16 +44,22 @@ fn named(dir: &Path) -> Vec<PathBuf> {
 
 /// `git status` lines of `path`: `(ignored, text)`, caches left out. `None` when git cannot say.
 fn status(dir: &Path, path: &Path) -> Option<Vec<(bool, String)>> {
-    let out = Command::new("git")
-        .arg("-C")
-        .arg(dir)
-        .args(["status", "--porcelain", "--ignored", "-uall", "--"])
-        .arg(path)
-        .output()
-        .ok()?;
-    if !out.status.success() {
-        return None;
-    }
+    // Git refuses a path inside a submodule. The submodule itself then answers for it: it has
+    // changes when any of its files does, or when it is at another commit than the project says.
+    let out = path
+        .ancestors()
+        .take_while(|p| *p == path || (p.starts_with(dir) && *p != dir))
+        .find_map(|p| {
+            let out = Command::new("git")
+                .arg("-C")
+                .arg(dir)
+                .args(["status", "--porcelain", "--ignored", "-uall"])
+                .args(["--ignore-submodules=none", "--"])
+                .arg(p)
+                .output()
+                .ok()?;
+            out.status.success().then_some(out)
+        })?;
     let text = String::from_utf8_lossy(&out.stdout).into_owned();
     Some(
         text.lines()
@@ -64,6 +72,10 @@ fn status(dir: &Path, path: &Path) -> Option<Vec<(bool, String)>> {
 
 /// The files under `path` on disk, caches left out, relative to `dir`.
 fn on_disk(dir: &Path, path: &Path, out: &mut Vec<String>) {
+    // What a submodule has to find its repository.
+    if path.file_name().is_some_and(|n| n == ".git") {
+        return;
+    }
     // A link is one entry of the commit, whatever it leads to.
     if path.is_file() || path.is_symlink() {
         if let Ok(rel) = path.strip_prefix(dir) {
@@ -81,26 +93,23 @@ fn on_disk(dir: &Path, path: &Path, out: &mut Vec<String>) {
     }
 }
 
-/// `unit pin --commit <other>`: the cases must be in that commit, not only on disk. A case the
-/// commit lacks is not pinned, and the port could write its own.
+/// The cases must be in the commit, not only on disk. A case the commit lacks is not pinned, and
+/// the port could write its own.
 pub fn in_commit(dir: &Path, commit: &str) -> Result<()> {
+    let base = Snapshot::open(dir, commit)?;
     let dir = &dir.canonicalize().unwrap_or_else(|_| dir.to_path_buf());
     let mut missing = Vec::new();
     for path in named(dir) {
         let path = path.canonicalize().unwrap_or(path);
-        let out = Command::new("git")
-            .arg("-C")
-            .arg(dir)
-            .args(["ls-tree", "-r", "--name-only", commit, "--"])
-            .arg(&path)
-            .output()
-            .ok();
-        let Some(out) = out.filter(|o| o.status.success()) else {
+        // What is outside the project is not looked at: the gate says so.
+        let Ok(rel) = path.strip_prefix(dir) else {
             continue;
         };
-        let held: Vec<String> = String::from_utf8_lossy(&out.stdout)
-            .lines()
-            .map(String::from)
+        let held: HashSet<String> = base
+            .held(rel, true)?
+            .unwrap_or_default()
+            .into_iter()
+            .map(|h| h.path.to_string_lossy().replace('\\', "/"))
             .collect();
         let mut here = Vec::new();
         on_disk(dir, &path, &mut here);

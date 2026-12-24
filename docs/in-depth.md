@@ -287,6 +287,7 @@ certain gap (almost always `unimplemented!()` for a platform, or a `TODO` commen
 `assertions` counts an assertion only where something runs it: in a test, in a helper whose name is used elsewhere, or in a closure that is called. A helper that only another
 uncalled helper uses still counts, and an assertion inside a macro the gate cannot expand is not read. `sources` also watches the script that `original_tests` names, but not what that
 script calls or the folders it names. A file added to the original's folder is not a change of the original.
+An original or cases in a git submodule are compared with the commit of the submodule that the base names; when that commit is not here, the check says so and does not pass (`git submodule update --init`).
 
 #### What a pass proves, and what it does not
 

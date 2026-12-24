@@ -6,6 +6,7 @@
 - `gate`: `runs = ["git", "tput"]` in `[gate]` declares the programs that the original starts, so a port that starts them can pass `audit`. It counts only when the base has it; the original, its interpreter and scripts of the project still fail, also through `sh -c`.
 - `gate`: `original_tests_expected_failures = N` in `[gate]` for suites with `xfail` or TAP `# TODO` tests. Another number, or a skip, fails.
 - `gate`: PATH may be the project's `riir.toml` or `Cargo.toml`; another file there says what is wrong instead of "Not a directory".
+- `gate`: an original or cases in a git submodule are compared with the commit that the base names. An untouched one used to fail as new files, or, in a language like Go, an edited one passed. `unit pin` reads submodules too.
 - `gate`: when the original is outside the repository, `sources` says where to put it.
 - `diff --self-check` runs the original against itself, on the cases and on generated inputs: run it before `unit pin`. The skill, the `case-pinner` agent and `/riir:migrate` do.
 - `next` and `unit` work with languages the scan does not read (Perl, C#…): write the units and their files in the table that `plan` leaves for them. `next` says which files were not read.
