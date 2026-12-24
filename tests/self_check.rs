@@ -154,3 +154,29 @@ fn a_signal_on_a_generated_input_is_a_crash_whatever_is_compared() {
     assert!(!shown.contains("in two ways"), "{shown}");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn fuzzing_a_case_without_a_file_says_that_case_picked_none() {
+    let dir = project(
+        "pick",
+        "exit 1",
+        "[[diff.case]]\nname = 'bare'\nargs = 'x'\n",
+    );
+    let out = Command::new(env!("CARGO_BIN_EXE_cargo-riir"))
+        .args([
+            "riir",
+            "diff",
+            "--new",
+            "sh old.sh {}",
+            "--fuzz",
+            "3",
+            "--case",
+            "bare",
+        ])
+        .current_dir(&dir)
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&out.stderr);
+    assert!(said.contains("among those `--case` picks"), "{said}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
