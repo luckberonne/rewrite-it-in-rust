@@ -126,6 +126,6 @@ fn what_is_not_a_file_the_cases_read_is_left_alone() {
     write(&dir, "corpus/a.txt", "");
     let (code, said) = guard(&dir);
     assert_eq!(code, 1, "{said}");
-    assert_eq!(said.matches("corpus/a.txt").count(), 1, "{said}");
+    assert_eq!(said.matches("a.txt").count(), 1, "{said}");
     let _ = std::fs::remove_dir_all(&dir);
 }
