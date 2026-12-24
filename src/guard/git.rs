@@ -18,6 +18,10 @@ pub struct Snapshot {
     /// of HEAD, and `commit` is where the two meet.
     pub tip: String,
     modules: OnceLock<Vec<Module>>,
+    /// Where this repository is in the outermost one, with a trailing `/`: empty for that one.
+    under: String,
+    /// The submodule of the outermost one that leads here.
+    outer: Option<String>,
 }
 
 /// A submodule of the base. The base has only the commit of another repository, and that one has the
@@ -25,6 +29,10 @@ pub struct Snapshot {
 struct Module {
     /// Its folder, from the top of the repository.
     spot: String,
+    /// The same from the top of the outermost repository, which is how a person knows it.
+    shown: String,
+    /// The submodule of the outermost repository that holds it, or is it.
+    outermost: String,
     /// `None` when it is not checked out, so that nobody can say what it had.
     repo: Option<Snapshot>,
 }
@@ -122,8 +130,10 @@ impl Module {
         match &self.repo {
             Some(repo) => Ok(repo),
             None => bail!(
-                "the submodule {0} does not have here the commit that the base names, so nothing says what its files were: run `git submodule update --init --recursive -- {0}`",
-                self.spot
+                "the submodule {} does not have here the commit that the base names, so nothing says what its files were: run `git submodule update --init --recursive -- {}`",
+                self.shown,
+                // git knows a nested one only through the one of its own that holds it.
+                self.outermost
             ),
         }
     }
@@ -171,6 +181,8 @@ impl Snapshot {
             commit,
             tip,
             modules: OnceLock::new(),
+            under: String::new(),
+            outer: None,
         })
     }
 
@@ -191,6 +203,8 @@ impl Snapshot {
                 let commit = meta.split(' ').nth(2)?;
                 Some(Module {
                     spot: name.to_string(),
+                    shown: format!("{}{name}", self.under),
+                    outermost: self.outer.clone().unwrap_or_else(|| name.to_string()),
                     repo: self.module(name, commit),
                 })
             })
@@ -210,6 +224,8 @@ impl Snapshot {
             commit: commit.to_string(),
             tip: commit.to_string(),
             modules: OnceLock::new(),
+            under: format!("{}{spot}/", self.under),
+            outer: Some(self.outer.clone().unwrap_or_else(|| spot.to_string())),
         })
     }
 
