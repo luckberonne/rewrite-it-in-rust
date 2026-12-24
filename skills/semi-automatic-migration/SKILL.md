@@ -159,7 +159,7 @@ the warnings of `cargo clippy -- -W clippy::pedantic` (plain clippy is already c
 faithful port can have a high score already: then what there is to gain is in the size of its files and its tests.
 
 **Each step**, one at a time, in this order as far as they apply: tests, dead code out, code moved into modules,
-clearer types and names inside them. A gate builds, runs the whole contract and fuzzes: it can take minutes.
+clearer types and names inside them. A gate builds, runs the whole contract and fuzzes: it can take minutes, fewer with `--jobs 8`.
 
 1. Change one file, or about 200 lines. Moving code whole into a new module (only `use` and visibility change)
    may be larger: one module per step, with nothing rewritten in the same step (new tests of it may go along).

@@ -554,3 +554,44 @@ fn a_test_that_writes_over_its_expected_output_is_refused() {
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// `--jobs` changes how long the run takes, not what it finds, and reaches both builds that `diff`
+/// compares when the contract has features.
+#[test]
+fn jobs_give_the_same_verdict_and_are_said_for_both_builds() {
+    let (dir, _) = pinned("jobs");
+    let manifest = std::fs::read_to_string(dir.join("Cargo.toml")).unwrap();
+    std::fs::write(
+        dir.join("Cargo.toml"),
+        format!("{manifest}\n[features]\nextra = []\n"),
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("riir.toml"),
+        format!("{CONTRACT}\n[gate]\nfeatures = [\"extra\"]\n"),
+    )
+    .unwrap();
+    let base = commit(&dir, "a feature");
+    for source in [RIGHT, STUB] {
+        port(&dir, source);
+        let (code_one, one) = gate(&dir, &base, &["--jobs", "1"]);
+        let (code_many, many) = gate(&dir, &base, &["--jobs", "8"]);
+        assert_eq!(code_one, code_many, "{one:#}\n{many:#}");
+        assert_eq!(one["fingerprint"], many["fingerprint"]);
+        for id in ["diff", "compared"] {
+            assert_eq!(status(&one, id), status(&many, id), "{id}");
+        }
+        assert!(!one.to_string().contains("jobs: "), "{one:#}");
+        let said = many.to_string();
+        assert!(
+            said.contains("\"jobs: 8, in the order of the contract\""),
+            "{many:#}"
+        );
+        if source == RIGHT {
+            assert!(said.contains("default build: jobs: 8"), "{many:#}");
+        }
+    }
+    let (code, r) = gate(&dir, &base, &["--jobs", "0"]);
+    assert_eq!(code, 2, "{r:#}");
+    let _ = std::fs::remove_dir_all(&dir);
+}

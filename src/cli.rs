@@ -332,6 +332,11 @@ pub enum Command {
         /// Replay the inputs of a previous run.
         #[arg(long)]
         seed: Option<u64>,
+        /// Run N cases of `diff` at the same time [default: 1], with what `diff --jobs` does and
+        /// warns about.
+        #[arg(long, value_name = "N",
+              value_parser = clap::builder::RangedU64ValueParser::<usize>::new().range(1..))]
+        jobs: Option<usize>,
         /// The original program (a file or folder), for the audit. Default: `original` in `[gate]`.
         #[arg(long, value_name = "PATH")]
         original: Option<PathBuf>,
@@ -785,6 +790,7 @@ pub fn run(cmd: Command) -> Result<ExitCode> {
             unit,
             fuzz,
             seed,
+            jobs,
             original,
             corpus,
             json,
@@ -803,6 +809,7 @@ pub fn run(cmd: Command) -> Result<ExitCode> {
                     base,
                     fuzz,
                     seed,
+                    jobs,
                     original: original.map(absolute),
                     corpus: corpus.into_iter().map(absolute).collect(),
                     record: to.map(|to| crate::gate::Unit {
