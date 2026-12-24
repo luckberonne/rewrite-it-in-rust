@@ -31,6 +31,7 @@ Semi-automatic migration: the tool says which unit comes next, an agent ports it
 - Python: a name imported through a package's `__init__` leads to the module it comes from, so a package that imports its extension there is no longer one big cycle.
 - `audit` lists gaps (`--max-gaps N`, `gaps` in `--json`). With `--original` in a project with a `riir.toml` it shows what the gate's audit check fails on.
 - `options` works before the port exists, and reads the options that only the usage line or an example shows. With `--fail-on-untested-options`, a port that does not start is still an error.
+- `guard` compares the contents of the files that the cases use (`fixture`, `stdin`, `input`, paths in `args`, `before` and `steps`) with the base, and reports files added to a fixture. Files kept in Git LFS are compared by their pointer.
 - `guard`: fixed every input reported as gone when `inputs` points outside the contract's folder; a CRLF checkout is no longer an edit.
 
 ## 0.7.1 — 2026-12-23
