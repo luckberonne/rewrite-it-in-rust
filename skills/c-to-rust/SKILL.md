@@ -3,7 +3,7 @@ name: c-to-rust
 description: Migrate C code to Rust incrementally - leaf-first module replacement behind the existing C ABI, c2rust transpilation and cleanup, bindgen/cbindgen, linking Rust static libraries into Make/CMake/Meson/Autotools builds, mapping C idioms (pointers, malloc/free, unions, macros, errno, varargs, goto cleanup, setjmp) to Rust, and the C behaviours that silently change in a port (integer promotion, overflow, char signedness, atoi/strtol leniency, locale, struct layout). Use when rewriting a C library, CLI, daemon or embedded code in Rust, or when cargo riir recommends the c-to-rust skill.
 license: MIT
 metadata:
-  version: "0.7.1"
+  version: "0.8.0"
   repository: "https://github.com/luckberonne/rewrite-it-in-rust"
 ---
 
