@@ -520,7 +520,7 @@ fn a_question_is_on_disk_until_it_is_answered() {
 
 /// A driver that is wrong is found after the pin more often than not.
 #[test]
-fn a_pin_can_be_taken_back_before_a_port_passes() {
+fn a_pin_can_be_taken_back_also_after_a_port_passed() {
     let d = project();
     contract(&d);
     assert_ne!(
@@ -546,15 +546,18 @@ fn a_pin_can_be_taken_back_before_a_port_passes() {
     // The gate shows it to whoever reviews the port.
     let (_, text) = riir(&d.0, &["gate", "--unit", "x"]);
     assert!(text.contains("it printed its own path"), "{text}");
-    // After a port passed, the rules are what it passed with.
+    // A passed unit too, by a person: it is no longer passed.
     let state = std::fs::read_to_string(d.0.join("riir.migrate.toml")).unwrap();
     let passed = state
         .replace("status = \"porting\"", "status = \"passed\"")
         .replace("status = \"pinned\"", "status = \"passed\"");
     d.write("riir.migrate.toml", &passed);
-    assert_ne!(
-        riir(&d.0, &["unit", "reopen", "x", "--reason", "late"]).0,
-        0
+    let (code, text) = riir(&d.0, &["unit", "reopen", "x", "--reason", "late"]);
+    assert_eq!(code, 0, "{text}");
+    let (_, text) = riir(&d.0, &["next"]);
+    assert!(
+        text.contains("Reopened, to be pinned and gated again: x (late)"),
+        "{text}"
     );
 }
 

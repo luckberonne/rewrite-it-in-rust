@@ -70,6 +70,12 @@ pub struct Entry {
     /// in the plan does not make it another unit.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub files: Vec<String>,
+    /// The files the unit had when it was pinned: a port may delete them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sources: Vec<String>,
+    /// Whether the gate that passed it saw the program reach it (`next` looks again).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub in_use: Option<bool>,
     /// The pins a person gave up to correct the cases or the driver, and why. The gate shows them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub reopened: Vec<Reopened>,
@@ -235,6 +241,8 @@ impl State {
                 reason: None,
                 members: members.iter().filter(|m| *m != id).cloned().collect(),
                 files: files.to_vec(),
+                sources: Vec::new(),
+                in_use: None,
                 reopened: reopened.unwrap_or_default(),
             },
         );
@@ -255,17 +263,12 @@ impl State {
     }
 
     /// A person takes the pin back, to correct the cases or the driver: the unit is pending again
-    /// and is pinned like the first time. Not once a port passed with these rules: it was judged by
-    /// the contract that is about to change.
+    /// and is pinned and gated like the first time, also when it had passed. Pinning again holds
+    /// the rules to those of the units that still stand passed.
     pub fn reopen(&mut self, id: &str, reason: &str) -> Result<()> {
         if reason.trim().is_empty() {
             bail!(
                 "say what was wrong: `cargo riir unit reopen {id} --reason \"…\"` (the gate shows it)"
-            );
-        }
-        if let Some(passed) = self.passed().next() {
-            bail!(
-                "{passed} already passed the gate with this contract, and changing it now would leave that pass without proof. Correct what is wrong in files of {id} alone and start it over with `cargo riir unit forget {id} --restart`, then judge {passed} again: `cargo riir gate --base <the new commit>`"
             );
         }
         let Some(e) = self.unit.get_mut(id) else {
@@ -273,9 +276,11 @@ impl State {
                 "{id} is not pinned: change its cases and its driver, there is nothing to reopen"
             );
         };
-        let (Status::Pinned | Status::Porting, Some(pin)) = (e.status, e.pin.take()) else {
+        let (Status::Pinned | Status::Porting | Status::Passed, Some(pin)) =
+            (e.status, e.pin.take())
+        else {
             bail!(
-                "{id} is {}: only a unit that is pinned or being ported is reopened",
+                "{id} is {}: only a unit that is pinned, being ported or passed is reopened",
                 e.status
             );
         };
@@ -287,7 +292,25 @@ impl State {
         e.attempts = 0;
         e.repeats = 0;
         e.fingerprint = None;
+        e.in_use = None;
         Ok(())
+    }
+
+    /// The units that were reopened and are not pinned again, with what was wrong.
+    pub fn reopened(&self) -> impl Iterator<Item = (&str, &Entry)> {
+        self.unit
+            .iter()
+            .filter(|(id, _)| self.is_reopened(id))
+            .map(|(id, e)| (id.as_str(), e))
+    }
+
+    /// Every unit whose pin was taken back and that has not passed since, whatever it is now:
+    /// pending, pinned, being ported or parked. Nothing recorded before counts for it.
+    pub fn unproven(&self) -> impl Iterator<Item = (&str, &Entry)> {
+        self.unit
+            .iter()
+            .filter(|(_, e)| e.status != Status::Passed && !e.reopened.is_empty())
+            .map(|(id, e)| (id.as_str(), e))
     }
 
     /// The unit was reopened and is not pinned again yet: it goes before any other.
@@ -396,6 +419,14 @@ impl State {
         })
     }
 
+    /// The ids of the entries that passed (a cycle is under its first module).
+    pub fn passed_leads(&self) -> impl Iterator<Item = &str> {
+        self.unit
+            .iter()
+            .filter(|(_, e)| e.status == Status::Passed)
+            .map(|(id, _)| id.as_str())
+    }
+
     pub fn park(&mut self, id: &str, reason: &str) -> Result<()> {
         if reason.trim().is_empty() {
             bail!(
@@ -423,6 +454,8 @@ impl State {
                         reason: Some(reason.trim().to_string()),
                         members: Vec::new(),
                         files: Vec::new(),
+                        sources: Vec::new(),
+                        in_use: None,
                         reopened: Vec::new(),
                     },
                 );
@@ -593,7 +626,7 @@ mod tests {
     }
 
     #[test]
-    fn a_pin_is_taken_back_with_a_reason_and_only_before_any_pass() {
+    fn a_pin_is_taken_back_with_a_reason_also_after_a_pass() {
         let mut s = pinned("a");
         s.record("a", false, "x").unwrap();
         assert!(s.reopen("a", " ").is_err());
@@ -608,8 +641,11 @@ mod tests {
         assert_eq!(s.unit["a"].attempts, 0);
         s.pin("b", "def", &[], &[]).unwrap();
         s.record("a", true, "").unwrap();
-        let e = s.reopen("b", "the driver").unwrap_err().to_string();
-        assert!(e.contains("a already passed"), "{e}");
+        // Another unit passed with the same contract: the usual case.
+        s.reopen("a", "its driver was wrong").unwrap();
+        s.reopen("b", "the driver").unwrap();
+        assert!(s.is_reopened("a") && s.is_reopened("b"));
+        assert_eq!(s.passed().count(), 0);
     }
 
     #[test]

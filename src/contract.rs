@@ -108,9 +108,25 @@ pub(crate) struct GateKeys {
     /// Programs that the original starts and the port may start too, such as `git`.
     #[serde(default)]
     pub(crate) runs: Vec<String>,
+    /// When the ports are connected to the program. The person says it, once for the project.
+    pub(crate) connect: Option<Connect>,
     /// Cargo features that `gate` builds, lints and tests with, besides the default ones.
     #[serde(default)]
     pub(crate) features: Vec<String>,
+}
+
+/// With `each`, `gate --unit` fails a unit the program does not use; with `end`, it says so.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, serde::Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Connect {
+    Each,
+    End,
+}
+
+/// `[gate] connect` of the contract in `dir`, if there is one that can be read.
+pub fn connect(dir: &Path) -> Option<Connect> {
+    let text = std::fs::read_to_string(dir.join(FILE)).ok()?;
+    raw(&text).ok()?.gate.connect
 }
 
 #[derive(Deserialize, Debug, Clone, PartialEq, Eq)]

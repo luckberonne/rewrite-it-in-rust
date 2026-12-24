@@ -3,10 +3,12 @@
 mod classify;
 mod contract_files;
 mod count;
+mod driver_imports;
 mod frameworks;
 mod gui;
 mod left_out;
 mod license;
+pub(crate) mod named_imports;
 mod read;
 mod rust_side;
 mod score;
@@ -27,7 +29,7 @@ use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
 
-pub(crate) use contract_files::omissions;
+pub(crate) use contract_files::{helpers, named_files, omissions};
 pub use count::count_code;
 pub use left_out::{Skipped, Uncounted, describe as describe_uncounted};
 pub use license::License;

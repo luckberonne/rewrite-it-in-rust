@@ -50,3 +50,32 @@ pub fn passed_not_committed(dir: &Path, st: &State) -> Vec<String> {
     }
     out
 }
+
+/// Every file of the project that is not committed, the state file apart: what a context that was
+/// cut left behind.
+pub fn all(dir: &Path) -> Vec<String> {
+    let ok = |args: &[&str]| git(dir, args).filter(|o| o.status.success());
+    let status = [
+        "status",
+        "--porcelain",
+        "-uall",
+        "--no-renames",
+        "-z",
+        "--",
+        ".",
+    ];
+    // Git names the files from the top of the repository.
+    let top = ok(&["rev-parse", "--show-prefix"])
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+        .unwrap_or_default();
+    let Some(out) = ok(&status) else {
+        return Vec::new();
+    };
+    String::from_utf8_lossy(&out.stdout)
+        .split('\0')
+        .filter_map(|l| l.get(3..))
+        .map(|p| p.strip_prefix(&top).unwrap_or(p))
+        .filter(|p| *p != super::FILE && !p.contains("__pycache__"))
+        .map(String::from)
+        .collect()
+}

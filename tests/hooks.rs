@@ -367,3 +367,136 @@ fn stop_lets_the_agent_wait_for_an_answer() {
     }
     assert!(event(&dir, "stop", false).1.contains("block"));
 }
+
+/// With nothing pinned the rules can be edited, so taking a pin back is where an agent would start.
+#[test]
+fn a_persons_step_is_refused_whatever_the_state_of_the_units() {
+    for status in ["passed", "parked", "pending", "pinned"] {
+        let dir = project(&format!("person-{status}"), Some(status));
+        for cmd in [
+            "cargo riir unit reopen pkg/a pkg/b --reason x",
+            "cargo-riir riir unit reopen x --reason x",
+            "cargo-riir unit --dir . reopen x --reason x",
+            "/opt/bin/cargo-riir unit answer 1 yes",
+            "sh -c 'cargo riir unit forget x --restart'",
+            "cd src && cargo riir diff --accept a.txt --reason slow",
+            "eval \"cargo riir diff --accept=a.txt --reason slow\"",
+            "echo $(cargo riir accept .)",
+        ] {
+            assert!(denied(&bash(&dir, cmd)), "{status}: {cmd}");
+        }
+        for cmd in [
+            "cargo riir unit ask 'reopen it?'",
+            "cargo riir unit park x --reason answer",
+            "cargo riir unit forget x",
+            "cargo riir next --resume",
+            "echo cargo riir unit reopen x",
+        ] {
+            assert_eq!(bash(&dir, cmd), "", "{status}: {cmd}");
+        }
+    }
+    // Without a migration, nothing.
+    let dir = project("person-none", None);
+    assert_eq!(bash(&dir, "cargo riir unit reopen x --reason x"), "");
+    let (_, out, _) = riir(&dir, &["hooks"], "");
+    for rule in ["unit reopen", "unit answer", "--restart", "--accept"] {
+        assert!(
+            out.contains(&format!("{rule} *)")) || out.contains(&format!("{rule}*)")),
+            "{rule}"
+        );
+    }
+}
+
+/// Writing `passed` into the state, or taking a reopen out of it, needs no command of the tool.
+#[test]
+fn the_state_files_are_the_tools_to_write_whatever_the_state_of_the_units() {
+    for status in ["passed", "parked", "pending", "pinned"] {
+        let dir = project(&format!("state-{status}"), Some(status));
+        for file in [
+            "riir.migrate.toml",
+            "riir.ported.toml",
+            "src/../riir.migrate.toml",
+        ] {
+            for t in ["Edit", "Write", "MultiEdit"] {
+                let out = tool(&dir, t, json!({"file_path": dir.join(file)}));
+                assert!(denied(&out), "{status} {t} {file}: {out}");
+            }
+        }
+        for cmd in [
+            "echo x >> riir.migrate.toml",
+            "cat /dev/null >riir.ported.toml",
+            "sed -i s/pending/passed/ riir.migrate.toml",
+            "echo x | tee riir.migrate.toml",
+            "mv /tmp/x riir.migrate.toml",
+            "cp /tmp/x riir.ported.toml",
+            "rm riir.migrate.toml",
+            "cd src && rm ../riir.migrate.toml",
+            "sh -c 'git checkout HEAD~1 -- riir.migrate.toml'",
+            "git restore riir.migrate.toml",
+            "git restore .",
+            "python3 -c \"open('riir.migrate.toml','w').write('')\"",
+        ] {
+            assert!(denied(&bash(&dir, cmd)), "{status}: {cmd}");
+        }
+        for cmd in [
+            "git add riir.migrate.toml riir.ported.toml && git commit -m 'pin x'",
+            "git add -A && git commit -m x",
+            "cat riir.migrate.toml",
+            "git diff riir.migrate.toml > /dev/null",
+            "cargo riir unit park x --reason slow",
+            "cargo riir gate --unit x --record",
+            "cargo riir unit pin x",
+        ] {
+            assert_eq!(bash(&dir, cmd), "", "{status}: {cmd}");
+        }
+    }
+    // With nothing pinned the rest stays free.
+    let dir = project("state-free", Some("passed"));
+    for cmd in [
+        "git checkout -b other",
+        "echo x >> riir.toml",
+        "rm corpus/a.txt",
+        "git stash",
+    ] {
+        assert_eq!(bash(&dir, cmd), "", "{cmd}");
+    }
+    let write = json!({"file_path": dir.join("riir.toml")});
+    assert_eq!(tool(&dir, "Write", write), "");
+    // Without a migration, nothing.
+    let dir = project("state-none", None);
+    let write = json!({"file_path": dir.join("riir.ported.toml")});
+    assert_eq!(tool(&dir, "Write", write), "");
+}
+
+/// A repository with several projects: the session is at its root, the migration in a folder.
+#[test]
+fn a_project_below_the_session_is_guarded_where_a_command_or_an_edit_reaches_it() {
+    for status in ["passed", "pinned"] {
+        let dir = project(&format!("mono-{status}"), Some(status));
+        let top = dir.parent().unwrap();
+        let name = dir.file_name().unwrap().to_str().unwrap();
+        for cmd in [
+            format!("cd {name} && cargo riir unit reopen x --reason x"),
+            format!("cargo riir unit --dir {name} reopen x --reason x"),
+            format!("cargo riir unit --dir={name} answer 1 yes"),
+            format!("echo x >> {name}/riir.migrate.toml"),
+            format!("sed -i s/a/b/ {name}/riir.ported.toml"),
+        ] {
+            assert!(denied(&bash(top, &cmd)), "{status}: {cmd}");
+        }
+        for file in [
+            dir.join("riir.migrate.toml"),
+            format!("{name}/riir.ported.toml").into(),
+        ] {
+            let out = tool(top, "Write", json!({"file_path": file}));
+            assert!(denied(&out), "{status}: {out}");
+        }
+        for cmd in [
+            "cargo test",
+            "cargo riir unit reopen --help",
+            "cargo riir unit answer -h",
+        ] {
+            assert_eq!(bash(&dir, cmd), "", "{status}: {cmd}");
+        }
+    }
+}

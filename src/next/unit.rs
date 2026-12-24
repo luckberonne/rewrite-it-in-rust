@@ -34,11 +34,13 @@ pub enum Action {
         #[arg(long)]
         restart: bool,
     },
-    /// For a person whose cases or driver turned out wrong before any port passed: take the pin back.
-    /// The unit is pending again, the rules can be edited, and it is pinned like the first time.
-    /// The gate shows the reason. The agent hooks refuse it.
+    /// For a person whose cases or driver turned out wrong: take the pin back, also of a unit that
+    /// passed. It is pending again, the rules can be edited, and it is pinned and gated like the
+    /// first time. Several at once when they share a driver. The gate shows the reason. The agent
+    /// hooks refuse it.
     Reopen {
-        id: String,
+        #[arg(required = true, value_name = "ID")]
+        ids: Vec<String>,
         #[arg(long)]
         reason: String,
     },
@@ -132,11 +134,40 @@ pub fn run(dir: &Path, action: Action) -> Result<ExitCode> {
             state::note(dir, |s| s.forget(&id))?;
             println!("Forgot {id}: it is pending again, as if the tool had never seen it.");
         }
-        Action::Reopen { id, reason } => {
-            let id = lead_of(dir, &id)?;
-            state::note(dir, |s| s.reopen(&id, &reason))?;
+        Action::Reopen { ids, reason } => {
+            let mut leads = Vec::new();
+            for id in ids {
+                let lead = lead_of(dir, &id)?;
+                if !leads.contains(&lead) {
+                    leads.push(lead);
+                }
+            }
+            // All or none. One that is reopened already is left as it is, so that the command a
+            // refused pin prints can name them all.
+            state::note(dir, |s| {
+                let mut taken = 0;
+                for id in &leads {
+                    if !s.is_reopened(id) {
+                        s.reopen(id, &reason)?;
+                        taken += 1;
+                    }
+                }
+                if taken == 0 {
+                    s.reopen(&leads[0], &reason)?;
+                }
+                Ok(())
+            })?;
+            let pins: Vec<String> = leads
+                .iter()
+                .map(|id| format!("`cargo riir unit pin {id}`"))
+                .collect();
             println!(
-                "{id} is pending again and its rules can be edited. Correct them, prove them with `cargo riir diff --self-check`, commit, and `cargo riir unit pin {id}`."
+                "{} pending again and the rules can be edited. Correct them, prove them with `cargo riir diff --self-check`, commit, and {}. Each is judged by `gate --unit` again.",
+                match leads.as_slice() {
+                    [one] => format!("{one} is"),
+                    _ => format!("{} are", leads.join(", ")),
+                },
+                pins.join(", ")
             );
         }
         Action::Ask { question, unit } => {
@@ -147,7 +178,7 @@ pub fn run(dir: &Path, action: Action) -> Result<ExitCode> {
                 s.ask(unit.or(current).as_deref(), &question)
             })?;
             println!(
-                "Question {number} is kept in {}: `cargo riir next --resume` shows it. Once the person answers, `cargo riir unit answer {number} \"…\"`.",
+                "Question {number} is kept in {}: `cargo riir next --resume` shows it. The person keeps their answer with `cargo riir unit answer {number} \"…\"` (the agent hooks refuse it to an agent).",
                 state::FILE
             );
         }
@@ -254,19 +285,61 @@ fn pin(dir: &Path, id: &str, typed: &str) -> Result<()> {
         );
     };
     let mut p = progress(&st, plan.as_deref());
-    mark_ported(&mut p, &report, dir);
+    mark_ported(&mut p, &st, &report, dir);
     if g.members.iter().all(|u| p.done.contains(&u.id)) {
         bail!("{} is already ported: nothing to pin", g.lead);
     }
-    if let Some(why) = pick::why_blocked(g, &groups, &p) {
+    // A reopened unit was portable when it was pinned. What it imports now may be the wiring of
+    // its own port, such as the module that loads the extension.
+    if !st.is_reopened(&g.lead)
+        && let Some(why) = pick::why_blocked(g, &groups, &p)
+    {
         bail!("{} cannot be ported yet: it {why}", g.lead);
     }
     let (lead, members) = (g.lead.clone(), g.ids());
     let by_hand = g.members.iter().filter(|u| crate::plan::is_by_hand(u));
     let files: Vec<String> = by_hand.flat_map(|u| u.files.clone()).collect();
-    state::update(dir, |s| s.pin(&lead, &commit, &members, &files))?;
+    let sources: Vec<String> = g.members.iter().flat_map(|u| u.files.clone()).collect();
+    if st.is_reopened(&lead) {
+        super::repin::check(dir, &st, &lead, &commit)?;
+    }
+    state::update(dir, |s| {
+        s.pin(&lead, &commit, &members, &files)?;
+        if let Some(e) = s.unit.get_mut(&lead) {
+            e.sources = sources;
+        }
+        Ok(())
+    })?;
     let short: String = commit.chars().take(10).collect();
     println!("Pinned {lead} at {short}. Port it, then `cargo riir gate --unit {lead}`.");
+    let programs = super::repin::changed_programs(dir, &st, &lead, &commit)?;
+    if let Some(was) = st.unit.get(&lead).and_then(|e| e.reopened.last())
+        && !programs.is_empty()
+    {
+        let before: String = was.pin.chars().take(10).collect();
+        println!(
+            "Programs that the commands run changed since the pin at {before}: show this to the person (`git diff {before} {short}`)."
+        );
+        for program in programs {
+            println!("  {program}");
+        }
+    }
+    let weaker = super::repin::weaker(dir, &st, Some(&lead));
+    if !weaker.is_empty() {
+        println!("Weaker than what passed units were judged by: show this to the person.");
+        for line in weaker {
+            println!("  {line}");
+        }
+    }
+    let unused = super::reach::not_in_use(dir, &state::load(dir)?, &report);
+    if !unused.is_empty() {
+        let ids: Vec<&str> = unused.iter().map(|u| u.unit.as_str()).collect();
+        println!(
+            "{} unit(s) passed and are not in use yet: {}.",
+            ids.len(),
+            ids.join(", ")
+        );
+    }
     Ok(())
 }
 
@@ -288,9 +361,30 @@ pub fn start_gate(dir: &Path, id: &str, base: Option<&str>) -> Result<String> {
     Ok(pin)
 }
 
+/// During `gate --unit`: does the program reach the unit?
+pub fn reach_of(dir: &Path, id: &str) -> Result<super::reach::Reach> {
+    let st = state::load(dir)?;
+    let report = survey(dir)?;
+    let mut all = super::reach::of_passed(dir, &st, &report, Some(id));
+    all.remove(id)
+        .ok_or_else(|| anyhow::anyhow!("{id} has no entry"))
+}
+
 /// After `gate --unit`: record the run. Only a passing one makes the unit `passed`.
-pub fn finish_gate(dir: &Path, id: &str, passed: bool, fingerprint: &str) -> Result<Note> {
-    state::update(dir, |s: &mut State| s.record(id, passed, fingerprint))
+pub fn finish_gate(
+    dir: &Path,
+    id: &str,
+    passed: bool,
+    fingerprint: &str,
+    in_use: bool,
+) -> Result<Note> {
+    state::update(dir, |s: &mut State| {
+        let note = s.record(id, passed, fingerprint)?;
+        if let Some(e) = s.unit.get_mut(id).filter(|_| passed) {
+            e.in_use = Some(in_use);
+        }
+        Ok(note)
+    })
 }
 
 /// A word of warning when the pin of the unit is not what the committed history of

@@ -60,7 +60,7 @@ fn questions_text(out: &mut String, asked: &[Asked]) {
     };
     let (done, open): (Vec<&Asked>, Vec<&Asked>) = asked.iter().partition(|q| q.answer.is_some());
     if !open.is_empty() {
-        out.push_str("\nWaiting for the person (ask again if nobody has; `cargo riir unit answer <number> \"…\"` keeps the answer):\n");
+        out.push_str("\nWaiting for the person (ask again if nobody has; they keep the answer with `cargo riir unit answer <number> \"…\"`, which the agent hooks refuse to an agent):\n");
         for q in open {
             out.push_str(&format!("  {}.{} {}\n", q.number, about(q), q.question));
         }
@@ -113,6 +113,7 @@ pub fn count(st: &State, groups: &[Group], p: &Progress) -> (Counts, Option<(usi
         passed: 0,
         parked: 0,
         done_elsewhere: 0,
+        not_in_use: 0,
     };
     let mut current: Option<(usize, Status)> = None;
     for (i, g) in groups.iter().enumerate() {
@@ -148,6 +149,7 @@ fn counts_line(c: &Counts) -> String {
     let mut parts = vec![format!("{} units", c.total)];
     for (n, what) in [
         (c.passed, "passed"),
+        (c.not_in_use, "of them not in use yet"),
         (c.done_elsewhere, "ported before"),
         (c.porting, "porting"),
         (c.pinned, "pinned"),
@@ -164,8 +166,21 @@ fn counts_line(c: &Counts) -> String {
 pub fn text(a: &Answer) -> String {
     let mut out = format!("🦀 {}: {}\n", a.project, counts_line(&a.counts));
     for m in &a.missing {
-        out.push_str(&format!("Missing: {m}\n"));
+        // A file that is not there is missing; the rest is something to know.
+        let what = if m.starts_with("no ") {
+            "Missing"
+        } else {
+            "Note"
+        };
+        out.push_str(&format!("{what}: {m}\n"));
     }
+    if !a.reopened.is_empty() {
+        out.push_str(&format!(
+            "Reopened, to be pinned and gated again: {}\n",
+            a.reopened.join(", ")
+        ));
+    }
+    unused_text(&mut out, a);
     questions_text(&mut out, &a.questions);
     if let Some(r) = &a.resume {
         if let Some(w) = &r.current {
@@ -192,6 +207,20 @@ pub fn text(a: &Answer) -> String {
             ));
         } else {
             out.push_str("\nNothing in progress.\n");
+        }
+        if !a.not_committed.is_empty() {
+            out.push_str(&format!(
+                "\nNot committed yet (`git status`): {}\n",
+                crate::plan::file_list(&a.not_committed)
+            ));
+        }
+        if !a.weaker.is_empty() {
+            out.push_str(
+                "\nWeaker than what passed units were judged by: show this to the person.\n",
+            );
+            for line in &a.weaker {
+                out.push_str(&format!("  {line}\n"));
+            }
         }
         out.push_str("\nInvariants (they hold whatever the last context remembers):\n");
         for i in r.invariants {
@@ -223,6 +252,23 @@ pub fn text(a: &Answer) -> String {
         }
     }
     out
+}
+
+/// Passed is not the same as used, and whoever reads the counts has to see it.
+fn unused_text(out: &mut String, a: &Answer) {
+    if a.not_in_use.is_empty() {
+        return;
+    }
+    out.push_str(&format!(
+        "\nPassed, not in use yet ({}):\n",
+        a.not_in_use.len()
+    ));
+    for u in &a.not_in_use {
+        out.push_str(&format!("  {}: {}\n", u.unit, u.why));
+    }
+    if a.connect.is_none() {
+        out.push_str("Ask the person, once for the project: connect each unit as it passes (`connect = \"each\"` in [gate] of riir.toml), or switch at the end (`connect = \"end\"`).\n");
+    }
 }
 
 /// The commands for the state the unit is in.

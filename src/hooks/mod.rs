@@ -5,8 +5,9 @@
 //! that does not know the subcommand, a damaged state file) must let the work go on, because exit 2
 //! blocks a tool call: so a deliberate block is a JSON answer, never an exit code, and the printed
 //! command turns any other failure into exit 0. A hook that hampered someone who is not migrating
-//! would be worse than none: `check` does nothing unless `riir.migrate.toml` has a unit that is
-//! pinned or being ported.
+//! would be worse than none: `check` does nothing without a `riir.migrate.toml`, and while none of
+//! its units is pinned or being ported it refuses only the steps that are a person's and writes to the
+//! files that only the tool writes.
 //!
 //! These are a fence, not a judge. The gate compares with the pinned commit and decides.
 
@@ -23,6 +24,7 @@ pub use print::print;
 use anyhow::Result;
 use clap::{Subcommand, ValueEnum};
 use serde_json::{Value, json};
+use std::collections::BTreeSet;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -82,6 +84,9 @@ fn answer(event: Event, raw: &str) -> Result<Option<Value>> {
         .map(PathBuf::from)
         .or_else(|| std::env::current_dir().ok())
         .unwrap_or_default();
+    if matches!(event, Event::PreToolUse) {
+        return Ok(pre_tool_use(&input, &cwd).map(|r| deny(&r)));
+    }
     let Some(root) = project_of(&cwd) else {
         return Ok(None);
     };
@@ -90,7 +95,7 @@ fn answer(event: Event, raw: &str) -> Result<Option<Value>> {
         return Ok(None);
     }
     match event {
-        Event::PreToolUse => Ok(guarded::pre_tool_use(&input, &root, &cwd).map(|r| deny(&r))),
+        Event::PreToolUse => Ok(None),
         Event::Stop => stop::stop(&input, &root, &units),
         Event::SessionStart => {
             // The resume text is the answer: Claude Code adds what a SessionStart hook prints to the context.
@@ -98,4 +103,19 @@ fn answer(event: Event, raw: &str) -> Result<Option<Value>> {
             Ok(None)
         }
     }
+}
+
+/// Why the call must not run: every project it reaches has its say.
+fn pre_tool_use(input: &Value, cwd: &Path) -> Option<String> {
+    let places = guarded::reaches(input, cwd);
+    let roots: BTreeSet<PathBuf> = places.iter().filter_map(|p| project_of(p)).collect();
+    roots.into_iter().find_map(|root| {
+        // Nothing is frozen with no unit in progress, but an agent that takes a pin back or
+        // writes the state now could change the rules before it pins again.
+        if active_units(&root).is_empty() {
+            guarded::idle(input, &root, cwd)
+        } else {
+            guarded::pre_tool_use(input, &root, cwd)
+        }
+    })
 }

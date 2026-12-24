@@ -61,7 +61,9 @@ fn main() {
     };
     let text = String::from_utf8_lossy(&bytes).into_owned();
     let mut seen: HashMap<String, usize> = HashMap::new();
-    for word in text.split_whitespace() {
+    // Python's `split()` takes the separators U+001C to U+001F for spaces too.
+    let space = |c: char| c.is_whitespace() || ('\u{1c}'..='\u{1f}').contains(&c);
+    for word in text.split(space).filter(|w| !w.is_empty()) {
         let word = word.trim_matches(|c| ".,;:!?".contains(c)).to_lowercase();
         if word.is_empty() {
             continue;

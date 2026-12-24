@@ -23,10 +23,16 @@ Read and follow the **semi-automatic-migration** skill, step by step. It is resu
 - Step 3 and 5: delegate to the **rust-porter** agent in a new context for each fresh start (give it the unit,
   `cargo riir next` brief, the failure and the three lines of what was tried). It runs the gate itself.
 - Step 6: delegate to the **parity-checker** agent, not the one that ported.
+- A unit the gate calls `NOT IN USE` passed and is not used. Say it in the summary by name. If `[gate]` has no
+  `connect`, ask the person once (each unit as it passes, or the switch at the end) and write the answer there before
+  the next pin. What they said about one unit is not an answer for another.
 - Only you commit, and only locally, with messages written the way the project writes its own (its rules, then
   `git log`) and no trailer unless its rules ask for one. Never push, never open a PR, never delete the original.
 - Ask the person (and wait) for exactly what the skill's third rule lists, and whether to go on between
   units (unless `N` or `wave` was given). Nothing else: not the plan, not the hooks, not the cases. Keep each
-  question with `cargo riir unit ask` before you ask it, and the answer with `cargo riir unit answer`.
+  question with `cargo riir unit ask` before you ask it; the person keeps their answer with `cargo riir unit answer`, which the hooks
+  refuse to you.
+- Taking a pin back, also of a unit that passed (`cargo riir unit reopen <ids> --reason "…"`), is the person's step: ask
+  them to run it. The hooks refuse it to you.
 
 Finish with the summary of the last round and the output of `cargo riir next` (what is left).

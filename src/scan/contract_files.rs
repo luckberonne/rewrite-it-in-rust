@@ -5,6 +5,7 @@
 //! counts: a unit listed for nothing is seen by a person, one that is missing is not.
 
 use super::LeftOut;
+use super::driver_imports;
 use super::read::FileRec;
 use crate::contract::{self, File};
 use crate::options::shell_words;
@@ -75,6 +76,48 @@ fn named(command: &str, known: &HashSet<&str>) -> Vec<String> {
         let found = tries.iter().filter_map(|t| inside(t));
         out.extend(found.filter(|t| known.contains(t.as_str())));
     }
+    out
+}
+
+/// The files of the project that `command` names, as the folder `dir` has them.
+pub(crate) fn named_files(dir: &Path, command: &str) -> Vec<String> {
+    let found: Vec<String> = shell_words(command)
+        .iter()
+        .flat_map(|w| [inside(w), inside(&format!("{}.py", w.replace('.', "/")))])
+        .flatten()
+        .filter(|p| dir.join(p).is_file())
+        .collect();
+    found
+}
+
+/// The programs among `all` (the files of the project) that the contract's commands run to judge,
+/// and what they import from their own folder.
+pub(crate) fn helpers(dir: &Path, all: &[String]) -> Vec<String> {
+    let Ok(text) = std::fs::read_to_string(dir.join(contract::FILE)) else {
+        return Vec::new();
+    };
+    let Ok(file) = contract::raw(&text) else {
+        return Vec::new();
+    };
+    let known: HashSet<&str> = all.iter().map(String::as_str).collect();
+    let d = &file.diff;
+    let commands = [
+        &d.old,
+        &d.new,
+        &d.before,
+        &d.fuzz.generator,
+        &file.gate.original_tests,
+    ];
+    let mut out: Vec<String> = commands
+        .into_iter()
+        .flatten()
+        .chain(d.cases.iter().filter_map(|c| c.before.as_ref()))
+        .flat_map(|c| named(c, &known))
+        .collect();
+    let imported = driver_imports::reached(dir, &out, &known);
+    out.extend(imported);
+    out.sort();
+    out.dedup();
     out
 }
 
@@ -293,6 +336,11 @@ pub(super) fn leave_out(root: &Path, files: &mut Vec<FileRec>, left_out: &mut Ve
     let mut roles = Roles::new(&contract, &known);
     if let Some(original) = &roles.original {
         drop_live_corpora(root, original, files, &mut roles.corpus);
+    }
+    {
+        let known: HashSet<&str> = files.iter().map(|f| f.rel.as_str()).collect();
+        let theirs = driver_imports::only_theirs(root, &roles.helpers, &known);
+        roles.helpers.extend(theirs);
     }
     let mut why: BTreeMap<String, &'static str> = BTreeMap::new();
     for f in files.iter().filter(|f| !roles.is_original(&f.rel)) {
