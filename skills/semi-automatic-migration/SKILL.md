@@ -159,6 +159,49 @@ decision, and the counts of `cargo riir next`. Then **stop and ask whether to go
 N units or a wave: go to step 1 until that many have passed. Stop also when a unit is parked, the original is
 unstable, a unit is too big, or something above needs a person.
 
+## Polish: clean up a unit that passed
+
+A faithful port is written to be equal, not to be read. Cleaning it is a round of its own, after the unit has
+passed, under the same gate (in Claude Code: `/riir:polish`). How to write the cleaner Rust is in the skill
+`idiomatic-rust-cleanup`; this is the control around it.
+
+**Start.** The unit is `passed` in `riir.migrate.toml`, no unit is `pinned` or `porting` (`cargo riir next --resume`)
+and `git status --short` prints nothing. Note `git rev-parse HEAD`: the start of the round. Run
+`cargo riir gate --base <start>` once; a round does not start on a failing tree. Without a unit named, take the
+passed unit with the worst files in `cargo riir audit --json` (`riir.ported.toml` says which Rust is which unit).
+Write down the numbers to compare at the end: lines of each Rust file, the audit's counts and score, tests, and
+the warnings of `cargo clippy -- -W clippy::pedantic` (plain clippy is already clean, or the gate fails). A
+faithful port can have a high score already: then what there is to gain is in the size of its files and its tests.
+
+**Each step**, one at a time, in this order as far as they apply: tests, dead code out, code moved into modules,
+clearer types and names inside them. A gate builds, runs the whole contract and fuzzes: it can take minutes.
+
+1. Change one file, or about 200 lines. Moving code whole into a new module (only `use` and visibility change)
+   may be larger: one module per step, with nothing rewritten in the same step (new tests of it may go along).
+2. Check quickly: `cargo test`, then `cargo build --release && cargo riir diff --runs 1 --jobs 8` (the contract's
+   cases, once each, without fuzz). The build must land where the contract's `new` points: unset
+   `CARGO_TARGET_DIR` for it, or `diff` runs an old binary and passes.
+3. `cargo riir gate --base <the last commit that passed it>`: the start for the first step, the previous step's
+   commit afterwards, so the tests of earlier steps are guarded too: their functions and assertions, not the
+   expected-output files they read, which are yours not to edit.
+4. Passed: commit it, `git commit -m "Polish <unit>: <what>"`. Failed: fix the Rust, or put the step's files back
+   (`git restore`, and delete the files it added); never change a case, the contract or a test to get a pass.
+   Twice failed: leave that part as it is and say so.
+
+A port with no tests (the gate says NOTHING WAS PROTECTED) gets them first, as its own step, for the code you are
+about to move or rewrite. The expected values are what the original answers (run it, with the contract's
+environment), not what the code ought to do. Tests that run the built program survive any move inside it; the
+last gate still says NOTHING WAS PROTECTED, because the start of the round had none of them.
+
+Never change behaviour, not even an evident bug of the original: list it for the person. Keep the names that are
+used from outside the unit (the switch, the boundary with other code, a library's API) and keep each `// PARITY:`
+comment with its code. Stop after about six steps, or earlier when the next one gains little.
+
+**End.** Run `cargo riir gate --base <start>` again: it judges the round as a whole. Show the numbers before and
+after. None may get worse without saying why; if none got better, there was nothing to polish: say so. Tell the
+person the unit, the steps kept and dropped, the suspected bugs of the original and what is left, then stop (ask
+before the next unit). Never push. No unit is in progress, so the hooks freeze no file (they only refuse the person's steps): only the gate holds the rules.
+
 ## What it costs
 
 Each round runs at least three separate agent contexts (cases, port, check) and builds and fuzzes at every gate

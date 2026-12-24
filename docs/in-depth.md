@@ -382,6 +382,11 @@ reasons, with its fresh-context / park ladder → independent check in a new con
 summary → pause. Start anywhere with `next --resume` and `git status`: the skill says which step each state is. Nothing is pushed or deleted; what
 always asks the person is in the skill's third rule. It costs at least three agent contexts per unit plus a build and fuzz per attempt; try one unit.
 
+`/riir:polish [unit | path | N]`, or the "Polish" section of the same skill, is a round of its own for a unit that has `passed`: the port was written to
+be equal, and this cleans it up. There is no new state and no new command of the CLI. The base of the round is the commit it starts from, `gate --base <that
+commit>`, so the contract, the cases, the tests the port had, new processes and suppressed lints are judged as during the port; each step is compared with the
+step before, which also guards the tests a round adds. No unit is in progress, so the hooks freeze no file.
+
 `cargo riir hooks` prints the settings that fence the agent while a unit is pinned, and writes nothing. `--plugin` prints `hooks/hooks.json`, which the
 plugin ships. The hooks run `cargo-riir hooks check <event>`: `PreToolUse` refuses edits of `riir.toml`, `riir-known.toml`, `riir.migrate.toml`,
 `riir.ported.toml`, the original (`[gate] original`, `old_sources`, `old_recorded` and files named in `old`) and existing cases (new case files are
