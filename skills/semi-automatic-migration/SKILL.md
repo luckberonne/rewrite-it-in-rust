@@ -40,10 +40,11 @@ start, a crash, a compaction or another agent. Find the line and go to that step
 
 | What you see | Go to |
 |---|---|
-| a question waits for the person | show it to them and stop; keep the answer with `cargo riir unit answer <number> "…"` |
+| a question waits for the person | show it to them and stop; they keep the answer with `cargo riir unit answer <number> "…"` |
 | `riir.migrate.toml` has an uncommitted change that makes a unit `passed` | step 7 (that round is not finished) |
 | a unit `[porting]` or `[pinned]` | step 3 (the cases are committed; read its attempts and failure) |
 | a unit is pending, `riir.toml` or cases uncommitted, or its pin was taken back | step 2 (check what is there, finish it) |
+| units "passed, not in use yet" | ask `connect` if the contract has none (below), and say which units they are |
 | nothing in progress | step 1 |
 
 ## One round, one unit
@@ -97,8 +98,12 @@ $ cargo riir unit pin <id>
 ```
 
 From here the rules freeze. (`unit pin` refuses uncommitted, untracked or git-ignored cases and inputs, naming them, and a unit that waits on unported ones; `unit park` refuses a name the scan does not know.)
-Cases or a driver that turn out wrong before any port passed: ask the person to run
-`cargo riir unit reopen <id> --reason "…"`, correct them, and do this step again. The gate shows the reason.
+Cases or a driver that turn out wrong: ask the person to run
+`cargo riir unit reopen <id> --reason "…"` (several ids at once when a driver judged them all; a passed unit can be
+reopened and is then pinned and gated again), correct them, and do this step again. The gate shows the reason. Other
+units may have passed: the pin then refuses rules weaker than those of the newest pass, except the cases and inputs that this unit brought,
+and a changed driver that a passed unit had. When `unit pin` prints rules weaker than what passed units were judged by,
+show them to the person.
 
 **3. Port.** A different role, with the brief of `next` and the language skill (in Claude Code: `rust-porter`).
 Write the Rust behind the existing interface with a switch to fall back to the original while it bakes (for a
@@ -106,6 +111,20 @@ standalone program, the new binary next to the old script is the switch). Do not
 edit the pinned files. Types that other units will share go first, and stay as they are.
 
 **4. Gate.** `cargo riir gate --unit <id> --original <path of the original> --record <original files> --to <rust path>`.
+**Passed is not used.** A port can pass every check while the program still runs the original: the cases go
+through a driver. `gate --unit` looks, since the pin, for a sign that the program uses the port: the unit's files are
+gone, their code names the port (or newly imports a new module that does), nothing imports them any more, or the build stopped naming them. An edit is no sign.
+With none it prints `NOT IN USE`. It runs nothing, so it is no proof either way. When to connect is the person's decision, asked once per project and written in
+`[gate]` before a pin:
+
+- `connect = "each"`: connect each unit as it passes (a library, a long hybrid). The gate fails a unit not seen in use.
+- `connect = "end"`: switch at the end (a program rewritten from its leaves). The unit passes and stays listed.
+
+Without the key, ask when `next` first lists a unit, and do not guess. An answer the person gave about one unit
+("leave this one unwired") is about that unit: never carry it over to another. `cargo riir next` counts the units not
+in use, and the migration is not finished while there is one. `unit answer` is theirs to run (the hooks refuse it to you). Record only what
+the person said, in their words.
+
 It builds, runs the whole contract with fuzzing against the port with the switch on "new", audits for copied code,
 runs clippy and the tests, and compares all of it with the pin. Exit 0: passed (and the unit is registered).
 Exit 1: it failed, with reasons. Exit 2: it could not judge (no contract, no git): fix that, it is not a pass.
@@ -185,7 +204,7 @@ comment with its code. Stop after about six steps, or earlier when the next one 
 **End.** Run `cargo riir gate --base <start>` again: it judges the round as a whole. Show the numbers before and
 after. None may get worse without saying why; if none got better, there was nothing to polish: say so. Tell the
 person the unit, the steps kept and dropped, the suspected bugs of the original and what is left, then stop (ask
-before the next unit). Never push. No unit is in progress, so the hooks are off: only the gate holds the rules.
+before the next unit). Never push. No unit is in progress, so the hooks freeze no rule or case and only the gate holds them; they still refuse you `unit reopen`, `unit answer`, `unit forget --restart`, accepting a difference and writing `riir.migrate.toml` or `riir.ported.toml` by hand.
 
 ## What it costs
 

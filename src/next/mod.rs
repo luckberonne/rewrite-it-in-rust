@@ -10,6 +10,8 @@ mod interface;
 mod lock;
 mod pick;
 mod pin_files;
+mod reach;
+mod repin;
 mod resume;
 mod state;
 mod traps;
@@ -17,8 +19,9 @@ mod uncommitted;
 mod unit;
 
 pub use brief::Brief;
+pub use reach::{NotInUse, Reach, UNUSED};
 pub use state::{FILE, Note, State, Status};
-pub use unit::{Action, finish_gate, pin_caveat, run as unit, start_gate};
+pub use unit::{Action, finish_gate, pin_caveat, reach_of, run as unit, start_gate};
 
 use crate::scan::{self, ScanOptions, ScanReport};
 use anyhow::Result;
@@ -40,6 +43,8 @@ pub struct Counts {
     pub parked: usize,
     /// Ported outside this tool (`riir.ported.toml`, or ticked in the plan).
     pub done_elsewhere: usize,
+    /// Of the passed ones, those the program was not seen to reach.
+    pub not_in_use: usize,
 }
 
 #[derive(Debug, Serialize)]
@@ -56,6 +61,19 @@ pub struct Answer {
     pub parked: Vec<(String, String)>,
     /// What waits for the person; with `--resume`, also what they answered.
     pub questions: Vec<resume::Asked>,
+    pub not_in_use: Vec<NotInUse>,
+    /// `[gate] connect`, when the person has said it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub connect: Option<crate::contract::Connect>,
+    /// Units whose pin a person took back, to be pinned and gated again, with the reason.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub reopened: Vec<String>,
+    /// With `--resume`: the rules that are weaker than the ones a passed unit was judged by.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub weaker: Vec<String>,
+    /// With `--resume`: what `git status` lists as not committed.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub not_committed: Vec<String>,
     /// Units that passed the gate and whose pass is not committed yet.
     pub uncommitted: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -87,12 +105,19 @@ pub(crate) fn progress(st: &State, plan: Option<&str>) -> Progress {
     p
 }
 
-/// Units of the scan whose every file is ported and unchanged (`riir.ported.toml`).
-pub(crate) fn mark_ported(p: &mut Progress, r: &ScanReport, dir: &Path) {
+/// Units of the scan whose every file is ported and unchanged (`riir.ported.toml`). One that was
+/// reopened is not done until it passes again, whatever was recorded or ticked when it passed.
+pub(crate) fn mark_ported(p: &mut Progress, st: &State, r: &ScanReport, dir: &Path) {
     let files = crate::ported::finished(dir);
     for u in &r.units {
         if !u.files.is_empty() && u.files.iter().all(|f| files.contains(f)) {
             p.done.insert(u.id.clone());
+        }
+    }
+    for (id, e) in st.unproven() {
+        p.done.remove(id);
+        for member in &e.members {
+            p.done.remove(member);
         }
     }
 }
@@ -172,12 +197,14 @@ pub fn answer(
     let plan_text = std::fs::read_to_string(&plan_path).ok();
     let (r, by_hand) = survey(path, plan_text.as_deref(), &st, all_dirs)?;
     let mut p = progress(&st, plan_text.as_deref());
-    mark_ported(&mut p, &r, dir);
+    mark_ported(&mut p, &st, &r, dir);
     let groups = pick::groups(&r);
     let mut notes = missing(dir, &plan_path, &r);
     notes.extend(by_hand);
     let (mut counts, current) = resume::count(&st, &groups, &p);
     counts.done_elsewhere = counts.done_elsewhere.min(counts.total);
+    let not_in_use = reach::not_in_use(dir, &st, &r);
+    counts.not_in_use = not_in_use.len();
     let done = |id: &str| p.done.contains(id);
     let (brief, nothing, in_progress) = match current {
         Some((idx, status)) => {
@@ -194,7 +221,11 @@ pub fn answer(
                 done,
                 total,
                 blocks,
-            } => (None, nothing(done, total, &blocks, &r), None),
+            } => (
+                None,
+                nothing(done, total, &blocks, &r, not_in_use.len()),
+                None,
+            ),
         },
     };
     for (id, _) in st.unit.iter().filter(|(id, _)| {
@@ -208,6 +239,10 @@ pub fn answer(
     }
     let uncommitted = uncommitted::passed_not_committed(dir, &st);
     let resume = want_resume.then(|| resume::build(&st, in_progress.as_deref()));
+    let weaker = match want_resume {
+        true => repin::weaker(dir, &st, in_progress.as_deref()),
+        false => Vec::new(),
+    };
     Ok(Answer {
         project: r.project.clone(),
         missing: notes,
@@ -215,6 +250,21 @@ pub fn answer(
         in_progress,
         brief,
         nothing,
+        not_in_use,
+        reopened: st
+            .reopened()
+            .map(|(id, e)| {
+                let why = e.reopened.last().map_or("", |r| r.reason.as_str());
+                format!("{id} ({why})")
+            })
+            .collect(),
+        weaker,
+        connect: crate::contract::connect(dir),
+        not_committed: if want_resume {
+            uncommitted::all(dir)
+        } else {
+            Vec::new()
+        },
         parked: p
             .parked
             .iter()
@@ -226,7 +276,13 @@ pub fn answer(
     })
 }
 
-fn nothing(done: usize, total: usize, blocks: &[(String, Block)], r: &ScanReport) -> Vec<String> {
+fn nothing(
+    done: usize,
+    total: usize,
+    blocks: &[(String, Block)],
+    r: &ScanReport,
+    unused: usize,
+) -> Vec<String> {
     if total == 0 {
         return vec![
             "There are no units to port: the scan found no module of a language it can order."
@@ -235,7 +291,11 @@ fn nothing(done: usize, total: usize, blocks: &[(String, Block)], r: &ScanReport
     }
     let mut out = Vec::new();
     if done == total {
-        out.push(if crate::plan::unread(r, &r.units).is_empty() {
+        out.push(if unused > 0 {
+            format!(
+                "All {total} units are ported, but {unused} of them are not in use yet (above): the program still runs the original there."
+            )
+        } else if crate::plan::unread(r, &r.units).is_empty() {
             format!("All {total} units are ported. Nothing is left in this plan.")
         } else {
             format!("All {total} units are ported, but not all of the project is in a unit: see the files named above.")
@@ -255,6 +315,19 @@ fn nothing(done: usize, total: usize, blocks: &[(String, Block)], r: &ScanReport
         out.push("Some imports could not be followed: a unit may wait on one nobody sees (`cargo riir plan` lists them).".into());
     }
     out
+}
+
+/// The units that passed and are not in use, for `plan`.
+pub fn unused_in(dir: &Path, plan: Option<&str>) -> Vec<NotInUse> {
+    let Ok(st) = state::load(dir) else {
+        return Vec::new();
+    };
+    if st.passed().next().is_none() {
+        return Vec::new();
+    }
+    survey(dir, plan, &st, false)
+        .map(|(r, _)| reach::not_in_use(dir, &st, &r))
+        .unwrap_or_default()
 }
 
 /// `cargo riir next`.

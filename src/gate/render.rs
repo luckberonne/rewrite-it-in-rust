@@ -43,6 +43,12 @@ pub fn text(r: &Report) -> String {
             out.push_str(&format!("  - {}\n", clip(l)));
         }
     }
+    if let Some(why) = &r.not_in_use {
+        out.push_str(&format!(
+            "{}\n",
+            yellow(&bold(&format!("NOT IN USE: {why}")))
+        ));
+    }
     for c in &r.caveats {
         out.push_str(&format!("{}\n", yellow(&format!("note: {c}"))));
     }

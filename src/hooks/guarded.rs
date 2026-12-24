@@ -147,6 +147,53 @@ impl Protected {
     }
 }
 
+/// What only the tool writes: what passed, what was reopened, what is ported.
+const STATE: &[&str] = &["riir.migrate.toml", "riir.ported.toml"];
+
+/// Why a write to one of them is refused while nothing is pinned.
+pub const BY_THE_TOOL: &str = "riir.migrate.toml and riir.ported.toml say what passed and what is ported, and only `cargo riir` writes them: use its commands, or ask the person. Committing them is fine";
+
+/// With nothing pinned the rules can be edited: only the state files and the person's steps are kept.
+pub fn idle(input: &Value, root: &Path, cwd: &Path) -> Option<String> {
+    let mut state = Protected {
+        frozen: STATE.iter().map(|f| under(root, f)).collect(),
+        ..Protected::default()
+    };
+    state.names = state.names_in(root);
+    let args = &input["tool_input"];
+    match input["tool_name"].as_str()? {
+        "Edit" | "Write" | "MultiEdit" | "NotebookEdit" => {
+            let name = args["file_path"]
+                .as_str()
+                .or_else(|| args["notebook_path"].as_str())?;
+            state
+                .freezes(&resolve(cwd, name))
+                .then(|| BY_THE_TOOL.to_string())
+        }
+        "Bash" => shell::persons_only(args["command"].as_str()?, cwd, &state),
+        _ => None,
+    }
+}
+
+/// Where this tool call goes, besides the folder of the session.
+pub fn reaches(input: &Value, cwd: &Path) -> Vec<PathBuf> {
+    let args = &input["tool_input"];
+    let file = args["file_path"]
+        .as_str()
+        .or_else(|| args["notebook_path"].as_str());
+    let mut found = vec![cwd.to_path_buf()];
+    match (input["tool_name"].as_str(), file) {
+        (Some("Bash"), _) => {
+            if let Some(command) = args["command"].as_str() {
+                found.extend(shell::reaches(command, cwd));
+            }
+        }
+        (_, Some(name)) => found.push(resolve(cwd, name)),
+        _ => {}
+    }
+    found
+}
+
 /// Why this tool call must not run, or `None`.
 pub fn pre_tool_use(input: &Value, root: &Path, cwd: &Path) -> Option<String> {
     let protected = load(root);

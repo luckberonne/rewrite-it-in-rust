@@ -26,7 +26,10 @@ Follow the `rewrite-it-in-rust` skill and the language skill for the source lang
    behaviour, not syntax. Keep quirks and bugs of the original, each marked `// PARITY: <why>`.
    Look up dependencies with `cargo riir crates <name>` or the `rust-crate-equivalents` skill.
 4. **Wire it in** behind the same interface (FFI export, native extension, same CLI, same endpoint),
-   with a switch to fall back to the old implementation while it bakes.
+   with a switch to fall back to the old implementation while it bakes. In a migration, `[gate] connect` in
+   `riir.toml` says when: `each` means this unit is connected now (the gate fails it otherwise), `end` means the
+   switch comes later, and without it you report that the unit is not connected and the person decides. A permission
+   to leave another unit unconnected does not cover this one.
 5. **Prove parity.** Run the original tests against the Rust version, plus differential tests
    (`cargo riir diff` for programs, property tests for libraries). Fix every divergence or document it.
    In a migration the judge is `cargo riir gate --unit <id>`: run it with the switch on the new code (it
