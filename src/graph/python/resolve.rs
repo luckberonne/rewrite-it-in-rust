@@ -123,15 +123,33 @@ impl<'a> Resolver<'a> {
             return Some(Target::Unknown(NO_FILE));
         };
         let (rel, given) = self.given.get(&unit)?;
-        if given.defined.contains(name) {
+        let own = given.defined.contains(name);
+        let sources = given.imported.get(name).map_or(&[][..], Vec::as_slice);
+        if own && sources.is_empty() {
             return None;
         }
         let follow = |source: &Source, name: Option<&String>| {
             let names: Vec<String> = name.into_iter().cloned().collect();
             self.follow(rel, &source.module, &names, source.level, hops)
         };
-        if let Some(source) = given.imported.get(name) {
-            return Some(follow(source, source.name.as_ref()));
+        if !sources.is_empty() {
+            // Tried in one place and then in another: the port has to know all of them.
+            let mut units = Vec::from_iter(own.then_some(unit));
+            let mut none = Target::External;
+            for source in sources {
+                match follow(source, source.name.as_ref()) {
+                    Target::Units(found) => units.extend(found),
+                    Target::External => {}
+                    other => none = other,
+                }
+            }
+            units.sort_unstable();
+            units.dedup();
+            return Some(if units.is_empty() {
+                none
+            } else {
+                Target::Units(units)
+            });
         }
         for star in &given.stars {
             let Target::Units(units) = follow(star, None) else {

@@ -115,8 +115,9 @@ fn keyword<'a>(text: &'a str, word: &str) -> Option<&'a str> {
         .filter(|rest| rest.starts_with(char::is_whitespace))
 }
 
-/// `..pkg.mod import a as b, (c)`
-fn from_import(rest: &str, when: When) -> Option<Vec<RawImport>> {
+/// `..pkg.mod import a as b, (c)`: how many dots, the module, and the names as they are written.
+/// The word `import` can be part of a module's name.
+fn split_from(rest: &str) -> Option<(usize, &str, &str)> {
     let rest = rest.trim_start();
     let level = rest.chars().take_while(|c| *c == '.').count();
     let rest = rest[level..].trim_start();
@@ -133,9 +134,11 @@ fn from_import(rest: &str, when: When) -> Option<Vec<RawImport>> {
             (module, names)
         }
     };
-    if level == 0 && !is_dotted(module) {
-        return None;
-    }
+    (level > 0 || is_dotted(module)).then_some((level, module, names))
+}
+
+fn from_import(rest: &str, when: When) -> Option<Vec<RawImport>> {
+    let (level, module, names) = split_from(rest)?;
     let import = |names: Vec<String>| RawImport::Py {
         module: module.to_string(),
         names,

@@ -741,6 +741,33 @@ fn a_name_taken_through_init_leads_to_where_it_comes_from() {
     assert_eq!(unresolved(&r, "pkg/d"), ["._speed"]);
 }
 
+/// A name can have two sources, one chosen when the package loads, and be bound without an `=`.
+#[test]
+fn an_init_can_give_a_name_in_more_than_one_way() {
+    let p = Project::new(
+        "python-init-ways",
+        &[
+            (
+                "pkg/__init__.py",
+                "import sys\nif sys.platform == 'win32':\n    from .win import opener\nelse:\n    from .posix import opener\ntry:\n    from .fast import run\nexcept ImportError:\n    def run(): pass\nfrom .importer import load\nwith open('v') as f:\n    pass\nfor LEVEL in (1, 2):\n    pass\n",
+            ),
+            ("pkg/win.py", "def opener(): pass\n"),
+            ("pkg/posix.py", "def opener(): pass\n"),
+            ("pkg/fast.py", "def run(): pass\n"),
+            ("pkg/importer.py", "def load(): pass\n"),
+            ("a.py", "from pkg import opener\n"),
+            ("b.py", "from pkg import run\n"),
+            ("c.py", "from pkg import load\n"),
+            ("d.py", "from pkg import LEVEL\n"),
+        ],
+    );
+    let r = p.scan();
+    assert_eq!(deps(&r, "a"), ["pkg/posix", "pkg/win"]);
+    assert_eq!(deps(&r, "b"), ["pkg/__init__", "pkg/fast"]);
+    assert_eq!(deps(&r, "c"), ["pkg/importer"]);
+    assert_eq!(deps(&r, "d"), ["pkg/__init__"]);
+}
+
 /// When nobody can tell where a name comes from, it is the `__init__` that is needed.
 #[test]
 fn an_init_that_cannot_be_read_is_needed_as_a_whole() {

@@ -5,6 +5,7 @@
 //! the module wanted a helper, or a compiled extension that no source file here has.
 
 use super::statements::Statement;
+use super::{keyword, split_from};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// `from ..a.b import c`: the module, how many dots, and the name. No name: the module itself.
@@ -19,8 +20,9 @@ pub struct Source {
 pub struct Names {
     /// Written in this file.
     pub defined: BTreeSet<String>,
-    /// Imported from somewhere else, under this name.
-    pub imported: BTreeMap<String, Source>,
+    /// Imported from somewhere else, under this name. From more than one place when it is tried in
+    /// one and then in the other, or it depends on the platform.
+    pub imported: BTreeMap<String, Vec<Source>>,
     /// `from .x import *`
     pub stars: Vec<Source>,
     /// It may have others that nobody can read: `__getattr__`, `globals()`…
@@ -41,6 +43,13 @@ fn first_name(text: &str) -> Option<String> {
     is_name(&text[..end]).then(|| text[..end].to_string())
 }
 
+/// Every name in `text`, whatever is between them.
+fn words(text: &str) -> impl DoubleEndedIterator<Item = String> + '_ {
+    text.split(|c: char| !c.is_alphanumeric() && c != '_')
+        .filter(|w| is_name(w))
+        .map(str::to_string)
+}
+
 impl Names {
     pub(super) fn read(statements: &[Statement]) -> Self {
         let mut names = Self::default();
@@ -51,6 +60,9 @@ impl Names {
             let inside = blocks.iter().any(|(_, scope)| *scope);
             if !inside {
                 names.statement(&s.text);
+            } else if let Some(given) = keyword(&s.text, "global") {
+                // A function that fills a name of the module.
+                names.defined.extend(words(given));
             }
             if s.opens_block {
                 let word = s.text.split_whitespace().next().unwrap_or_default();
@@ -65,16 +77,46 @@ impl Names {
         let (word, rest) = text.split_once(char::is_whitespace).unwrap_or((text, ""));
         match word {
             "def" | "class" => self.define(first_name(rest)),
-            "async" => self.define(rest.trim_start().strip_prefix("def").and_then(first_name)),
+            "async" => self.statement(rest.trim_start()),
             "from" => self.from(rest),
             "import" => self.import(rest),
+            "for" => {
+                let targets = rest.split(" in ").next().unwrap_or_default();
+                self.defined.extend(words(targets));
+            }
+            "with" | "except" => {
+                for given in rest.split(" as ").skip(1) {
+                    match given.trim_start().strip_prefix('(') {
+                        Some(all) => {
+                            let all = all.split(')').next().unwrap_or_default();
+                            self.defined.extend(words(all));
+                        }
+                        None => self.define(first_name(given)),
+                    }
+                }
+            }
+            // `type X = int`
+            "type" if !rest.trim_start().starts_with(['=', ':']) => self.define(first_name(rest)),
+            // What a pattern captures is more than is worth reading.
+            "case" if !rest.trim_start().starts_with(['=', ':']) => self.open = true,
             // Cython has more ways to define than are worth reading.
             "cdef" | "cpdef" | "ctypedef" | "cimport" | "include" => self.open = true,
             _ => {
-                let hidden = ["globals()", "sys.modules", "exec(", "lazy"];
+                let hidden = [
+                    "globals()",
+                    "locals()",
+                    "vars()",
+                    "sys.modules",
+                    "exec(",
+                    "lazy",
+                ];
                 self.open |= hidden.iter().any(|h| text.contains(h));
                 self.assignment(text);
             }
+        }
+        // `if (m := find()):`
+        for (at, _) in text.match_indices(":=") {
+            self.defined.extend(words(&text[..at]).last());
         }
     }
 
@@ -86,9 +128,16 @@ impl Names {
         }
     }
 
-    /// `A = 1`, `A, B = f()`, `A = B = 1`, `A: int = 1`
+    /// `A = 1`, `A, B = f()`, `A = B = 1`, `A: int = 1`, `A: int`
     fn assignment(&mut self, text: &str) {
         let targets: Vec<&str> = text.split('=').collect();
+        // Something else gives it a value, and the name is still of this module.
+        if let ([_], Some((name, _))) = (targets.as_slice(), text.split_once(':'))
+            && is_name(name.trim())
+            && !["else", "try", "finally"].contains(&name.trim())
+        {
+            self.define(first_name(name));
+        }
         for target in &targets[..targets.len() - 1] {
             let target = target.split(':').next().unwrap_or_default();
             let all: Vec<&str> = target
@@ -122,20 +171,24 @@ impl Names {
                 level: 0,
                 name: None,
             };
-            self.imported.insert(name.to_string(), source);
+            self.take(name, source);
+        }
+    }
+
+    fn take(&mut self, name: &str, source: Source) {
+        let sources = self.imported.entry(name.to_string()).or_default();
+        if !sources.contains(&source) {
+            sources.push(source);
         }
     }
 
     /// `..a.b import c as d, e`
     fn from(&mut self, rest: &str) {
-        let rest = rest.trim_start();
-        let level = rest.chars().take_while(|c| *c == '.').count();
-        let rest = &rest[level..];
-        let Some((module, names)) = rest.split_once("import") else {
+        let Some((level, module, names)) = split_from(rest) else {
             return;
         };
         let source = |name: Option<&str>| Source {
-            module: module.trim().to_string(),
+            module: module.to_string(),
             level,
             name: name.map(str::to_string),
         };
@@ -143,14 +196,8 @@ impl Names {
             match part.split_whitespace().collect::<Vec<_>>().as_slice() {
                 ["*"] => self.stars.push(source(None)),
                 [name] | [name, "as", _] if !is_name(name) => {}
-                [name] => {
-                    self.imported
-                        .insert((*name).to_string(), source(Some(name)));
-                }
-                [name, "as", other] => {
-                    self.imported
-                        .insert((*other).to_string(), source(Some(name)));
-                }
+                [name] => self.take(name, source(Some(name))),
+                [name, "as", other] => self.take(other, source(Some(name))),
                 _ => {}
             }
         }
@@ -170,9 +217,33 @@ mod tests {
         assert_eq!(defined, ["A", "B", "C", "K", "__version__", "go"]);
         let imported: Vec<&str> = n.imported.keys().map(String::as_str).collect();
         assert_eq!(imported, ["Thing", "c", "go", "os", "s"]);
-        assert_eq!(n.imported["s"].name.as_deref(), Some("slug"));
+        assert_eq!(n.imported["s"][0].name.as_deref(), Some("slug"));
         assert_eq!((n.stars.len(), n.open), (1, false));
         let lazy = "def __getattr__(name):\n    return 1\n";
         assert!(Names::read(&statements(lazy)).open);
+    }
+
+    #[test]
+    fn reads_every_way_to_bind_a_name() {
+        let src = "for K, (V, _) in x.items(): pass\nwith open('f') as F, lock as (L, M):\n    pass\ntry:\n    pass\nexcept (A, B) as err:\n    pass\nSET: int\nif (m := f()): pass\ntype T = int\ndef init():\n    global CFG, LOG\n    CFG = local = 1\nif x:\n    inner = 1\nelse:\n    pass\n";
+        let n = Names::read(&statements(src));
+        let defined: Vec<&str> = n.defined.iter().map(String::as_str).collect();
+        let all = [
+            "CFG", "F", "K", "L", "LOG", "M", "SET", "T", "V", "_", "err", "init", "inner", "m",
+        ];
+        assert_eq!(defined, all);
+        assert!(!n.open);
+    }
+
+    #[test]
+    fn the_word_import_can_be_in_a_name() {
+        let src = "from .importer import load\nfrom ._imports import (x as y)\nfrom .import z\nfrom . import w\nif a:\n    from .one import both\nelse:\n    from .two import both\n";
+        let n = Names::read(&statements(src));
+        let of = |name: &str| -> Vec<&str> {
+            n.imported[name].iter().map(|s| s.module.as_str()).collect()
+        };
+        assert_eq!((of("load"), of("y")), (vec!["importer"], vec!["_imports"]));
+        assert_eq!((of("z"), of("w")), (vec![""], vec![""]));
+        assert_eq!(of("both"), ["one", "two"]);
     }
 }
