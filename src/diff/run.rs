@@ -424,7 +424,7 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
         compare_notes,
         old_total_ms: old_total.as_secs_f64() * 1000.0,
         new_total_ms: new_ms,
-        speedup: has_speed.then(|| old_total.as_secs_f64() * 1000.0 / new_ms),
+        speedup: has_speed.then_some(old_total.as_secs_f64() * 1000.0 / new_ms),
         speed: has_speed.then(|| judge(&rounds, timed)),
         slower_cases,
         runs: rounds.len(),
