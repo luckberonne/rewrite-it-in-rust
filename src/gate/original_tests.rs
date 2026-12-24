@@ -1,8 +1,10 @@
 //! The original's own tests (pytest, jest, mocha, TAP, ctest), run against the port: they must
-//! pass, none skipped, and as many as the original has.
+//! pass, none skipped, and as many as the original has. A suite that marks tests as expected to fail
+//! can say how many in the contract.
 
 use super::Check;
 use super::context::Context;
+use crate::contract::GateKeys;
 use regex::Regex;
 use std::process::{Command, Stdio};
 use std::sync::LazyLock;
@@ -16,8 +18,12 @@ const LIMIT: Duration = Duration::from_secs(15 * 60);
 pub(super) struct Summary {
     pub passed: usize,
     pub failed: usize,
-    /// Skipped, expected to fail, to do, filtered out: they did not check anything.
+    /// Skipped, not written yet, filtered out: they did not check anything.
     pub not_run: usize,
+    /// Marked by the suite as expected to fail, and they did (`xfail`, a TAP `# TODO`).
+    pub xfailed: usize,
+    /// Marked as expected to fail, and they passed.
+    pub xpassed: usize,
 }
 
 static WORDS: LazyLock<Regex> = LazyLock::new(|| {
@@ -39,6 +45,7 @@ pub(super) fn summarize(text: &str) -> Option<Summary> {
             passed: total.saturating_sub(failed),
             failed,
             not_run: text.matches("***Not Run").count() + text.matches("***Skipped").count(),
+            ..Summary::default()
         });
     }
     if let Some(node) = node_spec(text) {
@@ -72,7 +79,9 @@ pub(super) fn summarize(text: &str) -> Option<Summary> {
         for m in WORDS.captures_iter(scope) {
             let n: usize = m[1].parse().ok()?;
             match &m[2] {
-                "passed" | "passing" | "xpassed" => s.passed += n,
+                "passed" | "passing" => s.passed += n,
+                "xfailed" => s.xfailed += n,
+                "xpassed" => s.xpassed += n,
                 "failed" | "failing" | "error" | "errors" => s.failed += n,
                 _ => s.not_run += n,
             }
@@ -100,6 +109,8 @@ fn node_spec(text: &str) -> Option<Summary> {
         match &m[1] {
             "pass" => s.passed += n,
             "fail" | "cancelled" => s.failed += n,
+            // It ran, and node does not say how it ended.
+            "todo" => s.xfailed += n,
             _ => s.not_run += n,
         }
     }
@@ -115,8 +126,11 @@ fn tap(text: &str) -> Option<Summary> {
     let mut s = Summary::default();
     for t in found {
         let rest = t[2].to_lowercase();
-        if rest.contains("# skip") || rest.contains("# todo") {
+        if rest.contains("# skip") {
             s.not_run += 1;
+        } else if rest.contains("# todo") {
+            // `ok` too: node prints it for a test that has only a name.
+            s.xfailed += 1;
         } else if &t[1] == "ok" {
             s.passed += 1;
         } else {
@@ -217,48 +231,7 @@ pub(super) fn original_tests(ctx: &Context) -> Check {
         )
         .fix("make the command print one of those summaries, or run the suite with a reporter that does");
     };
-    let ran = s.passed + s.failed;
-    let problem = if !ok || s.failed > 0 {
-        Some((
-            format!(
-                "{} test(s) of the original fail against the port{}",
-                s.failed,
-                if ok {
-                    ""
-                } else {
-                    " (the command exits with an error)"
-                }
-            ),
-            "fix the port: the original's tests are the contract, and they are not edited"
-                .to_string(),
-            "original tests fail".to_string(),
-        ))
-    } else if s.not_run > 0 {
-        Some((
-            format!(
-                "{} test(s) of the original are skipped or expected to fail: they check nothing",
-                s.not_run
-            ),
-            "run them: a skipped test cannot pass".to_string(),
-            "original tests skipped".to_string(),
-        ))
-    } else if ran == 0 {
-        Some((
-            "no test of the original ran".to_string(),
-            "the command must run the suite against the port".to_string(),
-            "no original test ran".to_string(),
-        ))
-    } else if ctx.keys.original_tests_count.is_some_and(|n| ran < n) {
-        let n = ctx.keys.original_tests_count.unwrap_or(0);
-        Some((
-            format!("{ran} test(s) of the original ran, it has {n}"),
-            "run all of them".to_string(),
-            "fewer original tests than it has".to_string(),
-        ))
-    } else {
-        None
-    };
-    if let Some((reason, fix, fact)) = problem {
+    if let Some((reason, fix, fact)) = problem(&s, ok, &ctx.keys) {
         return Check::fail("original_tests", reason).fix(fix).facts([fact]);
     }
     let count = match ctx.keys.original_tests_count {
@@ -267,13 +240,90 @@ pub(super) fn original_tests(ctx: &Context) -> Check {
             "(`original_tests_count` is not set: nothing says how many there should be)".to_string()
         }
     };
+    let expected = match s.xfailed + s.xpassed {
+        0 => String::new(),
+        n => format!(
+            "; {n} that the suite expects to fail, as declared ({} failed, {} passed)",
+            s.xfailed, s.xpassed
+        ),
+    };
     Check::pass(
         "original_tests",
         format!(
-            "{} test(s) of the original pass against the port {count}",
+            "{} test(s) of the original pass against the port {count}{expected}",
             s.passed
         ),
     )
+}
+
+/// What is wrong with the run, what to do about it, and the same without numbers.
+fn problem(s: &Summary, ok: bool, keys: &GateKeys) -> Option<(String, String, String)> {
+    let said = |reason: String, fix: &str, fact: &str| Some((reason, fix.into(), fact.into()));
+    let marked = s.xfailed + s.xpassed;
+    let ran = s.passed + s.failed + marked;
+    if !ok || s.failed > 0 {
+        let how = if ok {
+            ""
+        } else {
+            " (the command exits with an error)"
+        };
+        return said(
+            format!(
+                "{} test(s) of the original fail against the port{how}",
+                s.failed
+            ),
+            "fix the port: the original's tests are the contract, and they are not edited",
+            "original tests fail",
+        );
+    }
+    if s.not_run > 0 {
+        return said(
+            format!(
+                "{} test(s) of the original are skipped: they check nothing",
+                s.not_run
+            ),
+            "run them: a skipped test cannot pass",
+            "original tests skipped",
+        );
+    }
+    match keys.original_tests_expected_failures {
+        // One that passes although it was expected to fail did check something.
+        None if s.xfailed > 0 => {
+            return said(
+                format!(
+                    "{} test(s) of the original fail as the suite expects, and the contract does not say so",
+                    s.xfailed
+                ),
+                "run the suite against the original: if it expects the same number to fail there, a person sets `original_tests_expected_failures` in [gate], in the commit that pins the cases",
+                "original tests expected to fail",
+            );
+        }
+        Some(n) if marked != n => {
+            return said(
+                format!(
+                    "the suite expects {marked} test(s) to fail, the contract says {n} (`original_tests_expected_failures`)"
+                ),
+                "the original's tests are not edited: the ones marked as expected to fail are the ones the original has",
+                "another number of original tests expected to fail",
+            );
+        }
+        _ => {}
+    }
+    if ran == 0 {
+        return said(
+            "no test of the original ran".into(),
+            "the command must run the suite against the port",
+            "no original test ran",
+        );
+    }
+    match keys.original_tests_count {
+        Some(n) if ran < n => said(
+            format!("{ran} test(s) of the original ran, it has {n}"),
+            "run all of them",
+            "fewer original tests than it has",
+        ),
+        _ => None,
+    }
 }
 
 #[cfg(test)]
@@ -285,14 +335,64 @@ mod tests {
             passed,
             failed,
             not_run,
+            ..Summary::default()
         })
+    }
+
+    /// With tests that are expected to fail: how many did, and how many passed.
+    fn x(of: Option<Summary>, xfailed: usize, xpassed: usize) -> Option<Summary> {
+        of.map(|s| Summary {
+            xfailed,
+            xpassed,
+            ..s
+        })
+    }
+
+    #[test]
+    fn expected_failures_are_what_the_contract_declares() {
+        let keys = |declared: Option<usize>, count: Option<usize>| GateKeys {
+            original_tests_expected_failures: declared,
+            original_tests_count: count,
+            ..GateKeys::default()
+        };
+        let fact = |text: &str, keys: &GateKeys| {
+            problem(&summarize(text).unwrap(), true, keys).map(|(_, _, fact)| fact)
+        };
+        let run = "== 5 passed, 1 xfailed, 1 xpassed in 0.12s ==\n";
+        assert_eq!(fact(run, &keys(Some(2), Some(7))), None);
+        for (text, declared, count, wanted) in [
+            (run, None, None, "original tests expected to fail"),
+            // One more or one less than the original has.
+            (run, Some(1), None, "another number"),
+            (run, Some(3), None, "another number"),
+            (run, Some(2), Some(8), "fewer original tests"),
+            ("== 5 passed in 0.1s ==\n", Some(2), None, "another number"),
+            // A skip is never an expected failure.
+            (
+                "== 5 passed, 2 skipped in 0.1s ==\n",
+                Some(2),
+                None,
+                "skipped",
+            ),
+            (
+                "== 5 passed, 2 xfailed, 1 failed in 0.1s ==\n",
+                Some(2),
+                None,
+                "tests fail",
+            ),
+        ] {
+            let got = fact(text, &keys(declared, count)).unwrap_or_default();
+            assert!(got.contains(wanted), "{text}: {got}");
+        }
+        let passed = "== 5 passed, 1 xpassed in 0.1s ==\n";
+        assert_eq!(fact(passed, &keys(None, None)), None);
     }
 
     #[test]
     fn reads_the_summary_of_each_runner() {
         assert_eq!(
             summarize("====== 5 passed, 1 skipped, 1 xfailed in 0.12s ======\n"),
-            s(5, 0, 2)
+            x(s(5, 0, 1), 1, 0)
         );
         assert_eq!(summarize("3 failed, 2 passed in 1.00s\n"), s(2, 3, 0));
         assert_eq!(
@@ -318,9 +418,9 @@ mod tests {
     #[test]
     fn reads_the_tap_that_node_and_prove_print() {
         let node = "# Subtest: one\nok 1 - one\n# Subtest: skipped\nok 2 - skipped # SKIP\n# Subtest: todo\nok 3 - todo # TODO\n# Subtest: bad\nnot ok 4 - bad\n1..4\n# tests 4\n# suites 0\n# pass 1\n# fail 1\n# cancelled 0\n# skipped 1\n# todo 1\n";
-        assert_eq!(summarize(node), s(1, 1, 2));
+        assert_eq!(summarize(node), x(s(1, 1, 1), 1, 0));
         let prove = "p/t.t ..\n1..3\nok 1 - one\nok 2 - two failed in 2 places\nnot ok 3 - todo test # TODO later\n#   Failed (TODO) test 'todo test'\nok\nAll tests successful.\nFiles=1, Tests=3,  0 wallclock secs\nResult: PASS\n";
-        assert_eq!(summarize(prove), s(2, 0, 1));
+        assert_eq!(summarize(prove), x(s(2, 0, 0), 1, 0));
         let spec = "\u{2714} one (0.6ms)\n\u{fe63} skipped (0.07ms) # SKIP\n\u{2139} tests 3\n\u{2139} suites 0\n\u{2139} pass 1\n\u{2139} fail 1\n\u{2139} cancelled 0\n\u{2139} skipped 1\n\u{2139} todo 0\n";
         assert_eq!(summarize(spec), s(1, 1, 1));
         // The word "passed" in a name is not a total either.

@@ -4,6 +4,7 @@ use anyhow::{Result, bail};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::OnceLock;
 
 /// The commit the contract is compared with, and where the contract's folder sits in the repository.
 pub struct Snapshot {
@@ -16,6 +17,30 @@ pub struct Snapshot {
     /// The commit `name` points at. It differs from `commit` when `name` is not in the history
     /// of HEAD, and `commit` is where the two meet.
     pub tip: String,
+    modules: OnceLock<Vec<Module>>,
+}
+
+/// A submodule of the base. The base has only the commit of another repository, and that one has the
+/// files: a commit is named by its content, so what it says there is what was pinned.
+struct Module {
+    /// Its folder, from the top of the repository.
+    spot: String,
+    /// `None` when it is not checked out, so that nobody can say what it had.
+    repo: Option<Snapshot>,
+}
+
+/// The mode git gives a symbolic link.
+const LINK: &str = "120000";
+
+/// The mode git gives a submodule.
+const MODULE: &str = "160000";
+
+/// A file the base had, relative to the contract's folder.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Held {
+    pub path: PathBuf,
+    /// A symbolic link: what git keeps of it is where it leads.
+    pub link: bool,
 }
 
 fn git(dir: &Path, args: &[&str]) -> Result<std::process::Output> {
@@ -75,7 +100,7 @@ fn write_file(into: &Path, rel: &Path, mode: &str, bytes: &[u8]) -> Result<()> {
     {
         use std::os::unix::ffi::OsStrExt;
         use std::os::unix::fs::PermissionsExt;
-        if mode == "120000" {
+        if mode == LINK {
             std::os::unix::fs::symlink(std::ffi::OsStr::from_bytes(bytes), path)?;
             return Ok(());
         }
@@ -90,6 +115,18 @@ fn write_file(into: &Path, rel: &Path, mode: &str, bytes: &[u8]) -> Result<()> {
         std::fs::write(path, bytes)?;
     }
     Ok(())
+}
+
+impl Module {
+    fn repo(&self) -> Result<&Snapshot> {
+        match &self.repo {
+            Some(repo) => Ok(repo),
+            None => bail!(
+                "the submodule {0} does not have here the commit that the base names, so nothing says what its files were: run `git submodule update --init --recursive -- {0}`",
+                self.spot
+            ),
+        }
+    }
 }
 
 impl Snapshot {
@@ -133,7 +170,55 @@ impl Snapshot {
             name: base.to_string(),
             commit,
             tip,
+            modules: OnceLock::new(),
         })
+    }
+
+    /// The submodules the base had, anywhere in the repository.
+    fn modules(&self) -> Result<&[Module]> {
+        if let Some(known) = self.modules.get() {
+            return Ok(known);
+        }
+        let out = git(&self.top, &["ls-tree", "-r", "-z", &self.commit])?;
+        if !out.status.success() {
+            bail!("git cannot list {}", self.commit);
+        }
+        let found = String::from_utf8_lossy(&out.stdout)
+            .split('\0')
+            .filter_map(|line| line.split_once('\t'))
+            .filter(|(meta, _)| meta.starts_with(MODULE))
+            .filter_map(|(meta, name)| {
+                let commit = meta.split(' ').nth(2)?;
+                Some(Module {
+                    spot: name.to_string(),
+                    repo: self.module(name, commit),
+                })
+            })
+            .collect();
+        Ok(self.modules.get_or_init(|| found))
+    }
+
+    fn module(&self, spot: &str, commit: &str) -> Option<Snapshot> {
+        let dir = self.top.join(spot);
+        // In an empty folder git answers for the repository around it, which does not have the commit.
+        let top = git(&dir, &["rev-parse", "--show-toplevel"]).ok()?;
+        let found = git(&dir, &["cat-file", "-e", &format!("{commit}^{{commit}}")]).ok()?;
+        (top.status.success() && found.status.success()).then(|| Snapshot {
+            top: PathBuf::from(text(&top)),
+            prefix: String::new(),
+            name: commit.to_string(),
+            commit: commit.to_string(),
+            tip: commit.to_string(),
+            modules: OnceLock::new(),
+        })
+    }
+
+    /// The submodule that has `spot`, and the path in it: empty for its own folder.
+    fn within<'a>(&'a self, spot: &'a str) -> Result<Option<(&'a Module, &'a str)>> {
+        Ok(self.modules()?.iter().find_map(|m| {
+            let rest = spot.strip_prefix(m.spot.as_str())?;
+            (rest.is_empty() || rest.starts_with('/')).then(|| (m, rest.trim_start_matches('/')))
+        }))
     }
 
     /// The path in the repository of one relative to the contract's folder.
@@ -162,6 +247,15 @@ impl Snapshot {
         let Some(spot) = self.spot(rel) else {
             bail!("`{}` is outside the repository", rel.display());
         };
+        self.read_spot(&spot)
+    }
+
+    fn read_spot(&self, spot: &str) -> Result<Option<Vec<u8>>> {
+        match self.within(spot)? {
+            Some((_, "")) => return Ok(None),
+            Some((module, rest)) => return module.repo()?.read_spot(rest),
+            None => {}
+        }
         let object = format!("{}:{spot}", self.commit);
         if !git(&self.top, &["cat-file", "-e", &object])?
             .status
@@ -196,12 +290,19 @@ impl Snapshot {
             };
             let (meta, name) = (String::from_utf8_lossy(&line[..tab]), &line[tab + 1..]);
             let meta: Vec<&str> = meta.split(' ').collect();
-            // A submodule is a commit of another repository: its files are not here.
+            // A submodule is a commit of another repository, which has its files.
             if let [mode, "blob", id] = meta[..] {
                 files.push((mode.to_string(), id.to_string(), path_of(name)));
             }
         }
         self.write_blobs(&files, into)?;
+        for module in self.modules()? {
+            // One that is not checked out leaves an empty folder, as in a clone.
+            if let (Some(rest), Some(repo)) = (module.spot.strip_prefix(&self.prefix), &module.repo)
+            {
+                repo.unpack(&into.join(rest))?;
+            }
+        }
         Ok(true)
     }
 
@@ -261,16 +362,16 @@ impl Snapshot {
     }
 
     /// A path of the repository as seen from the contract's folder: `../parity/a` for a file
-    /// beside it. `None` for a hidden file or folder below the common part.
-    fn seen_from_folder(&self, name: &str) -> Option<PathBuf> {
+    /// beside it. `None` for a hidden file or folder below the common part, unless `hidden`.
+    fn seen_from_folder(&self, name: &str, hidden: bool) -> Option<PathBuf> {
         let folder: Vec<&str> = self.prefix.split('/').filter(|p| !p.is_empty()).collect();
-        let parts: Vec<&str> = name.split('/').collect();
+        let parts: Vec<&str> = name.split('/').filter(|p| !p.is_empty()).collect();
         let common = folder
             .iter()
             .zip(&parts)
             .take_while(|(a, b)| a == b)
             .count();
-        if parts[common..].iter().any(|p| p.starts_with('.')) {
+        if !hidden && parts[common..].iter().any(|p| p.starts_with('.')) {
             return None;
         }
         let up = std::iter::repeat_n("..", folder.len() - common);
@@ -280,23 +381,121 @@ impl Snapshot {
     /// The files the base had at that path (one file, or a folder's, not hidden), relative to the
     /// contract's folder. `None` when it had nothing there.
     pub fn files(&self, rel: &Path) -> Result<Option<Vec<PathBuf>>> {
+        let held = self.held(rel, false)?;
+        Ok(held.map(|files| files.into_iter().map(|f| f.path).collect()))
+    }
+
+    /// `files`, with which of them are links; also the hidden ones, when `hidden`.
+    pub fn held(&self, rel: &Path, hidden: bool) -> Result<Option<Vec<Held>>> {
         let Some(spot) = self.spot(rel) else {
             bail!("`{}` is outside the repository", rel.display());
         };
+        let files: Vec<Held> = self
+            .listed(&spot)?
+            .into_iter()
+            .filter_map(|(name, link)| {
+                Some(Held {
+                    path: self.seen_from_folder(&name, hidden)?,
+                    link,
+                })
+            })
+            .collect();
+        Ok((!files.is_empty()).then_some(files))
+    }
+
+    /// The files at a path of the repository, those of submodules included, and which are links.
+    fn listed(&self, spot: &str) -> Result<Vec<(String, bool)>> {
+        if let Some((module, rest)) = self.within(spot)? {
+            let files = module.repo()?.listed(rest)?;
+            return Ok(files
+                .into_iter()
+                .map(|(name, link)| (format!("{}/{name}", module.spot), link))
+                .collect());
+        }
         // The project's own folder has no path to name: an empty pathspec is an error for git.
-        let mut args = vec!["ls-tree", "-r", "--name-only", "-z", &self.commit];
+        let mut args = vec!["ls-tree", "-r", "-z", &self.commit];
         if !spot.is_empty() {
-            args.extend(["--", &spot]);
+            args.extend(["--", spot]);
         }
         let out = git(&self.top, &args)?;
         if !out.status.success() {
             bail!("git cannot list {spot} in {}", self.commit);
         }
-        let names: Vec<PathBuf> = String::from_utf8_lossy(&out.stdout)
+        let mut files = Vec::new();
+        for line in String::from_utf8_lossy(&out.stdout).split('\0') {
+            match line.split_once('\t') {
+                Some((meta, name)) if meta.starts_with(MODULE) => files.extend(self.listed(name)?),
+                Some((meta, name)) => files.push((name.to_string(), meta.starts_with(LINK))),
+                None => {}
+            }
+        }
+        Ok(files)
+    }
+
+    /// The mode the base stored at a path of the repository, `None` when it had nothing there.
+    fn mode(&self, spot: &str) -> Result<Option<String>> {
+        if let Some((module, rest)) = self.within(spot)?.filter(|(_, rest)| !rest.is_empty()) {
+            return module.repo()?.mode(rest);
+        }
+        let out = git(&self.top, &["ls-tree", "-z", &self.commit, "--", spot])?;
+        if !out.status.success() {
+            bail!("git cannot list {spot} in {}", self.commit);
+        }
+        let text = String::from_utf8_lossy(&out.stdout);
+        let line = text
             .split('\0')
-            .filter(|n| !n.is_empty())
-            .filter_map(|n| self.seen_from_folder(n))
-            .collect();
-        Ok((!names.is_empty()).then_some(names))
+            .filter_map(|line| line.split_once('\t'))
+            .find(|(_, name)| *name == spot);
+        Ok(line.and_then(|(meta, _)| meta.split(' ').next().map(String::from)))
+    }
+
+    /// Whether the base had a file, a link or a folder at that path. Links on the way are not followed.
+    pub fn has(&self, rel: &Path) -> Result<bool> {
+        match self.spot(rel) {
+            Some(spot) if spot.is_empty() => Ok(true),
+            Some(spot) => Ok(self.mode(&spot)?.is_some()),
+            None => Ok(false),
+        }
+    }
+
+    /// Where a path leads once the links the base had on the way are followed, relative to the
+    /// contract's folder; the base may have nothing there. `None` when it leaves the repository
+    /// or goes round in circles.
+    pub fn follow(&self, rel: &Path) -> Result<Option<PathBuf>> {
+        const HOPS: usize = 40;
+        let Some(spot) = self.spot(rel) else {
+            return Ok(None);
+        };
+        let split =
+            |path: &str| -> Vec<String> { path.split('/').rev().map(String::from).collect() };
+        // Read from the end: what a link leads to goes before what is left of the path.
+        let mut left = split(&spot);
+        let mut at: Vec<String> = Vec::new();
+        let mut hops = 0;
+        while let Some(part) = left.pop() {
+            match part.as_str() {
+                "" | "." => continue,
+                ".." => {
+                    if at.pop().is_none() {
+                        return Ok(None);
+                    }
+                    continue;
+                }
+                _ => at.push(part),
+            }
+            let here = at.join("/");
+            if self.mode(&here)?.is_none_or(|mode| mode != LINK) {
+                continue;
+            }
+            let target = self.read_spot(&here)?.unwrap_or_default();
+            let target = String::from_utf8_lossy(&target).into_owned();
+            hops += 1;
+            if hops > HOPS || target.starts_with('/') || Path::new(&target).is_absolute() {
+                return Ok(None);
+            }
+            at.pop();
+            left.extend(split(&target));
+        }
+        Ok(self.seen_from_folder(&at.join("/"), true))
     }
 }

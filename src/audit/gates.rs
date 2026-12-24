@@ -35,7 +35,7 @@ impl RealPort {
         Options {
             original: self.original.clone(),
             corpus: self.corpus.clone(),
-            everything: false,
+            ..Options::default()
         }
     }
 

@@ -22,7 +22,7 @@ use std::process::ExitCode;
     bin_name = "cargo riir",
     version,
     about = "🦀 Have you considered rewriting it in Rust? Scan, plan, map crates, diff and audit a migration to Rust.",
-    after_help = "Examples:\n  cargo riir scan ./legacy-app\n  cargo riir plan ./legacy-app -o RIIR_PLAN.md\n  cargo riir crates requests numpy express\n  cargo riir diff --old 'python3 old.py {}' --new './target/release/new {}' --inputs tests/parity\n  cargo riir diff --record   (reads ./riir.toml)\n  cargo riir diff --fuzz 200 (plus 200 mutated inputs)\n  cargo riir diff --save-old tests/original.jsonl\n  cargo riir status\n  cargo riir audit --fail-under 75"
+    after_help = "Examples:\n  cargo riir scan ./legacy-app\n  cargo riir plan ./legacy-app -o RIIR_PLAN.md\n  cargo riir crates requests numpy express\n  cargo riir diff --old 'python3 old.py {}' --new './target/release/new {}' --inputs tests/parity\n  cargo riir diff --record   (reads ./riir.toml)\n  cargo riir diff --fuzz 200 (plus 200 mutated inputs)\n  cargo riir diff --self-check (the original against itself)\n  cargo riir diff --save-old tests/original.jsonl\n  cargo riir status\n  cargo riir audit --fail-under 75"
 )]
 pub struct Cli {
     /// Disable colored output (also honours NO_COLOR).
@@ -119,6 +119,12 @@ pub enum Command {
         #[arg(long, value_name = "FILE",
               conflicts_with_all = ["old_recorded", "cases", "failed", "fail_fast", "json", "markdown", "record", "fuzz", "junit", "known", "update_known"])]
         save_old: Option<PathBuf>,
+        /// Run the original against itself: every case at least twice, more than a second apart, and then
+        /// generated inputs (200, or --fuzz N). Do it before pinning the cases: what differs is the
+        /// original or its driver, and no port could match it. Exit 1 when it is not steady.
+        #[arg(long,
+              conflicts_with_all = ["new", "save_old", "old_recorded", "cases", "failed", "fail_fast", "markdown", "record", "junit", "known", "update_known"])]
+        self_check: bool,
         /// Compare with the answers in FILE, made by --save-old, instead of running the original.
         /// Also `old_recorded` in the contract.
         #[arg(long, value_name = "FILE")]
@@ -204,7 +210,7 @@ pub enum Command {
         /// Run CASE, and add a `[[diff.accept]]` entry for how it differs to the contract. Needs
         /// --reason. Writes only to the end of the file.
         #[arg(long, value_name = "CASE", requires = "reason",
-              conflicts_with_all = ["old", "new", "save_old", "old_recorded", "run_old", "inputs", "compare_stderr", "ignore_trailing_whitespace", "ignore_crlf", "timeout", "runs", "cases", "failed", "fail_fast", "json", "markdown", "record", "fuzz", "seed", "no_shrink", "known", "update_known", "junit"])]
+              conflicts_with_all = ["old", "new", "save_old", "self_check", "old_recorded", "run_old", "inputs", "compare_stderr", "ignore_trailing_whitespace", "ignore_crlf", "timeout", "runs", "cases", "failed", "fail_fast", "json", "markdown", "record", "fuzz", "seed", "no_shrink", "known", "update_known", "junit"])]
         accept: Option<String>,
         /// Why the difference of --accept is fine. It goes in the contract, and is shown with the case.
         #[arg(long, value_name = "TEXT", requires = "accept")]
@@ -244,7 +250,7 @@ pub enum Command {
     },
     /// The next unit to port, with what an agent needs to port it; `--resume` says where the work stands.
     #[command(
-        after_help = "Picks the unit with nothing internal missing: certain leaves first (imports all followed), then the order of\nRIIR_PLAN.md (rows you moved or ticked count), skipping what is ported or parked. A cycle is one unit, ported whole\nif small. A unit that is pinned or being ported comes first. The state is riir.migrate.toml, written only by:\n  cargo riir unit pin <id>               fix the cases at a commit, before the port\n  cargo riir gate --unit <id>            judge it and record the attempt; the only way to `passed`\n  cargo riir unit park <id> --reason …   set it aside; `unpark`, `forget` undo it\nWorks without RIIR_PLAN.md and riir.toml, and says what is missing. Reads the project, writes nothing."
+        after_help = "Picks the unit with nothing internal missing: certain leaves first (imports all followed), then the order of\nRIIR_PLAN.md (rows you moved or ticked count), skipping what is ported or parked. A cycle is one unit, ported whole\nif small. A unit that is pinned or being ported comes first. The state is riir.migrate.toml, written only by:\n  cargo riir unit pin <id>               fix the cases at a commit, before the port\n  cargo riir gate --unit <id>            judge it and record the attempt; the only way to `passed`\n  cargo riir unit park <id> --reason …   set it aside; `unpark`, `forget` undo it\n  cargo riir unit reopen <id> --reason … take the pin back to correct the cases, before a port passes: a person's step\n  cargo riir unit ask \"…\"                keep a question for the person; `unit answer <number> \"…\"` closes it\nA language the scan does not read: write its units in RIIR_PLAN.md (`cargo riir plan` leaves a table for them).\nWorks without RIIR_PLAN.md and riir.toml, and says what is missing. Reads the project, writes nothing."
     )]
     Next {
         /// Project folder.
@@ -304,10 +310,10 @@ pub enum Command {
     },
     /// One verdict on a ported unit: pass, fail, or could not judge. For an agent in a loop and for CI.
     #[command(
-        after_help = "Compares with BASE, the commit where the cases were pinned before the port, and not with the working\ntree alone: an agent that wants green can edit the rules. Every check runs, even when one fails:\n  sources   the original's files (no new file beside them), riir.ported.toml, the build's rules and what decides the tests in Cargo.toml are as at the base\n  guard     the contract, cases, corpus and known failures are no weaker than at the base\n  build     `cargo build` (`--release` when the contract runs target/release)\n  diff      the whole contract with --fuzz, nothing known to fail\n  compared  that run was complete and compared real output\n  inputs    with --unit only: no --seed and at least 100 --fuzz, so the inputs are not known before the port\n  audit     no code of the original, no copied answers, no runtimes or processes the base lacked\n  gaps      no todo!(), no panic that says \"not implemented\", no empty body where the original works; doubts are listed\n  clippy    `cargo clippy -- -D warnings`\n  tests     `cargo test` passes, no fewer tests run than at the base, none newly ignored\n  assertions  the text of the base's tests: nothing removed or loosened, nothing newly ignored, hidden or emptied\n  original_tests  with `original_tests` in [gate]: the original's own suite passes against the port, none skipped\nA check that could not look is not a pass. One that does not apply is declared in riir.toml:\n  [[gate.skip]]\n  check = \"audit\"\n  reason = \"…\"\nand `guard` fails a skip that the base did not have. Nothing is written, except with --record.\n\nExit status:\n  0  every check passed\n  1  one failed, or could not look\n  2  could not judge: no such base, not in the history of HEAD, no contract, no git"
+        after_help = "Compares with BASE, the commit where the cases were pinned before the port, and not with the working\ntree alone: an agent that wants green can edit the rules. Every check runs, even when one fails:\n  sources   the original's files (no new file beside them), riir.ported.toml, the build's rules and what decides the tests in Cargo.toml are as at the base\n  guard     the contract, cases, corpus and known failures are no weaker than at the base\n  build     `cargo build` (`--release` when the contract runs target/release)\n  diff      the whole contract with --fuzz, nothing known to fail\n  compared  that run was complete and compared real output\n  inputs    with --unit only: no --seed and at least 100 --fuzz, so the inputs are not known before the port\n  audit     no code of the original, no copied answers, no runtimes or processes the base lacked\n            (programs the original starts too: `runs = [\"git\"]` in [gate], pinned with the cases)\n  gaps      no todo!(), no panic that says \"not implemented\", no empty body where the original works; doubts are listed\n  clippy    `cargo clippy -- -D warnings`\n  tests     `cargo test` passes, no fewer tests run than at the base, none newly ignored\n  assertions  the text of the base's tests: nothing removed or loosened, nothing newly ignored, hidden or emptied\n  original_tests  with `original_tests` in [gate]: the original's own suite passes against the port, none skipped\n                  (`original_tests_expected_failures`: how many it marks as expected to fail)\nA check that could not look is not a pass. One that does not apply is declared in riir.toml:\n  [[gate.skip]]\n  check = \"audit\"\n  reason = \"…\"\nand `guard` fails a skip that the base did not have. Nothing is written, except with --record.\n\nExit status:\n  0  every check passed\n  1  one failed, or could not look\n  2  could not judge: no such base, not in the history of HEAD, no contract, no git"
     )]
     Gate {
-        /// Project folder: the one with riir.toml and Cargo.toml.
+        /// Project folder: the one with riir.toml and Cargo.toml (or one of those two files).
         #[arg(default_value = ".")]
         path: PathBuf,
         /// The commit where the cases were pinned, before the port. It must be in the history of HEAD.
@@ -430,8 +436,28 @@ const PARTIAL: u8 = 3;
 /// let the next change break again what this one fixed, and nobody would notice.
 const OUTDATED: u8 = 4;
 
+/// The main thread of a program has 1 MiB on Windows, and a debug build needs all of it only to
+/// declare the options.
+const STACK: usize = 8 << 20;
+
 /// Entry point used by main.rs. Accepts both `cargo riir <cmd>` and `cargo-riir <cmd>`.
 pub fn main() -> ExitCode {
+    let work = std::thread::Builder::new()
+        // The name that a panic shows.
+        .name("main".to_string())
+        .stack_size(STACK)
+        .spawn(start);
+    match work {
+        // The panic was printed by its thread; 101 is how a program that panics ends.
+        Ok(work) => work.join().unwrap_or(ExitCode::from(101)),
+        Err(e) => {
+            eprintln!("{} can't start a thread: {e}", red("error:"));
+            ExitCode::from(2)
+        }
+    }
+}
+
+fn start() -> ExitCode {
     // `args()` panics on a path that is not UTF-8; clap takes it as it is.
     let mut args: Vec<OsString> = std::env::args_os().collect();
     if args.get(1).is_some_and(|a| a == "riir") {
@@ -551,6 +577,7 @@ pub fn run(cmd: Command) -> Result<ExitCode> {
             old,
             new,
             save_old,
+            self_check,
             old_recorded,
             run_old,
             inputs,
@@ -592,7 +619,7 @@ pub fn run(cmd: Command) -> Result<ExitCode> {
                 new,
                 old_recorded,
                 run_old,
-                save_old: save_old.is_some(),
+                save_old: save_old.is_some() || self_check,
                 inputs,
                 config,
                 compare_stderr,
@@ -619,6 +646,15 @@ pub fn run(cmd: Command) -> Result<ExitCode> {
             if let Some(to) = save_old {
                 print_saved(&diff::save_old(&opts, &to)?);
                 return Ok(ExitCode::SUCCESS);
+            }
+            if self_check {
+                let check = diff::self_check(&opts)?;
+                if json {
+                    println!("{}", serde_json::to_string_pretty(&check)?);
+                } else {
+                    print_self_check(&check, show);
+                }
+                return Ok(ExitCode::from(u8::from(!check.steady)));
             }
             if record {
                 status::check_recordable(&opts)?;
@@ -753,6 +789,7 @@ pub fn run(cmd: Command) -> Result<ExitCode> {
             record,
             to,
         } => {
+            let path = crate::gate::project_folder(path)?;
             let base = match &unit {
                 Some(id) => crate::next::start_gate(&path, id, base.as_deref())?,
                 None => base.unwrap_or_default(),
@@ -1404,6 +1441,47 @@ fn print_saved(saved: &diff::Saved) {
         "\n  Commit it, and compare the port with it: `old_recorded = \"{0}\"` under [diff] in riir.toml, \
          or --old-recorded {0}\n",
         saved.file.replace('\\', "/")
+    );
+}
+
+fn print_self_check(check: &diff::SelfCheck, show: usize) {
+    if let Some(report) = check.report.as_ref().filter(|r| r.failed > 0) {
+        println!(
+            "{}\n",
+            yellow("Both sides are the original here: `old` and `new` are two runs of it.")
+        );
+        diff::print(report, show);
+    }
+    println!(
+        "{} {}",
+        orange("🦀 cargo riir diff"),
+        dim("— the original against itself")
+    );
+    println!();
+    if check.steady {
+        let fuzz = check.report.as_ref().and_then(|r| r.fuzz.as_ref());
+        println!(
+            "  {} it answers the same every time: {} cases ({} runs each, more than a second apart) and {} generated inputs{}",
+            green("✓"),
+            thousands(check.cases),
+            check.runs,
+            thousands(fuzz.map_or(0, |f| f.generated)),
+            fuzz.map_or(String::new(), |f| format!(" (seed {})", f.seed))
+        );
+    }
+    for problem in &check.problems {
+        println!("  {} {problem}", red("✗"));
+    }
+    for note in &check.notes {
+        println!("  {} {note}", yellow("!"));
+    }
+    println!(
+        "\n  {}\n",
+        if check.steady {
+            "Commit the contract and its cases, and pin them: `cargo riir unit pin <id>`."
+        } else {
+            "Correct the driver, the case or the contract, and run this again: nothing is pinned yet."
+        }
     );
 }
 

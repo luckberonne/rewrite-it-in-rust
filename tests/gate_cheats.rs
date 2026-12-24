@@ -471,6 +471,29 @@ fn a_pin_moved_by_hand_is_said_next_to_the_verdict() {
     write(&dir, "src/main.rs", &honest());
     let (_, text) = riir(&dir, &unit);
     assert!(said(&text).contains("moved by hand"), "{text}");
+    // A pin that a person took back says why, and hides no other.
+    let state = |reopened: &str| {
+        let gone =
+            format!("[[unit.\"legacy/tool\".reopened]]\npin = \"{reopened}\"\nreason = \"typo\"\n");
+        let text = format!(
+            "{}\n{gone}",
+            file.replace(&pin, &format!("pin = \"{head}\""))
+        );
+        write(&dir, "riir.migrate.toml", &text);
+        write(&dir, "src/main.rs", "fn main() {}\n");
+        said(&riir(&dir, &unit).1)
+    };
+    let text = state("0123456789abcdef");
+    assert!(
+        text.contains("typo") && text.contains("moved by hand"),
+        "{text}"
+    );
+    let was = pin.split('"').nth(1).unwrap();
+    let text = state(was);
+    assert!(
+        text.contains("typo") && !text.contains("moved by hand"),
+        "{text}"
+    );
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -489,9 +512,18 @@ fn a_pinned_unit_cannot_be_forgotten_to_pin_it_again_at_other_rules() {
     );
     git(&dir, &["add", "-A"]);
     git(&dir, &["commit", "-q", "-m", "weaker rules"]);
-    let (code, text) = riir(&dir, &["unit", "forget", "legacy/tool"]);
-    assert_ne!(code, 0, "{text}");
-    assert!(text.contains("frozen at the pin"), "{text}");
+    let refused = || {
+        let (code, text) = riir(&dir, &["unit", "forget", "legacy/tool"]);
+        assert_ne!(code, 0, "{text}");
+        assert!(text.contains("frozen at the pin"), "{text}");
+        text
+    };
+    // Parking it first changes nothing.
+    let park = ["unit", "park", "legacy/tool", "--reason", "later"];
+    assert_eq!(riir(&dir, &park).0, 0);
+    refused();
+    assert_eq!(riir(&dir, &["unit", "unpark", "legacy/tool"]).0, 0);
+    let text = refused();
     let (_, state) = riir(&dir, &["next", "--json"]);
     assert!(
         state.contains("pinned"),

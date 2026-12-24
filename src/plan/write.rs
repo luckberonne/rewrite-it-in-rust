@@ -1,6 +1,6 @@
 //! `plan -o FILE`: create the file, or update the plan that is already there.
 
-use super::{PlanOptions, cell, merge, render_keeping};
+use super::{Keep, PlanOptions, by_hand, cell, merge, render_keeping};
 use crate::scan::ScanReport;
 use anyhow::{Context, Result, bail};
 use std::collections::HashSet;
@@ -10,7 +10,14 @@ use std::path::Path;
 /// `force` replaces the file instead of merging.
 pub fn write(r: &ScanReport, opts: &PlanOptions, out: &Path, force: bool) -> Result<Vec<String>> {
     let previous = if force { None } else { read(out)? };
-    let fresh = render_keeping(r, opts, &HashSet::new());
+    let mut keep = Keep {
+        by_hand: previous
+            .as_deref()
+            .map(|old| by_hand::kept(old, r, opts.path))
+            .unwrap_or_default(),
+        ..Keep::default()
+    };
+    let fresh = render_keeping(r, opts, &keep);
     let Some(old) = previous else {
         save(out, &merge::stamp(&fresh, &fresh))?;
         return Ok(Vec::new());
@@ -21,9 +28,10 @@ pub fn write(r: &ScanReport, opts: &PlanOptions, out: &Path, force: bool) -> Res
             out.display()
         );
     }
-    let touched = merge::touched(&old, &fresh);
-    let fresh = render_keeping(r, opts, &touched);
-    let units: HashSet<String> = r.units.iter().map(|u| cell(&u.id)).collect();
+    keep.listed = merge::touched(&old, &fresh);
+    let fresh = render_keeping(r, opts, &keep);
+    let mut units: HashSet<String> = r.units.iter().map(|u| cell(&u.id)).collect();
+    units.extend(keep.by_hand.iter().map(|(id, _)| id.clone()));
     let merged = merge::merge(&old, &fresh, &units);
     save(out, &merged.text)?;
 

@@ -369,6 +369,114 @@ stdin = "words.txt"
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// The original answers its input, so the date it prints is there on any other day.
+    #[test]
+    fn todays_date_is_only_a_worry_when_the_case_does_not_give_it() {
+        let today = Command::new("date").arg("+%Y-%m-%d").output().unwrap();
+        let today = String::from_utf8(today.stdout).unwrap().trim().to_string();
+        let contract = "[diff]\nold = 'cat {}'\ninputs = ['corpus']\n";
+        let dir = project("date", contract);
+        write(&dir, "corpus/a.txt", format!("on {today}\n"));
+        let out = riir(&dir, &["--save-old", FILE]);
+        assert_eq!(out.status.code(), Some(0), "{}", text(&out));
+        assert!(!text(&out).contains("today's date"), "{}", text(&out));
+        write(&dir, "corpus/a.txt", "on some day\n");
+        let old = "cat {}; date +%Y-%m-%d";
+        let out = riir(&dir, &["--save-old", FILE, "--old", old]);
+        assert!(text(&out).contains("today's date"), "{}", text(&out));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_very_large_recording_says_which_cases_make_it_large() {
+        let dir = project("large", "[diff]\nold = 'cat {}'\ninputs = ['corpus']\n");
+        write(&dir, "corpus/big.txt", "0123456789abcde\n".repeat(400_000));
+        let out = riir(&dir, &["--save-old", FILE]);
+        let shown = text(&out);
+        assert_eq!(out.status.code(), Some(0), "{shown}");
+        assert!(shown.contains("git keeps every version"), "{shown}");
+        assert!(shown.contains("big.txt` (6.4 MB)"), "{shown}");
+        write(&dir, "corpus/big.txt", "small\n");
+        assert!(!text(&riir(&dir, &["--save-old", FILE])).contains("git keeps"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_variable_the_case_drops_is_part_of_the_recording() {
+        let contract = |unset: &str| {
+            format!(
+                "[diff]\nold = 'echo \"${{MODE-none}}\"'\nnew = 'echo none'\nold_recorded = '{FILE}'\n[[diff.case]]\nname = 'bare'\n{unset}\n"
+            )
+        };
+        let dir = project("unset", &contract("unset = ['MODE']"));
+        save(&dir);
+        assert_eq!(json(&dir, &[])["matched"], 1);
+        write(&dir, "riir.toml", contract(""));
+        let out = riir(&dir, &[]);
+        assert_eq!(out.status.code(), Some(2), "{}", text(&out));
+        assert!(
+            text(&out).contains("`unset` was MODE and is now none"),
+            "{}",
+            text(&out)
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_original_is_checked_against_itself() {
+        let dir = project(
+            "self",
+            "[diff]\nold = 'sort {}'\nnew = 'target/release/port {}'\ninputs = ['corpus']\n",
+        );
+        let check = |old: &str, args: &[&str]| {
+            let out = riir(&dir, &[&["--self-check", "--old", old], args].concat());
+            (out.status.code(), text(&out))
+        };
+        // The port does not exist, and nothing is written.
+        let (code, shown) = check("sort {}", &[]);
+        assert_eq!(code, Some(0), "{shown}");
+        assert!(
+            shown.contains("2 cases") && shown.contains("200 generated"),
+            "{shown}"
+        );
+        assert!(!dir.join("tests").exists());
+        // What `--save-old` refuses is refused here, without its words.
+        let (code, shown) = check("date +%N; cat {}", &[]);
+        assert_eq!(code, Some(1), "{shown}");
+        assert!(shown.contains("changes between runs"), "{shown}");
+        assert!(!shown.contains("not recorded"), "{shown}");
+        // Steady on the cases, and not on what the gate will try.
+        let odd = "grep -q uno {} || grep -q tres {} || date +%N; cat {}";
+        let (code, shown) = check(odd, &["--fuzz", "60"]);
+        assert_eq!(code, Some(1), "{shown}");
+        assert!(shown.contains("in two ways"), "{shown}");
+        assert!(shown.contains("Both sides are the original"), "{shown}");
+        let v = json(&dir, &["--self-check", "--fuzz", "20"]);
+        assert_eq!(
+            (&v["steady"], &v["cases"]),
+            (&true.into(), &2.into()),
+            "{v}"
+        );
+        // A program that does not start is not an unsteady one.
+        let (code, shown) = check("", &[]);
+        assert_eq!(code, Some(2), "{shown}");
+        // A crash that the contract accepts is no reason to say that it is not steady.
+        let contract = "[diff]\nold = 'case {} in *b.txt) kill -SEGV $$;; esac; cat {}'\nnew = 'cat {}'\ninputs = ['corpus']\n";
+        write(&dir, "riir.toml", contract);
+        assert!(dir.join("corpus/b.txt").is_file());
+        let live = json(&dir, &[]);
+        let mut cases = live["cases"].as_array().unwrap().iter();
+        let crash = cases.find(|c| c["input"] == "corpus/b.txt");
+        let accept = format!(
+            "{contract}[[diff.accept]]\ncase = 'corpus/b.txt'\nreason = 'the original crashes'\ndifference = {}\n",
+            crash.unwrap()["difference"]
+        );
+        write(&dir, "riir.toml", accept);
+        let v = json(&dir, &["--self-check", "--fuzz", "20"]);
+        assert_eq!(v["steady"], true, "{v}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// A recording has no room for it. Without a word about it, a port that doesn't write it matches.
     #[test]
     fn an_ignored_file_that_was_not_recorded_can_not_be_compared_later() {

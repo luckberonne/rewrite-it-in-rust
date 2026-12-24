@@ -42,7 +42,8 @@ const FIXED: [(&str, &str); 4] = [
 ];
 
 /// Set the environment of one case: the machine's or a clean one, then the contract's variables,
-/// then the case's own. In both, `{out}` is the directory of the run and `{root}` the project.
+/// then the case's own. In both, `{out}` is the directory of the run and `{root}` the project. What
+/// the case unsets goes last.
 pub(super) fn apply(command: &mut Command, case: &CaseSpec, opts: &DiffOptions, place: &Place) {
     let out = place.out.as_deref();
     if opts.clean_env {
@@ -62,6 +63,9 @@ pub(super) fn apply(command: &mut Command, case: &CaseSpec, opts: &DiffOptions, 
             value = value.replace(ROOT, &root.to_string_lossy());
         }
         command.env(name, value);
+    }
+    for name in &case.unset {
+        command.env_remove(name);
     }
     // Paths travel in variables, so a hostile file name is never parsed by the shell. They go
     // last: no contract can make a case run on another file than the one in the report.

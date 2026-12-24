@@ -391,6 +391,10 @@ pub(super) fn case_toml(
         out.push_str(&pairs.join(", "));
         out.push_str(" }\n");
     }
+    if !spec.unset.is_empty() {
+        let names: Vec<String> = spec.unset.iter().map(|n| toml_string(n)).collect();
+        let _ = writeln!(out, "unset = [{}]", names.join(", "));
+    }
     out
 }
 

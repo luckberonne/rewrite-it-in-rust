@@ -749,7 +749,7 @@ fn audit_tool(a: AuditArgs) -> Result<Output> {
     let options = audit::Options {
         original: a.original,
         corpus: a.corpus,
-        everything: false,
+        ..audit::Options::default()
     };
     let report = audit::audit_with(&a.path, &options)?;
     Ok(Output::Json(serde_json::to_value(report)?))

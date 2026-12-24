@@ -16,7 +16,7 @@ mod shell;
 mod stop;
 #[cfg(test)]
 mod tests;
-mod words;
+pub(crate) mod words;
 
 pub use print::print;
 

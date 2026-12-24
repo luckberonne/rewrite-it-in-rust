@@ -9,7 +9,7 @@ use serde::Serialize;
 pub const INVARIANTS: &[&str] = &[
     "Do not edit what judges the port: riir.toml, its cases, corpus and known failures, the original's files, riir.ported.toml. `gate` compares with the pinned commit and fails if they changed. Do not edit riir.migrate.toml either: the gate does not compare it, only the tool may write it.",
     "Only `cargo riir gate --unit <id>` decides a unit is done. Do not mark it done, tick it, or run `ported add` yourself.",
-    "A difference is never accepted, and the contract never loosened, by the agent: stop and ask the person.",
+    "A difference is never accepted, and the contract never loosened, by the agent: stop and ask the person. Keep the question with `cargo riir unit ask` first: the session may not be there for the answer.",
     "Port what the original does, bugs included. Cleaner Rust is a later pass with the same gate.",
     "One unit at a time. Commit after each step; never `git stash` or `git reset --hard`.",
 ];
@@ -22,6 +22,61 @@ pub struct Where {
     pub repeats: u32,
     pub pin: Option<String>,
     pub last_fingerprint: Option<String>,
+}
+
+/// A question to the person, and what they said.
+#[derive(Debug, Clone, Serialize)]
+pub struct Asked {
+    /// For `cargo riir unit answer`.
+    pub number: usize,
+    pub unit: Option<String>,
+    pub question: String,
+    pub answer: Option<String>,
+}
+
+/// The questions that wait, and with `all` also the answers that still matter: the ones about a
+/// unit that has not passed, or about none.
+pub fn asked(st: &State, all: bool) -> Vec<Asked> {
+    let matters = |unit: Option<&str>| unit.is_none_or(|u| st.status(u) != Status::Passed);
+    st.question
+        .iter()
+        .enumerate()
+        .filter(|(_, q)| q.answer.is_none() || all && matters(q.unit.as_deref()))
+        .map(|(n, q)| Asked {
+            number: n + 1,
+            unit: q.unit.clone(),
+            question: q.text.clone(),
+            answer: q.answer.clone(),
+        })
+        .collect()
+}
+
+/// The questions first: nothing else may matter until they are answered.
+fn questions_text(out: &mut String, asked: &[Asked]) {
+    let about = |q: &Asked| {
+        q.unit
+            .as_deref()
+            .map_or(String::new(), |u| format!(" [{u}]"))
+    };
+    let (done, open): (Vec<&Asked>, Vec<&Asked>) = asked.iter().partition(|q| q.answer.is_some());
+    if !open.is_empty() {
+        out.push_str("\nWaiting for the person (ask again if nobody has; `cargo riir unit answer <number> \"…\"` keeps the answer):\n");
+        for q in open {
+            out.push_str(&format!("  {}.{} {}\n", q.number, about(q), q.question));
+        }
+    }
+    if !done.is_empty() {
+        out.push_str("\nAnswered by the person:\n");
+        for q in done {
+            out.push_str(&format!(
+                "  {}.{} {}\n     → {}\n",
+                q.number,
+                about(q),
+                q.question,
+                q.answer.as_deref().unwrap_or_default()
+            ));
+        }
+    }
 }
 
 #[derive(Debug, Serialize)]
@@ -73,11 +128,17 @@ pub fn count(st: &State, groups: &[Group], p: &Progress) -> (Counts, Option<(usi
             }
             Status::Pinned => {
                 c.pinned += 1;
-                if current.is_none() {
+                if current.is_none_or(|(_, s)| s == Status::Pending) {
                     current = Some((i, status));
                 }
             }
-            Status::Pending => c.pending += 1,
+            Status::Pending => {
+                c.pending += 1;
+                // Its pin was taken back to correct the rules: that is not finished.
+                if current.is_none() && st.is_reopened(&g.lead) {
+                    current = Some((i, status));
+                }
+            }
         }
     }
     (c, current)
@@ -105,6 +166,7 @@ pub fn text(a: &Answer) -> String {
     for m in &a.missing {
         out.push_str(&format!("Missing: {m}\n"));
     }
+    questions_text(&mut out, &a.questions);
     if let Some(r) = &a.resume {
         if let Some(w) = &r.current {
             out.push_str(&format!(
@@ -169,7 +231,7 @@ fn steps(b: &brief::Brief) -> String {
     let mut s = String::from("\nSteps:\n");
     match b.status {
         Status::Pending => {
-            s.push_str(&format!("  1. Complete the cases with the original and commit them, then `cargo riir unit pin {id}`\n"));
+            s.push_str(&format!("  1. Complete the cases with the original, prove them (`cargo riir diff --self-check`) and commit them, then `cargo riir unit pin {id}`\n"));
             s.push_str("  2. Port it behind the current interface\n");
             s.push_str(&format!("  3. `cargo riir gate --unit {id}` until it passes (it records each attempt in {FILE})\n"));
         }

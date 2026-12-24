@@ -125,10 +125,10 @@ pub fn build(
     done: &dyn Fn(&str) -> bool,
     then: Vec<String>,
 ) -> Brief {
+    // None: a person wrote the unit, and nobody knows its language.
     let lang = Lang::ALL
         .into_iter()
-        .find(|l| l.name() == g.members[0].language)
-        .unwrap_or(Lang::C);
+        .find(|l| l.name() == g.members[0].language);
     let ids = g.ids();
     let files: Vec<String> = g.members.iter().flat_map(|u| u.files.clone()).collect();
     let read = sources(root, &files);
@@ -152,11 +152,12 @@ pub fn build(
             .collect(),
     );
     let used_by_count = users.len();
-    let Interface { names, more } = interface::read(lang, &read).unwrap_or(Interface {
+    let read_names = |files| lang.and_then(|l| interface::read(l, files));
+    let Interface { names, more } = read_names(&read).unwrap_or(Interface {
         names: Vec::new(),
         more: 0,
     });
-    let known = interface::read(lang, &[]).is_some();
+    let known = read_names(&[]).is_some();
     let unresolved: Vec<String> = g
         .members
         .iter()
@@ -181,12 +182,14 @@ pub fn build(
         interface: known.then_some(names),
         interface_more: more,
         depends_on: outside(g.members.iter().flat_map(|u| &u.depends_on).collect()),
-        crates: crates(lang, r, &read),
+        crates: lang.map_or_else(Vec::new, |l| crates(l, r, &read)),
         vendored: outside(g.members.iter().flat_map(|u| &u.vendored).collect()),
         unresolved,
         certain: g.certain(),
-        skill: lang.interop().skill.to_string(),
-        traps: traps::of(lang).to_vec(),
+        skill: lang
+            .map_or("other-languages-to-rust", |l| l.interop().skill)
+            .to_string(),
+        traps: lang.map_or(traps::ANY, traps::of).to_vec(),
         split_first: lines > SPLIT_LINES,
         define_first: outside(g.members.iter().flat_map(|u| &u.types_from).collect())
             .into_iter()

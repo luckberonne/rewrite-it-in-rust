@@ -17,6 +17,10 @@ pub fn stop(input: &Value, root: &Path, units: &[String]) -> Result<Option<Value
     let [id] = units else {
         return Ok(None);
     };
+    // It stops to ask, and the question is on disk: that is what it was told to do.
+    if crate::next::waits_for_an_answer(root, id) {
+        return Ok(None);
+    }
     if !changed_since_last_attempt(root) {
         return Ok(None);
     }

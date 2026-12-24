@@ -66,6 +66,33 @@ pub struct Entry {
     /// The modules of a cycle that is ported whole: the id is the first of them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub members: Vec<String>,
+    /// The files of a unit that only the plan names, as they were when it was pinned: another name
+    /// in the plan does not make it another unit.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub files: Vec<String>,
+    /// The pins a person gave up to correct the cases or the driver, and why. The gate shows them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub reopened: Vec<Reopened>,
+}
+
+/// A pin that a person took back.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Reopened {
+    pub pin: String,
+    pub reason: String,
+}
+
+/// Something only the person can decide, kept until they answer: the session that asked may be gone.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Question {
+    /// The unit it is about, if it is about one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unit: Option<String>,
+    pub text: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub answer: Option<String>,
 }
 
 #[derive(Debug, Default, Clone, Serialize, Deserialize)]
@@ -73,6 +100,9 @@ pub struct Entry {
 pub struct State {
     #[serde(default)]
     pub unit: BTreeMap<String, Entry>,
+    /// In the order they were asked: the number of a question is its place, from 1.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub question: Vec<Question>,
 }
 
 /// What to tell the agent after a gate run.
@@ -100,6 +130,9 @@ pub fn load(dir: &Path) -> Result<State> {
 }
 
 /// Read, change and write under the lock. A refused change writes nothing.
+///
+/// The time of the file is when the work was last judged, or when there was none to judge: the
+/// `Stop` hook looks for edits after it. Only `pin` and `gate --unit` are that; see `note`.
 pub fn update<T>(dir: &Path, change: impl FnOnce(&mut State) -> Result<T>) -> Result<T> {
     let path = dir.join(FILE);
     let _lock = Lock::take(&path)?;
@@ -108,6 +141,26 @@ pub fn update<T>(dir: &Path, change: impl FnOnce(&mut State) -> Result<T>) -> Re
     let body = toml::to_string(&state)?;
     write_atomic(&path, &format!("{HEADER}\n{body}"))?;
     Ok(out)
+}
+
+/// `update` for what is not an attempt, such as a question: the file keeps its time, or edits made
+/// before it would never be judged.
+pub fn note<T>(dir: &Path, change: impl FnOnce(&mut State) -> Result<T>) -> Result<T> {
+    let path = dir.join(FILE);
+    update(dir, |s| {
+        let time = std::fs::metadata(&path).and_then(|m| m.modified()).ok();
+        Ok((change(s)?, time))
+    })
+    .map(|(out, time)| {
+        if let Some(time) = time {
+            // Without it the hook judges less, and `gate --unit` still has the last word.
+            let _ = std::fs::File::options()
+                .write(true)
+                .open(&path)
+                .and_then(|f| f.set_modified(time));
+        }
+        out
+    })
 }
 
 impl State {
@@ -148,7 +201,13 @@ impl State {
     }
 
     /// Fix the cases of the unit at `commit`. Only before the port starts.
-    pub fn pin(&mut self, id: &str, commit: &str, members: &[String]) -> Result<()> {
+    pub fn pin(
+        &mut self,
+        id: &str,
+        commit: &str,
+        members: &[String],
+        files: &[String],
+    ) -> Result<()> {
         match self.unit.get(id).map(|e| e.status) {
             None | Some(Status::Pending | Status::Pinned) => {}
             Some(Status::Porting) => bail!(
@@ -158,6 +217,13 @@ impl State {
             Some(Status::Passed) => bail!("{id} already passed the gate: nothing to pin"),
             Some(Status::Parked) => bail!("{id} is parked: `cargo riir unit unpark {id}` first"),
         }
+        if let Some((other, file)) = self.holder(id, files) {
+            bail!(
+                "`{file}` is already in {other}, which is {}: another name in the plan does not make it another unit. Go on with {other}; a person who wants other rules for it takes its pin back: `cargo riir unit reopen {other} --reason \"…\"`",
+                self.status(other)
+            );
+        }
+        let reopened = self.unit.get(id).map(|e| e.reopened.clone());
         self.unit.insert(
             id.to_string(),
             Entry {
@@ -168,9 +234,112 @@ impl State {
                 repeats: 0,
                 reason: None,
                 members: members.iter().filter(|m| *m != id).cloned().collect(),
+                files: files.to_vec(),
+                reopened: reopened.unwrap_or_default(),
             },
         );
         Ok(())
+    }
+
+    /// Another unit whose rules are frozen and that has one of `files`.
+    fn holder<'a>(&'a self, id: &str, files: &'a [String]) -> Option<(&'a str, &'a str)> {
+        self.unit
+            .iter()
+            .filter(|(other, e)| {
+                other.as_str() != id && e.pin.is_some() && e.status != Status::Passed
+            })
+            .find_map(|(other, e)| {
+                let file = files.iter().find(|f| e.files.contains(f))?;
+                Some((other.as_str(), file.as_str()))
+            })
+    }
+
+    /// A person takes the pin back, to correct the cases or the driver: the unit is pending again
+    /// and is pinned like the first time. Not once a port passed with these rules: it was judged by
+    /// the contract that is about to change.
+    pub fn reopen(&mut self, id: &str, reason: &str) -> Result<()> {
+        if reason.trim().is_empty() {
+            bail!(
+                "say what was wrong: `cargo riir unit reopen {id} --reason \"…\"` (the gate shows it)"
+            );
+        }
+        if let Some(passed) = self.passed().next() {
+            bail!(
+                "{passed} already passed the gate with this contract, and changing it now would leave that pass without proof. Correct what is wrong in files of {id} alone and start it over with `cargo riir unit forget {id} --restart`, then judge {passed} again: `cargo riir gate --base <the new commit>`"
+            );
+        }
+        let Some(e) = self.unit.get_mut(id) else {
+            bail!(
+                "{id} is not pinned: change its cases and its driver, there is nothing to reopen"
+            );
+        };
+        let (Status::Pinned | Status::Porting, Some(pin)) = (e.status, e.pin.take()) else {
+            bail!(
+                "{id} is {}: only a unit that is pinned or being ported is reopened",
+                e.status
+            );
+        };
+        e.reopened.push(Reopened {
+            pin,
+            reason: reason.trim().to_string(),
+        });
+        e.status = Status::Pending;
+        e.attempts = 0;
+        e.repeats = 0;
+        e.fingerprint = None;
+        Ok(())
+    }
+
+    /// The unit was reopened and is not pinned again yet: it goes before any other.
+    pub fn is_reopened(&self, id: &str) -> bool {
+        self.unit
+            .get(id)
+            .is_some_and(|e| e.status == Status::Pending && !e.reopened.is_empty())
+    }
+
+    /// Keep a question. The number it gets, or the one it had if it was already waiting.
+    pub fn ask(&mut self, unit: Option<&str>, text: &str) -> Result<usize> {
+        let text = text.trim();
+        if text.is_empty() {
+            bail!(
+                "the question is empty: write it as the person will read it, with the options they have"
+            );
+        }
+        let same = |q: &Question| q.answer.is_none() && q.text == text && q.unit.as_deref() == unit;
+        if let Some(n) = self.question.iter().position(same) {
+            return Ok(n + 1);
+        }
+        self.question.push(Question {
+            unit: unit.map(String::from),
+            text: text.to_string(),
+            answer: None,
+        });
+        Ok(self.question.len())
+    }
+
+    /// Write down what the person said. An answer is not replaced: a new question is asked.
+    pub fn answer(&mut self, number: usize, text: &str) -> Result<()> {
+        if text.trim().is_empty() {
+            bail!("the answer is empty");
+        }
+        let total = self.question.len();
+        let Some(q) = number.checked_sub(1).and_then(|n| self.question.get_mut(n)) else {
+            bail!(
+                "there is no question {number}: {total} were asked (`cargo riir next --resume` lists them)"
+            );
+        };
+        if let Some(was) = &q.answer {
+            bail!("question {number} was answered: {was}. If that changed, ask a new one");
+        }
+        q.answer = Some(text.trim().to_string());
+        Ok(())
+    }
+
+    /// Does the unit wait for the person?
+    pub fn waits_for_an_answer(&self, id: &str) -> bool {
+        self.question
+            .iter()
+            .any(|q| q.answer.is_none() && q.unit.as_deref().is_none_or(|u| u == id))
     }
 
     /// The commit the gate must compare with, if the unit may be gated now.
@@ -253,6 +422,8 @@ impl State {
                         repeats: 0,
                         reason: Some(reason.trim().to_string()),
                         members: Vec::new(),
+                        files: Vec::new(),
+                        reopened: Vec::new(),
                     },
                 );
             }
@@ -273,7 +444,7 @@ impl State {
             (true, 0) => Status::Pinned,
             (true, _) => Status::Porting,
         };
-        if back == Status::Pending {
+        if back == Status::Pending && e.reopened.is_empty() {
             self.unit.remove(id);
         } else {
             e.status = back;
@@ -319,7 +490,7 @@ mod tests {
 
     fn pinned(id: &str) -> State {
         let mut s = State::default();
-        s.pin(id, "abc", &[]).unwrap();
+        s.pin(id, "abc", &[], &[]).unwrap();
         s
     }
 
@@ -337,7 +508,7 @@ mod tests {
         assert_eq!((n.status, n.attempts), (Status::Passed, 2));
         assert!(s.gateable("a").is_err());
         assert!(s.park("a", "x").is_err());
-        assert!(s.pin("a", "d", &[]).is_err());
+        assert!(s.pin("a", "d", &[], &[]).is_err());
         assert!(s.forget("a").is_err());
     }
 
@@ -367,16 +538,35 @@ mod tests {
     #[test]
     fn the_pin_is_frozen_once_porting() {
         let mut s = pinned("a");
-        s.pin("a", "other", &[]).unwrap();
+        s.pin("a", "other", &[], &[]).unwrap();
         assert_eq!(s.unit["a"].pin.as_deref(), Some("other"));
         s.record("a", false, "x").unwrap();
         assert!(
-            s.pin("a", "third", &[])
+            s.pin("a", "third", &[], &[])
                 .unwrap_err()
                 .to_string()
                 .contains("pinned")
         );
         assert_eq!(s.unit["a"].pin.as_deref(), Some("other"));
+    }
+
+    #[test]
+    fn a_file_of_a_pinned_unit_is_not_pinned_under_another_name() {
+        let mut s = State::default();
+        let files = ["bin/a.pl".to_string()];
+        s.pin("a", "abc", &[], &files).unwrap();
+        for change in [
+            |_: &mut State| (),
+            |s: &mut State| s.park("a", "later").unwrap(),
+        ] {
+            change(&mut s);
+            let why = s.pin("b", "def", &[], &files).unwrap_err().to_string();
+            assert!(why.contains("already in a"), "{why}");
+        }
+        s.unpark("a").unwrap();
+        s.pin("a", "def", &[], &files).unwrap();
+        s.reopen("a", "wrong cases").unwrap();
+        s.pin("b", "def", &[], &files).unwrap();
     }
 
     #[test]
@@ -397,8 +587,47 @@ mod tests {
     #[test]
     fn cycle_members_count_as_passed_or_parked() {
         let mut s = State::default();
-        s.pin("a", "c", &["a".into(), "b".into()]).unwrap();
+        s.pin("a", "c", &["a".into(), "b".into()], &[]).unwrap();
         s.record("a", true, "").unwrap();
         assert_eq!(s.passed().collect::<Vec<_>>(), ["a", "b"]);
+    }
+
+    #[test]
+    fn a_pin_is_taken_back_with_a_reason_and_only_before_any_pass() {
+        let mut s = pinned("a");
+        s.record("a", false, "x").unwrap();
+        assert!(s.reopen("a", " ").is_err());
+        assert!(s.reopen("b", "why").is_err());
+        s.reopen("a", "the driver printed a path").unwrap();
+        assert!(s.is_reopened("a") && s.in_flight().is_empty());
+        assert!(s.gateable("a").is_err() && s.reopen("a", "again").is_err());
+        s.pin("a", "def", &[], &[]).unwrap();
+        assert!(!s.is_reopened("a"));
+        // What it was pinned at before stays in the file.
+        assert_eq!(s.unit["a"].reopened[0].pin, "abc");
+        assert_eq!(s.unit["a"].attempts, 0);
+        s.pin("b", "def", &[], &[]).unwrap();
+        s.record("a", true, "").unwrap();
+        let e = s.reopen("b", "the driver").unwrap_err().to_string();
+        assert!(e.contains("a already passed"), "{e}");
+    }
+
+    #[test]
+    fn a_question_waits_for_one_answer() {
+        let mut s = pinned("a");
+        assert_eq!(s.ask(Some("a"), "Keep the bug?").unwrap(), 1);
+        assert_eq!(s.ask(Some("a"), " Keep the bug? ").unwrap(), 1);
+        assert_eq!(s.ask(None, "Which crate?").unwrap(), 2);
+        assert!(s.ask(None, " ").is_err());
+        s.answer(1, "yes").unwrap();
+        assert!(
+            s.answer(1, "no").is_err() && s.answer(3, "x").is_err() && s.answer(0, "x").is_err()
+        );
+        // One about no unit in particular holds them all.
+        assert!(s.waits_for_an_answer("a"));
+        s.answer(2, "regex").unwrap();
+        assert!(!s.waits_for_an_answer("a"));
+        let back: State = toml::from_str(&toml::to_string(&s).unwrap()).unwrap();
+        assert_eq!(back.question, s.question);
     }
 }

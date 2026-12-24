@@ -214,6 +214,7 @@ fn refuses_the_shell_commands_that_loosen_the_rules() {
         "cargo test && rm -rf legacy",
         "cargo riir accept .",
         "cargo riir unit forget legacy/tool --restart",
+        "cargo riir unit reopen x --reason 'the driver is wrong'",
         "cargo-riir ported add x",
         "cargo riir diff --update-known",
         "cargo riir diff --accept tests/parity/a.txt --reason slow",
@@ -231,6 +232,8 @@ fn refuses_the_shell_commands_that_loosen_the_rules() {
         "cp corpus/a.txt corpus/b.txt",
         "cargo riir gate --unit x",
         "cargo riir unit park x --reason slow",
+        "cargo riir unit ask 'may the date differ?'",
+        "cargo riir diff --self-check",
         "grep -rn stash src",
     ] {
         assert_eq!(bash(&dir, cmd), "", "{cmd}");
@@ -327,4 +330,40 @@ fn stop_runs_the_gate_once_and_lets_a_passing_unit_stop() {
     assert_eq!(event(&dir, "stop", false), (0, String::new()));
     let state = std::fs::read_to_string(dir.join("riir.migrate.toml")).unwrap();
     assert!(state.contains("status = \"passed\""), "{state}");
+}
+
+/// Stopping to ask is what the instructions say: the gate has nothing to add to a question.
+#[test]
+fn stop_lets_the_agent_wait_for_an_answer() {
+    let dir = project("ask", Some("pinned"));
+    let (code, out, err) = riir(
+        &dir,
+        &["riir", "unit", "ask", "keep the bug?", "--unit", "x"],
+        "",
+    );
+    assert_eq!(code, 0, "{out}{err}");
+    std::fs::write(dir.join("src/main.rs"), "fn main() { /* edited */ }\n").unwrap();
+    // The tool replaces the file, so it is opened again each time.
+    let older = || {
+        let state = dir.join("riir.migrate.toml");
+        let file = std::fs::File::options().write(true).open(state).unwrap();
+        let hour = std::time::Duration::from_secs(3600);
+        file.set_modified(std::time::SystemTime::now() - hour)
+            .unwrap();
+    };
+    older();
+    assert_eq!(event(&dir, "stop", false), (0, String::new()));
+    // Neither the question nor the answer is an attempt: the edit made before is still judged.
+    older();
+    // The hook compares whole seconds with the time of the commit.
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+    for args in [
+        &["riir", "unit", "answer", "1", "no"][..],
+        &["riir", "unit", "ask", "and the date?", "--unit", "x"],
+        &["riir", "unit", "answer", "2", "keep it"],
+    ] {
+        let (code, out, err) = riir(&dir, args, "");
+        assert_eq!(code, 0, "{out}{err}");
+    }
+    assert!(event(&dir, "stop", false).1.contains("block"));
 }

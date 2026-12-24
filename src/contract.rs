@@ -46,6 +46,8 @@
 //! [[diff.case]]                      # cases with their own arguments, stdin or environment
 //! name = "usage"
 //! args = "--help"
+//! env = { NO_COLOR = "1" }           # optional: besides the ones of every case
+//! unset = ["HOME"]                   # optional: variables this case runs without
 //! steps = ["add x", "list"]          # optional: commands run one after another in the same directory
 //! timeout = 60                       # optional: seconds, for this case only
 //! serial = true                      # optional: don't run it with other cases (see --jobs)
@@ -100,6 +102,12 @@ pub(crate) struct GateKeys {
     pub(crate) original_tests: Option<String>,
     /// How many tests that suite has: fewer running than this fails.
     pub(crate) original_tests_count: Option<usize>,
+    /// How many of them the suite itself marks as expected to fail (pytest `xfail`, TAP `# TODO`).
+    /// Without it one that fails as expected fails the gate.
+    pub(crate) original_tests_expected_failures: Option<usize>,
+    /// Programs that the original starts and the port may start too, such as `git`.
+    #[serde(default)]
+    pub(crate) runs: Vec<String>,
 }
 
 #[derive(Deserialize, Debug, Clone, PartialEq, Eq)]
@@ -272,6 +280,9 @@ pub(crate) struct Case {
     pub(crate) stdin: Option<PathBuf>,
     #[serde(default)]
     pub(crate) env: BTreeMap<String, String>,
+    /// Variables it runs without: an empty one is not the same as none.
+    #[serde(default)]
+    pub(crate) unset: Vec<String>,
     pub(crate) timeout: Option<f64>,
     /// Instead of the `fixture` of `[diff]`.
     pub(crate) fixture: Option<PathBuf>,
@@ -413,12 +424,27 @@ pub fn parse(text: &str, dir: PathBuf) -> Result<DiffOptions> {
             .map(positive_seconds)
             .transpose()
             .with_context(|| format!("case `{}`", c.name))?;
+        for name in &c.unset {
+            if name.is_empty() || name.contains(['=', '\0']) {
+                bail!(
+                    "case `{}`: `{name}` in `unset` is not the name of a variable",
+                    c.name
+                );
+            }
+            if c.env.contains_key(name) {
+                bail!(
+                    "case `{}` both sets and unsets {name}: keep one of the two",
+                    c.name
+                );
+            }
+        }
         opts.cases.push(CaseSpec {
             name: c.name,
             args: c.args,
             input: c.input,
             stdin: c.stdin,
             env: c.env.into_iter().collect(),
+            unset: c.unset,
             timeout,
             serial: c.serial,
             fixture: c.fixture,
@@ -461,7 +487,7 @@ pub struct Overrides {
     pub old_recorded: Option<PathBuf>,
     /// Run the original even if the contract has a recording of it (`--run-old`).
     pub run_old: bool,
-    /// Only the original will run (`--save-old`): the port may not exist yet.
+    /// Only the original will run (`--save-old`, `--self-check`): the port may not exist yet.
     pub save_old: bool,
     /// Replace the contract's inputs. Relative paths start at the current directory.
     pub inputs: Vec<PathBuf>,

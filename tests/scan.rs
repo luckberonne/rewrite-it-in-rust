@@ -589,3 +589,102 @@ fn a_small_web_front_end_in_a_sub_package_is_not_a_gui_project() {
     project.write("package.json", br#"{"dependencies": {"preact": "10"}}"#);
     assert!(cons().contains(penalty));
 }
+
+/// What judges the port is no work to do, and no unit is there twice.
+#[test]
+fn what_the_contract_names_is_not_work_to_do() {
+    let tool = "import sys\n\ndef main():\n    print(open(sys.argv[1]).read())\n\nmain()\n";
+    let p = Project::new(
+        "contract",
+        &[
+            ("app/tool.py", tool),
+            ("app/extra.py", "def extra():\n    return 1\n"),
+            ("legacy/tool.py", tool),
+            (
+                "tools/drive.py",
+                "import subprocess\nsubprocess.run(['x'])\n",
+            ),
+            ("tools/make_cases.py", "print('case')\n"),
+            ("corpus/a.py", "x = 1\n"),
+            (
+                "riir.toml",
+                "[diff]\nold = 'python3 tools/drive.py legacy/tool.py {}'\nnew = 'target/release/tool {}'\ninputs = ['corpus']\n[diff.fuzz]\ngenerator = 'python3 tools/make_cases.py'\n[gate]\noriginal = 'legacy'\n",
+            ),
+        ],
+    );
+    let report = p.scan();
+    let mut units = report.units();
+    units.sort_unstable();
+    assert_eq!(units, ["app/extra", "app/tool"]);
+    let shown = p.run(&[]);
+    assert!(shown.contains("riir.toml"), "it says why: {shown}");
+    // Without the live copy, the frozen one is what there is to port.
+    std::fs::remove_dir_all(p.0.join("app")).unwrap();
+    assert_eq!(p.scan().units(), ["legacy/tool"]);
+}
+
+/// In doubt a file counts: a unit that is missing is not seen by anybody.
+#[test]
+fn the_contract_does_not_hide_work_to_do() {
+    let tool = "import sys\n\ndef main():\n    print(open(sys.argv[1]).read())\n\nmain()\n";
+    let contract = |old: &str, inputs: &str, original: &str| {
+        format!(
+            "[diff]\nold = '{old}'\nnew = 'target/release/tool {{}}'\ninputs = ['{inputs}']\n[gate]\noriginal = '{original}'\n"
+        )
+    };
+    // An empty file and a test are the same everywhere: they are no live copy.
+    let test = "from tool import main\n\ndef test_main():\n    assert main() is None\n";
+    let toml = contract("python3 legacy/tool.py {}", "corpus", "legacy");
+    let p = Project::new(
+        "contract-trivial",
+        &[
+            ("legacy/__init__.py", ""),
+            ("legacy/tool.py", tool),
+            ("legacy/tests/test_tool.py", test),
+            ("web/__init__.py", ""),
+            ("web/tests/test_tool.py", test),
+            ("web/view.py", "def view():\n    return 1\n"),
+            ("corpus/a.txt", "x\n"),
+            ("riir.toml", &toml),
+        ],
+    );
+    assert!(
+        p.scan().units().contains(&"legacy/tool"),
+        "{:?}",
+        p.scan().units()
+    );
+    // The program is tried on its own source, and that is the live copy.
+    let toml = contract("python3 legacy/tool.py {}", "src", "legacy");
+    let p = Project::new(
+        "contract-own-source",
+        &[
+            ("legacy/tool.py", tool),
+            ("legacy/more.py", "def more():\n    return 2\n"),
+            ("src/tool.py", tool),
+            ("src/more.py", "def more():\n    return 2\n"),
+            ("riir.toml", &toml),
+        ],
+    );
+    let report = p.scan();
+    let mut units = report.units();
+    units.sort_unstable();
+    assert_eq!(units, ["src/more", "src/tool"]);
+    // `original` is a part of the program, and `old` runs the rest of it.
+    let toml = contract("python3 app.py {}", "corpus", "pkg");
+    let p = Project::new(
+        "contract-part",
+        &[
+            ("app.py", "from pkg.tool import main\n\nmain()\n"),
+            ("pkg/__init__.py", ""),
+            ("pkg/tool.py", tool),
+            ("corpus/a.txt", "x\n"),
+            ("riir.toml", &toml),
+        ],
+    );
+    let report = p.scan();
+    let units = report.units();
+    assert!(
+        units.contains(&"app") && units.contains(&"pkg/tool"),
+        "{units:?}"
+    );
+}

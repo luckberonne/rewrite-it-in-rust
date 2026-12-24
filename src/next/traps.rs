@@ -3,6 +3,12 @@
 
 use crate::lang::Lang;
 
+/// What holds for any language.
+pub const ANY: &[&str] = &[
+    "keep the observable behaviour first, the idioms later: the gate compares behaviour",
+    "integer width and overflow, string encoding and ordering of maps or sets",
+];
+
 pub fn of(lang: Lang) -> &'static [&'static str] {
     match lang {
         Lang::Python => &[
@@ -33,9 +39,6 @@ pub fn of(lang: Lang) -> &'static [&'static str] {
             "`null` and checked exceptions become `Option` and `Result`: decide each by what callers see",
             "equals/hashCode semantics and floating-point `toString` differ",
         ],
-        _ => &[
-            "keep the observable behaviour first, the idioms later: the gate compares behaviour",
-            "integer width and overflow, string encoding and ordering of maps or sets",
-        ],
+        _ => ANY,
     }
 }

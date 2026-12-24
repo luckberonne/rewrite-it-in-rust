@@ -385,3 +385,218 @@ fn pin_at_another_commit_still_needs_the_cases_to_be_in_it() {
     std::fs::remove_file(d.0.join("cases/two.txt")).unwrap();
     assert_eq!(riir(&d.0, &["unit", "pin", "x", "--commit", hash]).0, 0);
 }
+
+/// Perl and C# are named by the scan and not read. A row in the plan is enough to work on them.
+#[test]
+fn a_unit_written_by_hand_is_a_unit() {
+    let d = Dir::new();
+    d.write("bin/convert.pl", "use strict;\nprint \"x\\n\";\n");
+    d.write("lib/Util.pm", "package Util;\n1;\n");
+    d.write(
+        "riir.toml",
+        "[diff]\nold = \"perl bin/convert.pl\"\nnew = \"true\"\n",
+    );
+    d.git(&["init", "-q", "."]);
+    d.commit();
+    // Nothing to port is not the end: it says which files it did not read, and what to write.
+    let (code, text) = riir(&d.0, &["next"]);
+    assert_eq!(code, 0, "{text}");
+    assert!(text.contains("bin/convert.pl"), "{text}");
+    let (code, text) = riir(&d.0, &["unit", "pin", "convert"]);
+    assert_ne!(code, 0);
+    assert!(text.contains("write the unit in RIIR_PLAN.md"), "{text}");
+    assert_eq!(riir(&d.0, &["plan", ".", "-o", "RIIR_PLAN.md"]).0, 0);
+    let read = || std::fs::read_to_string(d.0.join("RIIR_PLAN.md")).unwrap();
+    assert!(read().contains("bin/convert.pl"), "{}", read());
+    let row = "| [ ] | `convert` | bin/convert.pl, lib/Util.pm | 3 |";
+    let by_hand = format!(
+        "{}\n### Units written by hand\n\n| Done | Module | Files | Lines |\n|---|---|---|---|\n{row}\n",
+        read()
+    );
+    d.write("RIIR_PLAN.md", &by_hand);
+    let v = json(&d.0, &[]);
+    assert_eq!(unit_of(&v), "convert", "{v}");
+    assert_eq!(v["brief"]["files"].as_array().unwrap().len(), 2, "{v}");
+    assert_eq!(v["brief"]["skill"], "other-languages-to-rust");
+    d.commit();
+    let (code, text) = riir(&d.0, &["unit", "pin", "convert"]);
+    assert_eq!(code, 0, "{text}");
+    // Another name in the plan is not another unit, to pin at other rules.
+    let named = read();
+    d.write("RIIR_PLAN.md", &named.replace("`convert`", "`other`"));
+    let (code, text) = riir(&d.0, &["unit", "forget", "convert"]);
+    assert_ne!(code, 0, "{text}");
+    assert!(text.contains("under any name"), "{text}");
+    d.commit();
+    let (code, text) = riir(&d.0, &["unit", "pin", "other"]);
+    assert_ne!(code, 0, "{text}");
+    assert!(text.contains("already in convert"), "{text}");
+    d.write("RIIR_PLAN.md", &named);
+    // A new plan keeps it.
+    assert_eq!(riir(&d.0, &["plan", ".", "-o", "RIIR_PLAN.md"]).0, 0);
+    let rows = read()
+        .lines()
+        .filter(|l| l.starts_with("| [ ] | `convert`"))
+        .count();
+    assert_eq!(rows, 1, "{}", read());
+    // A row whose files are not there is no unit, and that is said.
+    d.write(
+        "RIIR_PLAN.md",
+        &read()
+            .replace("bin/convert.pl, lib/Util.pm", "bin/nope.pl")
+            .replace("`bin/convert.pl`, `lib/Util.pm`", "`bin/nope.pl`"),
+    );
+    let (_, text) = riir(&d.0, &["next"]);
+    assert!(text.contains("nope.pl"), "{text}");
+}
+
+/// The scan leaves out what the contract runs to judge the port. The rows of a plan made before
+/// that are not units a person wrote.
+#[test]
+fn an_old_row_of_a_driver_is_not_a_unit() {
+    let d = Dir::new();
+    let tool = "import sys\n\ndef main():\n    print(open(sys.argv[1]).read())\n\nmain()\n";
+    d.write("app/tool.py", tool);
+    d.write("legacy/tool.py", tool);
+    d.write(
+        "tools/drive.py",
+        "import subprocess\nsubprocess.run(['x'])\n",
+    );
+    d.git(&["init", "-q", "."]);
+    d.commit();
+    assert_eq!(riir(&d.0, &["plan", ".", "-o", "RIIR_PLAN.md"]).0, 0);
+    let read = || std::fs::read_to_string(d.0.join("RIIR_PLAN.md")).unwrap();
+    assert!(read().contains("`tools/drive`"), "{}", read());
+    d.write(
+        "riir.toml",
+        "[diff]\nold = 'python3 tools/drive.py legacy/tool.py {}'\nnew = 'true'\n[gate]\noriginal = 'legacy'\n",
+    );
+    d.commit();
+    let v = json(&d.0, &[]);
+    assert_eq!(unit_of(&v), "app/tool", "{v}");
+    assert_eq!(v["counts"]["total"], 1, "{v}");
+    assert_ne!(riir(&d.0, &["unit", "pin", "tools/drive"]).0, 0);
+    // A new plan does not keep them either.
+    assert_eq!(riir(&d.0, &["plan", ".", "-o", "RIIR_PLAN.md"]).0, 0);
+    let section = "### Units written by hand";
+    assert!(!read().contains(section), "{}", read());
+    // A person can still say that it is work.
+    let row = "| [ ] | `driver` | `tools/drive.py` |";
+    let text = format!(
+        "{}\n{section}\n\n| | Module | Files |\n|---|---|---|\n{row}\n",
+        read()
+    );
+    d.write("RIIR_PLAN.md", &text);
+    let v = json(&d.0, &[]);
+    assert_eq!(v["counts"]["total"], 2, "{v}");
+}
+
+/// The session can end right after the question: another one has to find it.
+#[test]
+fn a_question_is_on_disk_until_it_is_answered() {
+    let d = project();
+    contract(&d);
+    assert_eq!(riir(&d.0, &["unit", "pin", "x"]).0, 0);
+    let ask = "Does an empty file print a header? The original prints none.";
+    let (code, text) = riir(&d.0, &["unit", "ask", ask]);
+    assert_eq!(code, 0, "{text}");
+    let (_, text) = riir(&d.0, &["next", "--resume"]);
+    assert!(text.contains("Waiting for the person"), "{text}");
+    assert!(
+        text.contains(&format!("1. [x] {ask}")),
+        "about the current unit: {text}"
+    );
+    let v = json(&d.0, &["--resume"]);
+    assert_eq!(v["questions"][0]["question"], ask, "{v}");
+    assert_ne!(riir(&d.0, &["unit", "answer", "2", "no"]).0, 0);
+    let (code, text) = riir(&d.0, &["unit", "answer", "1", "Keep it as it is"]);
+    assert_eq!(code, 0, "{text}");
+    let (_, text) = riir(&d.0, &["next", "--resume"]);
+    assert!(!text.contains("Waiting for the person"), "{text}");
+    assert!(text.contains("→ Keep it as it is"), "{text}");
+    assert_ne!(riir(&d.0, &["unit", "ask", "  "]).0, 0);
+    assert_ne!(riir(&d.0, &["unit", "ask", "q", "--unit", "nope"]).0, 0);
+}
+
+/// A driver that is wrong is found after the pin more often than not.
+#[test]
+fn a_pin_can_be_taken_back_before_a_port_passes() {
+    let d = project();
+    contract(&d);
+    assert_ne!(
+        riir(&d.0, &["unit", "reopen", "x", "--reason", "early"]).0,
+        0
+    );
+    assert_eq!(riir(&d.0, &["unit", "pin", "x"]).0, 0);
+    assert_ne!(riir(&d.0, &["unit", "reopen", "x", "--reason", " "]).0, 0);
+    let (code, text) = riir(
+        &d.0,
+        &["unit", "reopen", "x", "--reason", "it printed its own path"],
+    );
+    assert_eq!(code, 0, "{text}");
+    let (_, text) = riir(&d.0, &["next", "--resume"]);
+    assert!(!text.contains("Nothing in progress."), "{text}");
+    assert!(text.contains("--self-check"), "{text}");
+    d.write(
+        "riir.toml",
+        "[diff]\nold = \"python3 -B x.py\"\nnew = \"true\"\n",
+    );
+    d.commit();
+    assert_eq!(riir(&d.0, &["unit", "pin", "x"]).0, 0);
+    // The gate shows it to whoever reviews the port.
+    let (_, text) = riir(&d.0, &["gate", "--unit", "x"]);
+    assert!(text.contains("it printed its own path"), "{text}");
+    // After a port passed, the rules are what it passed with.
+    let state = std::fs::read_to_string(d.0.join("riir.migrate.toml")).unwrap();
+    let passed = state
+        .replace("status = \"porting\"", "status = \"passed\"")
+        .replace("status = \"pinned\"", "status = \"passed\"");
+    d.write("riir.migrate.toml", &passed);
+    assert_ne!(
+        riir(&d.0, &["unit", "reopen", "x", "--reason", "late"]).0,
+        0
+    );
+}
+
+#[test]
+fn what_the_contract_takes_out_of_the_work_is_said() {
+    let d = project();
+    d.write(
+        "riir.toml",
+        "[diff]\nold = \"python3 z.py {}\"\nnew = \"x {}\"\ninputs = [\"y.py\"]\n",
+    );
+    let (_, text) = riir(&d.0, &["next"]);
+    assert!(text.contains("not counted as work: y.py"), "{text}");
+}
+
+#[test]
+fn units_by_hand_do_not_end_the_work_early_nor_leave_the_project() {
+    let d = Dir::new();
+    d.write("bin/a.pl", "print 1;\n");
+    d.write("bin/b.pl", "print 2;\n");
+    d.git(&["init", "-q", "."]);
+    d.commit();
+    let plan = |row: &str| {
+        d.write(
+            "RIIR_PLAN.md",
+            &format!("### Units written by hand\n\n| | Module | Files |\n|---|---|---|\n{row}\n"),
+        );
+        riir(&d.0, &["next"]).1
+    };
+    let text = plan("| [x] | `a` | `bin/a.pl` |");
+    assert!(
+        text.contains("not all of the project is in a unit"),
+        "{text}"
+    );
+    assert!(!text.contains("Nothing is left"), "{text}");
+    let text = plan("| [x] | `a` | `bin/a.pl`<br>`bin/b.pl` |");
+    assert!(text.contains("Nothing is left"), "{text}");
+    let outside = d.0.with_extension("outside.pl");
+    std::fs::write(&outside, "print 3;\n").unwrap();
+    let name = outside.file_name().unwrap().to_string_lossy().into_owned();
+    for file in [format!("../{name}"), outside.display().to_string()] {
+        let text = plan(&format!("| [ ] | `o` | `{file}` |"));
+        assert!(text.contains("outside the project"), "{text}");
+    }
+    let _ = std::fs::remove_file(outside);
+}

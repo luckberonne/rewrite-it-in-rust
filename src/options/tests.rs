@@ -94,8 +94,9 @@ fn a_description_that_starts_with_a_dash_is_not_an_option() {
 }
 
 #[test]
-fn bullets_prose_and_the_usage_line_are_left_alone() {
-    let help = "Usage: tool [-abc] [--long=X]\n\n- a bullet\n-- \nSome text - with a dash\n  - another\n  -x  real\n";
+fn bullets_and_prose_are_left_alone() {
+    let help =
+        "Usage: tool FILE\n\n- a bullet\n-- \nSome text - with a dash\n  - another\n  -x  real\n";
     let parsed = parse(help);
     assert_eq!(names(help), ["-x"]);
     assert!(parsed.unread.is_empty(), "{:?}", parsed.unread);
@@ -226,14 +227,14 @@ const OLD: &str = "Usage: tool [OPTION]\n  -a, --all        everything\n  -b    
 fn options_missing_and_added_by_the_port() {
     let new =
         "  -a, --all\n  -b\n  -c\n  -n, --lines=N\n  -r, --remove\n  -h, --help\n  -z, --zeta\n";
-    let r = analyze(OLD, new, &contract("o", "n", &[], &[]));
+    let r = analyze(OLD, Some(new), &contract("o", "n", &[], &[]));
     assert_eq!(r.missing_in_port, ["--output", "--version", "-o"]);
     assert_eq!(r.only_in_port, ["--zeta", "-z"]);
 }
 
 #[test]
 fn grouped_short_options_in_a_case_count() {
-    let r = analyze(OLD, OLD, &contract("o", "n", &["-abc"], &[]));
+    let r = analyze(OLD, Some(OLD), &contract("o", "n", &["-abc"], &[]));
     let left: Vec<&str> = r.untested.iter().map(|o| o.names[0].as_str()).collect();
     assert_eq!(left, ["-n", "-o", "-r"]);
 }
@@ -242,7 +243,7 @@ fn grouped_short_options_in_a_case_count() {
 fn letters_after_an_option_with_a_value_are_its_value() {
     let r = analyze(
         OLD,
-        OLD,
+        Some(OLD),
         &contract("o", "n", &["-n5 -b", "--output=x --remove"], &[]),
     );
     let left: Vec<&str> = r.untested.iter().map(|o| o.names[0].as_str()).collect();
@@ -253,7 +254,7 @@ fn letters_after_an_option_with_a_value_are_its_value() {
 fn the_commands_and_the_help_option_run_theirs() {
     let r = analyze(
         OLD,
-        OLD,
+        Some(OLD),
         &contract("tool -a", "rtool -a", &["--lines 3 -b -c -o f -r"], &[]),
     );
     assert!(r.untested.is_empty(), "{:?}", r.untested);
@@ -264,7 +265,7 @@ fn the_commands_and_the_help_option_run_theirs() {
 fn only_fuzz_is_said() {
     let r = analyze(
         OLD,
-        OLD,
+        Some(OLD),
         &contract("o", "n", &["-a"], &[&["-b"], &["--lines", "{number}"]]),
     );
     let fuzzed: Vec<&str> = r.only_fuzzed.iter().map(|o| o.names[0].as_str()).collect();
@@ -282,14 +283,18 @@ fn quoted_words_in_cases() {
         shell_words(r#"-e 'a b' --x="y z" \-q"#),
         ["-e", "a b", "--x=y z", "-q"]
     );
-    let r = analyze(OLD, OLD, &contract("o", "n", &[r#"'-a' "-b" -- -c"#], &[]));
+    let r = analyze(
+        OLD,
+        Some(OLD),
+        &contract("o", "n", &[r#"'-a' "-b" -- -c"#], &[]),
+    );
     let left: Vec<&str> = r.untested.iter().map(|o| o.names[0].as_str()).collect();
     assert_eq!(left, ["-c", "-n", "-o", "-r"]);
 }
 
 #[test]
 fn the_suggestion_has_placeholders_and_warns_about_writers() {
-    let r = analyze(OLD, OLD, &contract("o", "n", &[], &[]));
+    let r = analyze(OLD, Some(OLD), &contract("o", "n", &[], &[]));
     let list = r.suggestion.clone().expect("a list");
     assert!(list.contains(r#"["--all"],"#), "{list}");
     assert!(list.contains(r#"["--lines", "{number}"],"#), "{list}");
@@ -312,7 +317,7 @@ fn the_suggestion_has_placeholders_and_warns_about_writers() {
 #[test]
 fn choices_become_the_first_choice() {
     let help = "  -t, --target [py37|py38]   version\n  -l, --max N   x\n  --mode {fast,slow}   m\n  --color[=WHEN]   c\n";
-    let r = analyze(help, help, &contract("o", "n", &[], &[]));
+    let r = analyze(help, Some(help), &contract("o", "n", &[], &[]));
     let list = r.suggestion.expect("a list");
     assert!(list.contains(r#"["--target", "py37"],"#), "{list}");
     assert!(list.contains(r#"["--max", "{number}"],"#), "{list}");
@@ -322,7 +327,7 @@ fn choices_become_the_first_choice() {
 
 #[test]
 fn no_option_found_is_said_and_nothing_is_compared() {
-    let r = analyze("no options here\n", "", &contract("o", "n", &[], &[]));
+    let r = analyze("no options here\n", Some(""), &contract("o", "n", &[], &[]));
     assert!(r.nothing_found() && r.untested.is_empty() && r.missing_in_port.is_empty());
     let text = r.text();
     assert!(
@@ -337,7 +342,7 @@ fn no_option_found_is_said_and_nothing_is_compared() {
 
 #[test]
 fn suggestions_know_what_writes() {
-    let r = analyze(OLD, OLD, &contract("o", "n", &[], &[]));
+    let r = analyze(OLD, Some(OLD), &contract("o", "n", &[], &[]));
     let writes: Vec<&str> = r
         .untested
         .iter()
@@ -351,7 +356,7 @@ fn suggestions_know_what_writes() {
 #[test]
 fn a_dash_h_with_another_long_name_is_an_option() {
     let help = "  -h, --human-numeric-sort  compare human readable numbers\n  -V, --version-sort        natural sort of numbers\n  -n, --numeric-sort        numbers\n      --help     display help\n      --version  output the version\n";
-    let r = analyze(help, help, &contract("tool", "rtool", &["-n"], &[]));
+    let r = analyze(help, Some(help), &contract("tool", "rtool", &["-n"], &[]));
     let names: Vec<_> = r.untested.iter().map(|o| o.names[0].as_str()).collect();
     assert_eq!(names, ["-h", "-V"]);
     assert_eq!(r.information_skipped, ["--help", "--version"]);
@@ -360,7 +365,7 @@ fn a_dash_h_with_another_long_name_is_an_option() {
 #[test]
 fn hints_that_name_a_quantity_take_numbers() {
     let help = "  -w SIZE   window\n  -l BITS   lookahead\n  -L LEVEL  effort\n  -p PORT   port\n  -x FOO    Number of things\n  -f FOO    a name\n";
-    let r = analyze(help, help, &contract("o", "n", &[], &[]));
+    let r = analyze(help, Some(help), &contract("o", "n", &[], &[]));
     let list = r.suggestion.expect("a list");
     for flag in ["-w", "-l", "-L", "-p", "-x"] {
         assert!(
@@ -369,4 +374,59 @@ fn hints_that_name_a_quantity_take_numbers() {
         );
     }
     assert!(list.contains(r#"["-f", "{word}"]"#), "{list}");
+}
+
+#[test]
+fn flags_only_shown_in_use_count() {
+    // BSD: letters in order, each one alone. The rest of the page has no list.
+    let bsd = "usage: cal [-hjy] [-A num] [[-m month] year]\n       ncal [-Jw] [-H yyyy-mm-dd]\n";
+    assert_eq!(names(bsd), ["-h", "-j", "-y", "-A", "-m", "-J", "-w", "-H"]);
+    let of = |help: &str, name: &str| {
+        let options = parse(help).options;
+        options.into_iter().find(|o| o.names[0] == name).unwrap()
+    };
+    assert_eq!(of(bsd, "-j").value, None);
+    let help = "Convert things.\n\nUsage: conv [options] FILE\n\n  -q, --quiet   say nothing\n  -v            say more\n\nExamples:\n  $ conv --to=json a.yml\n  conv -qv --max-depth 3 <in.yml\n  conv --color[=WHEN] a.yml\n\nReport bugs with --verbose output.\n";
+    assert_eq!(
+        names(help),
+        ["-q", "--quiet", "-v", "--to", "--max-depth", "--color"],
+        "listed ones once, `-qv` is two of them, and prose is not an example"
+    );
+    assert_eq!(of(help, "--to").value.as_deref(), Some("json"));
+    assert!(of(help, "--color").value_optional);
+    // A word in brackets is one option, whatever its letters.
+    assert_eq!(
+        names("usage: java [-version] [-cp path]\n"),
+        ["-version", "-cp"]
+    );
+}
+
+/// An example can start other programs, and their options are not of this one.
+#[test]
+fn options_of_other_programs_in_an_example_are_not_its_own() {
+    let help = "Usage: conv [-a | -b] FILE\n   or: conv -c | -d DIR\n\nExamples:\n  curl -sL http://x/conv --compressed | conv -q - | grep -v '^#'\n  find . -name '*.yml' -print0 | xargs -0 ./bin/conv --to json; ls -l\n  LANG=C conv -e 'a|b' -z && rm --force x\n  tar -xf x.tgz\n";
+    assert_eq!(
+        names(help),
+        ["-a", "-b", "-c", "-d", "-q", "--to", "-e", "-z"]
+    );
+    // Nobody says how it is called: a pipeline is not read, and one command is.
+    let help = "Examples:\n  curl -sL x | conv -q\n  conv --to json x\n";
+    assert_eq!(names(help), ["--to"]);
+}
+
+#[test]
+fn an_option_only_shown_in_use_needs_a_case_too() {
+    let help = "usage: tool [-q] [--max N] FILE\n";
+    let r = analyze(help, Some(help), &contract("o", "n", &["-q x"], &[]));
+    let untested: Vec<&str> = r.untested.iter().map(|o| o.names[0].as_str()).collect();
+    assert_eq!(untested, ["--max"]);
+}
+
+#[test]
+fn without_a_port_only_the_original_is_judged() {
+    let r = analyze(OLD, None, &contract("o", "n", &["-a"], &[]));
+    assert!(!r.port_read);
+    assert!(r.missing_in_port.is_empty(), "{:?}", r.missing_in_port);
+    assert!(!r.untested.is_empty());
+    assert!(!r.notes.iter().any(|n| n.contains("port")), "{:?}", r.notes);
 }

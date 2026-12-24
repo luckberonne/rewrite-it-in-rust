@@ -3,13 +3,14 @@
 //! A plan file ends with a comment that lists a hash of every line and table cell the tool wrote.
 //! Whatever is not in that list is the user's, and is carried into the new plan.
 
+use super::by_hand;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 const TRAILER: &str = "<!-- riir-plan-base:";
 const KEPT: &str = "## Kept from the previous plan";
 const KEPT_NOTE: &str =
     "Lines of yours (or of an older plan) with no place in this one. Delete what is stale.";
-const GONE: &str = "## No longer in this plan";
+pub(super) const GONE: &str = "## No longer in this plan";
 const GONE_NOTE: &str =
     "Rows you ticked or edited whose module is not listed above (moved, renamed or deleted).";
 const GONE_HEADER: &str = "| | Module | Files | Lines | Used by | Why |";
@@ -117,7 +118,7 @@ fn added_to_heading<'a>(line: &'a str, name: &str, new: &str) -> &'a str {
 }
 
 fn is_unit_section(section: &str) -> bool {
-    section.starts_with("### Wave ") || section == GONE
+    section.starts_with("### Wave ") || section == GONE || section == by_hand::SECTION
 }
 
 /// What identifies a table row within a plan. Unit rows move between waves, so no section.
@@ -125,7 +126,13 @@ fn row_key(section: &str, c: &[&str]) -> Option<String> {
     let first = c.first()?;
     if is_unit_section(section) {
         let module = c.get(1)?;
-        return module.starts_with('`').then(|| format!("unit {module}"));
+        // A person may leave the backticks out.
+        let bare = first.starts_with('[') && !module.is_empty() && !module.contains('`');
+        return if bare {
+            Some(format!("unit `{module}`"))
+        } else {
+            module.starts_with('`').then(|| format!("unit {module}"))
+        };
     }
     // One file can have several imports that were not followed.
     let second = if section.starts_with("### Imports")

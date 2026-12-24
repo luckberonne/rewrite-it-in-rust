@@ -52,6 +52,8 @@ fn gate(base: &GateKeys, cur: &GateKeys, out: &mut Verdict) {
         skip: _, // above
         original_tests,
         original_tests_count,
+        original_tests_expected_failures,
+        runs,
     } = cur;
     if *original != base.original {
         out.review(KEY, "`original` points somewhere else".into());
@@ -75,6 +77,20 @@ fn gate(base: &GateKeys, cur: &GateKeys, out: &mut Verdict) {
             out.loosened(KEY, format!("`original_tests_count` is gone, it was {was}"))
         }
         _ => {}
+    }
+    let was = base.original_tests_expected_failures.unwrap_or(0);
+    let is = original_tests_expected_failures.unwrap_or(0);
+    if is > was {
+        out.loosened(
+            KEY,
+            format!("`original_tests_expected_failures` is {is}, it was {was}: more of the original's tests may fail"),
+        );
+    }
+    for program in runs.iter().filter(|p| !base.runs.contains(p)) {
+        out.loosened(
+            KEY,
+            format!("`runs` has `{program}` now: the port may start another program"),
+        );
     }
 }
 

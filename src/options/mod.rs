@@ -13,6 +13,7 @@ mod parse;
 mod suggest;
 #[cfg(test)]
 mod tests;
+mod usage;
 mod used;
 
 use crate::contract;
@@ -24,6 +25,7 @@ use serde::Serialize;
 use std::collections::BTreeSet;
 use std::path::Path;
 use std::process::ExitCode;
+pub(crate) use used::shell_words;
 use used::{Documented, Used};
 
 /// The lines shown of what could not be read.
@@ -40,7 +42,10 @@ pub struct Side {
 #[derive(Debug, Serialize)]
 pub struct Report {
     pub old: Side,
+    /// Empty when `port_read` is false.
     pub new: Side,
+    /// The port could be asked for its help. Before it exists, only the original is read.
+    pub port_read: bool,
     /// Names the original documents and the port does not.
     pub missing_in_port: Vec<String>,
     /// Names the port documents and the original does not.
@@ -67,11 +72,13 @@ impl Side {
 }
 
 /// Compare the help of both programs with what the contract runs.
-pub fn analyze(old_help: &str, new_help: &str, opts: &DiffOptions) -> Report {
+pub fn analyze(old_help: &str, new_help: Option<&str>, opts: &DiffOptions) -> Report {
+    let port_read = new_help.is_some();
+    let new_help = new_help.unwrap_or_default();
     let (old, new) = (parse(old_help), parse(new_help));
     let mut notes = Vec::new();
     for (who, side, text) in [("original", &old, old_help), ("port", &new, new_help)] {
-        if side.options.is_empty() {
+        if side.options.is_empty() && (port_read || who == "original") {
             let what = if text.trim().is_empty() {
                 "printed nothing"
             } else {
@@ -125,6 +132,7 @@ pub fn analyze(old_help: &str, new_help: &str, opts: &DiffOptions) -> Report {
     Report {
         old,
         new,
+        port_read,
         missing_in_port,
         only_in_port,
         untested,
@@ -140,7 +148,7 @@ pub fn analyze(old_help: &str, new_help: &str, opts: &DiffOptions) -> Report {
 /// nothing is known, and nothing is said.
 pub fn tally(opts: &DiffOptions) -> Option<(usize, usize)> {
     let help = diff::run_help(opts, diff::Side::Old).ok()?;
-    let report = analyze(&help, &help, opts);
+    let report = analyze(&help, Some(&help), opts);
     if report.nothing_found() {
         return None;
     }
@@ -186,11 +194,18 @@ impl Report {
         };
         line(
             &mut out,
-            bold(&format!(
-                "options: {} documented by the original, {} by the port",
-                self.old.options.len(),
-                self.new.options.len()
-            )),
+            bold(&if self.port_read {
+                format!(
+                    "options: {} documented by the original, {} by the port",
+                    self.old.options.len(),
+                    self.new.options.len()
+                )
+            } else {
+                format!(
+                    "options: {} documented by the original",
+                    self.old.options.len()
+                )
+            }),
         );
         for (who, side) in [("original", &self.old), ("port", &self.new)] {
             if !side.unread.is_empty() {
@@ -301,7 +316,8 @@ fn describe(opt: &Opt) -> String {
     line
 }
 
-/// `cargo riir options`. Exit 0 unless the help could not be run, or `fail_on_untested` and
+/// `cargo riir options`. Exit 0 unless the help could not be run (before the port exists, the
+/// original's is enough without `fail_on_untested`), or `fail_on_untested` and
 /// there are options that nothing runs (or none could be read, so nothing is known to be run).
 pub fn run(path: &Path, json: bool, fail_on_untested: bool) -> Result<ExitCode> {
     let file = if path.is_dir() {
@@ -317,18 +333,29 @@ pub fn run(path: &Path, json: bool, fail_on_untested: bool) -> Result<ExitCode> 
         );
     }
     let old = diff::run_help(&opts, diff::Side::Old).context("the original's help")?;
-    let new = diff::run_help(&opts, diff::Side::New).context("the port's help")?;
-    let report = analyze(&old, &new, &opts);
+    // The cases are written before the port: then the original says what they have to cover.
+    let (new, why) = match diff::run_help(&opts, diff::Side::New) {
+        Ok(text) => (Some(text), None),
+        Err(e) if e.is::<diff::NotThere>() => (None, Some(e)),
+        Err(e) => return Err(e.context("the port's help")),
+    };
+    let mut report = analyze(&old, new.as_deref(), &opts);
+    if let Some(why) = &why {
+        report.notes.push(format!(
+            "the port was not read, so nothing is said about it. If it exists by now, correct this: {why:#}"
+        ));
+    }
     if json {
         println!("{}", serde_json::to_string_pretty(&report)?);
     } else {
         print!("{}", report.text());
     }
-    Ok(
-        if fail_on_untested && (!report.untested.is_empty() || report.nothing_found()) {
-            ExitCode::from(1)
-        } else {
-            ExitCode::SUCCESS
-        },
-    )
+    if !fail_on_untested {
+        return Ok(ExitCode::SUCCESS);
+    }
+    if !report.untested.is_empty() || report.nothing_found() {
+        return Ok(ExitCode::from(1));
+    }
+    // A build that can fail is about a port, and nothing was asked to this one.
+    why.map_or(Ok(ExitCode::SUCCESS), |e| Err(e.context("the port's help")))
 }

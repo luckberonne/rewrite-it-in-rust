@@ -210,3 +210,45 @@ fn config_names_the_contract_like_diff_does() {
     assert_eq!(out.status.code(), Some(0), "{}", text(&out));
     assert!(text(&out).contains("--output"), "{}", text(&out));
 }
+
+/// The cases are written before the port, and that is when the list of options is needed.
+#[test]
+fn works_before_the_port_exists() {
+    let case = "help = \"--help\"\n[[diff.case]]\nname = \"all\"\nargs = \"-a\"\n";
+    let dir = setup("no-port", &contract(case));
+    std::fs::write(
+        dir.join("riir.toml"),
+        contract(case).replace("sh new.sh", "target/release/port"),
+    )
+    .unwrap();
+    let out = riir(&dir, &["options"]);
+    let shown = text(&out);
+    assert_eq!(out.status.code(), Some(0), "{shown}");
+    assert!(shown.contains("4 documented by the original\n"), "{shown}");
+    assert!(shown.contains("the port was not read"), "{shown}");
+    assert!(!shown.contains("not by the port"), "{shown}");
+    // It still says which options have no case.
+    let out = riir(&dir, &["options", "--fail-on-untested-options"]);
+    assert_eq!(out.status.code(), Some(1), "{}", text(&out));
+    // With all of them, a port that does not start is no pass for a build.
+    let every = |name: &str| format!("[[diff.case]]\nname = \"{name}\"\nargs = \"{name}\"\n");
+    let mut toml = std::fs::read_to_string(dir.join("riir.toml")).unwrap();
+    for name in ["-n 3", "-o x"] {
+        toml.push_str(&every(name));
+    }
+    std::fs::write(dir.join("riir.toml"), toml).unwrap();
+    let out = riir(&dir, &["options"]);
+    assert_eq!(out.status.code(), Some(0), "{}", text(&out));
+    let out = riir(&dir, &["options", "--fail-on-untested-options"]);
+    assert_eq!(out.status.code(), Some(2), "{}", text(&out));
+}
+
+#[test]
+fn a_port_whose_help_fails_is_not_a_port_that_is_missing() {
+    let dir = setup("bad-help", &contract("help = \"--help\"\n"));
+    std::fs::write(dir.join("new.sh"), "sleep 30\n").unwrap();
+    let toml = contract("help = \"--help\"\ntimeout = 1\n");
+    std::fs::write(dir.join("riir.toml"), toml).unwrap();
+    let out = riir(&dir, &["options"]);
+    assert_eq!(out.status.code(), Some(2), "{}", text(&out));
+}

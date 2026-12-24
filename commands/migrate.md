@@ -17,13 +17,16 @@ Read and follow the **semi-automatic-migration** skill, step by step. It is resu
 - Hooks: if `riir.migrate.toml` exists and the project has no `cargo riir hooks` settings and the plugin's
   hooks are not on (`/hooks` lists them), say once that the rules are then held by the gate alone, and that
   `cargo riir hooks` prints the settings. Do not wait for an answer; print, never write, the settings.
-- Step 2: delegate to the **case-pinner** agent (give it the unit, its brief, the original's path). Do not
-  wait for the person: the contract and the cases of the first unit go in the summary.
+- Step 2: delegate to the **case-pinner** agent (give it the unit, its brief, the original's path). Run
+  `cargo riir diff --self-check` yourself before you pin: it has to exit 0. Do not wait for the person: the
+  contract and the cases of the first unit go in the summary.
 - Step 3 and 5: delegate to the **rust-porter** agent in a new context for each fresh start (give it the unit,
   `cargo riir next` brief, the failure and the three lines of what was tried). It runs the gate itself.
 - Step 6: delegate to the **parity-checker** agent, not the one that ported.
-- Only you commit, and only locally. Never push, never open a PR, never delete the original.
+- Only you commit, and only locally, with messages written the way the project writes its own (its rules, then
+  `git log`) and no trailer unless its rules ask for one. Never push, never open a PR, never delete the original.
 - Ask the person (and wait) for exactly what the skill's third rule lists, and whether to go on between
-  units (unless `N` or `wave` was given). Nothing else: not the plan, not the hooks, not the cases.
+  units (unless `N` or `wave` was given). Nothing else: not the plan, not the hooks, not the cases. Keep each
+  question with `cargo riir unit ask` before you ask it, and the answer with `cargo riir unit answer`.
 
 Finish with the summary of the last round and the output of `cargo riir next` (what is left).

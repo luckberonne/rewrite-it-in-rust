@@ -121,6 +121,7 @@ fn setup(
     let bare = CaseSpec {
         name: case.name.clone(),
         env: case.env.clone(),
+        unset: case.unset.clone(),
         // `{}` and `$RIIR_INPUT` name the file of the case, as they do in the program.
         input: case.input.clone(),
         ..CaseSpec::default()

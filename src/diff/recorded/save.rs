@@ -6,7 +6,7 @@
 
 use super::check::{compared_files, describe, sources};
 use super::files::{Modes, record};
-use super::format::{Case, Contents, Header, Recorded, VERSION, check_version};
+use super::format::{Case, Contents, Header, Recorded, Source, VERSION, check_version};
 use super::{original, platform, run_old, shown};
 use crate::diff::accept::KILLED;
 use crate::diff::cases::{accept_for, build_cases};
@@ -15,9 +15,10 @@ use crate::diff::exec::{RunOutput, at, broken, exit_name, quoted_placeholder};
 use crate::diff::files::{Files, OUT};
 use crate::diff::mask::Side;
 use crate::diff::notes::{SUGGESTED, suggested_toml};
+use crate::diff::progress::Count;
 use crate::diff::quiet::last_error;
 use crate::diff::report::uncompared;
-use crate::diff::watch::Watch;
+use crate::diff::watch::{Changes, Watch};
 use crate::diff::{CaseSpec, DiffOptions, suggest};
 use crate::status::{now, utc};
 use anyhow::{Context, Result, anyhow, bail};
@@ -61,39 +62,15 @@ pub fn save_old(opts: &DiffOptions, to: &Path) -> Result<Saved> {
     let name = shown(opts, to);
     check_target(opts, to, &name)?;
 
-    let specs = build_cases(opts)?;
-    // Before anything runs: this is what the original is about to read.
-    let about: Vec<Case> = specs
-        .iter()
-        .map(|case| describe(case, opts))
-        .collect::<Result<_>>()?;
-    let sources = sources(opts)?;
-    let watch = Watch::new(opts, &specs);
-    let started = Instant::now();
-    let files = Files::new(opts, &specs)?;
-    let first: Vec<RunOutput> = specs
-        .iter()
-        .enumerate()
-        .map(|(index, case)| {
-            let original = original(case, opts);
-            run_old(&files, "old-0", case, index, opts, original.as_ref())
-        })
-        .collect();
-    check_answers(opts, &specs, &first, &files)?;
-    let runs = opts.runs.max(2);
-    for round in 1..runs {
-        if round == 1 {
-            thread::sleep(APART.saturating_sub(started.elapsed()));
-        }
-        check_again(opts, &specs, &first, round)?;
-    }
-    let changes = watch.changes();
-    if let Some(input) = changes.inputs.first() {
-        bail!(
-            "not recorded: the original changes `{input}`, which other runs read, so what it answers \
-             depends on what ran before. Restore the file, and let the command work on a copy in {{out}}"
-        );
-    }
+    let Steady {
+        files: _files,
+        specs,
+        about,
+        sources,
+        first,
+        runs,
+        changes,
+    } = steady(opts)?;
 
     let mut notes = notes(opts, &specs, &first);
     notes.extend(uncompared(&changes.files, &changes.new_beside_inputs));
@@ -107,6 +84,7 @@ pub fn save_old(opts: &DiffOptions, to: &Path) -> Result<Saved> {
     if Contents::read(&text).ok().as_ref() != Some(&contents) {
         bail!("not recorded: the recording does not read back as it was written. This is a bug");
     }
+    notes.extend(too_big(&contents, text.len()));
     replace(to, &text)?;
     Ok(Saved {
         file: name,
@@ -115,6 +93,101 @@ pub fn save_old(opts: &DiffOptions, to: &Path) -> Result<Saved> {
         runs,
         notes,
     })
+}
+
+/// The original ran on every case, more than once, and answered the same.
+pub(super) struct Steady<'a> {
+    /// The first answers can be files, which last as long as this.
+    files: Files<'a>,
+    pub specs: Vec<CaseSpec>,
+    about: Vec<Case>,
+    sources: Vec<Source>,
+    first: Vec<RunOutput>,
+    pub runs: usize,
+    changes: Changes,
+}
+
+/// How the reasons not to trust an original start.
+pub(super) const REFUSED: &str = "not recorded: ";
+
+/// Run every case of the contract on the original, and refuse one that breaks or changes its answer.
+pub(super) fn steady(opts: &DiffOptions) -> Result<Steady<'_>> {
+    let specs = build_cases(opts)?;
+    // Before anything runs: this is what the original is about to read.
+    let about: Vec<Case> = specs
+        .iter()
+        .map(|case| describe(case, opts))
+        .collect::<Result<_>>()?;
+    let sources = sources(opts)?;
+    let watch = Watch::new(opts, &specs);
+    let started = Instant::now();
+    let runs = opts.runs.max(2);
+    let mut progress = Count::new();
+    let files = Files::new(opts, &specs)?;
+    let first: Vec<RunOutput> = specs
+        .iter()
+        .enumerate()
+        .map(|(index, case)| {
+            progress.step(index, specs.len(), 1, runs);
+            let original = original(case, opts);
+            run_old(&files, "old-0", case, index, opts, original.as_ref())
+        })
+        .collect();
+    check_answers(opts, &specs, &first, &files)?;
+    for round in 1..runs {
+        if round == 1 {
+            thread::sleep(APART.saturating_sub(started.elapsed()));
+        }
+        check_again(opts, &specs, &first, round, runs, &mut progress)?;
+    }
+    let changes = watch.changes();
+    if let Some(input) = changes.inputs.first() {
+        bail!(
+            "not recorded: the original changes `{input}`, which other runs read, so what it answers \
+             depends on what ran before. Restore the file, and let the command work on a copy in {{out}}"
+        );
+    }
+    Ok(Steady {
+        files,
+        specs,
+        about,
+        sources,
+        first,
+        runs,
+        changes,
+    })
+}
+
+/// Git keeps every version of a file forever, and a review shows none of this one.
+const BIG: usize = 5_000_000;
+
+/// A word on a recording that is a burden to the repository, with the cases that make it one.
+fn too_big(contents: &Contents, bytes: usize) -> Option<String> {
+    if bytes < BIG {
+        return None;
+    }
+    let size = |c: &Recorded| {
+        c.stdout.len() + c.stderr.len() + c.files.iter().map(|f| f.1.len()).sum::<usize>()
+    };
+    let mut cases: Vec<(usize, &str)> = contents
+        .cases
+        .iter()
+        .map(|c| (size(c), c.case.name.as_str()))
+        .collect();
+    cases.sort_by(|a, b| b.cmp(a));
+    let mb = |n: usize| format!("{}.{} MB", n / 1_000_000, n % 1_000_000 / 100_000);
+    let most: Vec<String> = cases
+        .iter()
+        .take(3)
+        .map(|(n, name)| format!("`{name}` ({})", mb(*n)))
+        .collect();
+    Some(format!(
+        "It takes {}, and git keeps every version of it. The biggest: {}. Smaller inputs for those cases \
+         usually show the same behaviour. If nobody needs to compare without the original, leave it out of \
+         git: the contract's `old` command is enough.",
+        mb(bytes),
+        most.join(", ")
+    ))
 }
 
 fn header(opts: &DiffOptions) -> Header {
@@ -266,12 +339,15 @@ fn check_again(
     specs: &[CaseSpec],
     first: &[RunOutput],
     round: usize,
+    runs: usize,
+    progress: &mut Count,
 ) -> Result<()> {
     let files = Files::new(opts, specs)?;
     let label = format!("old-{round}");
     let mut problems = Vec::new();
     let mut masks = Vec::new();
     for (index, (case, before)) in specs.iter().zip(first).enumerate() {
+        progress.step(index, specs.len(), round + 1, runs);
         let original = original(case, opts);
         let again = run_old(&files, &label, case, index, opts, original.as_ref());
         // With the `[[diff.compare]]` entries of the case.
@@ -355,10 +431,11 @@ fn notes(opts: &DiffOptions, specs: &[CaseSpec], first: &[RunOutput]) -> Vec<Str
                             .any(|line| contains(line, needle.as_bytes()))
                 })
         };
+        // An answer that repeats its input says the same on any other day.
         let found: Vec<&CaseSpec> = specs
             .iter()
             .zip(first)
-            .filter(|(_, ran)| has_it(ran))
+            .filter(|(case, ran)| has_it(ran) && !is_given(case, opts, needle.as_bytes()))
             .map(|(case, _)| case)
             .collect();
         if let Some(case) = found.first() {
@@ -372,6 +449,18 @@ fn notes(opts: &DiffOptions, specs: &[CaseSpec], first: &[RunOutput]) -> Vec<Str
         }
     }
     notes
+}
+
+/// Does the case itself have this text: in its arguments, its variables or the files it reads?
+fn is_given(case: &CaseSpec, opts: &DiffOptions, needle: &[u8]) -> bool {
+    let words = std::iter::once(&case.args)
+        .chain(&case.steps)
+        .chain(opts.env.iter().chain(&case.env).map(|(_, value)| value));
+    let mut files = case.input.iter().chain(&case.stdin);
+    words.into_iter().any(|w| contains(w.as_bytes(), needle))
+        || files.any(|f| {
+            std::fs::read(at(opts.dir.as_deref(), f)).is_ok_and(|text| contains(&text, needle))
+        })
 }
 
 /// What an output can have that holds only here or only today.

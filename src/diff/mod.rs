@@ -76,7 +76,7 @@ pub use fuzz_args::check_options;
 pub use gaps::unverified;
 pub use generator::FuzzGenerator;
 pub use groups::{Failure, FailureGroup};
-pub use help::{Help, Side, run_help};
+pub use help::{Help, NotThere, Side, run_help};
 pub use known::{
     Known, KnownAs, KnownFailures, KnownList, Update, save_known, verdict as known_verdict,
 };
@@ -86,7 +86,9 @@ pub use options::{Accept, CaseSpec, DiffOptions};
 pub use parallel::Parallel;
 pub use quiet::{ExitCodeOnly, QuietMatch};
 pub(crate) use recorded::same_but_line_endings;
-pub use recorded::{Drift, DriftedCase, OldRecorded, Saved, drift, save_old};
+pub use recorded::{
+    Drift, DriftedCase, OldRecorded, Saved, SelfCheck, drift, save_old, self_check,
+};
 pub use report::{
     ALL_BLIND, MOSTLY_EXIT_CODES, NOTHING_COMPARED, ONLY_EXIT_CODES, UNSTABLE, junit, markdown,
     skipped_seeds, speed_text,

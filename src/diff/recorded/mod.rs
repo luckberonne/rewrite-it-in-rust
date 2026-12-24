@@ -10,12 +10,14 @@ mod drift;
 mod files;
 mod format;
 mod save;
+mod self_check;
 #[cfg(test)]
 mod tests;
 
 pub(crate) use check::same_but_line_endings;
 pub use drift::{Drift, DriftedCase, drift};
 pub use save::{Saved, save_old};
+pub use self_check::{SelfCheck, self_check};
 
 use super::cases::clean;
 use super::exec::{RunOutput, at};

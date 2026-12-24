@@ -23,6 +23,22 @@ pub struct Project {
     pub(super) generated: Vec<(String, Vec<RawImport>)>,
 }
 
+/// Is `rel`, which exists, written like this on disk? macOS and Windows also find `a.py` as `A.py`,
+/// and then the class `A` would be a module, and the plan another one than on Linux.
+fn is_spelled(root: &Path, rel: &str) -> bool {
+    let mut dir = root.to_path_buf();
+    rel.split('/').all(|part| {
+        let there = matches!(part, "" | "." | "..")
+            || std::fs::read_dir(&dir)
+                // A folder that can be entered and not listed: nothing says it is wrong.
+                .map_or(true, |mut names| {
+                    names.any(|n| n.is_ok_and(|n| n.file_name() == part))
+                });
+        dir.push(part);
+        there
+    })
+}
+
 impl Project {
     pub fn new(root: &Path) -> Self {
         Self {
@@ -67,11 +83,15 @@ impl Project {
 
     /// Is there a file, whether or not the scan reads it?
     pub(super) fn exists(&self, rel: &str) -> bool {
-        self.root.as_ref().is_some_and(|r| r.join(rel).is_file())
+        self.root
+            .as_ref()
+            .is_some_and(|r| r.join(rel).is_file() && is_spelled(r, rel))
     }
 
     pub(super) fn has_folder(&self, rel: &str) -> bool {
-        self.root.as_ref().is_some_and(|r| r.join(rel).is_dir())
+        self.root
+            .as_ref()
+            .is_some_and(|r| r.join(rel).is_dir() && is_spelled(r, rel))
     }
 
     pub(super) fn read(&self, rel: &str) -> Option<String> {
@@ -81,5 +101,30 @@ impl Project {
             return None;
         }
         std::fs::read_to_string(path).ok()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_name_is_the_one_on_disk() {
+        let root = std::env::temp_dir().join(format!("riir-spelled-{}", std::process::id()));
+        std::fs::create_dir_all(root.join("pkg")).unwrap();
+        std::fs::write(root.join("pkg/a.py"), "").unwrap();
+        // Asked directly, because on Linux the other spellings are not found at all.
+        for (rel, same) in [
+            ("pkg/a.py", true),
+            ("./pkg/../pkg/a.py", true),
+            ("pkg/A.py", false),
+            ("Pkg/a.py", false),
+        ] {
+            assert_eq!(is_spelled(&root, rel), same, "{rel}");
+        }
+        let project = Project::new(&root);
+        assert!(project.exists("pkg/a.py") && !project.exists("pkg/A.py"));
+        assert!(project.has_folder("pkg") && !project.has_folder("PKG"));
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

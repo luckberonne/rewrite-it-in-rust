@@ -2,7 +2,7 @@
 
 use super::state::{self, Note, State, Status};
 use super::{PLAN_FILE, mark_ported, pick, progress};
-use crate::scan::{self, ScanOptions};
+use crate::scan::ScanReport;
 use anyhow::{Result, bail};
 use clap::Subcommand;
 use std::path::Path;
@@ -34,6 +34,34 @@ pub enum Action {
         #[arg(long)]
         restart: bool,
     },
+    /// For a person whose cases or driver turned out wrong before any port passed: take the pin back.
+    /// The unit is pending again, the rules can be edited, and it is pinned like the first time.
+    /// The gate shows the reason. The agent hooks refuse it.
+    Reopen {
+        id: String,
+        #[arg(long)]
+        reason: String,
+    },
+    /// Keep a question for the person on disk, so that it is not lost with the session.
+    /// `cargo riir next --resume` shows it until it is answered.
+    Ask {
+        question: String,
+        /// The unit it is about. Default: the one in progress, if there is one.
+        #[arg(long, value_name = "ID")]
+        unit: Option<String>,
+    },
+    /// Write down what the person answered to a question. It is a note: no check reads it.
+    Answer {
+        /// Its number, as `cargo riir unit ask` and `next --resume` print it.
+        number: usize,
+        answer: String,
+    },
+}
+
+/// The units there are now, as `next` sees them.
+fn survey(dir: &Path) -> Result<ScanReport> {
+    let plan = std::fs::read_to_string(dir.join(PLAN_FILE)).ok();
+    Ok(super::survey(dir, plan.as_deref(), &state::load(dir)?, false)?.0)
 }
 
 fn git(dir: &Path, args: &[&str]) -> Option<std::process::Output> {
@@ -78,10 +106,8 @@ fn check_pin(dir: &Path, commit: &str, typed: &str) -> Result<()> {
             );
         }
         super::pin_files::check(dir)?;
-    } else {
-        super::pin_files::in_commit(dir, commit)?;
     }
-    Ok(())
+    super::pin_files::in_commit(dir, commit)
 }
 
 pub fn run(dir: &Path, action: Action) -> Result<ExitCode> {
@@ -90,30 +116,61 @@ pub fn run(dir: &Path, action: Action) -> Result<ExitCode> {
         Action::Park { id, reason } => {
             // The scan runs under the lock: another park rewriting the state file in the middle
             // of the walk is an error on Windows.
-            state::update(dir, |s| s.park(&known_unit(dir, &id)?, &reason))?;
+            state::note(dir, |s| s.park(&known_unit(dir, &id)?, &reason))?;
             println!(
                 "Parked {id}: {reason}. `cargo riir next` goes on with what does not need it."
             );
         }
         Action::Unpark { id } => {
-            let back = state::update(dir, |s| s.unpark(&id))?;
+            let back = state::note(dir, |s| s.unpark(&id))?;
             println!("{id} is {back} again.");
         }
         Action::Forget { id, restart } => {
             if !restart {
                 still_there(dir, &id)?;
             }
-            state::update(dir, |s| s.forget(&id))?;
+            state::note(dir, |s| s.forget(&id))?;
             println!("Forgot {id}: it is pending again, as if the tool had never seen it.");
+        }
+        Action::Reopen { id, reason } => {
+            let id = lead_of(dir, &id)?;
+            state::note(dir, |s| s.reopen(&id, &reason))?;
+            println!(
+                "{id} is pending again and its rules can be edited. Correct them, prove them with `cargo riir diff --self-check`, commit, and `cargo riir unit pin {id}`."
+            );
+        }
+        Action::Ask { question, unit } => {
+            let unit = unit.map(|id| lead_of(dir, &id)).transpose()?;
+            let number = state::note(dir, |s| {
+                let current = s.in_flight();
+                let current = (current.len() == 1).then(|| current[0].clone());
+                s.ask(unit.or(current).as_deref(), &question)
+            })?;
+            println!(
+                "Question {number} is kept in {}: `cargo riir next --resume` shows it. Once the person answers, `cargo riir unit answer {number} \"…\"`.",
+                state::FILE
+            );
+        }
+        Action::Answer { number, answer } => {
+            state::note(dir, |s| s.answer(number, &answer))?;
+            println!("Question {number} is answered.");
         }
     }
     Ok(ExitCode::SUCCESS)
 }
 
+/// The id the state uses for `id`: one it has already, or a unit of the scan.
+fn lead_of(dir: &Path, id: &str) -> Result<String> {
+    if state::load(dir)?.unit.contains_key(id) {
+        return Ok(id.to_string());
+    }
+    known_unit(dir, id)
+}
+
 /// The id the state uses for `id`, which the scan must know: a typo parked by mistake would
 /// wait for nothing, and the unit meant would stay in the way.
 fn known_unit(dir: &Path, id: &str) -> Result<String> {
-    let report = scan::scan(dir, &ScanOptions { all_dirs: false })?;
+    let report = survey(dir)?;
     let groups = pick::groups(&report);
     if let Some(g) = groups.iter().find(|g| g.includes(id)) {
         return Ok(g.lead.clone());
@@ -156,15 +213,29 @@ fn close_names(names: &[&str], typed: &str) -> Vec<String> {
 /// frozen would be pinned again at a commit with other rules, which is the way round the pin.
 fn still_there(dir: &Path, id: &str) -> Result<()> {
     let st = state::load(dir)?;
-    if !matches!(st.status(id), Status::Pinned | Status::Porting) {
+    let Some(entry) = st.unit.get(id).filter(|e| e.status != Status::Passed) else {
         return Ok(());
+    };
+    // Parked or not: `park` and then `forget` would be the same way round.
+    let why = if entry.pin.is_some() {
+        "its rules are frozen at the pin: forgetting it would let it be pinned again at other rules"
+    } else if !entry.reopened.is_empty() {
+        "its pin was taken back: forgetting it would hide that from the gate"
+    } else {
+        return Ok(());
+    };
+    // The name of a unit written by hand is a row that anyone can edit: its files say what it is.
+    if let Some(file) = entry.files.iter().find(|f| dir.join(f).is_file()) {
+        bail!(
+            "`{file}` of {id} is still there and {why}, under any name in the plan. To put it aside, `cargo riir unit park {id} --reason ...`. A person who wants to split it, or who pinned the wrong cases, starts over with `cargo riir unit forget {id} --restart`"
+        );
     }
-    let report = scan::scan(dir, &ScanOptions { all_dirs: false })?;
+    let report = survey(dir)?;
     let found =
         report.units.iter().any(|u| u.id == id) || report.cycles.iter().flatten().any(|c| c == id);
     if found {
         bail!(
-            "{id} is still in the scan and its rules are frozen at the pin: forgetting it would let it be pinned again at other rules. Split or rename the original first; to put it aside, `cargo riir unit park {id} --reason ...`. A person who pinned the wrong cases starts over with `cargo riir unit forget {id} --restart`"
+            "{id} is still in the scan and {why}. Split or rename the original first; to put it aside, `cargo riir unit park {id} --reason ...`. A person who pinned the wrong cases starts over with `cargo riir unit forget {id} --restart`"
         );
     }
     Ok(())
@@ -173,13 +244,15 @@ fn still_there(dir: &Path, id: &str) -> Result<()> {
 fn pin(dir: &Path, id: &str, typed: &str) -> Result<()> {
     let commit = commit_of(dir, typed)?;
     check_pin(dir, &commit, typed)?;
-    let report = scan::scan(dir, &ScanOptions { all_dirs: false })?;
-    let groups = pick::groups(&report);
-    let Some(g) = groups.iter().find(|g| g.includes(id)) else {
-        bail!("no unit `{id}` in the scan: `cargo riir next` names the units");
-    };
     let st = state::load(dir)?;
     let plan = std::fs::read_to_string(dir.join(PLAN_FILE)).ok();
+    let report = super::survey(dir, plan.as_deref(), &st, false)?.0;
+    let groups = pick::groups(&report);
+    let Some(g) = groups.iter().find(|g| g.includes(id)) else {
+        bail!(
+            "no unit `{id}` in the scan: `cargo riir next` names the units. For a language the scan does not read, write the unit in {PLAN_FILE} first: | [ ] | `{id}` | `its file` |"
+        );
+    };
     let mut p = progress(&st, plan.as_deref());
     mark_ported(&mut p, &report, dir);
     if g.members.iter().all(|u| p.done.contains(&u.id)) {
@@ -189,7 +262,9 @@ fn pin(dir: &Path, id: &str, typed: &str) -> Result<()> {
         bail!("{} cannot be ported yet: it {why}", g.lead);
     }
     let (lead, members) = (g.lead.clone(), g.ids());
-    state::update(dir, |s| s.pin(&lead, &commit, &members))?;
+    let by_hand = g.members.iter().filter(|u| crate::plan::is_by_hand(u));
+    let files: Vec<String> = by_hand.flat_map(|u| u.files.clone()).collect();
+    state::update(dir, |s| s.pin(&lead, &commit, &members, &files))?;
     let short: String = commit.chars().take(10).collect();
     println!("Pinned {lead} at {short}. Port it, then `cargo riir gate --unit {lead}`.");
     Ok(())
@@ -222,7 +297,29 @@ pub fn finish_gate(dir: &Path, id: &str, passed: bool, fingerprint: &str) -> Res
 /// `riir.migrate.toml` says it was: the file is believed, so a pin moved by hand shows here.
 /// `None` when the file has no history (not committed yet) or never said anything else.
 pub fn pin_caveat(dir: &Path, id: &str) -> Option<String> {
-    let now = state::load(dir).ok()?.unit.get(id)?.pin.clone()?;
+    let entry = state::load(dir).ok()?.unit.get(id)?.clone();
+    let now = entry.pin.clone()?;
+    let short = |h: &str| h.chars().take(10).collect::<String>();
+    let reopened = entry.reopened.last().map(|last| {
+        format!(
+            "the rules of {id} were changed after they were pinned: a person took back the pin {} ({}), and it is now {}. What changed: `git diff {} {}`",
+            short(&last.pin),
+            last.reason,
+            short(&now),
+            short(&last.pin),
+            short(&now)
+        )
+    });
+    let said: Vec<String> = reopened
+        .into_iter()
+        .chain(moved_by_hand(dir, id, &entry, &now))
+        .collect();
+    (!said.is_empty()).then(|| said.join(". "))
+}
+
+/// The committed history of the file says another pin, and nobody took that one back.
+fn moved_by_hand(dir: &Path, id: &str, entry: &state::Entry, now: &str) -> Option<String> {
+    let short = |h: &str| h.chars().take(10).collect::<String>();
     let log = git(dir, &["log", "--format=%H", "--", state::FILE])?;
     for commit in String::from_utf8_lossy(&log.stdout).lines() {
         let spec = format!("{commit}:./{}", state::FILE);
@@ -232,11 +329,11 @@ pub fn pin_caveat(dir: &Path, id: &str) -> Option<String> {
         };
         if let Some(was) = old.unit.get(id).and_then(|e| e.pin.as_deref())
             && was != now
+            && !entry.reopened.iter().any(|r| r.pin == was)
         {
-            let short = |h: &str| h.chars().take(10).collect::<String>();
             return Some(format!(
                 "the pin of {id} is {}, and {} said {} in the history of {}: was it moved by hand? Read the history of that file",
-                short(&now),
+                short(now),
                 short(commit),
                 short(was),
                 state::FILE

@@ -1,0 +1,118 @@
+//! `cargo riir diff --self-check`: the original against itself, before its cases are pinned.
+//!
+//! A driver that prints a path, an address or the order of a set, or that breaks on an input nobody
+//! thought of, is found by the gate once a port exists, when the rules are frozen and only a person
+//! can change them. So the original plays both parts first: on the cases, more than a second apart,
+//! and then on generated inputs like the ones the gate makes. Whatever differs is not the port's.
+
+use super::save::{REFUSED, steady};
+use crate::diff::cases::accept_for;
+use crate::diff::{CaseSpec, DiffOptions, DiffReport, Known, run};
+use anyhow::Result;
+use serde::Serialize;
+
+/// Generated inputs when nobody says how many: as many as `gate`.
+pub const FUZZ: usize = 200;
+
+#[derive(Debug, Serialize)]
+pub struct SelfCheck {
+    /// The gate would find nothing to blame on the original.
+    pub steady: bool,
+    pub cases: usize,
+    /// How many times each case ran.
+    pub runs: usize,
+    /// Why it is not steady, or what a gate with these cases would not accept.
+    pub problems: Vec<String>,
+    /// Not a problem, and good to know before pinning.
+    pub notes: Vec<String>,
+    /// The generated inputs, once the cases are steady. Both sides are the original.
+    pub report: Option<DiffReport>,
+}
+
+pub fn self_check(opts: &DiffOptions) -> Result<SelfCheck> {
+    let fuzz = if opts.fuzz == 0 { FUZZ } else { opts.fuzz };
+    let mut opts = DiffOptions {
+        new: opts.old.clone(),
+        old_recorded: None,
+        // The lists are about the port.
+        known: Known::default(),
+        fuzz: 0,
+        ..opts.clone()
+    };
+    let mut out = SelfCheck {
+        steady: false,
+        cases: 0,
+        runs: opts.runs.max(2),
+        problems: Vec::new(),
+        notes: Vec::new(),
+        report: None,
+    };
+    let cases: Vec<CaseSpec> = match steady(&opts) {
+        Ok(ran) => {
+            out.cases = ran.specs.len();
+            out.runs = ran.runs;
+            // A crash that the contract accepts is one here too, and the gate makes no input out
+            // of a case with an accepted difference.
+            let accepted = |c: &CaseSpec| accept_for(&opts, &c.name).is_some();
+            ran.specs.iter().filter(|c| !accepted(c)).cloned().collect()
+        }
+        Err(e) => {
+            let text = format!("{e:#}");
+            // Anything else means that nothing could run.
+            let Some(why) = text.strip_prefix(REFUSED) else {
+                return Err(e);
+            };
+            out.problems.push(why.to_string());
+            return Ok(out);
+        }
+    };
+    if cases.is_empty() {
+        out.problems.push(
+            "every case has an entry in [[diff.accept]], so nothing is left to compare".to_string(),
+        );
+        return Ok(out);
+    }
+    opts.accept = Vec::new();
+    opts.inputs = Vec::new();
+    opts.cases = cases;
+    opts.fuzz = fuzz;
+    opts.runs = 1;
+    let report = run(&opts)?;
+    let generated = report.fuzz.as_ref().map_or(0, |f| f.generated);
+    if report.failed > 0 {
+        out.problems.push(format!(
+            "the original answers {} input(s) in two ways: the gate would blame the port for it",
+            report.failed
+        ));
+    }
+    if generated == 0 {
+        out.problems.push(
+            "no input was generated, and the gate needs some: add a file to `inputs`, or a [diff.fuzz] generator".to_string(),
+        );
+    }
+    if report.only_exit_codes || report.nothing_compared {
+        out.problems.push(
+            "no case prints anything: only exit codes would be compared, and the gate fails"
+                .to_string(),
+        );
+    }
+    if report.limited > 0 {
+        out.notes.push(format!(
+            "{} generated input(s) take the original over its time limit: nothing is compared there. If that is the driver waiting for something, correct it",
+            report.limited
+        ));
+    }
+    if let Some(f) = report
+        .fuzz
+        .as_ref()
+        .filter(|f| 2 * f.both_reject > generated)
+    {
+        out.notes.push(format!(
+            "The original rejects {} of the {generated} generated inputs without printing anything on stdout, so they prove little. A [diff.fuzz] generator that writes valid inputs tests more",
+            f.both_reject
+        ));
+    }
+    out.steady = out.problems.is_empty();
+    out.report = Some(report);
+    Ok(out)
+}

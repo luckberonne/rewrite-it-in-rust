@@ -54,6 +54,8 @@ pub struct Answer {
     /// Why nothing can be ported, when so.
     pub nothing: Vec<String>,
     pub parked: Vec<(String, String)>,
+    /// What waits for the person; with `--resume`, also what they answered.
+    pub questions: Vec<resume::Asked>,
     /// Units that passed the gate and whose pass is not committed yet.
     pub uncommitted: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -111,7 +113,7 @@ fn missing(dir: &Path, plan: &Path, r: &ScanReport) -> Vec<String> {
             crate::contract::FILE
         ));
     }
-    if r.units.is_empty() {
+    if r.units.is_empty() && r.not_analyzed.is_empty() {
         out.push(
             "the scan found no import graph for these languages: units cannot be ordered".into(),
         );
@@ -127,6 +129,36 @@ pub(crate) fn describe(b: &Block) -> String {
     }
 }
 
+/// The scan and the units a person wrote in the plan, with what to say about the rows that are none.
+pub(crate) fn survey(
+    dir: &Path,
+    plan: Option<&str>,
+    st: &State,
+    all_dirs: bool,
+) -> Result<(ScanReport, Vec<String>)> {
+    let mut r = scan::scan(dir, &ScanOptions { all_dirs })?;
+    let rows = plan.map(crate::plan::rows).unwrap_or_default();
+    let passed: std::collections::HashSet<&str> = st.passed().collect();
+    let found = crate::plan::units_by_hand(&r, &rows, dir, &|id| passed.contains(id));
+    let mut notes = found.notes;
+    notes.extend(scan::omissions(&r.left_out));
+    for (n, left) in crate::plan::unread(&r, &found.units) {
+        notes.push(format!(
+            "the scan does not read the imports of {}, so these files are in no unit: {}. Write each unit as a row of {PLAN_FILE}, in the order to port them, such as {}",
+            n.language,
+            crate::plan::file_list(&left),
+            crate::plan::example(&left)
+        ));
+    }
+    r.units.extend(found.units);
+    Ok((r, notes))
+}
+
+/// Does the unit wait for an answer of the person?
+pub fn waits_for_an_answer(dir: &Path, id: &str) -> bool {
+    state::load(dir).is_ok_and(|s| s.waits_for_an_answer(id))
+}
+
 /// Ask: which unit now, and why none. `all_dirs` is the scan's flag.
 pub fn answer(
     path: &Path,
@@ -138,11 +170,12 @@ pub fn answer(
     let st = state::load(dir)?;
     let plan_path = plan.map_or_else(|| dir.join(PLAN_FILE), Path::to_path_buf);
     let plan_text = std::fs::read_to_string(&plan_path).ok();
-    let r = scan::scan(path, &ScanOptions { all_dirs })?;
+    let (r, by_hand) = survey(path, plan_text.as_deref(), &st, all_dirs)?;
     let mut p = progress(&st, plan_text.as_deref());
     mark_ported(&mut p, &r, dir);
     let groups = pick::groups(&r);
     let mut notes = missing(dir, &plan_path, &r);
+    notes.extend(by_hand);
     let (mut counts, current) = resume::count(&st, &groups, &p);
     counts.done_elsewhere = counts.done_elsewhere.min(counts.total);
     let done = |id: &str| p.done.contains(id);
@@ -187,6 +220,7 @@ pub fn answer(
             .iter()
             .map(|(k, v)| (k.clone(), v.clone()))
             .collect(),
+        questions: resume::asked(&st, want_resume),
         uncommitted,
         resume,
     })
@@ -201,9 +235,11 @@ fn nothing(done: usize, total: usize, blocks: &[(String, Block)], r: &ScanReport
     }
     let mut out = Vec::new();
     if done == total {
-        out.push(format!(
-            "All {total} units are ported. Nothing is left in this plan."
-        ));
+        out.push(if crate::plan::unread(r, &r.units).is_empty() {
+            format!("All {total} units are ported. Nothing is left in this plan.")
+        } else {
+            format!("All {total} units are ported, but not all of the project is in a unit: see the files named above.")
+        });
         return out;
     }
     out.push(format!(

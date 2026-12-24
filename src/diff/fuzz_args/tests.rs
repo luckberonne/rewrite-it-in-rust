@@ -146,6 +146,7 @@ fn the_case_to_replay_is_valid_toml() {
         stdin: Some("s.txt".into()),
         input: Some("x".into()),
         timeout: Some(std::time::Duration::from_secs(3)),
+        unset: vec!["HOME".into(), "MODE".into()],
         ..CaseSpec::default()
     };
     let env = [("A\"B".to_string(), "line\nbreak \\ é".to_string())];
@@ -156,6 +157,7 @@ fn the_case_to_replay_is_valid_toml() {
     assert_eq!(case["input"].as_str(), Some(".riir/findings/f.txt"));
     assert_eq!(case["stdin"].as_str(), Some("s.txt"));
     assert_eq!(case["env"]["A\"B"].as_str(), Some("line\nbreak \\ é"));
+    assert_eq!(case["unset"].as_array().map(Vec::len), Some(2));
 }
 
 fn with_input_word() -> Vec<Vec<String>> {
