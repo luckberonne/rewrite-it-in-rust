@@ -43,31 +43,62 @@ fn named(dir: &Path) -> Vec<PathBuf> {
 }
 
 /// `git status` lines of `path`: `(ignored, text)`, caches left out. `None` when git cannot say.
+///
+/// Git says nothing of a path inside a submodule, or refuses it, so each repository is asked for
+/// its own part: whether the submodule is at the commit the project says, and what changed in it.
 fn status(dir: &Path, path: &Path) -> Option<Vec<(bool, String)>> {
-    // Git refuses a path inside a submodule. The submodule itself then answers for it: it has
-    // changes when any of its files does, or when it is at another commit than the project says.
-    let out = path
+    let mut inside: Vec<&Path> = path
         .ancestors()
-        .take_while(|p| *p == path || (p.starts_with(dir) && *p != dir))
-        .find_map(|p| {
-            let out = Command::new("git")
-                .arg("-C")
-                .arg(dir)
-                .args(["status", "--porcelain", "--ignored", "-uall"])
-                .args(["--ignore-submodules=none", "--"])
-                .arg(p)
-                .output()
-                .ok()?;
-            out.status.success().then_some(out)
-        })?;
-    let text = String::from_utf8_lossy(&out.stdout).into_owned();
-    Some(
-        text.lines()
-            .filter(|l| l.len() > 3)
-            .filter(|l| !CACHES.iter().any(|c| l.contains(c)))
-            .map(|l| (l.starts_with("!!"), l[3..].trim_matches('"').to_string()))
-            .collect(),
-    )
+        .take_while(|p| p.starts_with(dir) && *p != dir)
+        .filter(|p| p.join(".git").exists())
+        .collect();
+    inside.reverse();
+    let mut repo = dir;
+    let mut found = Vec::new();
+    for module in inside {
+        found.extend(ask(dir, repo, module, "dirty")?);
+        repo = module;
+    }
+    found.extend(ask(dir, repo, path, "none")?);
+    Some(found)
+}
+
+/// What `git status` in `repo` says of `path`. `ignore` is what a submodule is not asked for.
+fn ask(dir: &Path, repo: &Path, path: &Path, ignore: &str) -> Option<Vec<(bool, String)>> {
+    // From the folder git runs in, which is not the one this program does.
+    let rel = path.strip_prefix(repo).unwrap_or(path);
+    let rel = if rel.as_os_str().is_empty() {
+        Path::new(".")
+    } else {
+        rel
+    };
+    let out = Command::new("git")
+        .arg("-C")
+        .arg(repo)
+        .args(["status", "--porcelain", "--ignored", "-uall"])
+        .arg(format!("--ignore-submodules={ignore}"))
+        .arg("--")
+        .arg(rel)
+        .output()
+        .ok()
+        .filter(|o| o.status.success())?;
+    // Git names the files of a submodule from its own folder.
+    let folder = match repo.strip_prefix(dir) {
+        Ok(rel) if !rel.as_os_str().is_empty() => {
+            format!("{}/", rel.to_string_lossy().replace('\\', "/"))
+        }
+        _ => String::new(),
+    };
+    let text = String::from_utf8_lossy(&out.stdout);
+    let lines = text
+        .lines()
+        .filter(|l| l.len() > 3)
+        .filter(|l| !CACHES.iter().any(|c| l.contains(c)))
+        .map(|l| {
+            let name = l[3..].trim_matches('"');
+            (l.starts_with("!!"), format!("{folder}{name}"))
+        });
+    Some(lines.collect())
 }
 
 /// The files under `path` on disk, caches left out, relative to `dir`.
@@ -127,6 +158,8 @@ pub fn in_commit(dir: &Path, commit: &str) -> Result<()> {
 
 /// Refuse a pin while a file of the contract differs from the commit, naming the files.
 pub fn check(dir: &Path) -> Result<()> {
+    // As the contract has its own.
+    let dir = &std::path::absolute(dir).unwrap_or_else(|_| dir.to_path_buf());
     let (mut dirty, mut ignored) = (Vec::new(), Vec::new());
     for path in named(dir) {
         for (is_ignored, line) in status(dir, &path).unwrap_or_default() {

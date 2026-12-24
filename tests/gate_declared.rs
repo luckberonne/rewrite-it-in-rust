@@ -153,6 +153,26 @@ fn a_program_the_original_starts_passes_only_when_the_base_declares_it() {
     );
     let _ = std::fs::remove_dir_all(&dir);
 
+    // What the base starts makes no room for a program that nobody declared.
+    let (dir, base) = project("runs-room", |d| {
+        add_to_gate(d, "runs = [\"git\"]");
+        write(
+            d,
+            "src/main.rs",
+            "mod ask;\nfn main() {\n    ask::ask();\n}\n",
+        );
+        let ask = "use std::process::Command;\n\npub fn ask() {\n    let _ = Command::new(\"git\").output();\n}\n";
+        write(d, "src/ask.rs", ask);
+    });
+    with_programs(&dir);
+    let (_, r) = gate(&dir, &base, &[]);
+    let audit = check(&r, "audit").to_string();
+    assert!(
+        audit.contains("src/ask.rs starts a process that the base did not"),
+        "{audit}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+
     // Declared after the cases were pinned: a change of the rules, and it does not count.
     let (dir, base) = project("runs-late", |_| ());
     with_programs(&dir);
@@ -224,6 +244,9 @@ fn a_declared_program_is_not_a_way_back_to_the_original() {
         // Another `git`, from a folder of the port.
         (&["git"], "Command::new(\"git\").env(\"PATH\", \"tools\").output();"),
         (&["git"], "std::env::set_var(\"PATH\", \"tools\");\n    Command::new(\"git\").output();"),
+        (&["git"], "Command::new(\"git\").envs([(\"PATH\", \"tools\")]).output();"),
+        (&["git"], "const P: &str = \"PATH\";\n    Command::new(\"git\").env(P, \"tools\").output();"),
+        (&["sh"], "Command::new(\"sh\").args([\"-c\", \"PATH=tools git status\"]).output();"),
     ]
     .into_iter()
     .enumerate()
@@ -263,6 +286,7 @@ fn an_honest_port_that_starts_declared_programs_is_not_refused() {
         (&["git"][..], "Command::new(\"git\").args([\"diff\", \"--color\"]).output();"),
         (&["git"], "Command::new(\n        \"git\",\n    )\n    .arg(\"log\")\n    .output();"),
         (&["sh"], "Command::new(\"sh\").arg(\"-c\").arg(\"stty size < /dev/tty\").output();"),
+        (&["git"], "let _ = (std::env::var_os(\"PATH\"), \"path\", format!(\"path={}\", 1));\n    Command::new(\"git\").output();"),
         (&["less"], "let pager = \"less\";\n    println!(\"{pager}\");\n    Command::new(\"less\").arg(\"-R\").spawn();"),
     ]
     .into_iter()
@@ -272,6 +296,10 @@ fn an_honest_port_that_starts_declared_programs_is_not_refused() {
         let found = declared(&format!("good{n}"), runs, OLD, &main);
         assert_eq!(found, (0, Vec::new()), "{body}");
     }
+    // What feeds the original in the contract's command does not run it.
+    let git = main_with("Command::new(\"git\").arg(\"diff\").output();");
+    let piped = "git -C {} diff | python3 legacy/tool.py -";
+    assert_eq!(declared("piped", &["git"], piped, &git), (0, Vec::new()));
     // The original is a program of the machine: that one cannot be declared.
     let cat = main_with("Command::new(\"cat\").output();");
     let (_, refused) = declared("old", &["cat"], "cat {}", &cat);
@@ -344,16 +372,25 @@ fn links_in_the_original_and_the_cases_are_compared_as_links() {
 #[test]
 fn a_link_to_what_no_commit_has_cannot_be_judged() {
     use std::os::unix::fs::symlink;
-    let (dir, base) = project("untracked", |d| {
-        write(d, ".gitignore", "target/\nlocal/\n");
-        write(d, "local/data.txt", "one\n");
-        symlink("../local/data.txt", d.join("legacy/data.txt")).unwrap();
-    });
-    let (code, r) = gate(&dir, &base, &[]);
-    assert_eq!(code, 1);
-    let found = check(&r, "sources").to_string();
-    assert!(found.contains("which the base does not have"), "{found}");
-    let _ = std::fs::remove_dir_all(&dir);
+    // Outside the original's folder, and in it.
+    for (n, (file, to)) in [
+        ("local/data.txt", "../local/data.txt"),
+        ("legacy/local/data.gen", "local/data.gen"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let (dir, base) = project(&format!("untracked{n}"), |d| {
+            write(d, ".gitignore", "target/\nlocal/\n");
+            write(d, file, "one\n");
+            symlink(to, d.join("legacy/data.txt")).unwrap();
+        });
+        let (code, r) = gate(&dir, &base, &[]);
+        assert_eq!(code, 1);
+        let found = check(&r, "sources").to_string();
+        assert!(found.contains("which the base does not have"), "{found}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }
 
 #[test]

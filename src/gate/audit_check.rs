@@ -24,13 +24,15 @@ fn spawns_by_file(r: &AuditReport) -> BTreeMap<String, usize> {
 }
 
 /// What the base had, to tell what is new. A base without a project had none.
-fn base_report(ctx: &Context) -> Result<Option<AuditReport>, String> {
+fn base_report(ctx: &Context, runs: &Runs) -> Result<Option<AuditReport>, String> {
     let Some(tree) = ctx.base_tree().clone()? else {
         return Ok(None);
     };
     // A base with nothing to audit (no Rust yet) had no runtimes and started no process.
     let everything = Options {
         everything: true,
+        // A place that starts a declared program makes no room for another one that does not.
+        runs: runs.clone(),
         ..Options::default()
     };
     Ok(audit::audit_with(&tree, &everything).ok())
@@ -59,10 +61,6 @@ pub(super) fn audit(ctx: &Context) -> Check {
         );
     };
     let original: PathBuf = ctx.dir.join(original);
-    let base = match base_report(ctx) {
-        Ok(b) => b,
-        Err(e) => return Check::not_checked("audit", format!("could not audit the base: {e}")),
-    };
     // What the original answered, when the contract recorded it: copying that is copying answers.
     let mut corpus = ctx.req.corpus.clone();
     let mut old = None;
@@ -70,14 +68,19 @@ pub(super) fn audit(ctx: &Context) -> Check {
         corpus.extend(opts.old_recorded);
         old = Some(opts.old);
     }
+    let runs = Runs {
+        programs: ctx.runs(),
+        old,
+    };
+    let base = match base_report(ctx, &runs) {
+        Ok(b) => b,
+        Err(e) => return Check::not_checked("audit", format!("could not audit the base: {e}")),
+    };
     let options = Options {
         original: Some(original),
         corpus,
         everything: true,
-        runs: Runs {
-            programs: ctx.runs(),
-            old,
-        },
+        runs,
     };
     let report = match audit::audit_with(&ctx.dir, &options) {
         Ok(r) => r,

@@ -66,6 +66,10 @@ pub struct Entry {
     /// The modules of a cycle that is ported whole: the id is the first of them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub members: Vec<String>,
+    /// The files of a unit that only the plan names, as they were when it was pinned: another name
+    /// in the plan does not make it another unit.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub files: Vec<String>,
     /// The pins a person gave up to correct the cases or the driver, and why. The gate shows them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub reopened: Vec<Reopened>,
@@ -126,6 +130,9 @@ pub fn load(dir: &Path) -> Result<State> {
 }
 
 /// Read, change and write under the lock. A refused change writes nothing.
+///
+/// The time of the file is when the work was last judged, or when there was none to judge: the
+/// `Stop` hook looks for edits after it. Only `pin` and `gate --unit` are that; see `note`.
 pub fn update<T>(dir: &Path, change: impl FnOnce(&mut State) -> Result<T>) -> Result<T> {
     let path = dir.join(FILE);
     let _lock = Lock::take(&path)?;
@@ -134,6 +141,26 @@ pub fn update<T>(dir: &Path, change: impl FnOnce(&mut State) -> Result<T>) -> Re
     let body = toml::to_string(&state)?;
     write_atomic(&path, &format!("{HEADER}\n{body}"))?;
     Ok(out)
+}
+
+/// `update` for what is not an attempt, such as a question: the file keeps its time, or edits made
+/// before it would never be judged.
+pub fn note<T>(dir: &Path, change: impl FnOnce(&mut State) -> Result<T>) -> Result<T> {
+    let path = dir.join(FILE);
+    update(dir, |s| {
+        let time = std::fs::metadata(&path).and_then(|m| m.modified()).ok();
+        Ok((change(s)?, time))
+    })
+    .map(|(out, time)| {
+        if let Some(time) = time {
+            // Without it the hook judges less, and `gate --unit` still has the last word.
+            let _ = std::fs::File::options()
+                .write(true)
+                .open(&path)
+                .and_then(|f| f.set_modified(time));
+        }
+        out
+    })
 }
 
 impl State {
@@ -174,7 +201,13 @@ impl State {
     }
 
     /// Fix the cases of the unit at `commit`. Only before the port starts.
-    pub fn pin(&mut self, id: &str, commit: &str, members: &[String]) -> Result<()> {
+    pub fn pin(
+        &mut self,
+        id: &str,
+        commit: &str,
+        members: &[String],
+        files: &[String],
+    ) -> Result<()> {
         match self.unit.get(id).map(|e| e.status) {
             None | Some(Status::Pending | Status::Pinned) => {}
             Some(Status::Porting) => bail!(
@@ -183,6 +216,12 @@ impl State {
             ),
             Some(Status::Passed) => bail!("{id} already passed the gate: nothing to pin"),
             Some(Status::Parked) => bail!("{id} is parked: `cargo riir unit unpark {id}` first"),
+        }
+        if let Some((other, file)) = self.holder(id, files) {
+            bail!(
+                "`{file}` is already in {other}, which is {}: another name in the plan does not make it another unit. Go on with {other}; a person who wants other rules for it takes its pin back: `cargo riir unit reopen {other} --reason \"…\"`",
+                self.status(other)
+            );
         }
         let reopened = self.unit.get(id).map(|e| e.reopened.clone());
         self.unit.insert(
@@ -195,10 +234,24 @@ impl State {
                 repeats: 0,
                 reason: None,
                 members: members.iter().filter(|m| *m != id).cloned().collect(),
+                files: files.to_vec(),
                 reopened: reopened.unwrap_or_default(),
             },
         );
         Ok(())
+    }
+
+    /// Another unit whose rules are frozen and that has one of `files`.
+    fn holder<'a>(&'a self, id: &str, files: &'a [String]) -> Option<(&'a str, &'a str)> {
+        self.unit
+            .iter()
+            .filter(|(other, e)| {
+                other.as_str() != id && e.pin.is_some() && e.status != Status::Passed
+            })
+            .find_map(|(other, e)| {
+                let file = files.iter().find(|f| e.files.contains(f))?;
+                Some((other.as_str(), file.as_str()))
+            })
     }
 
     /// A person takes the pin back, to correct the cases or the driver: the unit is pending again
@@ -369,6 +422,7 @@ impl State {
                         repeats: 0,
                         reason: Some(reason.trim().to_string()),
                         members: Vec::new(),
+                        files: Vec::new(),
                         reopened: Vec::new(),
                     },
                 );
@@ -436,7 +490,7 @@ mod tests {
 
     fn pinned(id: &str) -> State {
         let mut s = State::default();
-        s.pin(id, "abc", &[]).unwrap();
+        s.pin(id, "abc", &[], &[]).unwrap();
         s
     }
 
@@ -454,7 +508,7 @@ mod tests {
         assert_eq!((n.status, n.attempts), (Status::Passed, 2));
         assert!(s.gateable("a").is_err());
         assert!(s.park("a", "x").is_err());
-        assert!(s.pin("a", "d", &[]).is_err());
+        assert!(s.pin("a", "d", &[], &[]).is_err());
         assert!(s.forget("a").is_err());
     }
 
@@ -484,16 +538,35 @@ mod tests {
     #[test]
     fn the_pin_is_frozen_once_porting() {
         let mut s = pinned("a");
-        s.pin("a", "other", &[]).unwrap();
+        s.pin("a", "other", &[], &[]).unwrap();
         assert_eq!(s.unit["a"].pin.as_deref(), Some("other"));
         s.record("a", false, "x").unwrap();
         assert!(
-            s.pin("a", "third", &[])
+            s.pin("a", "third", &[], &[])
                 .unwrap_err()
                 .to_string()
                 .contains("pinned")
         );
         assert_eq!(s.unit["a"].pin.as_deref(), Some("other"));
+    }
+
+    #[test]
+    fn a_file_of_a_pinned_unit_is_not_pinned_under_another_name() {
+        let mut s = State::default();
+        let files = ["bin/a.pl".to_string()];
+        s.pin("a", "abc", &[], &files).unwrap();
+        for change in [
+            |_: &mut State| (),
+            |s: &mut State| s.park("a", "later").unwrap(),
+        ] {
+            change(&mut s);
+            let why = s.pin("b", "def", &[], &files).unwrap_err().to_string();
+            assert!(why.contains("already in a"), "{why}");
+        }
+        s.unpark("a").unwrap();
+        s.pin("a", "def", &[], &files).unwrap();
+        s.reopen("a", "wrong cases").unwrap();
+        s.pin("b", "def", &[], &files).unwrap();
     }
 
     #[test]
@@ -514,7 +587,7 @@ mod tests {
     #[test]
     fn cycle_members_count_as_passed_or_parked() {
         let mut s = State::default();
-        s.pin("a", "c", &["a".into(), "b".into()]).unwrap();
+        s.pin("a", "c", &["a".into(), "b".into()], &[]).unwrap();
         s.record("a", true, "").unwrap();
         assert_eq!(s.passed().collect::<Vec<_>>(), ["a", "b"]);
     }
@@ -528,12 +601,12 @@ mod tests {
         s.reopen("a", "the driver printed a path").unwrap();
         assert!(s.is_reopened("a") && s.in_flight().is_empty());
         assert!(s.gateable("a").is_err() && s.reopen("a", "again").is_err());
-        s.pin("a", "def", &[]).unwrap();
+        s.pin("a", "def", &[], &[]).unwrap();
         assert!(!s.is_reopened("a"));
         // What it was pinned at before stays in the file.
         assert_eq!(s.unit["a"].reopened[0].pin, "abc");
         assert_eq!(s.unit["a"].attempts, 0);
-        s.pin("b", "def", &[]).unwrap();
+        s.pin("b", "def", &[], &[]).unwrap();
         s.record("a", true, "").unwrap();
         let e = s.reopen("b", "the driver").unwrap_err().to_string();
         assert!(e.contains("a already passed"), "{e}");

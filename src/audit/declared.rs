@@ -8,6 +8,7 @@
 use super::original::program_files;
 use super::processes::{Names, Start, starts};
 use super::regions::language;
+use super::source::Literal;
 use super::test_code::Source;
 use crate::hooks::words::{Cmd, parse};
 use crate::lang::Lang;
@@ -178,7 +179,16 @@ impl Original {
         if langs.len() > 1 && !run.contains(&Lang::Shell) {
             langs.remove(&Lang::Shell);
         }
-        for command in &words {
+        // `git diff | python3 legacy/tool.py`: git feeds the original, it does not run it. When no
+        // command names a file of the original, any of them may be what starts it.
+        let of_the_original = |command: &&Vec<String>| {
+            command.iter().any(|w| {
+                let file = root.join(w).canonicalize();
+                file.is_ok_and(|p| p.is_file() && p.starts_with(&path))
+            })
+        };
+        let any = !words.iter().any(|c| of_the_original(&c));
+        for command in words.iter().filter(|c| any || of_the_original(c)) {
             let first = command
                 .iter()
                 .find(|w| !w.contains('=') && !w.starts_with(['{', '-']));
@@ -287,9 +297,24 @@ impl Original {
 
 static RE_NAME: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[A-Z][A-Z0-9_]*").unwrap());
 static RE_FN: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\bfn\s+\w").unwrap());
-/// Where a program is looked for: `env("PATH", …)`, `set_var("PATH", …)`.
+/// The code before `"PATH"` when it only reads it, or shows it as the name of a value.
+static RE_READS: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\b(?:var|var_os|value_name)\s*[(=]\s*$").unwrap());
+/// The code before the name of a variable that is set.
 static RE_SETS: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"\b(?:env|set_var|insert)\s*\(\s*$").unwrap());
+    LazyLock::new(|| Regex::new(r"\b(?:env|env_remove|set_var|remove_var)\s*\(\s*$").unwrap());
+/// `PATH=tools git`, in a command.
+static RE_ASSIGNS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\bPATH=").unwrap());
+
+/// Can this string change where a program is looked for? There are many ways to set a variable
+/// (`env`, `envs`, `set_var`, a map, a constant with its name), so what is known are the reads.
+/// Windows takes `path` too, which is also a word that any program may have.
+fn sets_path(code: &str, literal: &Literal) -> bool {
+    let before = &code[..literal.at];
+    RE_ASSIGNS.is_match(&literal.text)
+        || literal.text == "PATH" && !RE_READS.is_match(before)
+        || literal.text.eq_ignore_ascii_case("PATH") && RE_SETS.is_match(before)
+}
 
 /// The string that starts at `at` in the code, when it is one, and where it ends.
 fn literal_at(source: &Source, at: usize) -> Option<(&str, usize)> {
@@ -446,9 +471,9 @@ pub(super) fn judge(
                 out.refused.push(format!(
                     "{place} has a command that runs the original, or what the original needs to run: `{word}`"
                 ));
-            } else if l.text == "PATH" && RE_SETS.is_match(&source.code[..l.at]) {
+            } else if sets_path(&source.code, l) {
                 out.refused.push(format!(
-                    "{place} changes PATH: a declared program would be whatever the port puts there"
+                    "{place} has PATH, and not to read it: a declared program would be whatever the port puts there"
                 ));
             }
         }

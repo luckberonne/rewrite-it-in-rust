@@ -129,11 +129,8 @@ fn tap(text: &str) -> Option<Summary> {
         if rest.contains("# skip") {
             s.not_run += 1;
         } else if rest.contains("# todo") {
-            if &t[1] == "ok" {
-                s.xpassed += 1;
-            } else {
-                s.xfailed += 1;
-            }
+            // `ok` too: node prints it for a test that has only a name.
+            s.xfailed += 1;
         } else if &t[1] == "ok" {
             s.passed += 1;
         } else {
@@ -421,7 +418,7 @@ mod tests {
     #[test]
     fn reads_the_tap_that_node_and_prove_print() {
         let node = "# Subtest: one\nok 1 - one\n# Subtest: skipped\nok 2 - skipped # SKIP\n# Subtest: todo\nok 3 - todo # TODO\n# Subtest: bad\nnot ok 4 - bad\n1..4\n# tests 4\n# suites 0\n# pass 1\n# fail 1\n# cancelled 0\n# skipped 1\n# todo 1\n";
-        assert_eq!(summarize(node), x(s(1, 1, 1), 0, 1));
+        assert_eq!(summarize(node), x(s(1, 1, 1), 1, 0));
         let prove = "p/t.t ..\n1..3\nok 1 - one\nok 2 - two failed in 2 places\nnot ok 3 - todo test # TODO later\n#   Failed (TODO) test 'todo test'\nok\nAll tests successful.\nFiles=1, Tests=3,  0 wallclock secs\nResult: PASS\n";
         assert_eq!(summarize(prove), x(s(2, 0, 0), 1, 0));
         let spec = "\u{2714} one (0.6ms)\n\u{fe63} skipped (0.07ms) # SKIP\n\u{2139} tests 3\n\u{2139} suites 0\n\u{2139} pass 1\n\u{2139} fail 1\n\u{2139} cancelled 0\n\u{2139} skipped 1\n\u{2139} todo 0\n";

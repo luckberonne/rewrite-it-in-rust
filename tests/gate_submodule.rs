@@ -200,6 +200,30 @@ fn cases_in_a_submodule_are_pinned_too() {
     commit(&home.app());
     let (pinned, said) = pin();
     assert!(pinned, "{said}");
+    // Only a folder of the submodule is the corpus: git says nothing of a path inside one.
+    let home = Home::new("part", "legacy");
+    let (app, corpus) = (home.app(), home.app().join("corpus"));
+    write(&corpus, "part/c.txt", "one\n");
+    commit(&corpus);
+    let contract = std::fs::read_to_string(app.join("riir.toml")).unwrap();
+    let part = contract.replace("[\"corpus\"]", "[\"corpus/part\"]");
+    write(&app, "riir.toml", &part);
+    commit(&app);
+    let pin = || {
+        let out = home.riir(&["unit", "pin", "legacy/src/show"]);
+        (
+            out.status.success(),
+            String::from_utf8_lossy(&out.stderr).into_owned(),
+        )
+    };
+    write(&corpus, "part/c.txt", "easier\n");
+    let (pinned, said) = pin();
+    assert!(!pinned && said.contains("corpus/part/c.txt"), "{said}");
+    write(&corpus, "part/c.txt", "one\n");
+    // Another file of the submodule is no case.
+    write(&corpus, "a.txt", "edited\n");
+    let (pinned, said) = pin();
+    assert!(pinned, "{said}");
 }
 
 /// The gate builds and tests the project as the base had it: what it takes from a submodule is there.

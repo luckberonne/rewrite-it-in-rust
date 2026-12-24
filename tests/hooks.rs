@@ -353,8 +353,17 @@ fn stop_lets_the_agent_wait_for_an_answer() {
     };
     older();
     assert_eq!(event(&dir, "stop", false), (0, String::new()));
-    let (code, out, err) = riir(&dir, &["riir", "unit", "answer", "1", "no"], "");
-    assert_eq!(code, 0, "{out}{err}");
+    // Neither the question nor the answer is an attempt: the edit made before is still judged.
     older();
+    // The hook compares whole seconds with the time of the commit.
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+    for args in [
+        &["riir", "unit", "answer", "1", "no"][..],
+        &["riir", "unit", "ask", "and the date?", "--unit", "x"],
+        &["riir", "unit", "answer", "2", "keep it"],
+    ] {
+        let (code, out, err) = riir(&dir, args, "");
+        assert_eq!(code, 0, "{out}{err}");
+    }
     assert!(event(&dir, "stop", false).1.contains("block"));
 }

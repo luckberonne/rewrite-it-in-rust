@@ -104,8 +104,13 @@ fn link_changed(
         Err(_) => return Ok(Some(format!("{shown} is gone"))),
     }
     match base.follow(file)? {
-        Some(target) if covered(&target, seen) => Ok(None),
-        Some(target) if base.has(&target)? => look(base, dir, &target, skip, seen),
+        Some(target) if base.has(&target)? => {
+            if covered(&target, seen) {
+                Ok(None)
+            } else {
+                look(base, dir, &target, skip, seen)
+            }
+        }
         // Nothing there now either: nobody can read through it.
         _ if !here.exists() => Ok(None),
         _ => Ok(Some(format!(

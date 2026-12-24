@@ -277,7 +277,7 @@ Any other number fails, and so does every skip.
 
 `runs` is for a program that runs other programs. It counts only as far as the base had it, `guard` fails a program added later, and the report lists each place that starts one.
 The code must name the program where it starts it (`Command::new("git")`, or a constant of the same file). `audit` still fails when `runs` has the original, what runs it, or a file of
-the project; when an argument or a string of the port runs the original, its interpreter or a script of the project, also through `sh -c`; and when the port changes `PATH`.
+the project; when an argument or a string of the port runs the original, its interpreter or a script of the project, also through `sh -c`; and when the port has the string `PATH` in its code other than to read it.
 It reads text: a command put together while the port runs (`format!`, bytes, a file it reads) is not seen, and a declared shell can run anything, so declare `sh` only when
 the original cannot do without it, and read the places the report lists.
 
@@ -300,7 +300,7 @@ the rules were not changed, in the files the gate knows. It does not say:
   loaders for the original (which can record its answers for the port to read) change what was judged. The gate prints the names of the last kind as `note:` (JSON `caveats`), never fails on them, and cannot tell a tool from a trick.
   A config outside the project (`~/.cargo/config.toml`) is the same. Run the gate that counts in CI, from a clean checkout, with `--base` as the pin.
 - **Nothing outside the source is read.** A port that talks to a process that is already running (a socket, a named pipe, a file another program fills) has no spawn in its code. Static reading cannot see it; a sandbox can.
-- **`riir.migrate.toml` is believed.** A pin moved by hand, or a unit set to `passed`, is not compared with anything. `unit forget` refuses a pinned unit that is still in the scan, which closes the way through the tool; editing the file is for the hooks and for review. `gate --unit` adds a note when the pin differs from one the committed history of the file gave.
+- **`riir.migrate.toml` is believed.** A pin moved by hand, or a unit set to `passed`, is not compared with anything. `unit forget` refuses a pinned unit, parked or not, that is still in the scan, or whose files are still there when only the plan names it, which closes the way through the tool; editing the file is for the hooks and for review. `gate --unit` adds a note when the pin differs from one the committed history of the file gave.
 - **The cases are the contract.** An option no case and no `[diff.fuzz] args` runs can be left wrong, or special-cased for the one value a case uses. `cargo riir options` lists those.
 - **The audit reads names.** It finds `Command`, `libc::system`, declared `extern` functions, launcher crates and paths pasted by a macro, in every file the build can reach (hidden and ignored ones included, and files pulled in by `include!`); a spawn written in a way nobody listed passes until it is. With `runs`, what a declared program is told to do is read the same way.
 
@@ -331,7 +331,7 @@ only the tool should write it: keep it out of the agent's reach with a hook, and
 ```console
 $ cargo riir unit pin <id>                  # after committing the cases; refuses a unit that waits on unported ones, and uncommitted, untracked or ignored files of the contract (named)
 $ cargo riir gate --unit <id>               # compares with the pin, records the attempt; the only way to `passed`
-$ cargo riir unit park <id> --reason "…"    # `unpark` and `forget` (a unit that was split) undo it
+$ cargo riir unit park <id> --reason "…"    # `unpark` undoes it, and `forget` too for a unit that was split
 $ cargo riir unit reopen <id> --reason "…"  # a person takes the pin back to correct a case or a driver, before any port passed; the gate shows the reason
 $ cargo riir unit ask "…"                   # a question for the person, on disk; `cargo riir unit answer <number> "…"` keeps what they said
 $ cargo riir next --resume                  # questions, state, the rules that hold, and the brief of the unit in progress
@@ -339,7 +339,7 @@ $ cargo riir next --resume                  # questions, state, the rules that h
 
 `gate --unit` refuses a unit with no pin, a parked or a passed one, and a `--base` that is not the pin. After a failure it says what to do: the
 same fingerprint twice means "start with a fresh context", three times "split the unit", four times "park it and go on" (five attempts also say
-split, six park). A pinned cases commit cannot be changed once the port started; `unit forget` is for a unit that was split or renamed; a person who pinned the wrong cases uses `unit reopen <id> --reason "…"`, or `unit forget <id> --restart` once a port passed. The agent hooks refuse both. An answer is a note: no check reads it.
+split, six park). A pinned cases commit cannot be changed once the port started; `unit forget` is for a unit that was split or renamed in the original (another name in the plan is not another unit); a person who pinned the wrong cases uses `unit reopen <id> --reason "…"`, or `unit forget <id> --restart` once a port passed. The agent hooks refuse both. An answer is a note: no check reads it.
 
 ### `/riir:migrate`: one round per unit
 

@@ -421,6 +421,17 @@ fn a_unit_written_by_hand_is_a_unit() {
     d.commit();
     let (code, text) = riir(&d.0, &["unit", "pin", "convert"]);
     assert_eq!(code, 0, "{text}");
+    // Another name in the plan is not another unit, to pin at other rules.
+    let named = read();
+    d.write("RIIR_PLAN.md", &named.replace("`convert`", "`other`"));
+    let (code, text) = riir(&d.0, &["unit", "forget", "convert"]);
+    assert_ne!(code, 0, "{text}");
+    assert!(text.contains("under any name"), "{text}");
+    d.commit();
+    let (code, text) = riir(&d.0, &["unit", "pin", "other"]);
+    assert_ne!(code, 0, "{text}");
+    assert!(text.contains("already in convert"), "{text}");
+    d.write("RIIR_PLAN.md", &named);
     // A new plan keeps it.
     assert_eq!(riir(&d.0, &["plan", ".", "-o", "RIIR_PLAN.md"]).0, 0);
     let rows = read()
@@ -437,6 +448,47 @@ fn a_unit_written_by_hand_is_a_unit() {
     );
     let (_, text) = riir(&d.0, &["next"]);
     assert!(text.contains("nope.pl"), "{text}");
+}
+
+/// The scan leaves out what the contract runs to judge the port. The rows of a plan made before
+/// that are not units a person wrote.
+#[test]
+fn an_old_row_of_a_driver_is_not_a_unit() {
+    let d = Dir::new();
+    let tool = "import sys\n\ndef main():\n    print(open(sys.argv[1]).read())\n\nmain()\n";
+    d.write("app/tool.py", tool);
+    d.write("legacy/tool.py", tool);
+    d.write(
+        "tools/drive.py",
+        "import subprocess\nsubprocess.run(['x'])\n",
+    );
+    d.git(&["init", "-q", "."]);
+    d.commit();
+    assert_eq!(riir(&d.0, &["plan", ".", "-o", "RIIR_PLAN.md"]).0, 0);
+    let read = || std::fs::read_to_string(d.0.join("RIIR_PLAN.md")).unwrap();
+    assert!(read().contains("`tools/drive`"), "{}", read());
+    d.write(
+        "riir.toml",
+        "[diff]\nold = 'python3 tools/drive.py legacy/tool.py {}'\nnew = 'true'\n[gate]\noriginal = 'legacy'\n",
+    );
+    d.commit();
+    let v = json(&d.0, &[]);
+    assert_eq!(unit_of(&v), "app/tool", "{v}");
+    assert_eq!(v["counts"]["total"], 1, "{v}");
+    assert_ne!(riir(&d.0, &["unit", "pin", "tools/drive"]).0, 0);
+    // A new plan does not keep them either.
+    assert_eq!(riir(&d.0, &["plan", ".", "-o", "RIIR_PLAN.md"]).0, 0);
+    let section = "### Units written by hand";
+    assert!(!read().contains(section), "{}", read());
+    // A person can still say that it is work.
+    let row = "| [ ] | `driver` | `tools/drive.py` |";
+    let text = format!(
+        "{}\n{section}\n\n| | Module | Files |\n|---|---|---|\n{row}\n",
+        read()
+    );
+    d.write("RIIR_PLAN.md", &text);
+    let v = json(&d.0, &[]);
+    assert_eq!(v["counts"]["total"], 2, "{v}");
 }
 
 /// The session can end right after the question: another one has to find it.
