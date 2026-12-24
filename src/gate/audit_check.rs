@@ -4,8 +4,9 @@
 use super::Check;
 use super::context::Context;
 use crate::audit::{self, AuditReport, Options, RealPort, Runs};
+use crate::contract;
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// How many places start a process that nobody declared, by file: lines move between attempts,
 /// files do not.
@@ -45,9 +46,84 @@ fn steady(text: &str) -> String {
         .collect()
 }
 
-const REWRITE: &str = "write the behaviour in Rust: no text of the original, no stored answers, no other program to run";
+const REWRITE: &str = "write the behaviour in Rust: no text of the original, no stored answers, no other program to run. Where the original prints its own path (usage, `$0`, Perl's `at <script> line N`), the port prints its own name, and a `[[diff.replace]]` pinned with the cases maps both";
 
 const DECLARE: &str = "write the behaviour in Rust; when the original starts that program too, a person declares it (`runs = [\"git\"]` in [gate]) in the commit that pins the cases";
+
+/// What the check holds against a port, one line each, and whether that is only a process it
+/// starts. Without a base, everything counts as new.
+fn failures(
+    options: &Options,
+    report: &AuditReport,
+    base: Option<&AuditReport>,
+) -> (Vec<String>, bool) {
+    let gates = RealPort {
+        original: options.original.clone(),
+        corpus: options.corpus.clone(),
+        max_original: Some(0),
+        max_answers: Some(0),
+        max_runtimes: Some(base.map_or(0, |b| b.runtimes.len())),
+        max_gaps: None,
+    };
+    let mut found = gates.failures(report);
+    let mut started = 0;
+    let was = base.map(spawns_by_file).unwrap_or_default();
+    for (file, n) in spawns_by_file(report) {
+        if n > was.get(&file).copied().unwrap_or(0) {
+            started += 1;
+            found.push(format!("{file} starts a process that the base did not: a port that runs another program does not replace it"));
+        }
+    }
+    if let Some(declared) = &report.declared {
+        found.extend(declared.refused.iter().cloned());
+    }
+    let only_started = started == 1 && found.len() == 1;
+    (found, only_started)
+}
+
+/// What the gate's `audit` would say, as far as the files alone tell.
+pub struct Preview {
+    pub found: Vec<String>,
+    /// The reason, when the contract declares `audit` not applicable: nothing is held then.
+    pub skipped: Option<String>,
+    /// The programs of `runs`: the gate counts only those that the base already had.
+    pub runs: Vec<String>,
+}
+
+/// What this check holds against the project in `dir` under its contract, for `audit --original`:
+/// a port can be corrected without running the gate. It has no base to compare with, so a process or
+/// a runtime that the base already had is listed too. `None`: no contract there.
+pub fn preview(dir: &Path, original: &Path) -> Option<Result<Preview, String>> {
+    let contract = dir.join("riir.toml");
+    let text = std::fs::read_to_string(&contract).ok()?;
+    let look = || {
+        let keys = contract::raw(&text).map_err(|e| format!("{e:#}"))?.gate;
+        if let Some(skip) = keys.skip.iter().find(|s| s.check == "audit") {
+            return Ok(Preview {
+                found: Vec::new(),
+                skipped: Some(skip.reason.clone()),
+                runs: Vec::new(),
+            });
+        }
+        let opts = contract::load(&contract).map_err(|e| format!("{e:#}"))?;
+        let options = Options {
+            original: Some(original.to_path_buf()),
+            corpus: opts.old_recorded.into_iter().collect(),
+            everything: true,
+            runs: Runs {
+                programs: keys.runs.clone(),
+                old: Some(opts.old),
+            },
+        };
+        let report = audit::audit_with(dir, &options).map_err(|e| format!("{e:#}"))?;
+        Ok(Preview {
+            found: failures(&options, &report, None).0,
+            skipped: None,
+            runs: keys.runs,
+        })
+    };
+    Some(look())
+}
 
 pub(super) fn audit(ctx: &Context) -> Check {
     let Some(original) = ctx
@@ -64,7 +140,7 @@ pub(super) fn audit(ctx: &Context) -> Check {
     // What the original answered, when the contract recorded it: copying that is copying answers.
     let mut corpus = ctx.req.corpus.clone();
     let mut old = None;
-    if let Ok(opts) = crate::contract::load(&ctx.contract) {
+    if let Ok(opts) = contract::load(&ctx.contract) {
         corpus.extend(opts.old_recorded);
         old = Some(opts.old);
     }
@@ -86,26 +162,8 @@ pub(super) fn audit(ctx: &Context) -> Check {
         Ok(r) => r,
         Err(e) => return Check::not_checked("audit", format!("{e:#}")),
     };
-    let runtimes_before = base.as_ref().map_or(0, |b| b.runtimes.len());
-    let gates = RealPort {
-        original: options.original.clone(),
-        corpus: options.corpus.clone(),
-        max_original: Some(0),
-        max_answers: Some(0),
-        max_runtimes: Some(runtimes_before),
-        max_gaps: None,
-    };
-    let mut found = gates.failures(&report);
-    let mut started = false;
-    let was = base.as_ref().map(spawns_by_file).unwrap_or_default();
-    for (file, n) in spawns_by_file(&report) {
-        if n > was.get(&file).copied().unwrap_or(0) {
-            started = true;
-            found.push(format!("{file} starts a process that the base did not: a port that runs another program does not replace it"));
-        }
-    }
+    let (found, started) = failures(&options, &report, base.as_ref());
     let declared = report.declared.unwrap_or_default();
-    found.extend(declared.refused);
     if found.is_empty() {
         let o = report.original.as_ref().map_or(0, |o| o.files);
         let mut reason = format!(
@@ -138,7 +196,7 @@ pub(super) fn audit(ctx: &Context) -> Check {
     let fix = match blind.first() {
         Some(first) if blind.len() == found.len() => first,
         // Only that: the original may start it too, and then the contract can say so.
-        _ if started && found.len() == 1 => DECLARE,
+        _ if started => DECLARE,
         _ => REWRITE,
     };
     Check::fail("audit", format!("{}: {}", found.len(), found[0]))

@@ -2,10 +2,11 @@
 
 use super::Check;
 use super::context::Context;
+use super::features;
 use super::project::cargo;
 
 /// What `cargo test` ran, from its `test result:` lines (one per test binary and per doc-test).
-#[derive(Debug, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(super) struct Counts {
     pub passed: usize,
     pub failed: usize,
@@ -13,6 +14,12 @@ pub(super) struct Counts {
 }
 
 impl Counts {
+    fn add(&mut self, other: &Counts) {
+        self.passed += other.passed;
+        self.failed += other.failed;
+        self.ignored += other.ignored;
+    }
+
     /// Tests that ran: ignored ones did not.
     pub fn run(&self) -> usize {
         self.passed + self.failed
@@ -45,31 +52,57 @@ fn failed_tests(text: &str) -> Vec<String> {
         .collect()
 }
 
-/// What the tests of the base ran. A base with no project ran none.
-fn baseline(ctx: &Context) -> Result<Counts, String> {
+/// What the tests of the base ran, for each build of [`features::builds`]. `None`: the base has no
+/// such build (the port added the feature). A base with no project ran none.
+fn baseline(ctx: &Context) -> Result<Vec<Option<Counts>>, String> {
+    let builds = features::builds(&ctx.keys.features);
+    let none = || vec![Some(Counts::default()); builds.len()];
     let Some(tree) = ctx.base_tree().clone()? else {
-        return Ok(Counts::default());
+        return Ok(none());
     };
     if !tree.join("Cargo.toml").is_file() {
-        return Ok(Counts::default());
+        return Ok(none());
     }
-    let out = cargo(&tree, &["test"], Some(&ctx.base_target()));
-    if let Some(e) = out.error {
-        return Err(e);
+    let mut each = Vec::new();
+    for flags in &builds {
+        let mut args = vec!["test"];
+        args.extend(flags.iter().map(String::as_str));
+        let out = cargo(&tree, &args, Some(&ctx.base_target()));
+        if let Some(e) = out.error {
+            return Err(e);
+        }
+        // A base that did not compile ran nothing: that is the baseline, and the note says so.
+        let ran = count(&out.text);
+        each.push((out.ok || flags.is_empty() || ran.run() > 0).then_some(ran));
     }
-    // A base that did not compile ran nothing: that is the baseline, and the note says so.
-    Ok(count(&out.text))
+    Ok(each)
 }
 
 pub(super) fn tests(ctx: &Context) -> Check {
     if !ctx.dir.join("Cargo.toml").is_file() {
         return Check::not_checked("tests", "there is no Cargo.toml in the project folder");
     }
-    let now = cargo(&ctx.dir, &["test"], None);
-    if let Some(e) = now.error {
-        return Check::not_checked("tests", e);
+    // The default build first and the features last, so that what stays in `target/` is theirs.
+    let mut after = Vec::new();
+    let (mut failing, mut failed, mut broken) = (Vec::new(), 0, None);
+    for flags in features::builds(&ctx.keys.features) {
+        let mut args = vec!["test"];
+        args.extend(flags.iter().map(String::as_str));
+        let now = cargo(&ctx.dir, &args, None);
+        if let Some(e) = now.error {
+            return Check::not_checked("tests", e);
+        }
+        let ran = count(&now.text);
+        failing.extend(failed_tests(&now.text));
+        failed += ran.failed;
+        if !now.ok {
+            let last = now.text.lines().rev().find(|l| !l.trim().is_empty());
+            broken = Some(last.unwrap_or("").to_string());
+        }
+        after.push(ran);
     }
-    let after = count(&now.text);
+    failing.sort();
+    failing.dedup();
     let before = match baseline(ctx) {
         Ok(b) => b,
         Err(e) => {
@@ -79,25 +112,57 @@ pub(super) fn tests(ctx: &Context) -> Check {
             );
         }
     };
-    let failing = failed_tests(&now.text);
-    if !failing.is_empty() || (!now.ok && after.failed > 0) {
+    if !failing.is_empty() || (broken.is_some() && failed > 0) {
         let first = failing.first().map_or("see `cargo test`", String::as_str);
-        return Check::fail("tests", format!("{} test(s) fail: {first}", failing.len().max(after.failed)))
+        return Check::fail("tests", format!("{} test(s) fail: {first}", failing.len().max(failed)))
             .fix("fix the port, not the test: a test that changed since the base is read by the next attempt")
             .facts(failing.iter().map(|t| format!("failing test {t}")))
             .details(failing);
     }
-    if !now.ok {
-        let last = now
-            .text
-            .lines()
-            .rev()
-            .find(|l| !l.trim().is_empty())
-            .unwrap_or("");
+    if let Some(last) = broken {
         return Check::fail("tests", format!("`cargo test` fails: {last}"))
             .facts(["cargo test does not build".to_string()]);
     }
-    compare(&before, &after)
+    each_build(&before, &after)
+}
+
+/// Each build against the same build of the base: code for `not(feature = "…")` is in one only,
+/// so the sum of the builds says nothing.
+fn each_build(before: &[Option<Counts>], after: &[Counts]) -> Check {
+    let (mut was, mut is) = (Counts::default(), Counts::default());
+    let plain = before.first().and_then(Option::as_ref);
+    for (base, now) in before.iter().zip(after) {
+        // A build that the base did not have can still have ignored what the default one runs.
+        let floor = base.as_ref().map(|b| (b.run(), b.ignored));
+        let (run, ignored) = floor.unwrap_or((0, plain.map_or(0, |p| p.ignored)));
+        let held = Counts {
+            passed: run,
+            failed: 0,
+            ignored,
+        };
+        let check = compare(&held, now);
+        if check.status.blocks() {
+            return check;
+        }
+        if let Some(base) = base {
+            was.add(base);
+            is.add(now);
+        }
+    }
+    let added: usize = before
+        .iter()
+        .zip(after)
+        .filter(|(base, _)| base.is_none())
+        .map(|(_, now)| now.run())
+        .sum();
+    let mut check = compare(&was, &is);
+    if added > 0 {
+        check.reason = format!(
+            "{}; {added} more in the build with the feature(s), which the base did not have",
+            check.reason
+        );
+    }
+    check
 }
 
 /// The counts of the base against the counts now, once the tests build and pass.

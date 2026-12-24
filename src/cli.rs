@@ -121,7 +121,9 @@ pub enum Command {
         save_old: Option<PathBuf>,
         /// Run the original against itself: every case at least twice, more than a second apart, and then
         /// generated inputs (200, or --fuzz N). Do it before pinning the cases: what differs is the
-        /// original or its driver, and no port could match it. Exit 1 when it is not steady.
+        /// original or its driver, and no port could match it. Exit 1 when it is not steady, or when it
+        /// dies (a signal, or a traceback in a stderr that is compared) instead of answering;
+        /// `expected_crashes` in [diff] names the traces that are how it answers.
         #[arg(long,
               conflicts_with_all = ["new", "save_old", "old_recorded", "cases", "failed", "fail_fast", "markdown", "record", "junit", "known", "update_known"])]
         self_check: bool,
@@ -310,7 +312,7 @@ pub enum Command {
     },
     /// One verdict on a ported unit: pass, fail, or could not judge. For an agent in a loop and for CI.
     #[command(
-        after_help = "Compares with BASE, the commit where the cases were pinned before the port, and not with the working\ntree alone: an agent that wants green can edit the rules. Every check runs, even when one fails:\n  sources   the original's files (no new file beside them), riir.ported.toml, the build's rules and what decides the tests in Cargo.toml are as at the base\n  guard     the contract, cases, corpus and known failures are no weaker than at the base\n  build     `cargo build` (`--release` when the contract runs target/release)\n  diff      the whole contract with --fuzz, nothing known to fail\n  compared  that run was complete and compared real output\n  inputs    with --unit only: no --seed and at least 100 --fuzz, so the inputs are not known before the port\n  audit     no code of the original, no copied answers, no runtimes or processes the base lacked\n            (programs the original starts too: `runs = [\"git\"]` in [gate], pinned with the cases)\n  gaps      no todo!(), no panic that says \"not implemented\", no empty body where the original works; doubts are listed\n  clippy    `cargo clippy -- -D warnings`\n  tests     `cargo test` passes, no fewer tests run than at the base, none newly ignored\n  assertions  the text of the base's tests: nothing removed or loosened, nothing newly ignored, hidden or emptied\n  original_tests  with `original_tests` in [gate]: the original's own suite passes against the port, none skipped\n                  (`original_tests_expected_failures`: how many it marks as expected to fail)\nA check that could not look is not a pass. One that does not apply is declared in riir.toml:\n  [[gate.skip]]\n  check = \"audit\"\n  reason = \"…\"\nand `guard` fails a skip that the base did not have. Nothing is written, except with --record.\n\nExit status:\n  0  every check passed\n  1  one failed, or could not look\n  2  could not judge: no such base, not in the history of HEAD, no contract, no git"
+        after_help = "Compares with BASE, the commit where the cases were pinned before the port, and not with the working\ntree alone: an agent that wants green can edit the rules. Every check runs, even when one fails:\n  sources   the original's files (no new file beside them), riir.ported.toml, the build's rules and what decides the tests in Cargo.toml are as at the base\n  guard     the contract, cases, corpus and known failures are no weaker than at the base\n  build     `cargo build` (`--release` when the contract runs target/release)\n  diff      the whole contract with --fuzz, nothing known to fail\n  compared  that run was complete and compared real output\n  inputs    with --unit only: no --seed and at least 100 --fuzz, so the inputs are not known before the port\n  audit     no code of the original, no copied answers, no runtimes or processes the base lacked\n            (programs the original starts too: `runs = [\"git\"]` in [gate], pinned with the cases)\n  gaps      no todo!(), no panic that says \"not implemented\", no empty body where the original works; doubts are listed\n  clippy    `cargo clippy -- -D warnings`\n            (Cargo features besides the default ones, for build, clippy and tests: `features` in [gate]; diff then\ncompares the default build too)\n  tests     `cargo test` passes, no fewer tests run than at the base, none newly ignored\n  assertions  the text of the base's tests: nothing removed or loosened, nothing newly ignored, hidden or emptied\n  original_tests  with `original_tests` in [gate]: the original's own suite passes against the port, none skipped\n                  (`original_tests_expected_failures`: how many it marks as expected to fail)\nA check that could not look is not a pass. One that does not apply is declared in riir.toml:\n  [[gate.skip]]\n  check = \"audit\"\n  reason = \"…\"\nand `guard` fails a skip that the base did not have. Nothing is written, except with --record.\n\nExit status:\n  0  every check passed\n  1  one failed, or could not look\n  2  could not judge: no such base, not in the history of HEAD, no contract, no git"
     )]
     Gate {
         /// Project folder: the one with riir.toml and Cargo.toml (or one of those two files).
@@ -834,10 +836,31 @@ pub fn run(cmd: Command) -> Result<ExitCode> {
             badge,
         } => {
             let report = audit::audit_with(&path, &real_port.options())?;
+            let in_gate = real_port
+                .original
+                .as_deref()
+                .and_then(|original| crate::gate::audit_preview(&path, original));
             if json {
-                println!("{}", serde_json::to_string_pretty(&report)?);
+                let mut value = serde_json::to_value(&report)?;
+                match &in_gate {
+                    Some(Ok(preview)) => {
+                        value["gate_audit"] = serde_json::json!(preview.found);
+                        if let Some(reason) = &preview.skipped {
+                            value["gate_audit_skipped"] = serde_json::json!(reason);
+                        }
+                        if !preview.runs.is_empty() {
+                            value["gate_audit_runs"] = serde_json::json!(preview.runs);
+                        }
+                    }
+                    Some(Err(e)) => value["gate_audit_error"] = serde_json::json!(e),
+                    None => {}
+                }
+                println!("{}", serde_json::to_string_pretty(&value)?);
             } else {
                 print_audit(&report, top);
+                if let Some(in_gate) = &in_gate {
+                    print_in_gate(in_gate);
+                }
             }
             let name = std::fs::canonicalize(&path)
                 .ok()
@@ -1445,7 +1468,7 @@ fn print_saved(saved: &diff::Saved) {
 }
 
 fn print_self_check(check: &diff::SelfCheck, show: usize) {
-    if let Some(report) = check.report.as_ref().filter(|r| r.failed > 0) {
+    if let Some(report) = check.report.as_ref().filter(|_| check.two_ways > 0) {
         println!(
             "{}\n",
             yellow("Both sides are the original here: `old` and `new` are two runs of it.")
@@ -1617,6 +1640,49 @@ fn print_status(records: &[Record], last: usize) {
         status::Standing::Holds => println!("  {}", green("Parity holds in the latest run. 🦀")),
         status::Standing::Unverified(why) => println!("  {}", yellow(&why)),
         status::Standing::Differs(how) => println!("  {}", red(&how)),
+    }
+}
+
+/// The exit status is the flags': this is what the gate would say of the same files.
+fn print_in_gate(found: &Result<crate::gate::AuditPreview, String>) {
+    println!(
+        "{}",
+        bold("The gate's `audit` check, with this contract and no base to compare with:")
+    );
+    match found {
+        Ok(crate::gate::AuditPreview {
+            skipped: Some(reason),
+            ..
+        }) => println!(
+            "  n/a declared not applicable: {reason} (a skip added after the pin fails `guard`)"
+        ),
+        Ok(preview) if preview.found.is_empty() => {
+            println!("  {} nothing fails it", green("✓"));
+            print_runs(&preview.runs);
+        }
+        Ok(preview) => {
+            for line in &preview.found {
+                println!("  {} {line}", red("✗"));
+            }
+            println!(
+                "  {}",
+                dim("A process or a runtime that the base already had does not fail there.")
+            );
+            print_runs(&preview.runs);
+        }
+        Err(e) => println!("  {} could not look: {e}", yellow("!")),
+    }
+    println!();
+}
+
+/// `runs` of the contract counts in the gate as far as the base had it, and there is no base here.
+fn print_runs(runs: &[String]) {
+    if !runs.is_empty() {
+        println!(
+            "  {} `runs = [\"{}\"]` of [gate] was counted as it is now. In the gate a program that was added after the pin does not count.",
+            yellow("!"),
+            runs.join("\", \"")
+        );
     }
 }
 

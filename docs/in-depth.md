@@ -213,6 +213,17 @@ Set `LC_ALL=C` in `[diff.env]` first if the original translates its help.
 Before you fix the cases, `cargo riir diff --self-check` runs the original against itself: every case at least twice, more than a second apart, then 200
 generated inputs (`--fuzz N`). Whatever differs there is the original or the driver that calls it, and no port could match it. The port does not have to exist.
 
+It also fails when the original dies the same way every time: a signal, or, where the contract compares stderr, the trace of Python, Node, Perl, Ruby, Java,
+Go or Rust, which no port can print. It gives one command to replay it. Every language is looked for, because `old` can name a driver that runs the original in another one. A Perl `die` without a newline counts when `old` names `perl`, or when the file it points to is Perl by its ending or its first line. Ways out: make
+the driver answer to any input; `stderr = "warn"`, when a port needs only the same exit status and stdout; or, when that stderr is how the original answers,
+`expected_crashes = ["<text it has>"]` under `[diff]`, which quiets this check for generated inputs and cases alike and changes nothing that is compared. An
+`[[diff.accept]]` entry is for one case, and is the only way for a signal.
+A trace in a stderr that is not compared is only mentioned. The check reads what the program prints, so a driver that catches the error and prints only its
+message is an answer, and so is a stack that a Node program prints by itself; a trace of another language is not recognised.
+
+It also warns when an output holds the path of the original's file (a usage line with `$0`, Perl's ` at <script> line N`). A port that carries that
+path fails `audit`; let it print its own name and map both with `[[diff.replace]]` before the pin.
+
 If the original can't run in CI, or is about to be retired, record it once: `cargo riir diff --save-old
 tests/original.jsonl` runs only the original, and `old_recorded = "tests/original.jsonl"` in `riir.toml`
 compares the port with that file. It is text, one line per line of output, so a git diff shows what changed. A
@@ -264,6 +275,7 @@ original_tests = "pytest legacy/tests --port ./target/debug/port"   # optional: 
 original_tests_count = 41      # optional: how many tests it has; fewer running fails
 original_tests_expected_failures = 2   # optional: how many of them the suite marks as expected to fail (pytest xfail, TAP TODO)
 runs = ["git", "tput"]         # optional: programs the original starts, which the port may start too
+features = ["python"]          # optional: Cargo features to build, lint and test with, besides the default ones
 [[gate.skip]]
 check = "audit"
 reason = "the original is a service we cannot ship"
@@ -274,6 +286,14 @@ cases is compared as a link, and then what it leads to is compared as well; one 
 
 `original_tests_expected_failures` is the number that the suite gives when it runs against the original, `xfailed` and `xpassed` together; `original_tests_count` includes them.
 Any other number fails, and so does every skip.
+
+Code behind a feature that nothing turns on is never compiled, so it is never linted or tested: without `features`, `build` and `clippy` name the features of
+`Cargo.toml` that they left out. With it, `build` uses them, and `clippy` and `tests` run twice, without and with them (code for `not(feature = …)` leaves the second build),
+so the counts of `tests` add both runs, and each is held against the same run of the base.
+`diff` runs the whole contract on the default build too, with the same generated inputs, and fails if either differs: `cargo install` ships the default one.
+When the unit only exists behind a feature (a PyO3 extension), a person declares `[[gate.skip]] check = "default_build"` with the reason in the commit that pins
+the cases, and the `diff` line says that the default build was not compared. In a workspace, write `package/feature`. `guard` fails a feature that was taken away, and, like any change to the contract,
+one added after the pin is for a person to commit.
 
 `runs` is for a program that runs other programs. It counts only as far as the base had it, `guard` fails a program added later, and the report lists each place that starts one.
 The code must name the program where it starts it (`Command::new("git")`, or a constant of the same file). `audit` still fails when `runs` has the original, what runs it, or a file of
@@ -387,6 +407,10 @@ $ cargo riir audit --fail-under 75      # crab purity score, unsafe/unwrap/clone
 $ cargo riir audit --max-spawns 0       # a port that runs the original passes every diff: list what it starts
 $ cargo riir audit --original ../legacy  # …and look for the original's code, or your test answers, inside the port
 ```
+
+In a project with a `riir.toml`, `audit . --original <dir>` also lists what the gate's `audit` check fails on (`gate_audit` in `--json`), so a
+port can be corrected without running the gate. It has no base there, so a process or a runtime that the base already had is listed too, and a program of `runs`
+counts even if it was added after the pin, which the gate does not do: the output says so.
 
 From `🦀 CERTIFIED CRAB` to `☢️ C WITH EXTRA STEPS`. Yes, we ran it on ourselves: 96/100, zero `unsafe`.
 

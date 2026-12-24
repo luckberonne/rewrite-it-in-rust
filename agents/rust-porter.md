@@ -35,7 +35,7 @@ Follow the `rewrite-it-in-rust` skill and the language skill for the source lang
    change the approach, not the detail. Follow the advice the gate prints when you are stuck. Only the
    gate marks a unit done: never run `ported add`, never tick the plan, never accept a difference.
 6. **Check quality.** `cargo fmt`, `cargo clippy --all-targets -- -D warnings`, `cargo test`,
-   `cargo riir audit` on the new crate. Every `unsafe` block has a `// SAFETY:` comment.
+   `cargo riir audit` on the new crate (in a migration, `cargo riir audit . --original <folder>` also lists what the gate's audit check fails on). Every `unsafe` block has a `// SAFETY:` comment.
 
 ## Output
 

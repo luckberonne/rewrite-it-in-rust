@@ -108,6 +108,9 @@ pub(crate) struct GateKeys {
     /// Programs that the original starts and the port may start too, such as `git`.
     #[serde(default)]
     pub(crate) runs: Vec<String>,
+    /// Cargo features that `gate` builds, lints and tests with, besides the default ones.
+    #[serde(default)]
+    pub(crate) features: Vec<String>,
 }
 
 #[derive(Deserialize, Debug, Clone, PartialEq, Eq)]
@@ -163,6 +166,10 @@ pub(crate) struct Section {
     pub(crate) fuzz: FuzzKeys,
     #[serde(default)]
     pub(crate) accept: Vec<AcceptEntry>,
+    /// Texts that the stderr of the original has when what looks like it dying is how it answers.
+    /// Only `diff --self-check` reads it: nothing is compared differently.
+    #[serde(default)]
+    pub(crate) expected_crashes: Vec<String>,
     pub(crate) known: Option<PathBuf>,
     pub(crate) help: Option<HelpKeys>,
 }
@@ -341,6 +348,11 @@ pub fn parse(text: &str, dir: PathBuf) -> Result<DiffOptions> {
     if d.compare_stderr && d.stderr.is_some_and(|s| s != Stderr::Strict) {
         bail!("compare_stderr = true contradicts the value of stderr: keep one of the two");
     }
+    if d.expected_crashes.iter().any(|e| e.trim().is_empty()) {
+        bail!(
+            "[diff] expected_crashes: an empty text is in every stderr; write what the crash says"
+        );
+    }
     let mut opts = DiffOptions {
         old: d.old.unwrap_or_default(),
         new: d.new.unwrap_or_default(),
@@ -350,6 +362,7 @@ pub fn parse(text: &str, dir: PathBuf) -> Result<DiffOptions> {
         env: d.env.into_iter().collect(),
         clean_env: d.clean_env,
         compare_stderr: d.compare_stderr || d.stderr == Some(Stderr::Strict),
+        expected_crashes: d.expected_crashes,
         ignore_stderr: d.stderr == Some(Stderr::Ignore),
         ignore_trailing_whitespace: d.ignore_trailing_whitespace,
         ignore_crlf: d.ignore_crlf,

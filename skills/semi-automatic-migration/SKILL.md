@@ -68,7 +68,7 @@ $ cargo riir diff --self-check
 
 It runs the original against itself: every case at least twice, more than a second apart, and then inputs generated like
 the ones the gate makes. The port does not have to exist. Do not pin before it exits 0: a driver that prints a path
-or breaks on an odd input would fail every port, and after the pin only a person can correct it. A case that changes
+or dies on an odd input (it exits 1 and names one) would fail every port, and after the pin only a person can correct it. A case that changes
 is made steady (masks, `clean_env`) or removed, and an original that is unstable by itself is a stop for the person.
 Also check the cases cover each option and branch (`cargo riir options`, when the contract has `help`; it works before
 the port exists). `[diff] new` must
@@ -80,6 +80,10 @@ things from the contract, or it fails for a reason that is not the port:
 - a corpus file with at least 40 characters of text (the audit looks for answers copied from the corpus, and
   cannot with shorter files);
 - `[gate] original = "<the original's folder>"`, so the hooks and the gate both watch it;
+- `[gate] features = ["…"]` when part of the port sits behind a Cargo feature (a PyO3 or N-API boundary), or the
+  gate never lints or tests it; its report names the features it left out. `diff` then compares the default build
+  too: if the unit only exists behind the feature, the person adds `[[gate.skip]] check = "default_build"` with the
+  reason before the pin;
 - for a unit that is one module of a program (not its entry point), a small driver that calls only that unit,
   in both languages, kept outside the original's folders: the whole program cannot run on Rust until every unit
   exists.

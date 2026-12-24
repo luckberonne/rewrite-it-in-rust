@@ -238,3 +238,36 @@ fn the_base_is_unpacked_with_its_submodules() {
     assert_eq!(read("legacy/src/show.py"), TOOL);
     assert_eq!(read("corpus/b.txt"), "another\n");
 }
+
+/// git knows a submodule of a submodule only through the outer one: that is what to update, and the
+/// inner one is named by its path from the top.
+#[test]
+fn a_missing_nested_submodule_is_named_from_the_top() {
+    let home = Home::new("nested", "legacy");
+    let inner = home.0.join("inner");
+    write(&inner, "deep.py", "x = 1\n");
+    git(&inner, &["init", "-q", "-b", "main"]);
+    commit(&inner);
+    let held = home.app().join("legacy");
+    git(
+        &held,
+        &["submodule", "--quiet", "add", "../inner", "src/inner"],
+    );
+    commit(&held);
+    commit(&home.app());
+    git(&home.app(), &["tag", "-f", "pin"]);
+    git(
+        &held,
+        &["submodule", "--quiet", "deinit", "-f", "src/inner"],
+    );
+    let (status, said) = home.check("sources");
+    assert_eq!(status, "not_checked", "{said}");
+    assert!(
+        said.contains("the submodule legacy/src/inner does not"),
+        "{said}"
+    );
+    assert!(
+        said.contains("git submodule update --init --recursive -- legacy`"),
+        "{said}"
+    );
+}

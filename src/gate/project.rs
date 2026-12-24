@@ -2,6 +2,7 @@
 
 use super::Check;
 use super::context::Context;
+use super::features;
 use std::path::Path;
 use std::process::{Command, Stdio};
 
@@ -56,6 +57,20 @@ fn release(ctx: &Context) -> bool {
     std::fs::read_to_string(&ctx.contract).is_ok_and(|t| t.contains("target/release"))
 }
 
+/// `cargo build` as the gate runs it, with `features` as flags.
+pub(super) fn build_args<'a>(
+    ctx: &Context,
+    format: &'a str,
+    features: &'a [String],
+) -> Vec<&'a str> {
+    let mut args = vec!["build", "--message-format", format];
+    if release(ctx) {
+        args.push("--release");
+    }
+    args.extend(features.iter().map(String::as_str));
+    args
+}
+
 pub(super) fn compile(ctx: &Context) -> Built {
     if !ctx.dir.join("Cargo.toml").is_file() {
         return Built::Failed(
@@ -63,11 +78,8 @@ pub(super) fn compile(ctx: &Context) -> Built {
                 .fix("run the gate from the folder of the Cargo project and riir.toml, or declare `build` not applicable in [[gate.skip]]"),
         );
     }
-    let mut args = vec!["build", "--message-format", "short"];
-    if release(ctx) {
-        args.push("--release");
-    }
-    let out = cargo(&ctx.dir, &args, None);
+    let features = features::flags(&ctx.keys.features);
+    let out = cargo(&ctx.dir, &build_args(ctx, "short", &features), None);
     if let Some(e) = out.error {
         return Built::Failed(Check::not_checked("build", e));
     }
@@ -75,9 +87,14 @@ pub(super) fn compile(ctx: &Context) -> Built {
         return Built::Ok;
     }
     let errors = problems(&out.text, "error");
+    // A feature that no package has is not a line of a file.
     let first = errors
         .first()
         .cloned()
+        .or_else(|| {
+            let said = out.text.lines().find_map(|l| l.strip_prefix("error: "))?;
+            Some(said.to_string())
+        })
         .unwrap_or_else(|| "cargo build failed".into());
     Built::Failed(
         Check::fail("build", format!("`cargo build` fails: {first}"))
@@ -111,7 +128,10 @@ pub(super) fn message(line: &str) -> String {
 
 pub(super) fn build(ctx: &Context) -> Check {
     match ctx.built() {
-        Built::Ok => Check::pass("build", "`cargo build` succeeds"),
+        Built::Ok => Check::pass(
+            "build",
+            format!("`cargo build` succeeds{}", features::left_out(ctx)),
+        ),
         Built::Failed(check) => check.clone(),
     }
 }
@@ -120,25 +140,34 @@ pub(super) fn clippy(ctx: &Context) -> Check {
     if !ctx.dir.join("Cargo.toml").is_file() {
         return Check::not_checked("clippy", "there is no Cargo.toml in the project folder");
     }
-    let out = cargo(
-        &ctx.dir,
-        &[
+    for flags in features::builds(&ctx.keys.features) {
+        if let Some(check) = lint(ctx, &flags) {
+            return check;
+        }
+    }
+    suppressed(ctx).unwrap_or_else(|| {
+        Check::pass(
             "clippy",
-            "--all-targets",
-            "--message-format",
-            "short",
-            "--",
-            "-D",
-            "warnings",
-        ],
-        None,
-    );
+            format!(
+                "`cargo clippy -- -D warnings` is clean{}{}",
+                features::linted(&ctx.keys.features),
+                features::left_out(ctx)
+            ),
+        )
+    })
+}
+
+/// What one run of clippy finds wrong. `None`: it is clean.
+fn lint(ctx: &Context, features: &[String]) -> Option<Check> {
+    let mut args = vec!["clippy", "--all-targets", "--message-format", "short"];
+    args.extend(features.iter().map(String::as_str));
+    args.extend(["--", "-D", "warnings"]);
+    let out = cargo(&ctx.dir, &args, None);
     if let Some(e) = out.error {
-        return Check::not_checked("clippy", e);
+        return Some(Check::not_checked("clippy", e));
     }
     if out.ok {
-        return suppressed(ctx)
-            .unwrap_or_else(|| Check::pass("clippy", "`cargo clippy -- -D warnings` is clean"));
+        return None;
     }
     let found: Vec<String> = problems(&out.text, "error")
         .into_iter()
@@ -152,13 +181,17 @@ pub(super) fn clippy(ctx: &Context) -> Check {
             .rev()
             .find(|l| !l.trim().is_empty())
             .unwrap_or("");
-        return Check::not_checked("clippy", format!("`cargo clippy` did not run: {last}"))
-            .fix("install it with `rustup component add clippy`, or declare `clippy` not applicable in [[gate.skip]]");
+        return Some(
+            Check::not_checked("clippy", format!("`cargo clippy` did not run: {last}"))
+                .fix("install it with `rustup component add clippy`, or declare `clippy` not applicable in [[gate.skip]]"),
+        );
     }
-    Check::fail("clippy", format!("{} lint(s): {}", found.len(), found[0]))
-        .fix("fix what clippy says; do not add `#[allow]`: the next attempt reads it")
-        .facts(found.iter().map(|l| message(l)))
-        .details(found)
+    Some(
+        Check::fail("clippy", format!("{} lint(s): {}", found.len(), found[0]))
+            .fix("fix what clippy says; do not add `#[allow]`: the next attempt reads it")
+            .facts(found.iter().map(|l| message(l)))
+            .details(found),
+    )
 }
 
 /// Clippy is clean because it was told to look away: `#[allow]` that the base did not have.

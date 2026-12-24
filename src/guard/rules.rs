@@ -54,7 +54,22 @@ fn gate(base: &GateKeys, cur: &GateKeys, out: &mut Verdict) {
         original_tests_count,
         original_tests_expected_failures,
         runs,
+        features,
     } = cur;
+    for feature in base.features.iter().filter(|f| !features.contains(f)) {
+        out.loosened(
+            KEY,
+            format!(
+                "`features` no longer has `{feature}`: its code is not built, linted or tested"
+            ),
+        );
+    }
+    for feature in features.iter().filter(|f| !base.features.contains(f)) {
+        out.review(
+            KEY,
+            format!("`features` has `{feature}` now: the gate judges a build with it"),
+        );
+    }
     if *original != base.original {
         out.review(KEY, "`original` points somewhere else".into());
     }
@@ -120,6 +135,7 @@ fn section(base: &Section, cur: &Section, out: &mut Verdict) {
         clean_env,
         compare_stderr,
         stderr,
+        expected_crashes,
         ignore_trailing_whitespace,
         ignore_crlf,
         timeout,
@@ -191,6 +207,15 @@ fn section(base: &Section, cur: &Section, out: &mut Verdict) {
                 level_name(was),
                 level_name(is)
             ),
+        );
+    }
+    for text in expected_crashes
+        .iter()
+        .filter(|t| !base.expected_crashes.contains(t))
+    {
+        out.review(
+            KEY,
+            format!("`expected_crashes` has `{text}` now: `diff --self-check` says nothing of it"),
         );
     }
     flag(

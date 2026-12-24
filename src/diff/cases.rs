@@ -274,8 +274,13 @@ pub(super) fn fuzz_cases(opts: &DiffOptions, corpus: &[CaseSpec]) -> Result<Fuzz
     let mutants = opts.fuzz - from_generator;
     if templates.is_empty() && mutants > 0 {
         bail!(
-            "--fuzz mutates corpus files (or the stdin files of cases), and there are none of at most {} KiB{}",
+            "--fuzz mutates corpus files (or the stdin files of cases), and there are none of at most {} KiB{}{}",
             crate::fuzz::MAX_SEED / 1024,
+            if opts.select.cases.is_empty() {
+                ""
+            } else {
+                " among those `--case` picks: name one that reads a file"
+            },
             if accepted_skipped > 0 {
                 " outside the [[diff.accept]] entries"
             } else {
