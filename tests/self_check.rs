@@ -259,3 +259,44 @@ fn a_data_file_of_the_command_is_not_the_path_of_the_original() {
     assert!(!shown.contains("prints its own path"), "{shown}");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// The command names a driver in one language; what it runs dies in another and it passes that on.
+#[test]
+fn a_crash_of_what_the_driver_runs_is_seen_whatever_the_drivers_language() {
+    let go = prints(&["panic: boom", "", "goroutine 1 [running]:", "main.main()"]);
+    let die = prints(&["boom at tool.pl line 1."]);
+    let no_ending = prints(&["boom at original/dsf line 1."]);
+    for (name, dies) in [("go", go), ("die", die), ("shebang", no_ending)] {
+        let dir = project(name, &dies, "stderr = 'strict'\n");
+        std::fs::create_dir_all(dir.join("original")).unwrap();
+        std::fs::write(
+            dir.join("original/dsf"),
+            "#!/usr/bin/env perl\ndie 'boom';\n",
+        )
+        .unwrap();
+        // The command reads as Python: `sh` runs the file whatever its name.
+        std::fs::rename(dir.join("old.sh"), dir.join("drive.py")).unwrap();
+        let toml = std::fs::read_to_string(dir.join("riir.toml")).unwrap();
+        let toml = toml.replace("sh old.sh", "sh drive.py");
+        std::fs::write(dir.join("riir.toml"), toml).unwrap();
+        let (code, shown) = check(&dir, "60");
+        assert_eq!(code, Some(1), "{name}: {shown}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+#[test]
+fn the_path_of_the_original_is_seen_behind_what_comes_before_it() {
+    let dir = project(
+        "behind",
+        "echo \"usage: $0 FILE\" >&2; exit 2",
+        "stderr = 'strict'\n",
+    );
+    std::fs::rename(dir.join("old.sh"), dir.join("u.sh")).unwrap();
+    let toml = std::fs::read_to_string(dir.join("riir.toml")).unwrap();
+    let toml = toml.replace("sh old.sh", "timeout 5 sh -u u.sh");
+    std::fs::write(dir.join("riir.toml"), toml).unwrap();
+    let (_, shown) = check(&dir, "60");
+    assert!(shown.contains("prints its own path `u.sh`"), "{shown}");
+    let _ = std::fs::remove_dir_all(&dir);
+}

@@ -5,11 +5,14 @@
 //! time agrees with itself, so `--self-check` also reads what it said (see [`super::self_check`]).
 
 use super::compare::{prepare, show_line};
-use super::exec::{RunOutput, command_line, exit_name};
+use super::exec::{RunOutput, at, command_line, exit_name};
 use super::mask::Side;
+use super::own_path;
 use super::panics;
 use super::{CaseSpec, DiffOptions};
 use regex::Regex;
+use std::io::{BufRead, BufReader, Read};
+use std::path::Path;
 use std::sync::LazyLock;
 
 /// How one run of the original died.
@@ -43,13 +46,16 @@ pub(super) fn of(run: &RunOutput, opts: &DiffOptions) -> Option<Crash> {
     if !failed {
         return None;
     }
-    let speaks = speaks(&opts.old);
+    let perl = Perl {
+        named: own_path::names_perl(&opts.old),
+        dir: opts.dir.as_deref(),
+    };
     let text = String::from_utf8_lossy(&run.printed_err()).into_owned();
-    let what = trace(&text, speaks)?;
+    let what = trace(&text, &perl)?;
     // A rule of the contract that takes the trace out of stderr is a way of not comparing it.
     let compared = opts.compare_stderr && {
         let left = prepare(&run.stderr, "stderr", Side::Old, opts).join(&b'\n');
-        trace(&String::from_utf8_lossy(&left), speaks).is_some()
+        trace(&String::from_utf8_lossy(&left), &perl).is_some()
     };
     Some(Crash {
         what,
@@ -93,72 +99,29 @@ fn failed_step(stdout: &[u8]) -> bool {
     })
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Speaks {
-    Python,
-    Node,
-    Perl,
-    Ruby,
-    Java,
+/// What is known about `perl` here. A `die` says `at FILE line N.`, and so can an error message,
+/// so the file has to be Perl's.
+struct Perl<'a> {
+    /// The command for the original names `perl`.
+    named: bool,
+    /// Where the commands run.
+    dir: Option<&'a Path>,
 }
 
-/// The program or script that `command` runs, and the interpreter named before it: `env A=1
-/// python3 -u d.py {}` is `(python3, d.py)`, `./tool conf.ini` is `(None, ./tool)`.
-pub(super) fn program(command: &str) -> (Option<&str>, Option<&str>) {
-    let bare = |w: &str| w.trim_matches(['\'', '"']).to_string();
-    let mut words = command
-        .split_whitespace()
-        .map(|w| w.trim_matches(['\'', '"']))
-        .skip_while(|w| *w == "env" || bare(w).contains('='));
-    let Some(first) = words.next() else {
-        return (None, None);
-    };
-    if speaks_of(first).is_none() && !is_shell(first) {
-        return (None, Some(first));
-    }
-    // `-m`, `-c` and `-e` are followed by no file.
-    let script = words
-        .by_ref()
-        .take_while(|w| !matches!(*w, "-m" | "-c" | "-e"))
-        .find(|w| !w.starts_with('-'));
-    (Some(first), script)
-}
-
-fn name(word: &str) -> &str {
-    let name = word.rsplit(['/', '\\']).next().unwrap_or(word);
-    name.strip_suffix(".exe").unwrap_or(name)
-}
-
-fn is_shell(word: &str) -> bool {
-    matches!(name(word), "sh" | "bash" | "dash" | "zsh")
-}
-
-fn speaks_of(interpreter: &str) -> Option<Speaks> {
-    let name = name(interpreter).trim_end_matches(|c: char| c.is_ascii_digit() || c == '.');
-    match name {
-        "python" | "pypy" => Some(Speaks::Python),
-        "node" | "nodejs" => Some(Speaks::Node),
-        "perl" => Some(Speaks::Perl),
-        "ruby" => Some(Speaks::Ruby),
-        "java" => Some(Speaks::Java),
-        _ => None,
-    }
-}
-
-/// The language of the original, when its command tells: then only its traces count.
-pub(super) fn speaks(command: &str) -> Option<Speaks> {
-    let (interpreter, script) = program(command);
-    interpreter.and_then(speaks_of).or_else(|| {
-        let end = script?.rsplit_once('.')?.1;
-        match end {
-            "py" => Some(Speaks::Python),
-            "js" | "mjs" | "cjs" => Some(Speaks::Node),
-            "pl" => Some(Speaks::Perl),
-            "rb" => Some(Speaks::Ruby),
-            "jar" => Some(Speaks::Java),
-            _ => None,
+impl Perl<'_> {
+    /// A file that `die` names: by its ending, or, for a script without one that a driver of
+    /// another language runs, by its first line.
+    fn script(&self, file: &str) -> bool {
+        if [".pl", ".pm", ".t"].iter().any(|e| file.ends_with(e)) || file == "-e" {
+            return true;
         }
-    })
+        let first = std::fs::File::open(at(self.dir, Path::new(file))).and_then(|f| {
+            let mut line = String::new();
+            BufReader::new(f.take(200)).read_line(&mut line)?;
+            Ok(line)
+        });
+        first.is_ok_and(|l| l.starts_with("#!") && l.contains("perl"))
+    }
 }
 
 /// A line of a Node stack: `at f (file.js:3:9)`.
@@ -221,64 +184,46 @@ fn node<'a>(lines: &[&'a str]) -> Option<&'a str> {
     stack(lines, &NODE_FRAME).filter(|_| ends && caret)
 }
 
-fn perl<'a>(lines: &[&'a str], named: bool) -> Option<&'a str> {
+fn perl<'a>(lines: &[&'a str], perl: &Perl) -> Option<&'a str> {
     let last = *lines.last()?;
     if CARP.is_match(last) {
         let first = lines.iter().rev().find(|l| !CARP.is_match(l));
         return Some(first.copied().unwrap_or(last).trim());
     }
-    if named && THROWN_REF.is_match(last) {
+    if THROWN_REF.is_match(last) {
         return Some(last);
     }
     let found = PERL.captures(last)?;
     // Without `perl` in the command, only a Perl file is taken for where it died.
     let file = found.get(1).map_or("", |m| m.as_str());
-    let of_perl = [".pl", ".pm", ".t"].iter().any(|e| file.ends_with(e)) || file == "-e";
-    (named || of_perl).then_some(last)
+    (perl.named || perl.script(file)).then_some(last)
 }
 
-/// The language of a trace in `stderr`, and the line that says what happened.
-fn trace(stderr: &str, speaks: Option<Speaks>) -> Option<String> {
+/// The language of a trace in `stderr`, and the line that says what happened. Any language can
+/// be the one: the command can name a driver, which runs the original and passes its stderr on.
+fn trace(stderr: &str, perl_is: &Perl) -> Option<String> {
     let lines: Vec<&str> = stderr
         .lines()
         .map(str::trim_end)
         .filter(|l| !l.is_empty())
         .collect();
-    let may = |language: Speaks| speaks.is_none_or(|s| s == language);
     let go = |l: &&str| l.starts_with("panic: ") || l.starts_with("fatal error: ");
     let found = None
         .or_else(|| {
-            // A native extension can panic under any of the interpreters.
             panics::place(stderr)?;
             let line = lines.iter().find(|l| l.contains("panicked at "))?;
             Some(("a Rust panic", line.trim()))
         })
+        .or_else(|| Some(("a Python traceback", python(&lines)?)))
         .or_else(|| {
-            let line = python(&lines).filter(|_| may(Speaks::Python))?;
-            Some(("a Python traceback", line))
-        })
-        .or_else(|| {
-            let goroutine = speaks.is_none() && stderr.contains("\ngoroutine ");
+            let goroutine = stderr.contains("\ngoroutine ");
             let line = lines.iter().copied().find(go).filter(|_| goroutine)?;
             Some(("a Go panic", line))
         })
-        .or_else(|| {
-            let line = stack(&lines, &JAVA_FRAME).filter(|_| may(Speaks::Java))?;
-            Some(("a Java stack trace", line))
-        })
-        .or_else(|| {
-            let line = node(&lines).filter(|_| may(Speaks::Node))?;
-            Some(("a JavaScript stack trace", line))
-        })
-        .or_else(|| {
-            let line = RUBY.find(stderr).filter(|_| may(Speaks::Ruby))?;
-            Some(("a Ruby backtrace", line.as_str().trim()))
-        })
-        .or_else(|| {
-            let named = speaks == Some(Speaks::Perl);
-            let line = perl(&lines, named).filter(|_| may(Speaks::Perl))?;
-            Some(("a Perl error", line))
-        });
+        .or_else(|| Some(("a Java stack trace", stack(&lines, &JAVA_FRAME)?)))
+        .or_else(|| Some(("a JavaScript stack trace", node(&lines)?)))
+        .or_else(|| Some(("a Ruby backtrace", RUBY.find(stderr)?.as_str().trim())))
+        .or_else(|| Some(("a Perl error", perl(&lines, perl_is)?)));
     let (language, line) = found?;
     let line = show_line(Some(&line.as_bytes().to_vec()));
     Some(format!("{language}: {line}"))
@@ -288,8 +233,13 @@ fn trace(stderr: &str, speaks: Option<Speaks>) -> Option<String> {
 mod tests {
     use super::*;
 
+    const ANY: Perl = Perl {
+        named: false,
+        dir: None,
+    };
+
     fn language(stderr: &str) -> Option<String> {
-        trace(stderr, None).map(|t| t.split(':').next().unwrap_or("").to_string())
+        trace(stderr, &ANY).map(|t| t.split(':').next().unwrap_or("").to_string())
     }
 
     #[test]
@@ -343,7 +293,7 @@ mod tests {
             "look at the line: 3\n",
             "  at 10:30\n",
         ] {
-            assert_eq!(trace(stderr, None), None, "{stderr}");
+            assert_eq!(trace(stderr, &ANY), None, "{stderr}");
         }
     }
 
@@ -351,34 +301,19 @@ mod tests {
     fn traces_as_the_interpreters_print_them() {
         let node = "\n/w/t.js:1\nfunction f(){ throw \"bad input\" } f()\n              ^\nbad input\n(Use `node --trace-uncaught ...` to show where the exception was thrown)\n\nNode.js v22.24.0\n";
         let carp = "bad input at p.pl line 2.\n\tmain::f() called at p.pl line 2\n\tmain::g() called at p.pl line 2\n";
-        for (stderr, speaks, what) in [
-            (node, Speaks::Node, "a JavaScript stack trace: bad input"),
-            (
-                carp,
-                Speaks::Perl,
-                "a Perl error: bad input at p.pl line 2.",
-            ),
+        for (stderr, what) in [
+            (node, "a JavaScript stack trace: bad input"),
+            (carp, "a Perl error: bad input at p.pl line 2."),
             (
                 "HASH(0x55bc64ad8298)\n",
-                Speaks::Perl,
                 "a Perl error: HASH(0x55bc64ad8298)",
             ),
             (
-                "Died at dsf line 1.\n",
-                Speaks::Perl,
-                "a Perl error: Died at dsf line 1.",
-            ),
-            (
                 "  File \"y.py\", line 1\n    def (:\nSyntaxError: invalid syntax\n",
-                Speaks::Python,
                 "a Python traceback: SyntaxError: invalid syntax",
             ),
         ] {
-            assert_eq!(
-                trace(stderr, Some(speaks)).as_deref(),
-                Some(what),
-                "{stderr}"
-            );
+            assert_eq!(trace(stderr, &ANY).as_deref(), Some(what), "{stderr}");
         }
     }
 
@@ -386,35 +321,21 @@ mod tests {
     fn what_only_looks_like_a_trace_is_an_answer() {
         let printed =
             "SyntaxError: bad JSON\n    at JSON.parse (<anonymous>)\n    at main (/w/n.js:3:8)\n";
-        assert_eq!(trace(printed, Some(Speaks::Node)), None);
         let at_line = "config error at settings.ini line 3.\n";
         let linter = "warning: unused variable\n    at app.js:3:9\n1 problem\n";
-        for speaks in [None, Some(Speaks::Python), Some(Speaks::Node)] {
-            assert_eq!(trace(at_line, speaks), None, "{speaks:?}");
-            assert_eq!(trace(linter, speaks), None, "{speaks:?}");
+        for stderr in [printed, at_line, linter] {
+            assert_eq!(trace(stderr, &ANY), None, "{stderr}");
         }
     }
 
     #[test]
-    fn the_command_says_the_language() {
-        for (command, language, script) in [
-            (
-                "env A=1 python3.12 -u drivers/main.py {}",
-                Some(Speaks::Python),
-                Some("drivers/main.py"),
-            ),
-            (
-                "perl original/dsf",
-                Some(Speaks::Perl),
-                Some("original/dsf"),
-            ),
-            ("./tool.js {}", Some(Speaks::Node), Some("./tool.js")),
-            ("./tool --config conf.ini {}", None, Some("./tool")),
-            ("sh run.sh {}", None, Some("run.sh")),
-            ("python3 -m tool {}", Some(Speaks::Python), None),
-        ] {
-            assert_eq!(speaks(command), language, "{command}");
-            assert_eq!(program(command).1, script, "{command}");
-        }
+    fn a_die_without_an_ending_is_perls_when_perl_is_named() {
+        let died = "Died at dsf line 1.\n";
+        assert_eq!(trace(died, &ANY), None);
+        let named = Perl {
+            named: true,
+            dir: None,
+        };
+        assert!(trace(died, &named).is_some());
     }
 }
