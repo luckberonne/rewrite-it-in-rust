@@ -90,6 +90,7 @@ TZ = "America/Argentina/Buenos_Aires"  # the zone production runs in
 pattern = '\d{4}-\d{2}-\d{2}T[\d:.]+Z'
 with = "<timestamp>"
 # case = "tests/parity/report"         # optional, as in [[diff.compare]]: only these cases
+#                                        (an input made by --fuzz counts as the case it was made from)
 # output = "stdout"                    # optional: only stdout, stderr or a file
 # numbered = true                      # each distinct match becomes <timestamp-1>, <timestamp-2>…
 
