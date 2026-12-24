@@ -2,6 +2,7 @@
 //! `drivers/utils_drv.py`. Only the plain imports of Python and JavaScript and file names written
 //! whole are followed, and what is not followed stays counted as work.
 
+use super::named_imports;
 use regex::Regex;
 use std::collections::{BTreeSet, HashSet};
 use std::path::Path;
@@ -83,16 +84,30 @@ pub(super) fn reached(root: &Path, helpers: &[String], known: &HashSet<&str>) ->
     found
 }
 
-/// Of those, what nothing else in the project imports from its folder: that is shared with the
-/// program, and stays work.
+/// Of those, what nothing else in the project imports, from their folder or from another: that is
+/// shared with the program, and stays work.
 pub(super) fn only_theirs(root: &Path, helpers: &[String], known: &HashSet<&str>) -> Vec<String> {
     let mut theirs = reached(root, helpers, known);
+    let others: Vec<(&str, Vec<String>)> = known
+        .iter()
+        .filter(|f| !helpers.iter().any(|h| h == *f) && !is_test(f))
+        .map(|f| {
+            let text = std::fs::read(root.join(f)).unwrap_or_default();
+            let mut found = named_imports::targets(&named_imports::code(&text, f), f);
+            // The plain form of the same folder, which a path of the whole project does not name.
+            found.extend(imports(root, f, known));
+            (*f, found)
+        })
+        .collect();
     loop {
-        let shared: Vec<String> = known
+        let shared: Vec<String> = theirs
             .iter()
-            .filter(|f| !theirs.contains(**f) && !helpers.iter().any(|h| h == *f))
-            .flat_map(|f| imports(root, f, known))
-            .filter(|f| theirs.contains(f))
+            .filter(|t| {
+                others.iter().any(|(f, found)| {
+                    !theirs.contains(*f) && found.iter().any(|i| named_imports::names(i, t))
+                })
+            })
+            .cloned()
             .collect();
         if shared.is_empty() {
             return theirs.into_iter().collect();
@@ -101,6 +116,13 @@ pub(super) fn only_theirs(root: &Path, helpers: &[String], known: &HashSet<&str>
             theirs.remove(&f);
         }
     }
+}
+
+fn is_test(path: &str) -> bool {
+    let name = path.rsplit('/').next().unwrap_or(path);
+    name.starts_with("test_")
+        || name.contains("_test.")
+        || path.split('/').any(|d| d == "tests" || d == "test")
 }
 
 #[cfg(test)]
@@ -117,10 +139,12 @@ mod tests {
             "import a_drv, shared\nrunpy.run_path(join(here, 'b_drv.py'))\n",
         );
         write("drivers/a_drv.py", "from .deep import x\n");
-        write("drivers/b_drv.py", "");
+        write("drivers/b_drv.py", "import far\n");
         write("drivers/deep.py", "");
         write("drivers/shared.py", "");
         write("drivers/program.py", "import shared\n");
+        write("drivers/far.py", "");
+        write("app.py", "from drivers import far\n");
         let known = HashSet::from([
             "drivers/main.py",
             "drivers/a_drv.py",
@@ -128,6 +152,8 @@ mod tests {
             "drivers/deep.py",
             "drivers/shared.py",
             "drivers/program.py",
+            "drivers/far.py",
+            "app.py",
         ]);
         let helpers = ["drivers/main.py".to_string()];
         assert_eq!(

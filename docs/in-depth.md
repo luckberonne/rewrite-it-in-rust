@@ -324,21 +324,31 @@ name and its files is a unit for `next`, `unit` and `gate`, in the order you wro
 #### Passed, and in use
 
 A unit passes because the port behaves like the original. That says nothing about the program calling it. `gate --unit`
-looks at what changed since the pin: the unit's own files (comments apart), an import of them that a file of the program
-no longer has, or a line of a build file (`Makefile`, `CMakeLists.txt`, `setup.py`, `package.json`…) that names the file
-or its object. Nothing uses the unit and `old` runs it: the port is the program, and the check does not apply. Otherwise
+looks for one of four signs, since the pin:
+
+- the unit's files are gone (a header may stay);
+- their code names the port now: an import of its crate or Python module, or the path of what it builds;
+- files of the program imported them, and none does now, all of them together (Python, JavaScript, TypeScript, Perl);
+- a build file (`Makefile`, `CMakeLists.txt`, `setup.py`, `build.rs`…) named a file or its object, and none does now.
+
+An edit is no sign: comments, docstrings, quotes, wrapping and relative forms of an import change nothing. With no sign,
 the report has a `NOT IN USE` line, the original's own tests are said to say nothing of the unit, and `next`, `plan` and
-`unit pin` count it until one of those changes is there, or a whole program that needs it passes. With
-`[gate] connect = "each"` the gate fails instead. This reads files and runs nothing: a change that does not wire the port
-counts, and wiring it cannot see (a file name assembled at run time, a build that compiles by pattern, an import spread
-over several lines) does not.
+`unit pin` count it until there is one, or a whole program that needs it passes. With `[gate] connect = "each"` the gate
+fails instead. A whole program needs no sign: nothing uses it, `new` runs no file of the original, and `old` runs it by
+a file, a module (`-m`) or the program that its `main` builds.
+
+This reads files and runs nothing. An import or a call that never runs cannot be told from one that does. Wiring it
+cannot see gives no sign: a C file that hands each function to the port and stays in the build, a file name assembled
+at run time, a build that compiles by pattern. A program wired that way can skip the check for good with
+`[[gate.skip]] check = "in_use"`.
 
 A reopened unit is pinned again at `HEAD` even when others have passed, if the rules are no weaker than theirs:
-`guard` against the pin of the newest passed unit (what changed before it was in force when that unit passed), and the originals and the programs the commands run unchanged. What the unit's
-first pin brought (its cases, inputs and drivers) may change.
+`guard` against the pin of the newest passed unit (what changed before it was in force when that unit passed), and the original unchanged. A program that the commands run and that a passed unit had may not change unless that unit
+is reopened too. What the unit's first pin brought (its cases and inputs) may change. A rule that is weaker than at any
+other passed pin, or at an earlier pin of the unit, is not refused: `unit pin` and `next --resume` print it for the person.
 
 What a driver in a folder of drivers or tests imports, or names, from that folder is part of the driver and is not
-counted as work, unless something else there uses it. `next --resume` lists what is not committed. Questions and
+counted as work, unless something else in the project imports it. `next --resume` lists what is not committed. Questions and
 answers in the state are notes: nothing checks who ran `unit answer`.
 
 The state is `riir.migrate.toml`, next to `riir.toml`. Commit it, like `riir.ported.toml` and for the same reason: it is a fact about the project that

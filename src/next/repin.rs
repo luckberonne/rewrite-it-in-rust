@@ -2,10 +2,14 @@
 //! new ones may be no weaker than theirs. What is the unit's own may change: that is what it was
 //! reopened for.
 //!
-//! "Theirs" are the rules at the newest pin of a passed unit. What changed between an older pin
-//! and that one was already in force when a unit passed with it: a driver that became a
+//! "Theirs" are the rules at the newest pin of a passed unit: what is weaker than those is
+//! refused. What is weaker than any older pin is printed. What changed between an older pin
+//! and the newest one was already in force when a unit passed with it: a driver that became a
 //! dispatcher, a count that a later unit declared. Holding a reopen to the oldest pin would
 //! refuse every project that grew.
+//!
+//! A program that the commands run is nobody's own while another passed unit has it: a pass was
+//! judged through it.
 //!
 //! "Its own" is what the unit's first pin brought: the cases, the inputs and the programs the
 //! commands run that were not there at the nearest pin before it (or at the commit before).
@@ -14,7 +18,7 @@ use super::state::{State, Status};
 use crate::contract;
 use crate::guard::{self, Base, Own, Snapshot};
 use anyhow::{Result, bail};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -98,6 +102,64 @@ fn own(dir: &Path, st: &State, id: &str) -> Result<Own> {
     })
 }
 
+/// What is under an input of the contract at a commit.
+fn input_files(snapshot: &Snapshot) -> Result<BTreeSet<PathBuf>> {
+    let mut all = BTreeSet::new();
+    if let Some(file) = contract_at(snapshot) {
+        for input in &file.diff.inputs {
+            all.extend(snapshot.files(input)?.unwrap_or_default());
+        }
+    }
+    Ok(all)
+}
+
+/// The rules of the contract that are weaker now than at the pin of any unit that passed, or at an
+/// earlier pin of `id` itself, with the unit and its commit. A pin does not refuse them unless they are weaker than the newest ones; a
+/// person has to see them.
+pub fn weaker(dir: &Path, st: &State, id: Option<&str>) -> Vec<String> {
+    let mut pins: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
+    for (other, e) in &st.unit {
+        if let (Status::Passed, Some(pin)) = (e.status, e.pin.as_deref()) {
+            pins.entry(pin).or_default().push(other);
+        }
+    }
+    // And what the unit itself was pinned with before it was reopened.
+    if let Some((id, e)) = id.and_then(|id| Some((id, st.unit.get(id)?))) {
+        for earlier in &e.reopened {
+            let units = pins.entry(earlier.pin.as_str()).or_default();
+            if !units.contains(&id) {
+                units.push(id);
+            }
+        }
+    }
+    if pins.is_empty() {
+        return Vec::new();
+    }
+    let own = id.and_then(|id| own(dir, st, id).ok()).unwrap_or_default();
+    let path = dir.join(contract::FILE);
+    let mut found: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for (pin, units) in pins {
+        let short: String = pin.chars().take(10).collect();
+        let than = format!("{} at {short}", units.join(", "));
+        match guard::check_except(&path, &Base::Ref(pin.to_string()), own.clone()) {
+            Ok(verdict) => {
+                for f in verdict.findings.iter().filter(|f| f.kind == "loosened") {
+                    let rule = format!("{}: {}", f.key, f.what);
+                    found.entry(rule).or_default().push(than.clone());
+                }
+            }
+            Err(e) => found
+                .entry(format!("could not compare the rules: {e:#}"))
+                .or_default()
+                .push(than),
+        }
+    }
+    found
+        .into_iter()
+        .map(|(rule, than)| format!("{rule} (weaker than for {})", than.join("; ")))
+        .collect()
+}
+
 /// Refuse the pin when a unit that passed had stronger rules.
 pub fn check(dir: &Path, st: &State, id: &str, commit: &str) -> Result<()> {
     let passed: Vec<(&str, &str)> = st
@@ -141,8 +203,9 @@ pub fn check(dir: &Path, st: &State, id: &str, commit: &str) -> Result<()> {
             found.extend(what.map(|w| format!("the original (since {other}): {w}")));
         }
     }
-    // The programs that the commands run judge every unit. The newest state of them that counts is
-    // the latest pin of a passed unit, or the pin being taken back if that is newer.
+    // A program that the commands run judged every passed unit that had it: it is nobody's own
+    // while one of them stands. It is compared with its newest state that counts, the latest pin of
+    // a passed unit, or the pin being taken back if that is newer.
     let was = st.unit.get(id).and_then(|e| e.reopened.last());
     let mut latest = was.map(|r| r.pin.as_str());
     for (_, pin) in &passed {
@@ -152,31 +215,34 @@ pub fn check(dir: &Path, st: &State, id: &str, commit: &str) -> Result<()> {
     }
     if let Some(latest) = latest {
         let base = Snapshot::open(dir, latest)?;
-        let (helpers, _) = judges(dir, latest)?;
-        let inputs: BTreeSet<PathBuf> = match contract_at(&base) {
-            Some(f) => {
-                let mut all = BTreeSet::new();
-                for input in &f.diff.inputs {
-                    all.extend(base.files(input)?.unwrap_or_default());
+        let mut used: BTreeMap<PathBuf, Vec<&str>> = BTreeMap::new();
+        for (other, pin) in &passed {
+            let (helpers, _) = judges(dir, pin)?;
+            let theirs = Snapshot::open(dir, pin)?;
+            let inputs = input_files(&theirs)?;
+            for helper in helpers.difference(&inputs) {
+                if theirs.read(helper)?.is_some() {
+                    used.entry(helper.clone()).or_default().push(other);
                 }
-                all
             }
-            None => BTreeSet::new(),
-        };
-        for helper in helpers.difference(&inputs) {
-            if own.files.contains(helper) {
-                continue;
-            }
-            let was = base.read(helper)?;
-            let now = std::fs::read(dir.join(helper)).ok();
+        }
+        for (helper, units) in used {
+            let was = base.read(&helper)?;
+            let now = std::fs::read(dir.join(&helper)).ok();
             let same = match (&was, &now) {
                 (Some(a), Some(b)) => guard::same_content(a, b),
                 (a, b) => a.is_none() && b.is_none(),
             };
             if !same {
                 found.insert(format!(
-                    "`{}` changed: the commands run it for more units than this one",
-                    helper.display()
+                    "`{}` changed: it judged {} too, so reopen {} as well or leave it as it was",
+                    helper.display(),
+                    units.join(", "),
+                    if units.len() == 1 {
+                        "that unit"
+                    } else {
+                        "those units"
+                    }
                 ));
             }
         }
@@ -186,7 +252,7 @@ pub fn check(dir: &Path, st: &State, id: &str, commit: &str) -> Result<()> {
     }
     let shown: Vec<String> = found.iter().take(6).cloned().collect();
     bail!(
-        "{id} cannot be pinned with these rules: units that passed were judged by stronger ones. Only the cases, inputs and drivers that {id} brought may change.\n  {}\nUndo these changes, or a person starts the unit over with `cargo riir unit forget {id} --restart` and judges the passed units again",
+        "{id} cannot be pinned with these rules: units that passed were judged by stronger ones. Only the cases and inputs that {id} brought may change, and a program that no other passed unit had.\n  {}\nUndo these changes, or a person starts the unit over with `cargo riir unit forget {id} --restart` and judges the passed units again",
         shown.join("\n  ")
     )
 }

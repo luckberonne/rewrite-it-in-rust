@@ -1,15 +1,16 @@
 //! Does the program reach a unit that passed? A port that nothing calls passes every check: the
 //! cases run it through a driver, and the original's tests run the original.
 //!
-//! What can be read without running anything: since the pin, did the unit's own files change, did
-//! what imported it stop, or did the build that compiled it? None of the three proves that the
-//! port runs, and none of them found does not prove that it cannot. The text says which was seen.
+//! What can be read without running anything, since the pin: are the unit's files gone, does their
+//! code name the port now, does nothing import them any more, or did the build stop naming them?
+//! An edit is no sign. None of the four proves that the port runs, and none found does not prove
+//! that it cannot. The text says which was seen.
 
 use super::state::{State, Status};
 use crate::contract;
 use crate::guard::Snapshot;
 use crate::lang::Lang;
-use crate::scan::{ScanReport, Unit};
+use crate::scan::{ScanReport, Unit, named_imports};
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -33,7 +34,7 @@ pub struct NotInUse {
     pub why: String,
 }
 
-pub const UNUSED: &str = "its files did not change since the pin, nothing that imported it stopped, and no build file changed what it says of them";
+pub const UNUSED: &str = "no sign of it since the pin: its files are there, their code does not name the port, what imported it was not seen to stop, and no build file stopped naming it. Code that never runs cannot be told from code that does";
 
 /// Files that say what is compiled and linked.
 const BUILD_FILES: &[&str] = &[
@@ -52,19 +53,31 @@ const BUILD_FILES: &[&str] = &[
     "package.json",
     "binding.gyp",
     "build.sh",
+    "build.rs",
 ];
 const BUILD_ENDS: &[&str] = &["mk", "cmake", "vcxproj", "gemspec"];
+const HEADERS: &[&str] = &["h", "hh", "hpp", "hxx"];
+/// Where an import is what links one file to another. In C a declaration is enough, and in Go,
+/// Java or C# a file of the same package needs none.
+const IMPORTED: &[&str] = &["py", "js", "jsx", "ts", "tsx", "mjs", "cjs", "pl", "pm"];
+const INTERPRETERS: &[&str] = &[
+    "python", "python3", "node", "perl", "ruby", "sh", "bash", "java", "deno", "bun", "php",
+];
+
+fn base_name(path: &str) -> &str {
+    path.rsplit('/').next().unwrap_or(path)
+}
+
+fn ending(path: &str) -> &str {
+    base_name(path).rsplit_once('.').map_or("", |(_, end)| end)
+}
 
 fn is_build_file(path: &str) -> bool {
-    let name = path.rsplit('/').next().unwrap_or(path);
-    BUILD_FILES.contains(&name)
-        || name
-            .rsplit_once('.')
-            .is_some_and(|(_, end)| BUILD_ENDS.contains(&end))
+    BUILD_FILES.contains(&base_name(path)) || BUILD_ENDS.contains(&ending(path))
 }
 
 fn is_test(path: &str) -> bool {
-    let name = path.rsplit('/').next().unwrap_or(path);
+    let name = base_name(path);
     path.split('/')
         .rev()
         .skip(1)
@@ -75,130 +88,70 @@ fn is_test(path: &str) -> bool {
             .any(|p| name.contains(p))
 }
 
-/// The lines that do something, as far as their start says: a comment added to a file is no wiring.
-fn code_lines(text: &[u8]) -> Vec<String> {
-    String::from_utf8_lossy(text)
-        .lines()
-        .map(str::trim)
-        .filter(|l| !l.is_empty())
-        .filter(|l| {
-            !["//", "/*", "* ", "--"].iter().any(|c| l.starts_with(c))
-                && (!l.starts_with('#') || l.starts_with("#include") || l.starts_with("#define"))
-        })
-        .map(String::from)
-        .collect()
-}
-
-/// Is `word` in `line`, not as a part of a longer name?
-fn has_word(line: &str, word: &str) -> bool {
+/// Is `word` in `text`, not as a part of a longer name?
+fn has_word(text: &str, word: &str) -> bool {
     let part = |c: char| c.is_alphanumeric() || c == '_';
-    line.match_indices(word)
-        .any(|(at, _)| !line[..at].ends_with(part) && !line[at + word.len()..].starts_with(part))
+    text.match_indices(word)
+        .any(|(at, _)| !text[..at].ends_with(part) && !text[at + word.len()..].starts_with(part))
 }
 
-fn is_import(line: &str) -> bool {
-    ["import ", "from ", "#include", "use ", "require", "load "]
-        .iter()
-        .any(|s| line.starts_with(s))
-        || ["require(", "import(", " require ", " from "]
-            .iter()
-            .any(|s| line.contains(s))
-}
-
-/// What an import calls a file: its name, or its folder's for `__init__.py` or `index.js`; and the
-/// folder, when another file of the project has the same name.
-struct Name {
-    name: String,
-    folder: Option<String>,
-}
-
-fn name_of(file: &str, all: &[&str]) -> Option<Name> {
-    let stem = |f: &str| {
-        let mut parts = f.rsplit('/');
-        let name = parts.next()?;
-        let name = name.split('.').next().unwrap_or(name);
-        if matches!(name, "__init__" | "mod" | "index") {
-            let folder = parts.next()?;
-            return Some((folder.to_string(), parts.next().map(String::from)));
-        }
-        Some((name.to_string(), parts.next().map(String::from)))
-    };
-    let (name, folder) = stem(file)?;
-    let shared = all
-        .iter()
-        .any(|o| *o != file && stem(o).is_some_and(|s| s.0 == name));
-    Some(Name {
-        name,
-        folder: folder.filter(|_| shared),
-    })
-}
-
-/// What a line imports, one by one, so that a list in another order is the same: each name of a
-/// Python import with where it is from, and any other import line whole.
-fn taken(line: &str) -> Vec<String> {
-    let (from, names) = match line.strip_prefix("from ") {
-        Some(rest) => match rest.split_once(" import ") {
-            Some((from, names)) => (from.trim(), names),
-            None => return vec![line.to_string()],
-        },
-        None => match line.strip_prefix("import ") {
-            Some(names) if !names.contains(['"', '\'', '{', '*', ';', '(']) => ("", names),
-            _ => return vec![line.to_string()],
-        },
-    };
-    names
-        .split(',')
-        .map(|n| n.trim().trim_matches(['(', ')']).trim())
-        .filter(|n| !n.is_empty())
-        .map(|n| format!("from {from} import {n}"))
-        .collect()
-}
-
-/// Is something that a file at `path` imported at the pin, and that names the unit's file, not
-/// imported as it was?
-fn dropped(before: &[String], now: &[String], name: &Name, path: &str) -> bool {
-    let imports = |lines: &[String]| -> BTreeSet<String> {
-        lines
-            .iter()
-            .filter(|l| is_import(l))
-            .flat_map(|l| taken(l))
-            .filter(|l| has_word(l, &name.name))
-            .filter(|l| {
-                name.folder.as_deref().is_none_or(|folder| {
-                    has_word(l, folder)
-                        // A relative import from the same folder does not name it.
-                        || path.rsplit('/').nth(1) == Some(folder)
-                            && (l.starts_with("from .") || l.contains("\"./") || l.contains("'./"))
-                })
-            })
-            .collect()
-    };
-    !imports(before).is_subset(&imports(now))
-}
-
-/// Do the lines of a build file that changed name this file, or its object?
-fn linked(before: &[String], now: &[String], file: &str) -> bool {
-    let base = file.rsplit('/').next().unwrap_or(file);
+/// Does the text of a build file name this source file, or its object?
+fn builds(text: &str, file: &str) -> bool {
+    let base = base_name(file);
     let stem = base.split('.').next().unwrap_or(base);
-    let words = [base.to_string(), format!("{stem}.o"), format!("{stem}.obj")];
-    let mut left: BTreeMap<&str, i64> = BTreeMap::new();
-    for l in before {
-        *left.entry(l).or_default() += 1;
-    }
-    for l in now {
-        *left.entry(l).or_default() -= 1;
-    }
-    left.iter()
-        .any(|(line, n)| *n != 0 && words.iter().any(|w| has_word(line, w)))
+    [base.to_string(), format!("{stem}.o"), format!("{stem}.obj")]
+        .iter()
+        .any(|w| has_word(text, w))
 }
 
-/// The files of the project that differ from the commit, as they are on disk.
-fn changed_since(dir: &Path, pin: &str) -> Option<Vec<String>> {
+/// Does the code name this file as a module, other than in an import: `pkg.a.f()`, or
+/// `"pkg.a:main"` in a manifest?
+fn mentions(text: &str, file: &str) -> bool {
+    let stem = named_imports::without_ending(file);
+    let stem = stem
+        .strip_suffix("/__init__")
+        .or_else(|| stem.strip_suffix("/index"))
+        .unwrap_or(stem);
+    let mut parts = stem.rsplit('/');
+    let (Some(name), Some(parent)) = (parts.next(), parts.next()) else {
+        return false;
+    };
+    has_word(text, &format!("{parent}.{name}")) || has_word(text, &format!("{parent}/{name}"))
+}
+
+/// What the code of a file says of the port: an import of one of its names, or the path of what
+/// it builds.
+fn port_signs(code: &str, path: &str, ports: &BTreeSet<String>) -> BTreeSet<String> {
+    let mut found = BTreeSet::new();
+    for target in named_imports::targets(code, path) {
+        found.extend(
+            target
+                .split('/')
+                .filter(|p| ports.contains(*p))
+                .map(String::from),
+        );
+    }
+    for name in ports {
+        let built = [
+            format!("target/release/{name}"),
+            format!("target/debug/{name}"),
+            format!("lib{name}.so"),
+            format!("lib{name}.dylib"),
+            format!("{name}.dll"),
+            format!("{name}.node"),
+        ];
+        if built.iter().any(|b| code.contains(b.as_str())) {
+            found.insert(name.clone());
+        }
+    }
+    found
+}
+
+fn git_list(dir: &Path, args: &[&str]) -> Option<Vec<String>> {
     let out = Command::new("git")
         .arg("-C")
         .arg(dir)
-        .args(["diff", "--no-ext-diff", "--no-textconv", "--no-renames"])
-        .args(["--name-only", "--relative", "-z", pin, "--"])
+        .args(args)
         .output()
         .ok()
         .filter(|o| o.status.success())?;
@@ -209,6 +162,49 @@ fn changed_since(dir: &Path, pin: &str) -> Option<Vec<String>> {
             .map(String::from)
             .collect(),
     )
+}
+
+/// The files of the project that differ from the commit, as they are on disk.
+fn changed_since(dir: &Path, pin: &str) -> Option<Vec<String>> {
+    let args = ["diff", "--no-ext-diff", "--no-textconv", "--no-renames"];
+    let tail = ["--name-only", "--relative", "-z", pin, "--"];
+    git_list(dir, &[&args[..], &tail].concat())
+}
+
+/// The names the port goes by: its packages, libraries, programs and Python modules.
+fn port_names(dir: &Path, files: &[String]) -> BTreeSet<String> {
+    let mut names = BTreeSet::new();
+    let module = regex::Regex::new(
+        r#"#\[pymodule[^\]]*\]\s*(?:#\[[^\]]*\]\s*)*(?:pub\s+)?(?:fn|mod)\s+(\w+)|module-name\s*=\s*"(?:[\w.]*\.)?(\w+)"|#\[pyo3\(name\s*=\s*"(\w+)""#,
+    )
+    .expect("a fixed pattern");
+    for file in files {
+        let base = base_name(file);
+        if !(base == "Cargo.toml" || base == "pyproject.toml" || ending(file) == "rs") {
+            continue;
+        }
+        let Ok(text) = std::fs::read_to_string(dir.join(file)) else {
+            continue;
+        };
+        for c in module.captures_iter(&text) {
+            names.extend(c.iter().skip(1).flatten().map(|m| m.as_str().to_string()));
+        }
+        if base != "Cargo.toml" {
+            continue;
+        }
+        let Ok(manifest) = text.parse::<toml::Table>() else {
+            continue;
+        };
+        let bins = manifest.get("bin").and_then(|b| b.as_array());
+        let tables = ["package", "lib"]
+            .iter()
+            .filter_map(|k| manifest.get(*k))
+            .chain(bins.into_iter().flatten());
+        for name in tables.filter_map(|t| t.get("name")?.as_str()) {
+            names.extend([name.to_string(), name.replace('-', "_")]);
+        }
+    }
+    names
 }
 
 /// The units of a state entry: the cycle it is, or the one.
@@ -238,8 +234,12 @@ struct Project<'a> {
     r: &'a ScanReport,
     /// The frozen copy, `[gate] original`.
     original: Option<PathBuf>,
-    /// What the command for the original runs.
-    old: Vec<String>,
+    /// The commands for the original and for the port.
+    old: String,
+    new: String,
+    /// The files that git has or would take.
+    files: Vec<String>,
+    ports: BTreeSet<String>,
 }
 
 impl<'a> Project<'a> {
@@ -248,33 +248,105 @@ impl<'a> Project<'a> {
             .ok()
             .and_then(|t| contract::raw(&t).ok());
         let original = file.as_ref().and_then(|f| f.gate.original.clone());
-        let line = file.and_then(|f| f.diff.old);
-        let old = line.map_or_else(Vec::new, |l| crate::scan::named_files(dir, &l));
+        let line = |l: Option<&String>| l.cloned().unwrap_or_default();
+        let old = line(file.as_ref().and_then(|f| f.diff.old.as_ref()));
+        let new = line(file.as_ref().and_then(|f| f.diff.new.as_ref()));
+        let list = [
+            "ls-files",
+            "-z",
+            "--cached",
+            "--others",
+            "--exclude-standard",
+        ];
+        let files = git_list(dir, &list).unwrap_or_default();
+        let mut ports = port_names(dir, &files);
+        // A name that the original has too says nothing: a crate called after the package.
+        for file in r.units.iter().flat_map(|u| &u.files) {
+            for part in named_imports::without_ending(file).split('/') {
+                ports.remove(part);
+            }
+        }
         Self {
             dir,
             r,
             original,
             old,
+            new,
+            files,
+            ports,
         }
     }
 
-    /// Nothing uses it, and the command for the original names a file of it, or the file of the
-    /// frozen copy that it was taken from.
+    /// Nothing uses it, the command for the port runs none of the original, and the command for the
+    /// original runs it: by naming a file of it or of the frozen copy, as a module, or as the
+    /// program that its `main` builds.
     fn is_whole(&self, ids: &[&str], files: &[String]) -> bool {
         let used = self.r.units.iter().any(|u: &Unit| {
             !ids.contains(&u.id.as_str()) && u.depends_on.iter().any(|d| ids.contains(&d.as_str()))
         });
+        let runs_original = crate::scan::named_files(self.dir, &self.new)
+            .iter()
+            .any(|n| self.r.units.iter().any(|u| u.files.contains(n)));
+        if used || runs_original {
+            return false;
+        }
         let copy = |named: &str, file: &str| {
             self.original
                 .as_deref()
                 .and_then(|o| Path::new(named).strip_prefix(o).ok())
                 .is_some_and(|rest| !rest.as_os_str().is_empty() && Path::new(file).ends_with(rest))
         };
-        !used
-            && self
-                .old
-                .iter()
-                .any(|n| files.iter().any(|f| f == n || copy(n, f)))
+        let named = crate::scan::named_files(self.dir, &self.old);
+        if named
+            .iter()
+            .any(|n| files.iter().any(|f| f == n || copy(n, f)))
+        {
+            return true;
+        }
+        let words: Vec<&str> = self.old.split_whitespace().collect();
+        let Some(program) = words.first() else {
+            return false;
+        };
+        let program = base_name(program);
+        // `python3 -m tool`, `python3 tool`, `node .`, `java Main`.
+        let module = words.windows(2).find(|w| w[0] == "-m").map(|w| w[1]);
+        let folder = INTERPRETERS
+            .contains(&program)
+            .then(|| words.get(1))
+            .flatten()
+            .map(|w| w.trim_start_matches("./").trim_end_matches('/'));
+        let entries = [
+            module.map(|m| m.replace('.', "/")),
+            folder.map(String::from),
+        ];
+        if entries.into_iter().flatten().any(|m| {
+            let m = if m == "." {
+                String::new()
+            } else {
+                format!("{m}/")
+            };
+            let file = m.trim_end_matches('/');
+            files.iter().any(|f| {
+                f == &format!("{m}__main__.py")
+                    || f == &format!("{m}index.js")
+                    || f == &format!("{file}.py")
+                    || (program == "java" && f == &format!("{file}.java"))
+            })
+        }) {
+            return true;
+        }
+        // A built program: `./old_tool`. The port is one too, and the unit has the `main`.
+        let built = !INTERPRETERS.contains(&program)
+            && (self.new.contains("target/") || self.new.starts_with("cargo "));
+        built
+            && files.iter().any(|f| {
+                matches!(ending(f), "c" | "cc" | "cpp" | "cxx" | "go")
+                    && std::fs::read(self.dir.join(f)).is_ok_and(|t| {
+                        let code = named_imports::code(&t, f);
+                        regex::Regex::new(r"(?m)^\s*(?:(?:int|void)\s+|func\s+)?main\s*\(")
+                            .is_ok_and(|r| r.is_match(&code))
+                    })
+            })
     }
 
     /// A file that may import a unit: code of the program, not a test, a driver or the copy.
@@ -294,49 +366,104 @@ impl<'a> Project<'a> {
             && Lang::from_path(Path::new(path)).is_some_and(|l| l != Lang::Rust)
     }
 
+    fn code_of(&self, path: &str) -> Option<String> {
+        let text = std::fs::read(self.dir.join(path)).ok()?;
+        Some(named_imports::code(&text, path))
+    }
+
+    /// Positive evidence that the program no longer runs the unit as it did: its files are gone,
+    /// its code names the port, nothing imports it any more, or the build no longer names it. An
+    /// edit is none of these.
     fn seen(&self, pin: &str, files: &[String]) -> Result<Option<String>, String> {
         let base = Snapshot::open(self.dir, pin).map_err(|e| format!("{e:#}"))?;
         let was = |p: &str| base.read(Path::new(p)).map_err(|e| format!("{e:#}"));
+        let mut then = Vec::new();
         for file in files {
-            let Some(before) = was(file)? else {
+            if let Some(before) = was(file)? {
+                then.push((file.as_str(), before));
+            }
+        }
+        if then.is_empty() {
+            return Ok(None);
+        }
+        let shown = then
+            .iter()
+            .map(|(f, _)| format!("`{f}`"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let mut sources: Vec<&str> = then.iter().map(|(f, _)| *f).collect();
+        if sources.iter().any(|f| !HEADERS.contains(&ending(f))) {
+            sources.retain(|f| !HEADERS.contains(&ending(f)));
+        }
+        if sources.iter().all(|f| !self.dir.join(f).is_file()) {
+            return Ok(Some(format!("{shown}: gone since the pin")));
+        }
+        for (file, before) in &then {
+            let Some(now) = self.code_of(file) else {
                 continue;
             };
-            match std::fs::read(self.dir.join(file)) {
-                Err(_) => return Ok(Some(format!("`{file}` is gone since the pin"))),
-                Ok(now) if code_lines(&before) != code_lines(&now) => {
-                    return Ok(Some(format!("`{file}` changed since the pin")));
-                }
-                Ok(_) => {}
+            let before = port_signs(&named_imports::code(before, file), file, &self.ports);
+            if let Some(name) = port_signs(&now, file, &self.ports)
+                .difference(&before)
+                .next()
+            {
+                return Ok(Some(format!(
+                    "`{file}` names the port `{name}` since the pin"
+                )));
             }
         }
         let changed = changed_since(self.dir, pin).ok_or("git cannot say what changed")?;
-        let all: Vec<&str> = self
-            .r
-            .units
+        let at_pin = |path: &str| -> Result<Option<String>, String> {
+            Ok(was(path)?.map(|t| named_imports::code(&t, path)))
+        };
+
+        // The build: no build file names a source of it now, and one did.
+        let built_now: Vec<(&str, String)> = self
+            .files
             .iter()
-            .flat_map(|u| u.files.iter().map(String::as_str))
+            .filter(|p| is_build_file(p))
+            .filter_map(|p| Some((p.as_str(), self.code_of(p)?)))
             .collect();
-        let others = changed.iter().filter(|p| !files.contains(p));
-        for path in others {
-            let build = is_build_file(path);
-            if !build && !self.is_caller(path) {
-                continue;
+        if sources
+            .iter()
+            .all(|f| !built_now.iter().any(|(_, t)| builds(t, f)))
+        {
+            for path in changed.iter().filter(|p| is_build_file(p)) {
+                let Some(before) = at_pin(path)? else {
+                    continue;
+                };
+                if sources.iter().any(|f| builds(&before, f)) {
+                    return Ok(Some(format!(
+                        "`{path}` named {shown} at the pin, and no build file does now"
+                    )));
+                }
             }
-            let (Some(before), Ok(now)) = (was(path)?, std::fs::read(self.dir.join(path))) else {
-                continue;
-            };
-            let (before, now) = (code_lines(&before), code_lines(&now));
-            for file in files {
-                if build && linked(&before, &now, file) {
-                    return Ok(Some(format!(
-                        "`{path}` changed what it says of `{file}` since the pin"
-                    )));
-                }
-                if !build && name_of(file, &all).is_some_and(|n| dropped(&before, &now, &n, path)) {
-                    return Ok(Some(format!(
-                        "`{path}` no longer imports `{file}` as at the pin"
-                    )));
-                }
+        }
+
+        // The imports: every caller together, and none is left.
+        if !sources.iter().all(|f| IMPORTED.contains(&ending(f))) {
+            return Ok(None);
+        }
+        let caller = |p: &str| !files.iter().any(|f| f == p) && self.is_caller(p);
+        let imports = |code: &str, path: &str| {
+            named_imports::targets(code, path)
+                .iter()
+                .any(|t| sources.iter().any(|f| named_imports::names(t, f)))
+        };
+        let still = self.files.iter().filter(|p| caller(p)).any(|path| {
+            self.code_of(path)
+                .is_some_and(|c| imports(&c, path) || sources.iter().any(|f| mentions(&c, f)))
+        }) || built_now
+            .iter()
+            .any(|(_, t)| sources.iter().any(|f| mentions(t, f)));
+        if still {
+            return Ok(None);
+        }
+        for path in changed.iter().filter(|p| caller(p)) {
+            if at_pin(path)?.is_some_and(|c| imports(&c, path)) {
+                return Ok(Some(format!(
+                    "`{path}` imported {shown} at the pin, and no file of the program does now"
+                )));
             }
         }
         Ok(None)
@@ -378,6 +505,18 @@ pub fn of_passed(
     all
 }
 
+/// The units that are a `__init__.py` of a folder above a file of `u`: Python runs them with it.
+fn packages_of<'a>(r: &'a ScanReport, u: &'a Unit) -> impl Iterator<Item = &'a String> {
+    let above = |init: &str| {
+        init.strip_suffix("__init__.py")
+            .is_some_and(|folder| u.files.iter().any(|f| f != init && f.starts_with(folder)))
+    };
+    r.units
+        .iter()
+        .filter(move |p| p.id != u.id && p.files.iter().any(|f| above(f)))
+        .map(|p| &p.id)
+}
+
 /// A whole program that passed is the program: what it is made of runs with it.
 fn through_whole(st: &State, r: &ScanReport, all: &mut BTreeMap<String, Reach>) {
     let mut needed: Vec<String> = all
@@ -390,7 +529,7 @@ fn through_whole(st: &State, r: &ScanReport, all: &mut BTreeMap<String, Reach>) 
         let Some(u) = r.units.iter().find(|u| u.id == id) else {
             continue;
         };
-        for dep in &u.depends_on {
+        for dep in u.depends_on.iter().chain(packages_of(r, u)) {
             if !seen.insert(dep.clone()) {
                 continue;
             }
@@ -422,41 +561,23 @@ pub fn not_in_use(dir: &Path, st: &State, r: &ScanReport) -> Vec<NotInUse> {
 mod tests {
     use super::*;
 
-    fn lines(text: &str) -> Vec<String> {
-        code_lines(text.as_bytes())
-    }
-
     #[test]
-    fn comments_are_no_change_and_includes_are_code() {
-        assert_eq!(lines("x = 1\n# wired\n// no\n"), lines("x = 1\n"));
-        assert_ne!(lines("#include \"a.h\"\n"), lines(""));
-    }
-
-    #[test]
-    fn an_import_that_went_away_is_seen() {
-        let all = ["p/tokens.py", "p/filters/tokens.py"];
-        let top = name_of("p/tokens.py", &all).unwrap();
-        let sub = name_of("p/filters/tokens.py", &all).unwrap();
-        let was = lines("from p import tokens, keywords\n");
-        let kept = lines("from p import keywords, tokens\n");
-        let moved = lines("from rs import tokens\nfrom p import keywords\n");
-        assert!(!dropped(&was, &kept, &top, "p/lexer.py"));
-        assert!(dropped(&was, &moved, &top, "p/lexer.py"));
-        assert!(!dropped(&was, &moved, &sub, "p/lexer.py"));
-        let one = name_of("p/keywords.py", &all).unwrap();
-        assert!(!dropped(&was, &moved, &one, "p/lexer.py"));
-        let relative = lines("from .tokens import x\n");
-        assert!(dropped(&relative, &[], &sub, "p/filters/a.py"));
-        assert!(!dropped(&lines("print('keywords')\n"), &[], &one, "p/a.py"));
-    }
-
-    #[test]
-    fn a_build_file_says_what_it_links() {
-        let before = lines("SRC = a.c b.c\nOBJ = c.o\n");
-        let now = lines("SRC = b.c\nOBJ = c.o\nLIBS = libport.a\n");
-        assert!(linked(&before, &now, "src/a.c"));
-        assert!(!linked(&before, &now, "src/c.c"));
+    fn a_build_names_a_file_or_its_object() {
+        assert!(builds("tool: a.o c.o\n", "src/a.c"));
+        assert!(!builds("LIBS = libport.a\n", "src/a.c"));
         // `keywords = [...]` of a manifest is not `keywords.py`.
-        assert!(!linked(&[], &lines("keywords = []\n"), "p/keywords.py"));
+        assert!(!builds("keywords = []\n", "p/keywords.py"));
+    }
+
+    #[test]
+    fn a_name_of_the_port_is_an_import_or_what_it_builds() {
+        let ports = BTreeSet::from(["_rs".to_string()]);
+        let signs = |t: &str| !port_signs(t, "a.py", &ports).is_empty();
+        assert!(signs("from _rs import one\n"));
+        assert!(signs("run(['target/release/_rs'])\n"));
+        assert!(!signs(
+            "try:\n    import _rs_nothing\nexcept ImportError:\n    pass\n"
+        ));
+        assert!(!signs("print('_rs')\n"));
     }
 }

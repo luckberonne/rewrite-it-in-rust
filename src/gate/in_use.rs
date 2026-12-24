@@ -34,7 +34,9 @@ fn judge(ctx: &Context, id: &str) -> (Check, Option<String>) {
     };
     let (why, unknown) = match reach {
         Reach::Used(how) => {
-            let text = format!("{how}. That the program runs the port is not checked");
+            let text = format!(
+                "{how}. That the program runs the port is not checked: code that never runs looks the same"
+            );
             return (Check::pass("in_use", text), None);
         }
         Reach::Whole => {

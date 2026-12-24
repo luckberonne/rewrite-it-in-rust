@@ -65,6 +65,9 @@ pub struct Answer {
     /// `[gate] connect`, when the person has said it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub connect: Option<crate::contract::Connect>,
+    /// With `--resume`: the rules that are weaker than the ones a passed unit was judged by.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub weaker: Vec<String>,
     /// With `--resume`: what `git status` lists as not committed.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub not_committed: Vec<String>,
@@ -226,6 +229,10 @@ pub fn answer(
     }
     let uncommitted = uncommitted::passed_not_committed(dir, &st);
     let resume = want_resume.then(|| resume::build(&st, in_progress.as_deref()));
+    let weaker = match want_resume {
+        true => repin::weaker(dir, &st, in_progress.as_deref()),
+        false => Vec::new(),
+    };
     Ok(Answer {
         project: r.project.clone(),
         missing: notes,
@@ -234,6 +241,7 @@ pub fn answer(
         brief,
         nothing,
         not_in_use,
+        weaker,
         connect: crate::contract::connect(dir),
         not_committed: if want_resume {
             uncommitted::all(dir)

@@ -87,7 +87,6 @@ fn files_cell(u: &Unit) -> String {
         .join("<br>")
 }
 
-/// What the inventory and the waves do not cover.
 /// Units that passed the gate and that the program was not seen to use.
 fn unused(md: &mut String, opts: &PlanOptions) {
     let plan = std::fs::read_to_string(opts.path.join(crate::next::PLAN_FILE)).ok();
@@ -102,6 +101,7 @@ fn unused(md: &mut String, opts: &PlanOptions) {
     md.push('\n');
 }
 
+/// What the inventory and the waves do not cover.
 fn left_out(md: &mut String, r: &ScanReport) {
     let mut notes = Vec::new();
     if !r.not_counted.is_empty() {

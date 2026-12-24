@@ -96,8 +96,9 @@ $ cargo riir unit pin <id>
 From here the rules freeze. (`unit pin` refuses uncommitted, untracked or git-ignored cases and inputs, naming them, and a unit that waits on unported ones; `unit park` refuses a name the scan does not know.)
 Cases or a driver that turn out wrong before any port passed: ask the person to run
 `cargo riir unit reopen <id> --reason "…"`, correct them, and do this step again. The gate shows the reason. Other
-units may have passed: the pin then refuses rules weaker than those of the newest pass, except the cases, inputs and drivers that this
-unit brought.
+units may have passed: the pin then refuses rules weaker than those of the newest pass, except the cases and inputs that this unit brought,
+and a changed driver that a passed unit had. When `unit pin` prints rules weaker than what passed units were judged by,
+show them to the person.
 
 **3. Port.** A different role, with the brief of `next` and the language skill (in Claude Code: `rust-porter`).
 Write the Rust behind the existing interface with a switch to fall back to the original while it bakes (for a
@@ -106,9 +107,9 @@ edit the pinned files. Types that other units will share go first, and stay as t
 
 **4. Gate.** `cargo riir gate --unit <id> --original <path of the original> --record <original files> --to <rust path>`.
 **Passed is not used.** A port can pass every check while the program still runs the original: the cases go
-through a driver. `gate --unit` looks whether, since the pin, the unit's files changed, something stopped importing
-them, or the build changed what it says of them, and prints `NOT IN USE` when it saw none. It runs nothing to know
-this, so it is no proof either way. When to connect is the person's decision, asked once per project and written in
+through a driver. `gate --unit` looks, since the pin, for a sign that the program uses the port: the unit's files are
+gone, their code names the port, nothing imports them any more, or the build stopped naming them. An edit is no sign.
+With none it prints `NOT IN USE`. It runs nothing, so it is no proof either way. When to connect is the person's decision, asked once per project and written in
 `[gate]` before a pin:
 
 - `connect = "each"`: connect each unit as it passes (a library, a long hybrid). The gate fails a unit not seen in use.

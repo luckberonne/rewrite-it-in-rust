@@ -208,6 +208,14 @@ pub fn text(a: &Answer) -> String {
                 crate::plan::file_list(&a.not_committed)
             ));
         }
+        if !a.weaker.is_empty() {
+            out.push_str(
+                "\nWeaker than what passed units were judged by: show this to the person.\n",
+            );
+            for line in &a.weaker {
+                out.push_str(&format!("  {line}\n"));
+            }
+        }
         out.push_str("\nInvariants (they hold whatever the last context remembers):\n");
         for i in r.invariants {
             out.push_str(&format!("  - {i}\n"));

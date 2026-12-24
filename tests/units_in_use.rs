@@ -91,10 +91,13 @@ impl Project {
     fn passed(&self, unit: &str) {
         self.ok(&["unit", "pin", unit]);
         let state = self.read("riir.migrate.toml");
-        self.write(
-            "riir.migrate.toml",
-            &state.replace("status = \"pinned\"", "status = \"passed\""),
-        );
+        let at = [format!("[unit.{unit}]"), format!("[unit.\"{unit}\"]")]
+            .iter()
+            .find_map(|head| state.find(head.as_str()))
+            .unwrap_or_else(|| panic!("{unit}: {state}"));
+        let (before, own) = state.split_at(at);
+        let own = own.replacen("status = \"pinned\"", "status = \"passed\"", 1);
+        self.write("riir.migrate.toml", &format!("{before}{own}"));
     }
 }
 
@@ -113,6 +116,7 @@ fn library(name: &str) -> Project {
     );
     p.write("drivers/main.py", "from lib import app\n");
     p.write("riir.toml", CONTRACT);
+    p.write("Cargo.toml", "[package]\nname = \"_rs\"\n");
     p.commit();
     p
 }
@@ -340,8 +344,224 @@ fn the_gate_says_it_and_fails_when_the_contract_connects_each_unit() {
     let (code, text) = p.riir(&["gate", "--unit", "app/calc"]);
     assert!(code == 1 && text.contains("FAIL        in_use"), "{text}");
 
-    p.write("app/calc.py", "from _rs import calc\n");
+    p.write("app/calc.py", "from port import calc\n");
     let (code, text) = p.riir(&["gate", "--unit", "app/calc"]);
     assert_eq!(code, 0, "{text}");
     assert!(!text.contains("NOT IN USE"), "{text}");
+}
+
+#[test]
+fn an_ordinary_edit_is_no_sign_of_use() {
+    let p = Project::new("edits");
+    p.write("pkg/__init__.py", "");
+    p.write(
+        "pkg/a.py",
+        "\"\"\"Helpers.\"\"\"\n\n\ndef f(s):\n    # upper\n    return s.upper()\n",
+    );
+    p.write("pkg/main.py", "from pkg.a import f\n\nprint(f(\"x\"))\n");
+    p.write(
+        "js/b.js",
+        "function g(s) {\n  /* reverse\n     the text */\n  return s.join(\"\"); // done\n}\nmodule.exports = { g };\n",
+    );
+    p.write(
+        "js/app.js",
+        "const { g } = require('./b');\nimport { g as h } from './b';\nconsole.log(g('x'), h);\n",
+    );
+    p.write("Cargo.toml", "[package]\nname = \"_rs\"\n");
+    p.write("riir.toml", CONTRACT);
+    p.commit();
+    p.passed("pkg/a");
+    p.passed("js/b");
+    let both = ["js/b", "pkg/a"];
+    assert_eq!(p.not_in_use(), both);
+    for (file, from, to) in [
+        ("pkg/a.py", "# upper", "# upper case"),
+        ("pkg/a.py", "s.upper()", "s.upper()  # fast"),
+        ("pkg/a.py", "Helpers.", "Small helpers."),
+        ("pkg/a.py", "def f(s)", "def f(s: str)"),
+        (
+            "pkg/a.py",
+            "def f(s):",
+            "try:\n    import _rs_nothing\nexcept ImportError:\n    pass\n\ndef f(s):",
+        ),
+        (
+            "pkg/main.py",
+            "from pkg.a import f",
+            "from pkg.a import (\n    f,\n)",
+        ),
+        (
+            "pkg/main.py",
+            "from pkg.a import f",
+            "from pkg.a import f  # noqa",
+        ),
+        ("pkg/main.py", "from pkg.a import f", "from .a import f"),
+        ("js/b.js", "     the text */", "     the whole text */"),
+        ("js/b.js", "// done", "// finished"),
+        ("js/b.js", "join(\"\")", "join('')"),
+        (
+            "js/app.js",
+            "import { g as h } from './b';",
+            "import {\n  g as h,\n} from \"./b\";",
+        ),
+        ("js/app.js", "require('./b')", "require(\"./b.js\")"),
+    ] {
+        let was = p.read(file);
+        assert!(was.contains(from), "{from}");
+        p.write(file, &was.replace(from, to));
+        assert_eq!(p.not_in_use(), both, "{file}: {to}");
+        p.write(file, &was);
+    }
+}
+
+#[test]
+fn every_importer_has_to_stop_and_a_link_line_has_to_drop_the_object() {
+    let p = library("callers");
+    p.write(
+        "lib/extra.py",
+        "from lib import leaf\n\nprint(leaf.one(1))\n",
+    );
+    p.commit();
+    p.passed("lib/leaf");
+    let app = p.read("lib/app.py").replace("from lib import leaf\n", "");
+    p.write("lib/app.py", &app);
+    // `extra` still imports it.
+    assert_eq!(p.not_in_use(), ["lib/leaf"]);
+    p.write(
+        "lib/extra.py",
+        "from _rs import leaf\n\nprint(leaf.one(1))\n",
+    );
+    assert_eq!(p.not_in_use(), Vec::<String>::new());
+
+    let p = Project::new("link");
+    p.write("hex.c", "int hex(int x) {\n    return x;\n}\n");
+    p.write("main.c", "int main(void) {\n    return hex(0);\n}\n");
+    p.write(
+        "Makefile",
+        "tool: main.o hex.o\n\tcc -o tool main.o hex.o\n",
+    );
+    p.write(
+        "riir.toml",
+        "[diff]\nold = \"./tool {}\"\nnew = \"./tool {}\"\n",
+    );
+    p.commit();
+    p.passed("hex");
+    p.write(
+        "Makefile",
+        "tool: main.o hex.o\n\tcc -o tool main.o hex.o target/release/libport.a\n",
+    );
+    assert_eq!(p.not_in_use(), ["hex"]);
+}
+
+#[test]
+fn a_whole_program_run_as_a_module_or_built_needs_no_sign() {
+    let p = Project::new("module");
+    p.write("tool/__init__.py", "");
+    p.write("tool/__main__.py", "print(1)\n");
+    p.write(
+        "riir.toml",
+        "[diff]\nold = \"python3 -m tool {}\"\nnew = \"./target/release/port {}\"\n",
+    );
+    p.commit();
+    p.passed("tool/__init__");
+    p.passed("tool/__main__");
+    assert_eq!(p.not_in_use(), Vec::<String>::new());
+
+    let p = Project::new("built");
+    p.write("main.c", "int main(void) {\n    return 0;\n}\n");
+    p.write(
+        "riir.toml",
+        "[diff]\nold = \"./old_tool {}\"\nnew = \"./target/release/port {}\"\n",
+    );
+    p.commit();
+    p.passed("main");
+    assert_eq!(p.not_in_use(), Vec::<String>::new());
+}
+
+/// Two units behind one dispatcher, `pkg/b` passed with what `weaken` added to the rules, and
+/// `pkg/a` reopened.
+fn dispatched(name: &str, weaken: &str) -> Project {
+    let p = Project::new(name);
+    p.write("pkg/__init__.py", "");
+    p.write("pkg/a.py", "def f(s):\n    return s.upper()\n");
+    p.write("pkg/b.py", "def g(s):\n    return s[::-1]\n");
+    p.write(
+        "drivers/main.py",
+        "import sys\nfrom pkg import a\nif sys.argv[1]:\n    from pkg import b\n    print(b.g(sys.argv[1]))\n",
+    );
+    p.write(".gitignore", ".riir/\n__pycache__/\n");
+    p.write("parity/a/1.txt", "a case of unit a\n");
+    let contract = "[diff]\nold = \"python3 drivers/main.py {}\"\nnew = \"./target/release/port {}\"\ninputs = [\"parity/a\"]\n";
+    p.write("riir.toml", contract);
+    p.commit();
+    p.ok(&["unit", "pin", "pkg/a"]);
+    p.commit();
+    p.write("parity/b/1.txt", "a case of unit b\n");
+    let both = contract.replace("[\"parity/a\"]", "[\"parity/a\", \"parity/b\"]");
+    p.write("riir.toml", &format!("{both}{weaken}"));
+    p.commit();
+    p.passed("pkg/b");
+    p.commit();
+    p.ok(&["unit", "reopen", "pkg/a", "--reason", "driver"]);
+    p.commit();
+    p
+}
+
+#[test]
+fn a_driver_that_judged_a_passed_unit_is_not_the_reopened_units_own() {
+    let p = dispatched("own", "");
+    let driver = p.read("drivers/main.py");
+    p.write(
+        "drivers/main.py",
+        &driver.replace("print(b.g(sys.argv[1]))", "print('x')"),
+    );
+    p.commit();
+    let (code, text) = p.riir(&["unit", "pin", "pkg/a"]);
+    assert_ne!(code, 0, "{text}");
+    assert!(
+        text.contains("`drivers/main.py` changed: it judged pkg/b too"),
+        "{text}"
+    );
+}
+
+#[test]
+fn rules_weaker_than_at_any_pin_are_shown() {
+    let p = dispatched("weaker", "stderr = \"ignore\"\n");
+    let text = p.ok(&["unit", "pin", "pkg/a"]);
+    assert!(text.contains("Weaker than what passed units"), "{text}");
+    assert!(text.contains("(weaker than for pkg/a at "), "{text}");
+    p.commit();
+    let text = p.ok(&["next", "--resume"]);
+    assert!(text.contains("(weaker than for pkg/a at "), "{text}");
+
+    // A new unit, with rules weaker than a passed one had.
+    let p = library("new");
+    p.passed("lib/leaf");
+    p.commit();
+    p.write("riir.toml", &format!("{CONTRACT}stderr = \"ignore\"\n"));
+    p.commit();
+    let text = p.ok(&["unit", "pin", "lib/other"]);
+    assert!(text.contains("(weaker than for lib/leaf at "), "{text}");
+}
+
+#[test]
+fn guard_fails_when_connect_each_is_taken_back() {
+    let p = library("connect");
+    p.write(
+        "riir.toml",
+        &format!("{CONTRACT}[gate]\nconnect = \"each\"\n"),
+    );
+    p.commit();
+    for weaker in ["[gate]\nconnect = \"end\"\n", ""] {
+        p.write("riir.toml", &format!("{CONTRACT}{weaker}"));
+        let (code, text) = p.riir(&["guard", "--base", "HEAD"]);
+        assert!(
+            code == 1 && text.contains("`connect` was \"each\""),
+            "{text}"
+        );
+    }
+    p.write(
+        "riir.toml",
+        &format!("{CONTRACT}[gate]\nconnect = \"each\"\n"),
+    );
+    p.ok(&["guard", "--base", "HEAD"]);
 }

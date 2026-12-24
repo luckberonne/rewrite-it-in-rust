@@ -281,6 +281,13 @@ fn pin(dir: &Path, id: &str, typed: &str) -> Result<()> {
     })?;
     let short: String = commit.chars().take(10).collect();
     println!("Pinned {lead} at {short}. Port it, then `cargo riir gate --unit {lead}`.");
+    let weaker = super::repin::weaker(dir, &st, Some(&lead));
+    if !weaker.is_empty() {
+        println!("Weaker than what passed units were judged by: show this to the person.");
+        for line in weaker {
+            println!("  {line}");
+        }
+    }
     let unused = super::reach::not_in_use(dir, &state::load(dir)?, &report);
     if !unused.is_empty() {
         let ids: Vec<&str> = unused.iter().map(|u| u.unit.as_str()).collect();

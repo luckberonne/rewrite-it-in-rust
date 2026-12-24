@@ -8,6 +8,7 @@ mod frameworks;
 mod gui;
 mod left_out;
 mod license;
+pub(crate) mod named_imports;
 mod read;
 mod rust_side;
 mod score;
