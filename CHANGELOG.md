@@ -1,25 +1,43 @@
 # Changelog
 
-## Unreleased
+## 0.8.0 — 2026-12-24
 
-- `gate`: links in the original and in the cases are compared as links, and what they lead to is compared too. An untouched link used to be reported as edited.
-- `gate`: `runs = ["git", "tput"]` in `[gate]` declares the programs that the original starts, so a port that starts them can pass `audit`. It counts only when the base has it; the original, its interpreter and scripts of the project still fail, also through `sh -c`.
-- `gate`: `original_tests_expected_failures = N` in `[gate]` for suites with `xfail` or TAP `# TODO` tests. Another number, or a skip, fails.
-- `gate`: PATH may be the project's `riir.toml` or `Cargo.toml`; another file there says what is wrong instead of "Not a directory".
-- `gate`: an original or cases in a git submodule are compared with the commit that the base names. An untouched one used to fail as new files, or, in a language like Go, an edited one passed. `unit pin` reads submodules too.
-- `gate`: when the original is outside the repository, `sources` says where to put it.
-- `unit forget` refuses a pinned unit that was parked first, and a unit written by hand in the plan while its files are there: both could be pinned again at looser rules. `gate --unit` always looks at the history of the pin, also after a `reopen`.
-- `diff --self-check` runs the original against itself, on the cases and on generated inputs: run it before `unit pin`. The skill, the `case-pinner` agent and `/riir:migrate` do.
-- `next` and `unit` work with languages the scan does not read (Perl, C#…): write the units and their files in the table that `plan` leaves for them. `next` says which files were not read.
-- `unit ask` and `unit answer` keep a question to the person on disk; `next --resume` shows it, and the `Stop` hook lets the agent wait.
-- `unit reopen <id> --reason "…"` takes a pin back to correct a case or a driver before any port passed. The gate shows the reason, and the agent hooks refuse it.
-- `scan`, `plan` and `next` leave out what only judges the port: the frozen copy of the original when a live one is there, the drivers, helpers and generators `riir.toml` runs, and its corpus. Each one is named; `--all-dirs` counts them.
-- Python: a name imported through a package's `__init__` leads to the module it comes from, so a package that imports its extension there is no longer one big cycle.
-- The migration skill writes commits the way the project does, and adds no trailer.
-- `options` works before the port exists, and reads the options that only the usage line or an example shows, without those of other programs in a pipeline. With `--fail-on-untested-options`, a port that does not start is still an error.
+Semi-automatic migration: the tool says which unit comes next, an agent ports it, and a gate compares it with the original under a contract fixed beforehand. A person answers the questions and reviews.
+
+**Checks that passed with 0.7.1 and can fail now**
+
+- `guard` fails when a file that the cases use (`fixture`, `stdin`, `input`, paths in `args`, `before` and `steps`) was edited or removed since the base, or a file was added to a fixture. Files kept in Git LFS are compared by their pointer.
+- `audit` finds more ways of starting a process (crates such as `duct` or `xshell`, `nix`, `fork`, functions declared in `extern` blocks), so `--max-spawns` can fail.
+- `options` reads the options that only the usage line or an example shows, so `--fail-on-untested-options` can report options it missed before.
+
+**The gate**
+
+- Added `cargo riir gate --base <commit>`: one verdict (pass, fail or could not judge) on a ported unit, against the commit where its cases were pinned. It checks the original and the build rules, the contract, build, comparison with the original, processes and copied code, gaps, clippy, tests, assertions and, with `[gate] original_tests`, the original's own tests. `--json`, a stable fingerprint of the failure, `--record`, `--jobs N`. Also as a tool of `cargo riir mcp --allow-diff`.
+- The base is read as git stores it: a planted folder, `export-ignore` or `git replace` do not change it. Submodules and links are compared by what they hold.
+- It fails on new files in the original's folder, on changes to the keys of `Cargo.toml` that decide which tests run, and on expected-output files under `tests/`, `testdata/` or `snapshots/` that were edited or removed.
+- `[gate]` in `riir.toml`: `original`, `runs` (programs that the original starts, so that the port may too), `original_tests`, `original_tests_count`, `original_tests_expected_failures`, `features` (build, lint and test with them, and compare the default build as well), `connect` and `[[gate.skip]]`. `guard` reports a change that loosens them.
+- It names environment variables that change what was judged, and says when a check protected nothing.
+- docs: what a pass proves, and what it does not.
+
+**The migration**
+
+- Added `cargo riir next [--json] [--resume]`: the next unit to port, with what an agent needs to do it, and where the migration stands. It works with languages the scan does not read (Perl, C#…): write the units in the table that `plan` leaves for them.
+- Added `cargo riir unit pin|park|unpark|reopen|forget|ask|answer` and `gate --unit <id>`, with the state in `riir.migrate.toml` (commit it). `reopen` takes back a pin, also of units that passed: they need a new pin and a new gate. A pin with looser rules than an earlier one lists them for the person.
+- `next` and `gate --unit` say when a passed unit shows no sign of being used by the program; `[gate] connect` decides whether that fails.
+- Added `cargo riir hooks`: the Claude Code settings that hold the rules of a migration. They freeze the contract, the cases and the original while a unit is in progress, run the gate before the agent stops, resume after a compaction, and always leave reopening, answering and accepting to a person. The plugin ships them.
+- Added `/riir:migrate`, the `semi-automatic-migration` skill and the `case-pinner` agent.
+- Added `/riir:polish`: clean up a ported unit in small steps, under the same gate.
+
+**Comparing, scanning and auditing**
+
+- `diff --self-check` runs the original against itself, on the cases and on generated inputs, before you pin them. It fails when the original dies instead of answering (`[diff] expected_crashes` accepts it) and warns when it prints its own path.
+- `unset = ["HOME"]` in `[[diff.case]]` runs a case without a variable.
 - `diff --save-old` shows how far it is, says when the recording is very large and why, and does not warn about today's date when the case itself has it.
-- `unset = ["HOME"]` in `[[diff.case]]`: run a case without a variable. `guard` watches it.
-- `guard` reports an added `runs` entry and a higher `original_tests_expected_failures` as looser.
+- `scan`, `plan` and `next` leave out what only judges the port: the frozen copy of the original when a live one is there, drivers, helpers, generators and the corpus. Each one is named; `--all-dirs` counts them.
+- Python: a name imported through a package's `__init__` leads to the module it comes from, so a package that imports its extension there is no longer one big cycle.
+- `audit` lists gaps (`--max-gaps N`, `gaps` in `--json`). With `--original` in a project with a `riir.toml` it shows what the gate's audit check fails on.
+- `options` works before the port exists. With `--fail-on-untested-options`, a port that does not start is still an error.
+- `guard`: fixed every input reported as gone when `inputs` points outside the contract's folder; a CRLF checkout is no longer an edit.
 
 ## 0.7.1 — 2026-12-23
 
