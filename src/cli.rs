@@ -121,7 +121,8 @@ pub enum Command {
         save_old: Option<PathBuf>,
         /// Run the original against itself: every case at least twice, more than a second apart, and then
         /// generated inputs (200, or --fuzz N). Do it before pinning the cases: what differs is the
-        /// original or its driver, and no port could match it. Exit 1 when it is not steady.
+        /// original or its driver, and no port could match it. Exit 1 when it is not steady, or when it
+        /// dies (a signal, or a traceback in a stderr that is compared) instead of answering.
         #[arg(long,
               conflicts_with_all = ["new", "save_old", "old_recorded", "cases", "failed", "fail_fast", "markdown", "record", "junit", "known", "update_known"])]
         self_check: bool,
@@ -1445,7 +1446,7 @@ fn print_saved(saved: &diff::Saved) {
 }
 
 fn print_self_check(check: &diff::SelfCheck, show: usize) {
-    if let Some(report) = check.report.as_ref().filter(|r| r.failed > 0) {
+    if let Some(report) = check.report.as_ref().filter(|_| check.two_ways > 0) {
         println!(
             "{}\n",
             yellow("Both sides are the original here: `old` and `new` are two runs of it.")

@@ -7,7 +7,8 @@
 
 use super::save::{REFUSED, steady};
 use crate::diff::cases::accept_for;
-use crate::diff::{CaseSpec, DiffOptions, DiffReport, Known, run};
+use crate::diff::compare::BOTH_CRASHED;
+use crate::diff::{CaseResult, CaseSpec, DiffOptions, DiffReport, Known, run};
 use anyhow::Result;
 use serde::Serialize;
 
@@ -21,6 +22,8 @@ pub struct SelfCheck {
     pub cases: usize,
     /// How many times each case ran.
     pub runs: usize,
+    /// Inputs that the original answered in two ways: `report` shows them.
+    pub two_ways: usize,
     /// Why it is not steady, or what a gate with these cases would not accept.
     pub problems: Vec<String>,
     /// Not a problem, and good to know before pinning.
@@ -43,6 +46,7 @@ pub fn self_check(opts: &DiffOptions) -> Result<SelfCheck> {
         steady: false,
         cases: 0,
         runs: opts.runs.max(2),
+        two_ways: 0,
         problems: Vec::new(),
         notes: Vec::new(),
         report: None,
@@ -77,14 +81,19 @@ pub fn self_check(opts: &DiffOptions) -> Result<SelfCheck> {
     opts.cases = cases;
     opts.fuzz = fuzz;
     opts.runs = 1;
+    opts.keep_crash = true;
     let report = run(&opts)?;
     let generated = report.fuzz.as_ref().map_or(0, |f| f.generated);
-    if report.failed > 0 {
+    out.two_ways = report.cases.iter().filter(|c| two_ways(c)).count();
+    if out.two_ways > 0 {
         out.problems.push(format!(
             "the original answers {} input(s) in two ways: the gate would blame the port for it",
-            report.failed
+            out.two_ways
         ));
     }
+    let (problems, notes) = crashes(&report, generated, &opts);
+    out.problems.extend(problems);
+    out.notes.extend(notes);
     if generated == 0 {
         out.problems.push(
             "no input was generated, and the gate needs some: add a file to `inputs`, or a [diff.fuzz] generator".to_string(),
@@ -115,4 +124,69 @@ pub fn self_check(opts: &DiffOptions) -> Result<SelfCheck> {
     out.steady = out.problems.is_empty();
     out.report = Some(report);
     Ok(out)
+}
+
+/// Both sides are the original, so this is the original disagreeing with itself. Two runs that died
+/// of a signal fail too, which [`crashes`] says better.
+fn two_ways(case: &CaseResult) -> bool {
+    let only_died = case.crash.as_ref().is_some_and(|c| c.signal)
+        && case.problems.iter().all(|p| p == BOTH_CRASHED);
+    case.fails() && !only_died
+}
+
+/// What to say of the inputs the original dies on: problems where a port would have to die the same
+/// way, and notes where only its exit status is compared.
+fn crashes(
+    report: &DiffReport,
+    generated: usize,
+    opts: &DiffOptions,
+) -> (Vec<String>, Vec<String>) {
+    let dead = |compared: bool| {
+        report.cases.iter().filter(move |c| {
+            c.crash
+                .as_ref()
+                .is_some_and(|crash| crash.compared == compared)
+        })
+    };
+    let count = |compared: bool| {
+        let made = dead(compared).filter(|c| c.fuzz.is_some()).count();
+        let cases = dead(compared).count() - made;
+        format!("{cases} case(s) and {made} of the {generated} generated inputs")
+    };
+    // One with a command to replay it, a case of the contract first: it has a name.
+    let example = |compared: bool| {
+        let replayable = |c: &&CaseResult| c.crash.as_ref().is_some_and(|x| x.replay.is_some());
+        let one = dead(compared).find(replayable)?;
+        let crash = one.crash.as_ref()?;
+        let replay = crash.replay.as_deref()?;
+        let name = match one.fuzz {
+            Some(_) => String::new(),
+            None => format!(" (case `{}`)", one.input),
+        };
+        Some(format!(
+            "\n      {}{name}\n      replay: {replay}",
+            crash.what
+        ))
+    };
+    let (mut problems, mut notes) = (Vec::new(), Vec::new());
+    if let Some(example) = example(true) {
+        let signal = dead(true).any(|c| c.crash.as_ref().is_some_and(|x| x.signal));
+        let accept = if signal {
+            "A signal can only be accepted: an [[diff.accept]] entry for a case, with the `difference` a port's run gives"
+        } else {
+            "If that is how the original answers bad input, accept it in riir.toml: `stderr = \"warn\"` under [diff], and a port only needs the same exit status and stdout; or, for one case, [[diff.accept]] with `case` and `reason`"
+        };
+        problems.push(format!(
+            "the original dies on {}, and the gate would ask the port to die the same way:{example}\n      \
+             Make the driver answer to any input: catch the error, print one line and exit with a status. {accept}",
+            count(true)
+        ));
+    }
+    if let Some(example) = example(false).filter(|_| !opts.ignore_stderr) {
+        notes.push(format!(
+            "the original dies on {}. Its stderr is not compared, so a port only needs the same exit status and stdout:{example}",
+            count(false)
+        ));
+    }
+    (problems, notes)
 }

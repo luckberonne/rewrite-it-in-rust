@@ -68,7 +68,7 @@ $ cargo riir diff --self-check
 
 It runs the original against itself: every case at least twice, more than a second apart, and then inputs generated like
 the ones the gate makes. The port does not have to exist. Do not pin before it exits 0: a driver that prints a path
-or breaks on an odd input would fail every port, and after the pin only a person can correct it. A case that changes
+or dies on an odd input (it exits 1 and names one) would fail every port, and after the pin only a person can correct it. A case that changes
 is made steady (masks, `clean_env`) or removed, and an original that is unstable by itself is a stop for the person.
 Also check the cases cover each option and branch (`cargo riir options`, when the contract has `help`; it works before
 the port exists). `[diff] new` must

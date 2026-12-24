@@ -80,6 +80,9 @@ pub struct CaseResult {
     /// Set for generated cases: where they came from and where a failing one was saved.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub fuzz: Option<FuzzCase>,
+    /// How the original died on it, if it did: only `--self-check` reads it.
+    #[serde(skip)]
+    pub(super) crash: Option<super::traceback::Crash>,
 }
 
 impl CaseResult {

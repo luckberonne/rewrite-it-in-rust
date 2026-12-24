@@ -675,6 +675,7 @@ fn case(input: &str, ok: bool, accepted: Option<&str>) -> CaseResult {
         old_ms: 1.0,
         new_ms: 2.0,
         fuzz: None,
+        crash: None,
     }
 }
 

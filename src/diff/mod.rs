@@ -51,6 +51,7 @@ mod suggest;
 #[cfg(test)]
 mod tests;
 mod time;
+mod traceback;
 mod tree;
 mod unused;
 mod watch;

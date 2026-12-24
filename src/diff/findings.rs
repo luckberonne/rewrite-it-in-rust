@@ -14,6 +14,7 @@ use super::input::Original;
 use super::progress::{Progress, shown};
 use super::signature::{Ending, Signature};
 use super::time::{self, Limit};
+use super::traceback;
 use super::{CaseResult, CaseSpec, DiffOptions, FirstDiff, FuzzCase};
 use crate::shrink::{self, Stop};
 use serde::Serialize;
@@ -199,6 +200,33 @@ fn save(
         data,
         (&args, &env),
     )
+}
+
+/// Save the shortest generated input that crashed the original, so that it can be run again. A
+/// crash that fails the self-check goes before one it only mentions.
+pub(super) fn keep_crash(opts: &DiffOptions, fuzzed: &Fuzzed, cases: &mut [CaseResult]) {
+    let worst = cases
+        .iter()
+        .enumerate()
+        .filter_map(|(i, c)| c.crash.as_ref().map(|crash| (i, !crash.compared)))
+        .min_by_key(|(i, mentioned)| (*mentioned, fuzzed.cases[*i].3.len()));
+    let Some((i, _)) = worst else {
+        return;
+    };
+    let Some(saved) = save(opts, fuzzed, i, None, &fuzzed.cases[i].3) else {
+        return;
+    };
+    let mut spec = fuzzed.cases[i].0.clone();
+    spec.args = fuzzed.replay(i, None).0;
+    let file = Some(std::path::PathBuf::from(saved));
+    if spec.stdin.is_some() {
+        spec.stdin = file;
+    } else {
+        spec.input = file;
+    }
+    if let Some(crash) = &mut cases[i].crash {
+        crash.replay = Some(traceback::replay_line(&opts.old, &spec));
+    }
 }
 
 fn note(cases: &mut [CaseResult], i: usize, change: impl FnOnce(&mut FuzzCase)) {

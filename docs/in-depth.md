@@ -213,6 +213,12 @@ Set `LC_ALL=C` in `[diff.env]` first if the original translates its help.
 Before you fix the cases, `cargo riir diff --self-check` runs the original against itself: every case at least twice, more than a second apart, then 200
 generated inputs (`--fuzz N`). Whatever differs there is the original or the driver that calls it, and no port could match it. The port does not have to exist.
 
+It also fails when the original dies the same way every time: a signal, or, where the contract compares stderr, the trace of Python, Node, Perl, Ruby, Java,
+Go or Rust, which no port can print. It gives one command to replay it. Two ways out: make the driver answer to any input, or, when that is how the
+original answers bad input, accept it: `stderr = "warn"` (a port then needs the same exit status and stdout), or an `[[diff.accept]]` entry for one case.
+A trace in a stderr that is not compared is only mentioned. The check reads what the program prints, so a driver that catches the error and prints only its
+message is an answer, and a trace of another language is not recognised.
+
 If the original can't run in CI, or is about to be retired, record it once: `cargo riir diff --save-old
 tests/original.jsonl` runs only the original, and `old_recorded = "tests/original.jsonl"` in `riir.toml`
 compares the port with that file. It is text, one line per line of output, so a git diff shows what changed. A
