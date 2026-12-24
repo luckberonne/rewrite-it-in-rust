@@ -81,26 +81,46 @@ fn failures(
     (found, only_started)
 }
 
+/// What the gate's `audit` would say, as far as the files alone tell.
+pub struct Preview {
+    pub found: Vec<String>,
+    /// The reason, when the contract declares `audit` not applicable: nothing is held then.
+    pub skipped: Option<String>,
+    /// The programs of `runs`: the gate counts only those that the base already had.
+    pub runs: Vec<String>,
+}
+
 /// What this check holds against the project in `dir` under its contract, for `audit --original`:
 /// a port can be corrected without running the gate. It has no base to compare with, so a process or
 /// a runtime that the base already had is listed too. `None`: no contract there.
-pub fn preview(dir: &Path, original: &Path) -> Option<Result<Vec<String>, String>> {
+pub fn preview(dir: &Path, original: &Path) -> Option<Result<Preview, String>> {
     let contract = dir.join("riir.toml");
     let text = std::fs::read_to_string(&contract).ok()?;
     let look = || {
         let keys = contract::raw(&text).map_err(|e| format!("{e:#}"))?.gate;
+        if let Some(skip) = keys.skip.iter().find(|s| s.check == "audit") {
+            return Ok(Preview {
+                found: Vec::new(),
+                skipped: Some(skip.reason.clone()),
+                runs: Vec::new(),
+            });
+        }
         let opts = contract::load(&contract).map_err(|e| format!("{e:#}"))?;
         let options = Options {
             original: Some(original.to_path_buf()),
             corpus: opts.old_recorded.into_iter().collect(),
             everything: true,
             runs: Runs {
-                programs: keys.runs,
+                programs: keys.runs.clone(),
                 old: Some(opts.old),
             },
         };
         let report = audit::audit_with(dir, &options).map_err(|e| format!("{e:#}"))?;
-        Ok(failures(&options, &report, None).0)
+        Ok(Preview {
+            found: failures(&options, &report, None).0,
+            skipped: None,
+            runs: keys.runs,
+        })
     };
     Some(look())
 }

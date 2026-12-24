@@ -58,5 +58,27 @@ fn a_project_with_a_contract_shows_what_the_gate_would_refuse() {
         !value["gate_audit"].as_array().unwrap().is_empty(),
         "{json}"
     );
+    // Whether `git` was pinned is not known without a base: the line says what does not count.
+    assert!(shown.contains("`runs = [\"git\"]`"), "{shown}");
+    assert!(
+        shown.contains("added after the pin does not count"),
+        "{shown}"
+    );
+
+    let toml = std::fs::read_to_string(dir.join("riir.toml")).unwrap();
+    let skipped = toml.replace(
+        "[gate]",
+        "[gate]\nskip = [{ check = \"audit\", reason = \"it wraps the tool\" }]",
+    );
+    std::fs::write(dir.join("riir.toml"), skipped).unwrap();
+    let (_, shown) = audit(&dir, &["--original", "legacy"]);
+    assert!(
+        shown.contains("n/a declared not applicable: it wraps the tool"),
+        "{shown}"
+    );
+    assert!(
+        !shown.contains("src/main.rs starts a process that"),
+        "{shown}"
+    );
     let _ = std::fs::remove_dir_all(&dir);
 }

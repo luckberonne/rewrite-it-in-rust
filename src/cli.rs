@@ -842,7 +842,15 @@ pub fn run(cmd: Command) -> Result<ExitCode> {
             if json {
                 let mut value = serde_json::to_value(&report)?;
                 match &in_gate {
-                    Some(Ok(found)) => value["gate_audit"] = serde_json::json!(found),
+                    Some(Ok(preview)) => {
+                        value["gate_audit"] = serde_json::json!(preview.found);
+                        if let Some(reason) = &preview.skipped {
+                            value["gate_audit_skipped"] = serde_json::json!(reason);
+                        }
+                        if !preview.runs.is_empty() {
+                            value["gate_audit_runs"] = serde_json::json!(preview.runs);
+                        }
+                    }
                     Some(Err(e)) => value["gate_audit_error"] = serde_json::json!(e),
                     None => {}
                 }
@@ -1635,25 +1643,46 @@ fn print_status(records: &[Record], last: usize) {
 }
 
 /// The exit status is the flags': this is what the gate would say of the same files.
-fn print_in_gate(found: &Result<Vec<String>, String>) {
+fn print_in_gate(found: &Result<crate::gate::AuditPreview, String>) {
     println!(
         "{}",
         bold("The gate's `audit` check, with this contract and no base to compare with:")
     );
     match found {
-        Ok(found) if found.is_empty() => println!("  {} nothing fails it", green("✓")),
-        Ok(found) => {
-            for line in found {
+        Ok(crate::gate::AuditPreview {
+            skipped: Some(reason),
+            ..
+        }) => println!(
+            "  n/a declared not applicable: {reason} (a skip added after the pin fails `guard`)"
+        ),
+        Ok(preview) if preview.found.is_empty() => {
+            println!("  {} nothing fails it", green("✓"));
+            print_runs(&preview.runs);
+        }
+        Ok(preview) => {
+            for line in &preview.found {
                 println!("  {} {line}", red("✗"));
             }
             println!(
                 "  {}",
                 dim("A process or a runtime that the base already had does not fail there.")
             );
+            print_runs(&preview.runs);
         }
         Err(e) => println!("  {} could not look: {e}", yellow("!")),
     }
     println!();
+}
+
+/// `runs` of the contract counts in the gate as far as the base had it, and there is no base here.
+fn print_runs(runs: &[String]) {
+    if !runs.is_empty() {
+        println!(
+            "  {} `runs = [\"{}\"]` of [gate] was counted as it is now. In the gate a program that was added after the pin does not count.",
+            yellow("!"),
+            runs.join("\", \"")
+        );
+    }
 }
 
 fn print_audit(r: &AuditReport, top: usize) {

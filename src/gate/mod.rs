@@ -33,7 +33,7 @@ mod test_text;
 mod tests;
 mod tests_check;
 
-pub use audit_check::preview as audit_preview;
+pub use audit_check::{Preview as AuditPreview, preview as audit_preview};
 pub use context::{Request, project_folder};
 pub use record::Unit;
 pub use render::text;
