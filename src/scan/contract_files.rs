@@ -17,6 +17,22 @@ const HELPER: &str =
     "a driver or a helper that riir.toml runs: it judges the port, it is not part of it";
 const CORPUS: &str = "an input of the cases in riir.toml";
 
+/// What the contract took out of the work, for who reads only `next` and not the scan: a driver
+/// or a corpus can be named wrong, and then work is missing from the list.
+pub(crate) fn omissions(left_out: &[LeftOut]) -> Option<String> {
+    let named: Vec<&str> = left_out
+        .iter()
+        .filter(|l| [HELPER, CORPUS].contains(&l.reason))
+        .map(|l| l.file.as_str())
+        .collect();
+    (!named.is_empty()).then(|| {
+        format!(
+            "riir.toml names these to judge the port, so they are not counted as work: {} (`cargo riir scan` says why each)",
+            named.join(", ")
+        )
+    })
+}
+
 /// `a/b` for `./a//b/`, `{root}/a/b` or `a\b`: a path from the project's folder. `None` when it is
 /// outside, or the folder itself.
 fn inside(path: &str) -> Option<String> {

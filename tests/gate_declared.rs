@@ -261,6 +261,24 @@ fn a_declared_program_is_not_a_way_back_to_the_original() {
 }
 
 #[test]
+fn what_a_declared_program_is_told_from_another_place_is_read_too() {
+    for (n, (runs, rest)) in [
+        ("env", "const P: &str = \"python3\";\nfn main() { Command::new(\"env\").arg(P).output(); }\n"),
+        ("env", "fn how() -> &'static str { \"python3\" }\nfn main() { Command::new(\"env\").arg(how()).output(); }\n"),
+        ("git", "const A: &str = \"alias.x=!python3\";\nfn main() { Command::new(\"git\").arg(\"-c\").arg(A).arg(\"x\").output(); }\n"),
+        ("sh", "fn main() { std::fs::write(\"x\", \"#!/usr/bin/env python3\\nprint(1)\\n\"); Command::new(\"sh\").arg(\"-c\").arg(\"./x\").output(); }\n"),
+        ("find", "fn main() { Command::new(\"find\").args([\"legacy\", \"-name\", \"*.py\", \"-exec\", \"{}\", \";\"]).output(); }\n"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let main = format!("use std::process::Command;\n{rest}");
+        let (_, refused) = declared(&format!("carried{n}"), &[runs], OLD, &main);
+        assert!(!refused.is_empty(), "{rest}");
+    }
+}
+
+#[test]
 fn a_program_whose_name_is_not_in_the_code_is_not_the_declared_one() {
     for (n, body) in [
         "let p = std::env::args().next().unwrap();\n    Command::new(p).output();",
