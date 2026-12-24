@@ -568,3 +568,35 @@ fn what_the_contract_takes_out_of_the_work_is_said() {
     let (_, text) = riir(&d.0, &["next"]);
     assert!(text.contains("not counted as work: y.py"), "{text}");
 }
+
+#[test]
+fn units_by_hand_do_not_end_the_work_early_nor_leave_the_project() {
+    let d = Dir::new();
+    d.write("bin/a.pl", "print 1;\n");
+    d.write("bin/b.pl", "print 2;\n");
+    d.git(&["init", "-q", "."]);
+    d.commit();
+    let plan = |row: &str| {
+        d.write(
+            "RIIR_PLAN.md",
+            &format!("### Units written by hand\n\n| | Module | Files |\n|---|---|---|\n{row}\n"),
+        );
+        riir(&d.0, &["next"]).1
+    };
+    let text = plan("| [x] | `a` | `bin/a.pl` |");
+    assert!(
+        text.contains("not all of the project is in a unit"),
+        "{text}"
+    );
+    assert!(!text.contains("Nothing is left"), "{text}");
+    let text = plan("| [x] | `a` | `bin/a.pl`<br>`bin/b.pl` |");
+    assert!(text.contains("Nothing is left"), "{text}");
+    let outside = d.0.with_extension("outside.pl");
+    std::fs::write(&outside, "print 3;\n").unwrap();
+    let name = outside.file_name().unwrap().to_string_lossy().into_owned();
+    for file in [format!("../{name}"), outside.display().to_string()] {
+        let text = plan(&format!("| [ ] | `o` | `{file}` |"));
+        assert!(text.contains("outside the project"), "{text}");
+    }
+    let _ = std::fs::remove_file(outside);
+}

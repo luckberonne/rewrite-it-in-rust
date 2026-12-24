@@ -11,7 +11,7 @@ use crate::lang::Lang;
 use crate::scan::{NotAnalyzed, ScanReport, Unit, count_code};
 use std::collections::HashSet;
 use std::fmt::Write as _;
-use std::path::Path;
+use std::path::{Component, Path};
 
 /// The section of the plan where they go.
 pub(super) const SECTION: &str = "### Units written by hand";
@@ -77,6 +77,21 @@ fn unit(row: &Row, files: Vec<String>, dir: &Path) -> Unit {
     }
 }
 
+/// Is the file somewhere else than under `dir`, by its name or through a link?
+fn leaves(dir: &Path, file: &str) -> bool {
+    let path = Path::new(file);
+    let by_name = path
+        .components()
+        .any(|c| !matches!(c, Component::Normal(_) | Component::CurDir));
+    let resolved = || {
+        Some((
+            dir.join(path).canonicalize().ok()?,
+            dir.canonicalize().ok()?,
+        ))
+    };
+    by_name || resolved().is_some_and(|(file, dir)| !file.starts_with(dir))
+}
+
 /// The units of `rows` that the scan does not have. `r` is the scan alone, and `done` knows what is
 /// ported: its files may be gone.
 pub fn units(r: &ScanReport, rows: &[Row], dir: &Path, done: &dyn Fn(&str) -> bool) -> ByHand {
@@ -103,6 +118,16 @@ pub fn units(r: &ScanReport, rows: &[Row], dir: &Path, done: &dyn Fn(&str) -> bo
         // A row of an older scan, for something that turned out to be no work. In its own section a
         // person says that it is.
         if !row.by_hand && files.iter().all(left_out) {
+            continue;
+        }
+        // What is not in the project is in no commit of it, and no check reads it.
+        let outside: Vec<String> = files.iter().filter(|f| leaves(dir, f)).cloned().collect();
+        if !outside.is_empty() {
+            out.notes.push(format!(
+                "`{}` is in the plan with files outside the project ({}): a unit is made of files of the project",
+                row.id,
+                list(&outside)
+            ));
             continue;
         }
         let done = row.ticked || done(&row.id);
@@ -179,7 +204,7 @@ pub fn unread<'a>(r: &'a ScanReport, units: &[Unit]) -> Vec<(&'a NotAnalyzed, Ve
     let taken: HashSet<&String> = units.iter().flat_map(|u| &u.files).collect();
     r.not_analyzed
         .iter()
-        .filter(|n| r.units.is_empty() || n.language != Lang::Shell.name())
+        .filter(|n| r.units.iter().all(is_by_hand) || n.language != Lang::Shell.name())
         .map(|n| {
             let left = n.paths.iter().filter(|p| !taken.contains(p));
             (n, left.cloned().collect::<Vec<String>>())
