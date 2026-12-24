@@ -14,7 +14,9 @@ mod assertions;
 mod audit_check;
 mod caveats;
 mod context;
+mod default_build;
 mod diff_check;
+mod features;
 mod fingerprint;
 mod gaps_check;
 mod in_use;
@@ -32,6 +34,7 @@ mod test_text;
 mod tests;
 mod tests_check;
 
+pub use audit_check::{Preview as AuditPreview, preview as audit_preview};
 pub use context::{Request, project_folder};
 pub use record::Unit;
 pub use render::text;

@@ -25,6 +25,8 @@ fn never_written(output: &files::Output<'_>) -> CaseResult {
         old_ms: 0.0,
         new_ms: 0.0,
         fuzz: None,
+        crash: None,
+        own_path: None,
     }
 }
 
@@ -246,6 +248,14 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
             old_ms: old_time.as_secs_f64() * 1000.0,
             new_ms: new_time.as_secs_f64() * 1000.0,
             fuzz,
+            own_path: opts
+                .self_check
+                .then(|| own_path::of(&opts.old, old, opts))
+                .flatten(),
+            crash: traceback::of(old, opts).map(|crash| traceback::Crash {
+                replay: (!generated).then(|| traceback::replay_line(&opts.old, case)),
+                ..crash
+            }),
         };
         if !ok {
             let problems = std::mem::take(&mut result.problems);
@@ -263,7 +273,11 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
     let partial = Partial::new(opts, ran, left_out, generated_left, ran < specs.len());
 
     if let Some(f) = &fuzzed {
-        failures.settle(opts, f, cases.get_mut(corpus..).unwrap_or_default());
+        let generated = cases.get_mut(corpus..).unwrap_or_default();
+        failures.settle(opts, f, generated);
+        if opts.self_check {
+            findings::keep_crash(opts, f, generated);
+        }
     }
 
     // Nothing failed, and nothing was compared either: not one match has an output behind it.

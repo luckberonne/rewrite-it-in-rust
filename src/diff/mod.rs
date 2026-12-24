@@ -30,6 +30,7 @@ mod mask;
 mod masked;
 mod notes;
 mod options;
+mod own_path;
 mod panics;
 mod parallel;
 mod process;
@@ -51,6 +52,7 @@ mod suggest;
 #[cfg(test)]
 mod tests;
 mod time;
+mod traceback;
 mod tree;
 mod unused;
 mod watch;

@@ -182,6 +182,15 @@ impl Context {
         cmd
     }
 
+    /// The same run without the rest of the gate: `diff` judges what `cargo build` made.
+    pub fn replay_diff(&self) -> String {
+        let mut cmd = format!("cargo riir diff --fuzz {}", self.req.fuzz);
+        if let Some(seed) = self.seed() {
+            cmd.push_str(&format!(" --seed {seed}"));
+        }
+        cmd
+    }
+
     /// The contract compares with a recording of the original: nothing can be fuzzed against it.
     pub fn recorded(&self) -> bool {
         contract::load(&self.contract).is_ok_and(|o| o.old_recorded.is_some())

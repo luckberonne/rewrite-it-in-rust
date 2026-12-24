@@ -27,6 +27,12 @@ fn report<'a>(ctx: &'a Context, id: &'static str) -> Result<&'a DiffReport, Box<
 }
 
 pub(super) fn diff(ctx: &Context) -> Check {
+    let check = featured(ctx);
+    super::default_build::also(ctx, check)
+}
+
+/// `diff` of the build the gate made, with the features of the contract.
+fn featured(ctx: &Context) -> Check {
     let r = match report(ctx, "diff") {
         Ok(r) => r,
         Err(check) => return *check,
