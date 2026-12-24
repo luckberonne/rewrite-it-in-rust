@@ -16,7 +16,7 @@ mod tests;
 use anyhow::{Context, Result};
 pub use base::Base;
 pub use frozen::changed;
-pub use git::Snapshot;
+pub use git::{Snapshot, Tracked, piped};
 use serde::Serialize;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};

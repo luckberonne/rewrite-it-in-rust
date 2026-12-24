@@ -132,6 +132,9 @@ fn compare_test(
     }
 }
 
+const FIX_TESTS: &str = "put the tests and the files they read back as the base had them (`git checkout <base> -- <path>`): a test or an expected output that must change needs a person (commit it and use `gate --base <that commit>`, or a person runs `unit reopen` and pins again), and a file that the tests write belongs under target/";
+const FIX_FILES: &str = "put it back, or if it must change: commit it and `gate --base <that commit>`; for a unit a person runs `unit reopen` and pins again";
+
 pub(super) fn assertions(ctx: &Context) -> Check {
     let before = match base_tests(ctx) {
         Ok(b) => b,
@@ -159,20 +162,36 @@ pub(super) fn assertions(ctx: &Context) -> Check {
     if super::suppressed::shadows(&ctx.dir) > had {
         found.add("a `macro_rules!` takes the name of a standard assertion or panic: the tests call it instead of the real one".to_string());
     }
-    match super::expected::changed(ctx) {
-        Ok(files) => found.lines.extend(files),
+    let files = match super::expected::compare(ctx) {
+        Ok(files) => files,
         Err(e) => {
             let e = format!("could not compare the files the tests read: {e}");
             return Check::not_checked("assertions", e);
         }
-    }
+    };
     let asserted: usize = tests_before.iter().map(|t| t.asserts.len()).sum();
+    // Short when only files changed: the summary clips a long line.
+    let fix = if found.lines.is_empty() {
+        FIX_FILES
+    } else {
+        FIX_TESTS
+    };
+    found.lines.extend(files.changed);
     if !found.lines.is_empty() {
-        return Check::fail("assertions", format!("{} change(s) make the tests check less: {}", found.lines.len(), found.lines[0]))
-            .fix("put the tests and the files they read back as the base had them (`git checkout <base> -- <path>`): a test or an expected output that must change needs a person, and a file that the tests write belongs under target/")
-            .facts(found.lines.clone())
-            .details(found.lines.clone())
-            .listed(found.lines);
+        let mut listed = found.lines.clone();
+        listed.extend(files.unknown);
+        return Check::fail(
+            "assertions",
+            format!(
+                "{} change(s) make the tests check less: {}",
+                found.lines.len(),
+                found.lines[0]
+            ),
+        )
+        .fix(fix)
+        .facts(found.lines.clone())
+        .details(found.lines)
+        .listed(listed);
     }
     let trivial = trivial_new(&now, &before);
     let mut check = if tests_before.is_empty() {
@@ -195,7 +214,13 @@ pub(super) fn assertions(ctx: &Context) -> Check {
             trivial.len()
         ));
     }
-    check.listed(trivial)
+    if !files.unknown.is_empty() {
+        check.reason.push_str(&format!(
+            "; {} file(s) under a git filter not compared, listed",
+            files.unknown.len()
+        ));
+    }
+    check.listed(trivial.into_iter().chain(files.unknown))
 }
 
 /// New assertions that cannot fail: they pass whatever the code does.

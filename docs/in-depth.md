@@ -307,7 +307,9 @@ the original cannot do without it, and read the places the report lists.
 certain gap (almost always `unimplemented!()` for a platform, or a `TODO` comment). Padding is found when a line only moves names (`let _d = _a + _b;`), not when it calls something.
 `assertions` also fails when a file that the base had under a `tests`, `testdata` or `snapshots` folder, and that is not a Rust source, was edited or is gone: the expected
 output a test reads can make it agree with anything. New files are fine. A file that the tests write and that is committed shows up too: have them write under `target/`. Expected
-output kept in other folders is not watched. `assertions` counts an assertion only where something runs it: in a test, in a helper whose name is used elsewhere, or in a closure that is called. A helper that only another
+output kept in other folders is not watched, and a test pointed to a new expected file passes, like an edited `let` literal. The known list, the files under `inputs` and
+`old_recorded` are `guard`'s to judge. An LFS file is compared with its pointer. No other git filter is run: while git's index has the base's version of such a file, and its size,
+the report names it as not compared, so an edit that keeps the size and is not staged passes. `assertions` counts an assertion only where something runs it: in a test, in a helper whose name is used elsewhere, or in a closure that is called. A helper that only another
 uncalled helper uses still counts, and an assertion inside a macro the gate cannot expand is not read. `sources` also watches the script that `original_tests` names, but not what that
 script calls or the folders it names. A file added to the original's folder is not a change of the original.
 An original or cases in a git submodule are compared with the commit of the submodule that the base names; when that commit is not here, the check says so and does not pass (`git submodule update --init`).

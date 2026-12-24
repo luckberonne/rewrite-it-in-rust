@@ -1,5 +1,8 @@
 //! The base version of the contract, read through the `git` program (as `status` does).
 
+mod tracked;
+pub use tracked::{Tracked, piped};
+
 use anyhow::{Result, bail};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Component, Path, PathBuf};

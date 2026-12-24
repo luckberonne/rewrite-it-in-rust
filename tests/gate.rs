@@ -595,3 +595,106 @@ fn jobs_give_the_same_verdict_and_are_said_for_both_builds() {
     assert_eq!(code, 2, "{r:#}");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// A submodule that is not checked out matters only when the tests can read in it.
+#[test]
+fn a_submodule_away_from_the_tests_is_not_asked_about() {
+    let (dir, _) = pinned("away");
+    port(&dir, RIGHT);
+    // A commit that no repository here has.
+    let link = format!("160000,{},vendor/lib", "1".repeat(40));
+    git(&dir, &["update-index", "--add", "--cacheinfo", &link]);
+    std::fs::create_dir_all(dir.join("vendor/lib")).unwrap();
+    git(
+        &dir,
+        &["commit", "-q", "-m", "a submodule nobody checked out"],
+    );
+    let at = run(&dir, "git", &["rev-parse", "HEAD"]).stdout;
+    let at = String::from_utf8(at).unwrap();
+    let (code, r) = gate(&dir, at.trim(), &[]);
+    assert_eq!(status(&r, "assertions"), "pass", "{r:#}");
+    assert_eq!(code, 0, "{r:#}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// What git stores for a file under a filter is not what is on disk. An LFS pointer says what the
+/// file must be; another filter is not run, so the file is named as not compared.
+#[test]
+fn files_stored_through_a_filter_are_not_called_edited() {
+    let (dir, _) = pinned("filtered");
+    port(&dir, RIGHT);
+    git(
+        &dir,
+        &["config", "filter.fake.clean", "sed s/real/pointer/"],
+    );
+    git(
+        &dir,
+        &["config", "filter.fake.smudge", "sed s/pointer/real/"],
+    );
+    // What `git lfs` commits for a file holding "big\n", written here without it.
+    let pointer = "version https://git-lfs.github.com/spec/v1\noid sha256:5e46266be5fda8508117bfafcbb22d0e177a3b476ed603a39e47f1586b2ef4a3\nsize 4\n";
+    git(&dir, &["config", "filter.ptr.clean", "cat tests/pointer"]);
+    std::fs::write(
+        dir.join(".gitattributes"),
+        "tests/data/* filter=fake\ntests/lfs/* filter=ptr\n",
+    )
+    .unwrap();
+    std::fs::create_dir_all(dir.join("tests/data")).unwrap();
+    std::fs::create_dir_all(dir.join("tests/lfs")).unwrap();
+    std::fs::write(dir.join("tests/data/big.bin"), "real content\n").unwrap();
+    std::fs::write(dir.join("tests/pointer"), pointer).unwrap();
+    std::fs::write(dir.join("tests/lfs/big.dat"), "big\n").unwrap();
+    let base = commit(&dir, "filtered test data");
+
+    let (code, r) = gate(&dir, &base, &[]);
+    assert_eq!(code, 0, "{r:#}");
+    let said = r.to_string();
+    assert!(
+        said.contains("tests/data/big.bin: under a git filter"),
+        "{r:#}"
+    );
+    assert!(!said.contains("big.dat"), "{r:#}");
+
+    std::fs::write(dir.join("tests/lfs/big.dat"), "bag\n").unwrap();
+    std::fs::write(dir.join("tests/data/big.bin"), "real content, and more\n").unwrap();
+    let (code, r) = gate(&dir, &base, &[]);
+    assert_eq!(code, 1, "{r:#}");
+    let said = r.to_string();
+    assert!(said.contains("tests/lfs/big.dat was edited"), "{r:#}");
+    assert!(said.contains("tests/data/big.bin was edited"), "{r:#}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The known list and the inputs are `guard`'s to judge: a list that shrank after a fix is fine.
+/// A renamed file is said to be one, and the way to keep a change is said.
+#[test]
+fn what_guard_judges_is_left_to_it_and_a_rename_is_named() {
+    let (dir, _) = pinned("guarded");
+    port(&dir, RIGHT);
+    std::fs::write(
+        dir.join("riir.toml"),
+        format!("{CONTRACT}known = \"tests/known.toml\"\n"),
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("tests/known.toml"),
+        "[[case]]\nname = \"corpus/a.txt\"\nfails = \"stdout differs\"\n",
+    )
+    .unwrap();
+    std::fs::write(dir.join("tests/old.out"), "what a test reads\n").unwrap();
+    let base = commit(&dir, "a known failure");
+    std::fs::remove_file(dir.join("tests/known.toml")).unwrap();
+    let (_, r) = gate(&dir, &base, &[]);
+    assert_eq!(status(&r, "assertions"), "pass", "{r:#}");
+
+    std::fs::rename(dir.join("tests/old.out"), dir.join("tests/new.out")).unwrap();
+    let (code, r) = gate(&dir, &base, &[]);
+    assert_eq!(code, 1, "{r:#}");
+    let said = r.to_string();
+    assert!(
+        said.contains("tests/old.out was renamed to tests/new.out"),
+        "{r:#}"
+    );
+    assert!(said.contains("unit reopen"), "{r:#}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
