@@ -83,6 +83,9 @@ pub struct CaseResult {
     /// How the original died on it, if it did: only `--self-check` reads it.
     #[serde(skip)]
     pub(super) crash: Option<super::traceback::Crash>,
+    /// The path of the original's file that its output holds, for `--self-check`.
+    #[serde(skip)]
+    pub(super) own_path: Option<String>,
 }
 
 impl CaseResult {

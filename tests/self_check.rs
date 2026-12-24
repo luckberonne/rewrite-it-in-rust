@@ -107,6 +107,31 @@ fn a_case_that_dies_is_named_until_the_contract_accepts_it() {
 }
 
 #[test]
+fn an_output_with_the_path_of_the_original_is_pointed_out() {
+    let dir = project(
+        "own-path",
+        "echo \"usage: $0 FILE\" >&2; exit 2",
+        "stderr = 'strict'\n",
+    );
+    std::fs::create_dir_all(dir.join("original")).unwrap();
+    std::fs::rename(dir.join("old.sh"), dir.join("original/old.sh")).unwrap();
+    let toml = std::fs::read_to_string(dir.join("riir.toml")).unwrap();
+    let toml = toml.replace("sh old.sh", "sh original/old.sh");
+    std::fs::write(dir.join("riir.toml"), &toml).unwrap();
+    let (code, shown) = check(&dir, "60");
+    assert_eq!(code, Some(0), "{shown}");
+    let says = "prints its own path `original/old.sh`";
+    assert!(shown.contains(says), "{shown}");
+    // Mapped, as the note says, it is nothing to worry about.
+    let mapped =
+        format!("{toml}[[diff.replace]]\npattern = 'original/old\\.sh|port'\nwith = 'PROG'\n");
+    std::fs::write(dir.join("riir.toml"), mapped).unwrap();
+    let (_, shown) = check(&dir, "60");
+    assert!(!shown.contains(says), "{shown}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn an_error_message_is_not_a_crash() {
     let dir = project(
         "message",

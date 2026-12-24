@@ -219,6 +219,9 @@ original answers bad input, accept it: `stderr = "warn"` (a port then needs the 
 A trace in a stderr that is not compared is only mentioned. The check reads what the program prints, so a driver that catches the error and prints only its
 message is an answer, and a trace of another language is not recognised.
 
+It also warns when an output holds the path of the original's file (a usage line with `$0`, Perl's ` at <script> line N`). A port that carries that
+path fails `audit`; let it print its own name and map both with `[[diff.replace]]` before the pin.
+
 If the original can't run in CI, or is about to be retired, record it once: `cargo riir diff --save-old
 tests/original.jsonl` runs only the original, and `old_recorded = "tests/original.jsonl"` in `riir.toml`
 compares the port with that file. It is text, one line per line of output, so a git diff shows what changed. A
@@ -394,6 +397,9 @@ $ cargo riir audit --fail-under 75      # crab purity score, unsafe/unwrap/clone
 $ cargo riir audit --max-spawns 0       # a port that runs the original passes every diff: list what it starts
 $ cargo riir audit --original ../legacy  # …and look for the original's code, or your test answers, inside the port
 ```
+
+In a project with a `riir.toml`, `audit . --original <dir>` also lists what the gate's `audit` check fails on (`gate_audit` in `--json`), so a
+port can be corrected without running the gate. It has no base there, so a process or a runtime that the base already had is listed too.
 
 From `🦀 CERTIFIED CRAB` to `☢️ C WITH EXTRA STEPS`. Yes, we ran it on ourselves: 96/100, zero `unsafe`.
 

@@ -30,6 +30,7 @@ mod mask;
 mod masked;
 mod notes;
 mod options;
+mod own_path;
 mod panics;
 mod parallel;
 mod process;

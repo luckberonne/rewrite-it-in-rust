@@ -26,6 +26,7 @@ fn never_written(output: &files::Output<'_>) -> CaseResult {
         new_ms: 0.0,
         fuzz: None,
         crash: None,
+        own_path: None,
     }
 }
 
@@ -247,6 +248,10 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
             old_ms: old_time.as_secs_f64() * 1000.0,
             new_ms: new_time.as_secs_f64() * 1000.0,
             fuzz,
+            own_path: opts
+                .self_check
+                .then(|| own_path::of(&opts.old, old, opts))
+                .flatten(),
             crash: traceback::of(old, opts).map(|crash| traceback::Crash {
                 replay: (!generated).then(|| traceback::replay_line(&opts.old, case)),
                 ..crash
@@ -270,7 +275,7 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
     if let Some(f) = &fuzzed {
         let generated = cases.get_mut(corpus..).unwrap_or_default();
         failures.settle(opts, f, generated);
-        if opts.keep_crash {
+        if opts.self_check {
             findings::keep_crash(opts, f, generated);
         }
     }

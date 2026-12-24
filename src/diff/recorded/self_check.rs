@@ -81,7 +81,7 @@ pub fn self_check(opts: &DiffOptions) -> Result<SelfCheck> {
     opts.cases = cases;
     opts.fuzz = fuzz;
     opts.runs = 1;
-    opts.keep_crash = true;
+    opts.self_check = true;
     let report = run(&opts)?;
     let generated = report.fuzz.as_ref().map_or(0, |f| f.generated);
     out.two_ways = report.cases.iter().filter(|c| two_ways(c)).count();
@@ -94,6 +94,7 @@ pub fn self_check(opts: &DiffOptions) -> Result<SelfCheck> {
     let (problems, notes) = crashes(&report, generated, &opts);
     out.problems.extend(problems);
     out.notes.extend(notes);
+    out.notes.extend(named_itself(&report));
     if generated == 0 {
         out.problems.push(
             "no input was generated, and the gate needs some: add a file to `inputs`, or a [diff.fuzz] generator".to_string(),
@@ -189,4 +190,17 @@ fn crashes(
         ));
     }
     (problems, notes)
+}
+
+/// The original writes its own path, which a port must not carry: the rule that maps both names has
+/// to be pinned with the cases.
+fn named_itself(report: &DiffReport) -> Option<String> {
+    let mut found = report.cases.iter().filter_map(|c| c.own_path.as_deref());
+    let path = found.next()?;
+    let times = 1 + found.count();
+    let pattern = regex::escape(path);
+    Some(format!(
+        "the original prints its own path `{path}` in {times} output(s). A port that carries it fails the audit: let it print its own name, \
+         and map both before the pin, with [[diff.replace]] `pattern = '{pattern}|<the port's name>'` and `with = \"PROG\"`"
+    ))
 }

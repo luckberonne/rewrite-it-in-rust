@@ -835,10 +835,23 @@ pub fn run(cmd: Command) -> Result<ExitCode> {
             badge,
         } => {
             let report = audit::audit_with(&path, &real_port.options())?;
+            let in_gate = real_port
+                .original
+                .as_deref()
+                .and_then(|original| crate::gate::audit_preview(&path, original));
             if json {
-                println!("{}", serde_json::to_string_pretty(&report)?);
+                let mut value = serde_json::to_value(&report)?;
+                match &in_gate {
+                    Some(Ok(found)) => value["gate_audit"] = serde_json::json!(found),
+                    Some(Err(e)) => value["gate_audit_error"] = serde_json::json!(e),
+                    None => {}
+                }
+                println!("{}", serde_json::to_string_pretty(&value)?);
             } else {
                 print_audit(&report, top);
+                if let Some(in_gate) = &in_gate {
+                    print_in_gate(in_gate);
+                }
             }
             let name = std::fs::canonicalize(&path)
                 .ok()
@@ -1619,6 +1632,28 @@ fn print_status(records: &[Record], last: usize) {
         status::Standing::Unverified(why) => println!("  {}", yellow(&why)),
         status::Standing::Differs(how) => println!("  {}", red(&how)),
     }
+}
+
+/// The exit status is the flags': this is what the gate would say of the same files.
+fn print_in_gate(found: &Result<Vec<String>, String>) {
+    println!(
+        "{}",
+        bold("The gate's `audit` check, with this contract and no base to compare with:")
+    );
+    match found {
+        Ok(found) if found.is_empty() => println!("  {} nothing fails it", green("✓")),
+        Ok(found) => {
+            for line in found {
+                println!("  {} {line}", red("✗"));
+            }
+            println!(
+                "  {}",
+                dim("A process or a runtime that the base already had does not fail there.")
+            );
+        }
+        Err(e) => println!("  {} could not look: {e}", yellow("!")),
+    }
+    println!();
 }
 
 fn print_audit(r: &AuditReport, top: usize) {

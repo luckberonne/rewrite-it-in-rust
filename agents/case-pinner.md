@@ -31,7 +31,9 @@ porter who writes their own cases writes the ones their port passes. Follow the 
    stderr that is compared). Repeat until it exits 0: after the pin only a person can correct these. A driver of yours
    must answer to any input, with one line and an exit status for what it cannot read. When a program dies like that on
    bad input by itself, that is its behaviour: say it in the contract (`stderr = "warn"`, or `[[diff.accept]]` for one
-   case) and in your report. Make such a case steady with `clean_env`, `[diff.env]`, `replace` masks or by changing the input; if
+   case) and in your report. When an output holds the original's own path (usage, `$0`, Perl's ` at <script> line N`;
+   `--self-check` says so), the port must not carry it: it prints its own name, and a `[[diff.replace]]` that maps both
+   goes in the contract now, before the pin. Make such a case steady with `clean_env`, `[diff.env]`, `replace` masks or by changing the input; if
    the original is unstable in itself, say so: that is a stop for the person, not a case to drop.
 4. Look at what the cases would miss: run `cargo riir options` when the contract has `help` (the port may not exist yet), and read the
    coverage lines of a run. Add a case for each option or branch nothing exercises.

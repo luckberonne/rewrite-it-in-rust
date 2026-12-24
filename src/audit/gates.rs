@@ -8,7 +8,8 @@ use std::path::PathBuf;
 #[derive(Debug, Clone, Default, clap::Args)]
 pub struct RealPort {
     /// Look for code of the original program (a file or directory) in the port's strings and in
-    /// the files it includes.
+    /// the files it includes. With a `riir.toml` in PATH, the report also says what the gate's
+    /// audit check fails on.
     #[arg(long, value_name = "PATH")]
     pub original: Option<PathBuf>,
     /// Also look for these files, such as expected outputs, in the port. The inputs of a
