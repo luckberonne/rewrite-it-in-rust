@@ -228,3 +228,30 @@ fn a_feature_that_no_package_has_is_named_by_the_build() {
     assert!(reason.contains("typo"), "{r:#}");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_test_of_the_base_that_the_feature_leaves_out_is_not_called_deleted() {
+    let test = "\n#[cfg(all(test, not(feature = \"extra\")))]\nmod plain {\n    #[test]\n    fn holds() {}\n}\n";
+    // The base has the test and not the feature, which the port adds.
+    let (dir, base) = project("not", |d| {
+        write(d, "src/main.rs", &format!("fn main() {{}}\n{test}"))
+    });
+    let port = std::fs::read_to_string(dir.join("src/main.rs")).unwrap();
+    write(&dir, "src/main.rs", &format!("{port}{test}"));
+    let manifest = std::fs::read_to_string(dir.join("Cargo.toml")).unwrap();
+    write(
+        &dir,
+        "Cargo.toml",
+        &format!("{manifest}\n[features]\nextra = []\n"),
+    );
+    let toml = std::fs::read_to_string(dir.join("riir.toml")).unwrap();
+    let named = toml.replacen("[gate]", "[gate]\nfeatures = [\"extra\"]", 1);
+    write(&dir, "riir.toml", &named);
+    let (_, r) = gate(&dir, &base, &[]);
+    assert_eq!(check(&r, "tests")["status"], "pass", "{r:#}");
+    // Taken out, it is missed in the build that ran it.
+    write(&dir, "src/main.rs", &port);
+    let (_, r) = gate(&dir, &base, &[]);
+    assert_eq!(check(&r, "tests")["status"], "fail", "{r:#}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
