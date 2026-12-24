@@ -152,7 +152,8 @@ fn each_build(before: &[Option<Counts>], after: &[Counts]) -> Check {
     let added: usize = before
         .iter()
         .zip(after)
-        .filter_map(|(base, now)| base.is_none().then(|| now.run()))
+        .filter(|(base, _)| base.is_none())
+        .map(|(_, now)| now.run())
         .sum();
     let mut check = compare(&was, &is);
     if added > 0 {
