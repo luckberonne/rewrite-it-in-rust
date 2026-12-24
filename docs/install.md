@@ -9,7 +9,7 @@ The short version is in the [README](../README.md#install). These are the other 
 npx skills add luckberonne/rewrite-it-in-rust
 ```
 
-The plugin adds 13 skills, 9 `/riir:*` commands and 3 agents; `npx skills add` installs the skills only.
+The plugin adds 14 skills, 11 `/riir:*` commands and 4 agents; `npx skills add` installs the skills only.
 
 **Just tell your agent**
 
