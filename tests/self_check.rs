@@ -294,7 +294,7 @@ fn the_path_of_the_original_is_seen_behind_what_comes_before_it() {
     );
     std::fs::rename(dir.join("old.sh"), dir.join("u.sh")).unwrap();
     let toml = std::fs::read_to_string(dir.join("riir.toml")).unwrap();
-    let toml = toml.replace("sh old.sh", "timeout 5 sh -u u.sh");
+    let toml = toml.replace("sh old.sh", "nice -n 5 sh -u u.sh");
     std::fs::write(dir.join("riir.toml"), toml).unwrap();
     let (_, shown) = check(&dir, "60");
     assert!(shown.contains("prints its own path `u.sh`"), "{shown}");
