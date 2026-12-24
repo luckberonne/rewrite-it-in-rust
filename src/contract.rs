@@ -108,6 +108,9 @@ pub(crate) struct GateKeys {
     /// Programs that the original starts and the port may start too, such as `git`.
     #[serde(default)]
     pub(crate) runs: Vec<String>,
+    /// Cargo features that `gate` builds, lints and tests with, besides the default ones.
+    #[serde(default)]
+    pub(crate) features: Vec<String>,
 }
 
 #[derive(Deserialize, Debug, Clone, PartialEq, Eq)]

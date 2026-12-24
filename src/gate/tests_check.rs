@@ -2,6 +2,7 @@
 
 use super::Check;
 use super::context::Context;
+use super::features;
 use super::project::cargo;
 
 /// What `cargo test` ran, from its `test result:` lines (one per test binary and per doc-test).
@@ -13,6 +14,12 @@ pub(super) struct Counts {
 }
 
 impl Counts {
+    fn add(&mut self, other: &Counts) {
+        self.passed += other.passed;
+        self.failed += other.failed;
+        self.ignored += other.ignored;
+    }
+
     /// Tests that ran: ignored ones did not.
     pub fn run(&self) -> usize {
         self.passed + self.failed
@@ -53,23 +60,48 @@ fn baseline(ctx: &Context) -> Result<Counts, String> {
     if !tree.join("Cargo.toml").is_file() {
         return Ok(Counts::default());
     }
-    let out = cargo(&tree, &["test"], Some(&ctx.base_target()));
-    if let Some(e) = out.error {
-        return Err(e);
+    let mut total = Counts::default();
+    for flags in features::builds(&ctx.keys.features) {
+        let mut args = vec!["test"];
+        args.extend(flags.iter().map(String::as_str));
+        let mut out = cargo(&tree, &args, Some(&ctx.base_target()));
+        // The port can have added the feature: the base ran what it runs without it.
+        if !out.ok && !flags.is_empty() && count(&out.text).run() == 0 {
+            out = cargo(&tree, &["test"], Some(&ctx.base_target()));
+        }
+        if let Some(e) = out.error {
+            return Err(e);
+        }
+        // A base that did not compile ran nothing: that is the baseline, and the note says so.
+        total.add(&count(&out.text));
     }
-    // A base that did not compile ran nothing: that is the baseline, and the note says so.
-    Ok(count(&out.text))
+    Ok(total)
 }
 
 pub(super) fn tests(ctx: &Context) -> Check {
     if !ctx.dir.join("Cargo.toml").is_file() {
         return Check::not_checked("tests", "there is no Cargo.toml in the project folder");
     }
-    let now = cargo(&ctx.dir, &["test"], None);
-    if let Some(e) = now.error {
-        return Check::not_checked("tests", e);
+    // The default build first and the features last, so that what stays in `target/` is theirs.
+    let mut after = Counts::default();
+    let (mut failing, mut broken) = (Vec::new(), None);
+    for flags in features::builds(&ctx.keys.features) {
+        let mut args = vec!["test"];
+        args.extend(flags.iter().map(String::as_str));
+        let now = cargo(&ctx.dir, &args, None);
+        if let Some(e) = now.error {
+            return Check::not_checked("tests", e);
+        }
+        let ran = count(&now.text);
+        failing.extend(failed_tests(&now.text));
+        if !now.ok && broken.as_ref().is_none_or(|(failed, _)| *failed == 0) {
+            let last = now.text.lines().rev().find(|l| !l.trim().is_empty());
+            broken = Some((ran.failed, last.unwrap_or("").to_string()));
+        }
+        after.add(&ran);
     }
-    let after = count(&now.text);
+    failing.sort();
+    failing.dedup();
     let before = match baseline(ctx) {
         Ok(b) => b,
         Err(e) => {
@@ -79,21 +111,14 @@ pub(super) fn tests(ctx: &Context) -> Check {
             );
         }
     };
-    let failing = failed_tests(&now.text);
-    if !failing.is_empty() || (!now.ok && after.failed > 0) {
+    if !failing.is_empty() || (broken.is_some() && after.failed > 0) {
         let first = failing.first().map_or("see `cargo test`", String::as_str);
         return Check::fail("tests", format!("{} test(s) fail: {first}", failing.len().max(after.failed)))
             .fix("fix the port, not the test: a test that changed since the base is read by the next attempt")
             .facts(failing.iter().map(|t| format!("failing test {t}")))
             .details(failing);
     }
-    if !now.ok {
-        let last = now
-            .text
-            .lines()
-            .rev()
-            .find(|l| !l.trim().is_empty())
-            .unwrap_or("");
+    if let Some((_, last)) = broken {
         return Check::fail("tests", format!("`cargo test` fails: {last}"))
             .facts(["cargo test does not build".to_string()]);
     }

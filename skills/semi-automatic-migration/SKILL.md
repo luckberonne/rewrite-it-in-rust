@@ -80,6 +80,8 @@ things from the contract, or it fails for a reason that is not the port:
 - a corpus file with at least 40 characters of text (the audit looks for answers copied from the corpus, and
   cannot with shorter files);
 - `[gate] original = "<the original's folder>"`, so the hooks and the gate both watch it;
+- `[gate] features = ["…"]` when part of the port sits behind a Cargo feature (a PyO3 or N-API boundary), or the
+  gate never lints or tests it; its report names the features it left out;
 - for a unit that is one module of a program (not its entry point), a small driver that calls only that unit,
   in both languages, kept outside the original's folders: the whole program cannot run on Rust until every unit
   exists.

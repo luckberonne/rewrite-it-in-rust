@@ -15,6 +15,7 @@ mod audit_check;
 mod caveats;
 mod context;
 mod diff_check;
+mod features;
 mod fingerprint;
 mod gaps_check;
 mod inputs;

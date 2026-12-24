@@ -54,7 +54,22 @@ fn gate(base: &GateKeys, cur: &GateKeys, out: &mut Verdict) {
         original_tests_count,
         original_tests_expected_failures,
         runs,
+        features,
     } = cur;
+    for feature in base.features.iter().filter(|f| !features.contains(f)) {
+        out.loosened(
+            KEY,
+            format!(
+                "`features` no longer has `{feature}`: its code is not built, linted or tested"
+            ),
+        );
+    }
+    for feature in features.iter().filter(|f| !base.features.contains(f)) {
+        out.review(
+            KEY,
+            format!("`features` has `{feature}` now: the gate judges a build with it"),
+        );
+    }
     if *original != base.original {
         out.review(KEY, "`original` points somewhere else".into());
     }

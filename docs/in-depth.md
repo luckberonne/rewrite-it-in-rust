@@ -270,6 +270,7 @@ original_tests = "pytest legacy/tests --port ./target/debug/port"   # optional: 
 original_tests_count = 41      # optional: how many tests it has; fewer running fails
 original_tests_expected_failures = 2   # optional: how many of them the suite marks as expected to fail (pytest xfail, TAP TODO)
 runs = ["git", "tput"]         # optional: programs the original starts, which the port may start too
+features = ["python"]          # optional: Cargo features to build, lint and test with, besides the default ones
 [[gate.skip]]
 check = "audit"
 reason = "the original is a service we cannot ship"
@@ -280,6 +281,11 @@ cases is compared as a link, and then what it leads to is compared as well; one 
 
 `original_tests_expected_failures` is the number that the suite gives when it runs against the original, `xfailed` and `xpassed` together; `original_tests_count` includes them.
 Any other number fails, and so does every skip.
+
+Code behind a feature that nothing turns on is never compiled, so it is never linted or tested: without `features`, `build` and `clippy` name the features of
+`Cargo.toml` that they left out. With it, `build` uses them, and `clippy` and `tests` run twice, without and with them (code for `not(feature = …)` leaves the second build),
+so the counts of `tests` add both runs. In a workspace, write `package/feature`. `guard` fails a feature that was taken away, and, like any change to the contract,
+one added after the pin is for a person to commit.
 
 `runs` is for a program that runs other programs. It counts only as far as the base had it, `guard` fails a program added later, and the report lists each place that starts one.
 The code must name the program where it starts it (`Command::new("git")`, or a constant of the same file). `audit` still fails when `runs` has the original, what runs it, or a file of
