@@ -436,8 +436,28 @@ const PARTIAL: u8 = 3;
 /// let the next change break again what this one fixed, and nobody would notice.
 const OUTDATED: u8 = 4;
 
+/// The main thread of a program has 1 MiB on Windows, and a debug build needs all of it only to
+/// declare the options.
+const STACK: usize = 8 << 20;
+
 /// Entry point used by main.rs. Accepts both `cargo riir <cmd>` and `cargo-riir <cmd>`.
 pub fn main() -> ExitCode {
+    let work = std::thread::Builder::new()
+        // The name that a panic shows.
+        .name("main".to_string())
+        .stack_size(STACK)
+        .spawn(start);
+    match work {
+        // The panic was printed by its thread; 101 is how a program that panics ends.
+        Ok(work) => work.join().unwrap_or(ExitCode::from(101)),
+        Err(e) => {
+            eprintln!("{} can't start a thread: {e}", red("error:"));
+            ExitCode::from(2)
+        }
+    }
+}
+
+fn start() -> ExitCode {
     // `args()` panics on a path that is not UTF-8; clap takes it as it is.
     let mut args: Vec<OsString> = std::env::args_os().collect();
     if args.get(1).is_some_and(|a| a == "riir") {

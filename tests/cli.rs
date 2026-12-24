@@ -373,3 +373,19 @@ fn the_history_has_no_paths_of_this_machine() {
         assert!(!last.contains(temp.to_str().unwrap()), "{last}");
     }
 }
+
+/// Windows gives the main thread 1 MiB. Half of it here, so that Linux finds it first.
+#[test]
+#[cfg(unix)]
+fn a_small_main_stack_is_enough() {
+    let bin = env!("CARGO_BIN_EXE_cargo-riir");
+    let out = std::process::Command::new("sh")
+        .args(["-c", "ulimit -s 512 && exec \"$0\" diff --help", bin])
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}

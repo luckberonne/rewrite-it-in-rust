@@ -343,15 +343,18 @@ fn stop_lets_the_agent_wait_for_an_answer() {
     );
     assert_eq!(code, 0, "{out}{err}");
     std::fs::write(dir.join("src/main.rs"), "fn main() { /* edited */ }\n").unwrap();
-    let state = dir.join("riir.migrate.toml");
-    let file = std::fs::File::options().write(true).open(&state).unwrap();
-    let hour = std::time::Duration::from_secs(3600);
-    file.set_modified(std::time::SystemTime::now() - hour)
-        .unwrap();
+    // The tool replaces the file, so it is opened again each time.
+    let older = || {
+        let state = dir.join("riir.migrate.toml");
+        let file = std::fs::File::options().write(true).open(state).unwrap();
+        let hour = std::time::Duration::from_secs(3600);
+        file.set_modified(std::time::SystemTime::now() - hour)
+            .unwrap();
+    };
+    older();
     assert_eq!(event(&dir, "stop", false), (0, String::new()));
     let (code, out, err) = riir(&dir, &["riir", "unit", "answer", "1", "no"], "");
     assert_eq!(code, 0, "{out}{err}");
-    file.set_modified(std::time::SystemTime::now() - hour)
-        .unwrap();
+    older();
     assert!(event(&dir, "stop", false).1.contains("block"));
 }
