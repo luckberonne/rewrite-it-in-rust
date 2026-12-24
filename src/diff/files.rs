@@ -451,7 +451,7 @@ fn temp_dir() -> PathBuf {
 }
 
 /// A new directory for temporary files.
-pub(super) fn fresh_temp_dir() -> Result<Scratch> {
+pub(crate) fn fresh_temp_dir() -> Result<Scratch> {
     fresh_dir(&temp_dir(), "riir-files")
 }
 

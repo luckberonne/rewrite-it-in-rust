@@ -27,6 +27,7 @@ pub(super) fn compare(
         raw(now).context("in the current contract")?,
     );
     gate(&base_file.gate, &cur_file.gate, out);
+    super::used::compare(source, dir, &base_file, out)?;
     let (base, cur) = (base_file.diff, cur_file.diff);
     section(&base, &cur, out);
     tables::all(&base, &cur, out);

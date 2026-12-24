@@ -3,8 +3,9 @@
 
 use super::{LINK, MODULE, Snapshot, git, path_of};
 use anyhow::{Result, bail};
+use std::ffi::OsStr;
 use std::io::{Read, Write};
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 /// A file or link of the base.
@@ -21,7 +22,18 @@ pub struct Tracked<'a> {
 
 /// Run `git` in `dir`, writing `input` to it, and give back what it printed.
 pub fn piped(dir: &Path, args: &[&str], input: Vec<u8>) -> Result<std::process::Output> {
+    piped_with(dir, args, input, &[])
+}
+
+/// `piped`, with variables for that run.
+pub fn piped_with(
+    dir: &Path,
+    args: &[&str],
+    input: Vec<u8>,
+    env: &[(&str, &OsStr)],
+) -> Result<std::process::Output> {
     let mut child = Command::new("git")
+        .envs(env.iter().copied())
         .arg("--no-replace-objects")
         .arg("-C")
         .arg(dir)
@@ -51,7 +63,7 @@ impl Snapshot {
         &self.commit
     }
 
-    /// The files under the contract's folder, hidden ones apart. A submodule that is not checked
+    /// The files under the contract's folder, hidden ones included. A submodule that is not checked
     /// out is an error when `needed` says its folder matters, or when something is in it; an empty
     /// one elsewhere holds nothing anyone could read.
     pub fn tracked(&self, needed: &dyn Fn(&Path) -> bool) -> Result<Vec<Tracked<'_>>> {
@@ -81,12 +93,6 @@ impl Snapshot {
             };
             let meta = String::from_utf8_lossy(&line[..tab]);
             let name = path_of(&line[tab + 1..]);
-            let hidden = name.components().any(
-                |c| matches!(c, Component::Normal(n) if n.as_encoded_bytes().starts_with(b".")),
-            );
-            if hidden {
-                continue;
-            }
             let path = from.join(&name);
             let spot = format!("{prefix}{}", String::from_utf8_lossy(&line[tab + 1..]));
             let [mode, _, id] = meta.split(' ').collect::<Vec<_>>()[..] else {

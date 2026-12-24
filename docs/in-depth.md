@@ -256,6 +256,9 @@ is a ready workflow: scan, parity with generated inputs, status, audit, and the 
 ```
 `cargo riir guard --base origin/main` fails a pull request that makes the contract weaker (wider `replace`, higher tolerance,
 fewer inputs, a longer list of known failures…); see the parity skill.
+It also compares what the files the cases use have in them: `[diff] fixture` and each case's `fixture`, `stdin` and `input`, and the words of `args`, `before` and `steps` that
+name a file or folder the base had (with `cwd = "fresh"`, those written with `{root}/`). One that was edited or is gone is for a person to look at; new files are not. A word
+after `>`, `-o` or `--output` is what the case writes and is not compared; a name built by a glob or glued to an option (`-fdata.txt`) is not seen.
 ### `cargo riir gate`: one verdict on a ported unit
 
 `cargo riir gate --base <commit> --original legacy` answers "is this ported unit good?" for an agent in a loop and for CI. `<commit>` is
@@ -307,9 +310,10 @@ the original cannot do without it, and read the places the report lists.
 certain gap (almost always `unimplemented!()` for a platform, or a `TODO` comment). Padding is found when a line only moves names (`let _d = _a + _b;`), not when it calls something.
 `assertions` also fails when a file that the base had under a `tests`, `testdata` or `snapshots` folder, and that is not a Rust source, was edited or is gone: the expected
 output a test reads can make it agree with anything. New files are fine. A file that the tests write and that is committed shows up too: have them write under `target/`. Expected
-output kept in other folders is not watched, and a test pointed to a new expected file passes, like an edited `let` literal. The known list, the files under `inputs` and
-`old_recorded` are `guard`'s to judge. An LFS file is compared with its pointer. No other git filter is run: while git's index has the base's version of such a file, and its size,
-the report names it as not compared, so an edit that keeps the size and is not staged passes. `assertions` counts an assertion only where something runs it: in a test, in a helper whose name is used elsewhere, or in a closure that is called. A helper that only another
+output kept in other folders is not watched, and a test pointed to a new expected file passes, like an edited `let` literal. The known list, the files under `inputs`,
+`old_recorded` and the files the cases use are `guard`'s to judge. An LFS file is compared with its pointer. No other git filter is run, and which files are under one is read from the
+base: while git's index has the base's version of such a file, and the file has the size and time the index noted, the report names it as not compared, so an edit that keeps both
+and is not staged passes. A file written since (even a `touch`) fails as not comparable; `git status` records it again if it holds the same. `assertions` counts an assertion only where something runs it: in a test, in a helper whose name is used elsewhere, or in a closure that is called. A helper that only another
 uncalled helper uses still counts, and an assertion inside a macro the gate cannot expand is not read. `sources` also watches the script that `original_tests` names, but not what that
 script calls or the folders it names. A file added to the original's folder is not a change of the original.
 An original or cases in a git submodule are compared with the commit of the submodule that the base names; when that commit is not here, the check says so and does not pass (`git submodule update --init`).

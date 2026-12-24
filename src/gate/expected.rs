@@ -1,8 +1,6 @@
 //! The files of expected output that the tests read. Editing one changes what a test checks and
 //! none of its text, so one that the base had must still be as it was. New ones are fine.
 
-mod filtered;
-
 use super::context::Context;
 use crate::guard::{self, Tracked};
 use std::collections::{HashMap, HashSet};
@@ -22,26 +20,17 @@ fn is_expected_output(file: &Path) -> bool {
     file.extension().is_none_or(|e| e != "rs") && file.parent().is_some_and(watched)
 }
 
-/// What `guard` judges by the base's contract: the known list, which a fix shrinks, the corpus
-/// and the recorded answers. Read from the base, so that naming a file now does not hide it.
+/// What `guard` judges by the base's contract: the known list, which a fix shrinks, the corpus,
+/// the recorded answers and what the cases use. Read from the base, so that naming a file now does
+/// not hide it.
 fn judged_by_guard(ctx: &Context) -> Result<Vec<PathBuf>, String> {
+    if ctx.skipped("guard").is_some() {
+        return Ok(Vec::new());
+    }
     let held = ctx.base.read(Path::new("riir.toml")).map_err(said)?;
     let text = held.map(|b| String::from_utf8_lossy(&b).into_owned());
-    let Some(file) = text.and_then(|t| crate::contract::raw(&t).ok()) else {
-        return Ok(Vec::new());
-    };
-    let section = file.diff;
-    Ok(section
-        .inputs
-        .into_iter()
-        .chain(section.known)
-        .chain(section.old_recorded)
-        .map(|p| {
-            p.components()
-                .filter(|c| !matches!(c, Component::CurDir))
-                .collect()
-        })
-        .collect())
+    let file = text.and_then(|t| crate::contract::raw(&t).ok());
+    Ok(file.map_or_else(Vec::new, |f| guard::judged(&ctx.dir, &f)))
 }
 
 fn said(e: anyhow::Error) -> String {
@@ -64,32 +53,19 @@ pub(super) fn compare(ctx: &Context) -> Result<Compared, String> {
         .iter()
         .filter(|f| is_expected_output(&f.path) && !skipped.iter().any(|s| f.path.starts_with(s)));
     let mut out = Compared::default();
-    let mut gone = Vec::new();
-    let mut present = Vec::new();
+    let mut plain = Vec::new();
     for file in files {
-        let here = ctx.dir.join(&file.path);
-        let shown = file.path.display();
         if file.link {
             let what = guard::changed(&ctx.base, &ctx.dir, &file.path, &|_| false);
             out.changed.extend(what.map_err(said)?);
-        } else if here.is_symlink() {
-            let what = format!("{shown} was a file at the base and is a link now");
-            out.changed.push(what);
-        } else if here.is_file() {
-            present.push(file);
         } else {
-            gone.push(file);
+            plain.push(file);
         }
     }
-    let paths: Vec<PathBuf> = present.iter().map(|f| ctx.dir.join(&f.path)).collect();
-    let ids = blob_ids(ctx, &paths)?;
-    let differ: Vec<&Tracked> = present
-        .into_iter()
-        .zip(ids)
-        .filter(|(file, id)| id.as_deref() != Some(file.id.as_str()))
-        .map(|(file, _)| file)
-        .collect();
-    filtered::judge(ctx, &differ, &mut out)?;
+    let found = guard::compare_content(&ctx.dir, &ctx.base, &plain).map_err(said)?;
+    out.changed.extend(found.changed.into_iter().map(|c| c.1));
+    out.unknown.extend(found.unknown.into_iter().map(|u| u.1));
+    let gone = found.gone;
     if !gone.is_empty() {
         let had: HashSet<&Path> = held.iter().map(|f| f.path.as_path()).collect();
         missing(ctx, &gone, &had, &mut out)?;
@@ -98,28 +74,6 @@ pub(super) fn compare(ctx: &Context) -> Result<Compared, String> {
         line.push_str(": a file the tests may read, review it");
     }
     Ok(out)
-}
-
-/// The id git would give each file as it is on disk, with no filter run; `None` for one that
-/// cannot be asked about, which is then compared byte by byte.
-fn blob_ids(ctx: &Context, paths: &[PathBuf]) -> Result<Vec<Option<String>>, String> {
-    let askable = |p: &&PathBuf| !p.as_os_str().as_encoded_bytes().contains(&b'\n');
-    let mut input = Vec::new();
-    for path in paths.iter().filter(askable) {
-        input.extend_from_slice(path.as_os_str().as_encoded_bytes());
-        input.push(b'\n');
-    }
-    let args = ["hash-object", "--no-filters", "--stdin-paths"];
-    let out = guard::piped(ctx.base.top(), &args, input).map_err(said)?;
-    if !out.status.success() {
-        return Err("git could not hash the files the tests read".into());
-    }
-    let text = String::from_utf8_lossy(&out.stdout);
-    let mut lines = text.lines().map(String::from);
-    Ok(paths
-        .iter()
-        .map(|p| askable(&p).then(|| lines.next()).flatten())
-        .collect())
 }
 
 /// Files that are gone, saying where one went when a new file under the watched folders has
@@ -147,7 +101,8 @@ fn missing(
         .map(Path::to_path_buf)
         .collect();
     let paths: Vec<PathBuf> = new.iter().map(|p| ctx.dir.join(p)).collect();
-    let mut now: HashMap<String, &Path> = blob_ids(ctx, &paths)?
+    let mut now: HashMap<String, &Path> = guard::blob_ids(&ctx.base, &paths)
+        .map_err(said)?
         .into_iter()
         .zip(&new)
         .filter_map(|(id, path)| Some((id?, path.as_path())))

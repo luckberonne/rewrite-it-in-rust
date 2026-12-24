@@ -661,7 +661,21 @@ fn files_stored_through_a_filter_are_not_called_edited() {
     assert_eq!(code, 1, "{r:#}");
     let said = r.to_string();
     assert!(said.contains("tests/lfs/big.dat was edited"), "{r:#}");
-    assert!(said.contains("tests/data/big.bin was edited"), "{r:#}");
+    assert!(
+        said.contains("tests/data/big.bin is under a git filter and was written since"),
+        "{r:#}"
+    );
+    // The same size, with only the time of the change to tell: never a pass.
+    std::fs::write(dir.join("tests/lfs/big.dat"), "big\n").unwrap();
+    std::fs::write(dir.join("tests/data/big.bin"), "fake content\n").unwrap();
+    let (code, r) = gate(&dir, &base, &[]);
+    assert_eq!(code, 1, "{r:#}");
+    assert!(r.to_string().contains("could not be compared"), "{r:#}");
+    // A file that was only touched is recorded again by `git status`, and then passes.
+    std::fs::write(dir.join("tests/data/big.bin"), "real content\n").unwrap();
+    git(&dir, &["status", "--porcelain"]);
+    let (code, r) = gate(&dir, &base, &[]);
+    assert_eq!(code, 0, "{r:#}");
     let _ = std::fs::remove_dir_all(&dir);
 }
 
