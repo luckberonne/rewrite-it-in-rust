@@ -141,7 +141,7 @@ $ cargo riir diff --new './target/release/wordfreq-naive {}'
 The naive port assumed ASCII. It passed a quick manual test in English and failed on the first accented
 word. That is the whole point of this repo. Add `--fuzz 200` and it also tries inputs nobody wrote; `cargo riir audit`
 grades the port's `unsafe`, `unwrap` and `clone` (from `🦀 CERTIFIED CRAB` to `☢️ C WITH EXTRA STEPS`; this repo
-gets 96/100 and zero `unsafe`).
+gets 95/100 and zero `unsafe`).
 
 Everything else (`plan --history`, `--profile`, the `riir.toml` contract, fuzzing, `options`, `status`, `guard`,
 recorded originals, CI and the GitHub action) is in [docs/in-depth.md](https://github.com/luckberonne/rewrite-it-in-rust/blob/main/docs/in-depth.md).
