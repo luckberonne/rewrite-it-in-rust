@@ -195,7 +195,8 @@ pub(super) fn compare(before: &Counts, after: &Counts) -> Check {
         return Check::pass(
             "tests",
             "NOTHING WAS PROTECTED: no test ran, at the base or now (0 tests); add tests of the behaviour",
-        );
+        )
+        .unprotected();
     }
     if before.run() == 0 {
         return Check::pass(
@@ -204,7 +205,8 @@ pub(super) fn compare(before: &Counts, after: &Counts) -> Check {
                 "NOTHING WAS PROTECTED: the base had no tests; {} run now, and none of them was there to hold the port",
                 after.run()
             ),
-        );
+        )
+        .unprotected();
     }
     Check::pass(
         "tests",
