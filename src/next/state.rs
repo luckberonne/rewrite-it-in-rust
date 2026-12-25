@@ -87,6 +87,13 @@ pub struct Entry {
 pub struct Reopened {
     pub pin: String,
     pub reason: String,
+    /// The gate runs it had taken under that pin: the count of the unit starts again.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub attempts: u32,
+}
+
+fn is_zero(n: &u32) -> bool {
+    *n == 0
 }
 
 /// Something only the person can decide, kept until they answer: the session that asked may be gone.
@@ -287,6 +294,7 @@ impl State {
         e.reopened.push(Reopened {
             pin,
             reason: reason.trim().to_string(),
+            attempts: e.attempts,
         });
         e.status = Status::Pending;
         e.attempts = 0;
@@ -632,6 +640,8 @@ mod tests {
         assert!(s.reopen("a", " ").is_err());
         assert!(s.reopen("b", "why").is_err());
         s.reopen("a", "the driver printed a path").unwrap();
+        // The count starts again, and the file keeps what it had come to.
+        assert_eq!(s.unit["a"].reopened[0].attempts, 1);
         assert!(s.is_reopened("a") && s.in_flight().is_empty());
         assert!(s.gateable("a").is_err() && s.reopen("a", "again").is_err());
         s.pin("a", "def", &[], &[]).unwrap();

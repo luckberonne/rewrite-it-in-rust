@@ -368,9 +368,10 @@ fails instead. A whole program needs no sign: nothing uses it, `new` runs no fil
 a file, a module (`-m`) or the program that its `main` builds.
 
 This reads files and runs nothing. An import or a call that never runs cannot be told from one that does. Wiring it
-cannot see gives no sign: a C file that hands each function to the port and stays in the build, a file name assembled
-at run time (`require(path.join(…))`, a tsconfig alias), a build that compiles by pattern, a list of a Makefile turned
-into a wildcard. The list of weaker rules compares the rules of the contract, not the driver files. A program wired that way can skip the check for good with
+cannot see gives no sign: a C file that hands each function to the port and stays in the build, or a port loaded by a
+name assembled at run time. And what went away is no sign while the unit may still be reached another way: a computed
+load that spells its name (`require(path.join(…, 'leaf'))`), a unit that depends on it through an alias of
+`tsconfig.json`, or a build file that takes sources by a pattern (`$(wildcard src/*.c)`). The list of weaker rules compares the rules of the contract, not the driver files. A program wired that way can skip the check for good with
 `[[gate.skip]] check = "in_use"`.
 
 A reopened unit is pinned again at `HEAD` even when others have passed, if the rules are no weaker than theirs:

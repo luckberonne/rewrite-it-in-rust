@@ -278,6 +278,7 @@ fn scan_and_plan_take_a_profile_and_diff_takes_jobs() {
     msgs.push(call(4, "scan", json!({})));
     msgs.push(call(5, "diff", json!({ "jobs": 2 })));
     msgs.push(call(6, "diff", json!({ "jobs": 0 })));
+    msgs.push(call(7, "gate", json!({ "base": "HEAD", "jobs": 0 })));
     let replies = session(&dir, &["--allow-diff"], &msgs);
     let scan = &replies[1]["result"]["structuredContent"];
     assert!(scan["profile"].is_object(), "{scan}");
@@ -293,5 +294,8 @@ fn scan_and_plan_take_a_profile_and_diff_takes_jobs() {
     );
     assert_eq!(diff["parallel"]["jobs"], 2, "{diff}");
     assert_eq!(replies[6]["result"]["isError"], true);
+    // `gate` has the argument too.
+    let none = &replies[7]["result"]["content"][0]["text"];
+    assert!(none.as_str().unwrap().contains("give 1 or more"), "{none}");
     std::fs::remove_dir_all(&dir).unwrap();
 }

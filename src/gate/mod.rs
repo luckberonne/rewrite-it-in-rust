@@ -209,6 +209,7 @@ fn judge_for(req: &Request, unit: Option<&str>) -> Result<Report> {
         checks.insert(at, inputs::fresh(&ctx));
         not_in_use = in_use::check(&ctx, id, &mut checks);
     }
+    written_by_the_run(&ctx, &mut checks);
     let passed = checks.iter().all(|c| !c.status.blocks());
     let seed = ctx.seed();
     Ok(Report {
@@ -225,6 +226,29 @@ fn judge_for(req: &Request, unit: Option<&str>) -> Result<Report> {
         not_in_use,
         unit: None,
     })
+}
+
+/// The guard ran before the tests and the commands of the cases, and what they write into a fixture
+/// would only fail the next run. It is asked again after them, so that this run says it.
+fn written_by_the_run(ctx: &Context, checks: &mut [Check]) {
+    let Some(guard) = checks
+        .iter_mut()
+        .find(|c| c.id == "guard" && c.status == Status::Pass)
+    else {
+        return;
+    };
+    let mut again = decide(ctx, "guard", rules::guard);
+    if again.status == Status::Pass {
+        return;
+    }
+    again.reason = format!(
+        "written during this run, by a test or a command that it ran: {}",
+        again.reason
+    );
+    again.fix = again.fix.map(|fix| {
+        format!("have it write under `target/` or a path that .gitignore leaves out; {fix}")
+    });
+    *guard = again;
 }
 
 /// Run the check, unless the contract says it does not apply.
