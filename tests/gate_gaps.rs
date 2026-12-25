@@ -251,7 +251,23 @@ fn a_base_without_tests_says_nothing_was_protected() {
     for id in ["tests", "assertions"] {
         let reason = check(&r, id)["reason"].as_str().unwrap();
         assert!(reason.contains("NOTHING WAS PROTECTED"), "{id}: {reason}");
+        assert_eq!(check(&r, id)["protected"], false, "{id}");
+        assert_eq!(check(&r, id)["status"], "pass", "{id}");
     }
+    assert!(check(&r, "guard").get("protected").is_none(), "{r:#}");
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_cargo-riir"))
+        .args(["riir", "gate", "--base", &base, "--original", "legacy"])
+        .current_dir(&dir)
+        .env("NO_COLOR", "1")
+        .env_remove("CARGO_TARGET_DIR")
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&out.stdout);
+    assert_eq!(out.status.code(), Some(0), "{said}");
+    assert!(
+        said.contains("PASS: every check passed; 2 of them protected nothing"),
+        "{said}"
+    );
     let _ = std::fs::remove_dir_all(&dir);
 }
 

@@ -415,8 +415,8 @@ fn notes(opts: &DiffOptions, specs: &[CaseSpec], first: &[RunOutput]) -> Vec<Str
                 .to_string(),
         );
     }
-    for (what, needle) in local(opts) {
-        let has_it = |ran: &RunOutput| {
+    for (what, needles) in local(opts) {
+        let has_it = |ran: &RunOutput, needle: &str| {
             let stderr = if opts.compare_stderr {
                 &ran.stderr[..]
             } else {
@@ -435,7 +435,11 @@ fn notes(opts: &DiffOptions, specs: &[CaseSpec], first: &[RunOutput]) -> Vec<Str
         let found: Vec<&CaseSpec> = specs
             .iter()
             .zip(first)
-            .filter(|(case, ran)| has_it(ran) && !is_given(case, opts, needle.as_bytes()))
+            .filter(|(case, ran)| {
+                needles
+                    .iter()
+                    .any(|n| has_it(ran, n) && !is_given(case, opts, n.as_bytes()))
+            })
             .map(|(case, _)| case)
             .collect();
         if let Some(case) = found.first() {
@@ -464,7 +468,7 @@ fn is_given(case: &CaseSpec, opts: &DiffOptions, needle: &[u8]) -> bool {
 }
 
 /// What an output can have that holds only here or only today.
-fn local(opts: &DiffOptions) -> Vec<(&'static str, String)> {
+fn local(opts: &DiffOptions) -> Vec<(&'static str, Vec<String>)> {
     let mut local = Vec::new();
     // `/` is in every output.
     if let Some(dir) = opts
@@ -472,11 +476,25 @@ fn local(opts: &DiffOptions) -> Vec<(&'static str, String)> {
         .as_deref()
         .filter(|dir| dir.components().count() > 2)
     {
-        local.push(("the path of this directory", dir.display().to_string()));
+        local.push((
+            "the path of this directory",
+            vec![dir.display().to_string()],
+        ));
     }
-    let today = utc(now());
-    local.push(("today's date", today.chars().take(10).collect()));
+    local.push(("today's date", todays(now())));
     local
+}
+
+/// The dates that are today somewhere. A program prints the date of its time zone, which may not be
+/// the date of UTC and which the standard library does not tell; zones go from 12 hours behind UTC
+/// to 14 ahead.
+fn todays(now: u64) -> Vec<String> {
+    const HOUR: u64 = 3_600;
+    let mut days = [now.saturating_sub(12 * HOUR), now, now + 14 * HOUR]
+        .map(|at| utc(at).chars().take(10).collect::<String>())
+        .to_vec();
+    days.dedup();
+    days
 }
 
 fn contains(text: &[u8], needle: &[u8]) -> bool {

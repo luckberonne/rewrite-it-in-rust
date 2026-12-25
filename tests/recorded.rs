@@ -398,6 +398,16 @@ stdin = "words.txt"
         let old = "cat {}; date +%Y-%m-%d";
         let out = riir(&dir, &["--save-old", FILE, "--old", old]);
         assert!(text(&out).contains("today's date"), "{}", text(&out));
+        // The date of its own time zone is today's too: one of these is not the date of UTC.
+        for zone in ["AAA-14", "AAA12"] {
+            let old = format!("cat {{}}; TZ={zone} date +%Y-%m-%d");
+            let out = riir(&dir, &["--save-old", FILE, "--old", &old]);
+            assert!(
+                text(&out).contains("today's date"),
+                "{zone}: {}",
+                text(&out)
+            );
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 

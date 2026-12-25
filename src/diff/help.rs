@@ -36,6 +36,54 @@ impl std::fmt::Display for NotThere {
 
 impl std::error::Error for NotThere {}
 
+/// The words of a shell line, as they are written: quotes hold one together.
+fn words(line: &str) -> Vec<(usize, &str)> {
+    let mut out = Vec::new();
+    let (mut start, mut quote) = (None, None);
+    for (i, c) in line.char_indices() {
+        match quote {
+            Some(q) if c == q => quote = None,
+            Some(_) => {}
+            None if c.is_whitespace() => {
+                out.extend(start.take().map(|from| (from, &line[from..i])));
+                continue;
+            }
+            None if c == '\'' || c == '"' => quote = Some(c),
+            None => {}
+        }
+        start.get_or_insert(i);
+    }
+    out.extend(start.map(|from| (from, &line[from..])));
+    out
+}
+
+/// The command without the places for its outputs, where it is asked for help: it writes none, and
+/// reads such a path as an argument of its own. Only in the command that the help flag goes to, and
+/// not where the word is needed: the program, what an option or `cd` takes, a redirection.
+fn without_outputs(template: &str) -> String {
+    let words = words(template);
+    let ends = |w: &str| w.ends_with(';') || matches!(w, "&&" | "||" | "|" | "&");
+    let from = words
+        .iter()
+        .rposition(|(_, w)| ends(w))
+        .map_or(0, |i| i + 1);
+    let mut line = template.to_string();
+    // From the end, so that the places before stay where they are.
+    for i in (from + 1..words.len()).rev() {
+        let (at, word) = words[i];
+        let before = words[i - 1].1;
+        let needed = word.contains(['\'', '"', '<', '>'])
+            || before.ends_with(['<', '>'])
+            || (before.starts_with('-') && !before.contains('='))
+            || matches!(before, "cd" | "pushd" | "mkdir");
+        if word.contains(OUT) && !needed {
+            let start = line[..at].trim_end().len();
+            line.replace_range(start..at + word.len(), "");
+        }
+    }
+    line
+}
+
 /// What `side` prints for its help option: stdout, then stderr, because some programs (Go's
 /// `flag`) print their usage on stderr. A help option that exits with an error still counts.
 pub fn run_help(opts: &DiffOptions, side: Side) -> Result<String> {
@@ -52,6 +100,7 @@ pub fn run_help(opts: &DiffOptions, side: Side) -> Result<String> {
             Side::New => bail!(NotThere("the contract has no `new` command".to_string())),
         }
     }
+    let asked = without_outputs(template);
     let case = CaseSpec {
         name: "help".into(),
         args: flag.clone(),
@@ -72,22 +121,22 @@ pub fn run_help(opts: &DiffOptions, side: Side) -> Result<String> {
         ..Place::default()
     };
     let limit = Limits::new(&case, opts).original();
-    let run = run_one(template, &case, limit, opts, &place);
+    let run = run_one(&asked, &case, limit, opts, &place);
     if let Some(dir) = &scratch {
         let _ = std::fs::remove_dir_all(dir);
     }
     if let Some(e) = &run.spawn_error {
-        bail!(NotThere(format!("`{template} {flag}` did not start: {e}")));
+        bail!(NotThere(format!("`{asked} {flag}` did not start: {e}")));
     }
     if let Some(limit) = run.timed_out {
-        bail!("`{template} {flag}` took more than {limit}");
+        bail!("`{asked} {flag}` took more than {limit}");
     }
     // The shell says 126 or 127 when it can't start the program: that is no help text.
     if matches!(run.code, Some(126 | 127 | 9009)) {
         let said = String::from_utf8_lossy(&run.stderr);
         let said = said.trim();
         bail!(NotThere(format!(
-            "the help command failed: `{template} {flag}` exited with {}{}",
+            "the help command failed: `{asked} {flag}` exited with {}{}",
             run.code.unwrap_or_default(),
             if said.is_empty() {
                 String::new()
@@ -100,4 +149,25 @@ pub fn run_help(opts: &DiffOptions, side: Side) -> Result<String> {
     text.push('\n');
     text.push_str(&String::from_utf8_lossy(&run.stderr));
     Ok(text)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_places_for_outputs_are_dropped() {
+        for (line, asked) in [
+            ("tool {} {out}", "tool {}"),
+            ("tool {} {out}/a.json {out}/b --strict", "tool {} --strict"),
+            ("tool --out={out} x", "tool x"),
+            ("tool -o {out} x", "tool -o {out} x"),
+            ("tool x > {out}/y", "tool x > {out}/y"),
+            ("cd {out} && tool {out}", "cd {out} && tool"),
+            ("cp a {out}; tool 'a  b' {out}", "cp a {out}; tool 'a  b'"),
+            ("{out}/tool x", "{out}/tool x"),
+        ] {
+            assert_eq!(without_outputs(line), asked, "{line}");
+        }
+    }
 }

@@ -252,3 +252,19 @@ fn a_port_whose_help_fails_is_not_a_port_that_is_missing() {
     let out = riir(&dir, &["options"]);
     assert_eq!(out.status.code(), Some(2), "{}", text(&out));
 }
+
+/// The place for an output is not an argument of the help: this program takes `--help` alone.
+#[test]
+fn the_places_for_outputs_are_not_asked_for_help() {
+    let dir = setup(
+        "places",
+        "[diff]\nold = \"sh one.sh {} {out}/r.txt\"\nnew = \"sh one.sh {} {out}/r.txt\"\ninputs = [\"corpus\"]\nhelp = \"--help\"\n",
+    );
+    let script =
+        "if [ \"$*\" = --help ]; then echo '  -q  quiet'; else echo '  -z  not asked alone'; fi\n";
+    std::fs::write(dir.join("one.sh"), script).unwrap();
+    let out = riir(&dir, &["options"]);
+    let shown = text(&out);
+    assert!(shown.contains("-q") && !shown.contains("-z"), "{shown}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
