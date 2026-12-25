@@ -94,6 +94,9 @@ pub struct DiffOptions {
     pub jobs: usize,
     /// No two cases run at the same time, whatever `jobs` says.
     pub serial: bool,
+    /// The programs only read their inputs, the contract says: cases that share one may run
+    /// together.
+    pub inputs_read_only: bool,
     /// Shrink the generated inputs that fail and save one example of each failure. Otherwise every
     /// one is saved as it was generated.
     pub shrink: bool,
@@ -150,6 +153,7 @@ impl Default for DiffOptions {
             seed: None,
             jobs: 1,
             serial: false,
+            inputs_read_only: false,
             shrink: true,
             files: FileRules::default(),
             fresh: false,

@@ -246,12 +246,17 @@ passes for a full one: the report says `12 of 340 inputs`, `--record` refuses it
 A big corpus can run `--jobs 4`: four cases at a time, and a report, JSON, JUnit, history and exit status that are
 those of `--jobs 1` for the same `--seed`, apart from times. The default stays at one case at a time, because the
 tool can't know that your programs share nothing: a port that writes `./out.txt` would race with itself. What it can
-see it keeps apart: cases with the same input file don't run together, and neither does anything when
-`[diff.files] compare` lists paths (every case may write them). With `cwd = "fresh"`, on Linux and macOS, cases that
-share an input do run together while nothing writes it: it is read before the first program starts, and a case during
-which the file changed (also if it was put back), or a file appeared or went next to it, is run again alone, as are the
-cases that follow with that file. That does not see a state your programs keep elsewhere under the input's name (a lock
-in `/tmp`, a cache in `$HOME`): say `serial = true` then. For the rest, say `serial = true` under `[diff]` or in a
+see it keeps apart: cases with the same input file don't run together (a hard link is that file too), and neither does
+anything when `[diff.files] compare` lists paths (every case may write them).
+
+A contract of many options over the same files can say `inputs_read_only = true` under `[diff]`: the programs do nothing
+with their inputs but read them, and on Linux and macOS the cases that share one then run together. **Do not say it** when
+a program takes a lock on its input, keeps a cache for it (beside it or anywhere else), writes it, or when the runs share
+anything else: two programs that both find the lock taken print the same, and a wrong port passes. The tool cannot see
+that. What it can check, it does: each shared file is read before the first program starts, and a case during which the
+file changed (also if it was put back), or a file appeared or went next to it, is run again alone, as are the cases that
+follow with that file. Every report says that the key is on, `guard` counts adding it as weaker, and so a pinned unit
+is not pinned again with it. For the rest, say `serial = true` under `[diff]` or in a
 `[[diff.case]]`. A load can cause a timeout, so a case that times out, dies or answers differently while others run is
 run again alone before it is reported, and no speed is claimed from cases that ran together. `--fail-fast` runs in order.
 
@@ -424,10 +429,7 @@ is reopened too (`unit reopen a b c`; a reopened unit counts as ported again onl
 other passed pin, or at an earlier pin of the unit, is not refused: `unit pin` and `next --resume` print it for the person.
 
 What a driver in a folder of drivers or tests imports, or names, from that folder is part of the driver and is not
-counted as work, unless something else in the project imports it. When the contract says what the program is (`old`
-runs files of the project, or `[gate] original`), a folder at the root called `tools`, `drivers`, `driver`, `harness`,
-`generators` or `corpus` that does not hold it, and that no code outside names in an import or a path, is not work
-either: `scan` and the plan list its files as left out. `next --resume` lists what is not committed. Questions and
+counted as work, unless something else in the project imports it. `next --resume` lists what is not committed. Questions and
 answers in the state are notes: nothing but the agent hooks stops an agent from running `unit answer`.
 
 The state is `riir.migrate.toml`, next to `riir.toml`. Commit it, like `riir.ported.toml` and for the same reason: it is a fact about the project that

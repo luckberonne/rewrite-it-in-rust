@@ -7,7 +7,7 @@
 
 use super::exec::at;
 use super::{CaseSpec, DiffOptions};
-use shared::{Shared as SharedFiles, real};
+use shared::{Shared as SharedFiles, one_name_each, real};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
@@ -70,6 +70,11 @@ impl Plan {
                 None => Lane::Files(files_of(opts, case)),
             })
             .collect();
+        // A hard link is the file it links to, whatever it is called.
+        one_name_each(lanes.iter_mut().filter_map(|lane| match lane {
+            Lane::Files(files) => Some(files),
+            Lane::Alone => None,
+        }));
         if everything.is_none() && jobs > 1 {
             let apart = specs.iter().filter(|c| c.serial).count();
             if apart > 0 {
@@ -102,10 +107,10 @@ impl Plan {
                 ));
             }
             if apart > 0 {
-                let how = if opts.fresh {
+                let how = if opts.inputs_read_only {
                     ""
                 } else {
-                    " (with `cwd = \"fresh\"` they may, on Linux and macOS)"
+                    " (`inputs_read_only = true` in riir.toml lets them, on Linux and macOS; say it only if the programs just read their inputs: no lock on one, no cache for one beside it or elsewhere, or a difference can go unseen)"
                 };
                 notes.push(format!(
                     "{apart} case(s) use an input file that another case uses: they don't run together{how}"
@@ -317,6 +322,7 @@ pub(super) fn run_ordered<T: Send>(
         // Whoever is still running finishes its case, and nobody starts another.
         shared.stop();
     });
+    plan.shared.restore();
 }
 
 fn worker<T>(
@@ -328,6 +334,9 @@ fn worker<T>(
     let _stops = Stops(shared);
     let window = plan.jobs * 2;
     while let Some((index, alone)) = start(shared, plan, window) {
+        if alone && plan.shared.written(index) {
+            plan.shared.restore();
+        }
         let first = work(index);
         // Asked first, to be noted for the cases to come.
         let disturbed = !alone && plan.shared.disturbed(index);
@@ -337,6 +346,7 @@ fn worker<T>(
             if !wait_for_quiet(shared, index) {
                 return;
             }
+            plan.shared.restore();
             (work(index), true)
         } else {
             (first, false)

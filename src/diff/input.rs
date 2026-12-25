@@ -66,6 +66,14 @@ impl Original {
         self.data.is_some()
     }
 
+    /// Put it back if a program left it changed. Only while none is running.
+    pub(super) fn restore(&self) {
+        if !self.is_intact() {
+            // The case that runs next says what is wrong with a file that can't be written.
+            let _ = self.put_back();
+        }
+    }
+
     /// Have the input put back if we are interrupted while a program may be editing it.
     pub(super) fn protect(&self) -> Option<super::reaper::Entry> {
         super::reaper::input(&self.path, self.data.as_deref()?)

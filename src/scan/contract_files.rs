@@ -7,7 +7,6 @@
 use super::LeftOut;
 use super::driver_imports;
 use super::read::FileRec;
-use super::tool_folders::{self, TOOL};
 use crate::contract::{self, File};
 use crate::options::shell_words;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
@@ -21,33 +20,18 @@ const CORPUS: &str = "an input of the cases in riir.toml";
 
 /// What the contract took out of the work, for who reads only `next` and not the scan: a driver
 /// or a corpus can be named wrong, and then work is missing from the list.
-pub(crate) fn omissions(left_out: &[LeftOut]) -> Vec<String> {
-    let of = |reasons: &[&str]| -> Vec<&str> {
-        let found = left_out.iter().filter(|l| reasons.contains(&l.reason));
-        found.map(|l| l.file.as_str()).collect()
-    };
-    let said = |why: &str, files: Vec<&str>| {
-        (!files.is_empty()).then(|| {
-            format!(
-                "{why}, so they are not counted as work: {} (`cargo riir scan` says why each)",
-                files.join(", ")
-            )
-        })
-    };
-    let named = said(
-        "riir.toml names these to judge the port",
-        of(&[HELPER, CORPUS]),
-    );
-    let tools = said(
-        "these are in folders of tools that riir.toml does not run as the program",
-        of(&[TOOL]),
-    );
-    named.into_iter().chain(tools).collect()
-}
-
-/// A file of a folder of tools: not work, and listed with what a whole program leaves out.
-pub(crate) fn is_tool(left_out: &LeftOut) -> bool {
-    left_out.reason == TOOL
+pub(crate) fn omissions(left_out: &[LeftOut]) -> Option<String> {
+    let named: Vec<&str> = left_out
+        .iter()
+        .filter(|l| [HELPER, CORPUS].contains(&l.reason))
+        .map(|l| l.file.as_str())
+        .collect();
+    (!named.is_empty()).then(|| {
+        format!(
+            "riir.toml names these to judge the port, so they are not counted as work: {} (`cargo riir scan` says why each)",
+            named.join(", ")
+        )
+    })
 }
 
 /// `a/b` for `./a//b/`, `{root}/a/b` or `a\b`: a path from the project's folder. `None` when it is
@@ -408,14 +392,6 @@ pub(super) fn leave_out(root: &Path, files: &mut Vec<FileRec>, left_out: &mut Ve
         roles.helpers.extend(theirs);
     }
     let mut why: BTreeMap<String, &'static str> = BTreeMap::new();
-    // The contract has to say what the program is before anything can be said not to be.
-    let tools = if roles.original.is_some() || !roles.program.is_empty() {
-        tool_folders::unused(root, files, &|folder| {
-            roles.holds_the_original(folder) || roles.is_original(folder)
-        })
-    } else {
-        Vec::new()
-    };
     for f in files.iter().filter(|f| !roles.is_original(&f.rel)) {
         let of = |list: &[String]| {
             list.iter()
@@ -425,8 +401,6 @@ pub(super) fn leave_out(root: &Path, files: &mut Vec<FileRec>, left_out: &mut Ve
             why.insert(f.rel.clone(), CORPUS);
         } else if of(&roles.helpers) {
             why.insert(f.rel.clone(), HELPER);
-        } else if tools.iter().any(|t| within(&f.rel, t)) {
-            why.insert(f.rel.clone(), TOOL);
         }
     }
     if let Some(original) = &roles.original {

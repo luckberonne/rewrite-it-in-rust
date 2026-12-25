@@ -37,6 +37,9 @@ pub struct Coverage {
     pub options_run: Option<usize>,
     /// What `clean_env` fixed, as `TZ=UTC`: a port that depends on it passes.
     pub fixed_by_clean_env: Vec<String>,
+    /// The contract says `inputs_read_only = true`, so `--jobs` trusts the programs with them.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub inputs_read_only: bool,
     /// What is evidently thin, at most three. Empty on a run that has no reason to say more.
     pub hints: Vec<String>,
 }
@@ -67,6 +70,7 @@ impl Coverage {
             generated,
             largest_input_bytes: largest,
             fixed_by_clean_env: fixed,
+            inputs_read_only: opts.inputs_read_only,
             ..Coverage::default()
         }
     }
@@ -159,6 +163,11 @@ impl Coverage {
                 "clean_env fixed {}: a port that depends on {them} passes",
                 self.fixed_by_clean_env.join(" ")
             ));
+        }
+        if self.inputs_read_only {
+            lines.push(
+                "inputs_read_only is on: --jobs runs cases that share an input together, and a lock or a cache for one is not seen".into(),
+            );
         }
         lines
     }

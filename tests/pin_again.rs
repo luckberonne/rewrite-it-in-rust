@@ -126,6 +126,13 @@ fn a_weaker_contract_does_not_replace_the_pin() {
     for (weak, why) in [
         (FIRST.to_string(), "two"),
         (
+            format!(
+                "{}{SECOND}",
+                FIRST.replace("[\"cases\"]\n", "[\"cases\"]\ninputs_read_only = true\n")
+            ),
+            "inputs_read_only",
+        ),
+        (
             format!("{FIRST}{SECOND}\n[[diff.replace]]\npattern = \".\"\nwith = \"\"\n"),
             "replace",
         ),

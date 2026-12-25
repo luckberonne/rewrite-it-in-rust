@@ -1,11 +1,11 @@
-//! Input files that several cases use while they run at the same time.
+//! Input files that several cases use while they run at the same time: only when the contract says
+//! `inputs_read_only = true`. What the programs share through an input and does not change it (a
+//! lock, a cache elsewhere) can't be seen, so it takes a person to say there is nothing.
 //!
-//! A program may edit its input, and it is put back after the run: a case running beside it would
-//! have read what the other wrote. So such files are shared only with `cwd = "fresh"`, and only
-//! while nothing writes them. Each is read before the first program starts, and every result is
-//! held to the state the file had then. The time of the last change of the inode cannot be set
-//! back by a program, so a write that was undone shows as well, and the folder's shows a file made
-//! or removed next to the input (a backup, a lock). Where there is no such time, nothing is shared.
+//! The word is checked where it can be. Each file is read before the first program starts, and
+//! every result is held to the state the file had then. The time of the last change of the inode
+//! cannot be set back by a program, so a write that was undone shows as well, and the folder's
+//! shows a file made or removed next to the input. Where there is no such time, nothing is shared.
 
 use super::super::exec::at;
 use super::super::input::Original;
@@ -41,7 +41,7 @@ impl Shared {
             of_case: vec![Vec::new(); specs.len()],
             ..Shared::default()
         };
-        if !opts.fresh {
+        if !opts.inputs_read_only {
             return shared;
         }
         let mut users: BTreeMap<&PathBuf, Vec<usize>> = BTreeMap::new();
@@ -58,7 +58,7 @@ impl Shared {
                 .iter()
                 .filter_map(|c| specs.get(*c))
                 .flat_map(|c| c.input.iter().chain(&c.stdin))
-                .filter(|name| real(&at(opts.dir.as_deref(), name)) == *path)
+                .filter(|name| identity(&at(opts.dir.as_deref(), name)) == identity(path))
                 .collect();
             let mut names: Vec<PathBuf> = given
                 .iter()
@@ -113,6 +113,12 @@ impl Shared {
         self.originals.get(case.input.as_ref()?)
     }
 
+    /// Put the shared inputs back if a program wrote one that is not its own case's: no run of
+    /// that case would undo it, and the next case would read it. Only while nothing is running.
+    pub(super) fn restore(&self) {
+        self.originals.values().for_each(Original::restore);
+    }
+
     /// A file of the case is known to be written by a program: the case runs alone.
     pub(super) fn written(&self, case: usize) -> bool {
         self.of(case).any(|f| f.written.load(Ordering::SeqCst))
@@ -137,6 +143,27 @@ impl Shared {
 /// The real path of a file: two names for one file are one file.
 pub(super) fn real(path: &Path) -> PathBuf {
     std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
+}
+
+/// Give each file one path, also when it has several names: hard links share device and inode.
+pub(super) fn one_name_each<'a>(all: impl Iterator<Item = &'a mut Vec<PathBuf>>) {
+    let mut names: HashMap<(u64, u64), PathBuf> = HashMap::new();
+    for file in all.flatten() {
+        if let Some(id) = identity(file) {
+            file.clone_from(names.entry(id).or_insert_with(|| file.clone()));
+        }
+    }
+}
+
+#[cfg(unix)]
+fn identity(path: &Path) -> Option<(u64, u64)> {
+    use std::os::unix::fs::MetadataExt;
+    std::fs::metadata(path).ok().map(|m| (m.dev(), m.ino()))
+}
+
+#[cfg(not(unix))]
+fn identity(_: &Path) -> Option<(u64, u64)> {
+    None
 }
 
 #[cfg(unix)]

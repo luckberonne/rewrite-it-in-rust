@@ -847,17 +847,14 @@ fn a_new_file_with_the_name_of_a_passed_whole_is_not_done() {
 #[test]
 fn the_whole_can_be_limited_to_paths_and_the_rest_stays_left_out() {
     let p = driven("underpaths");
-    p.write("extra/helper.py", "def help_me():\n    return 1\n");
-    // A tool is no unit to come, and is listed all the same.
-    p.write("tools/release.py", "def release():\n    return 1\n");
+    p.write("tools/helper.py", "def help_me():\n    return 1\n");
     p.commit();
     let (code, text) = p.riir(&["unit", "pin", "tool", "--whole", "nowhere"]);
     assert_eq!(code, 2, "{text}");
     assert!(text.contains("under `nowhere`"), "{text}");
     let text = p.ok(&["unit", "pin", "tool", "--whole", "./legacy/"]);
     assert!(text.contains("Left out of tool"), "{text}");
-    assert!(text.contains("  extra/helper.py"), "{text}");
-    assert!(text.contains("  tools/release.py"), "{text}");
+    assert!(text.contains("  tools/helper.py"), "{text}");
     let next = p.next();
     let files = next["brief"]["files"].to_string();
     assert!(!files.contains("helper"), "{next}");
