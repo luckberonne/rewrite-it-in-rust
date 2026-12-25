@@ -4,7 +4,7 @@
 
 use super::parse::{Opt, indent, starts_like_option};
 use regex::Regex;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::OnceLock;
 
 /// What is said about them: nobody described them.
@@ -42,6 +42,11 @@ const RUNNERS: [&str; 10] = [
     "python", "python3", "node", "perl", "ruby", "php", "java", "sh", "bash", "env",
 ];
 
+/// Programs that examples use around the one they are about.
+const HELPERS: [&str; 12] = [
+    "git", "cat", "echo", "printf", "export", "curl", "sudo", "diff", "find", "grep", "ls", "less",
+];
+
 /// A line that shows the program in use.
 struct Shown<'a> {
     text: &'a str,
@@ -55,7 +60,7 @@ fn shown<'a>(lines: &[&'a str]) -> Vec<Shown<'a>> {
     let mut out = Vec::new();
     // How far the heading of the block is indented, and whether it is the usage.
     let mut block: Option<(usize, bool)> = None;
-    for line in lines {
+    for (at, line) in lines.iter().enumerate() {
         let text = line.trim_start();
         if text.is_empty() {
             continue;
@@ -75,6 +80,10 @@ fn shown<'a>(lines: &[&'a str]) -> Vec<Shown<'a>> {
             // `Usage of tool:` and `usage: tool -q` are on the same line.
             let rest = text.split_once(':').map(|(_, rest)| rest);
             out.extend(rest.map(|text| Shown { text, usage }));
+            if usage && rest.is_none_or(|rest| rest.trim().is_empty()) {
+                let calls = flat(&lines[at + 1..], indent(line));
+                out.extend(calls.into_iter().map(|text| Shown { text, usage }));
+            }
         } else if let Some((_, usage)) = block.filter(|(at, _)| indent(line) > *at) {
             // The options themselves, and what they do, were read already.
             if !starts_like_option(text) {
@@ -88,6 +97,53 @@ fn shown<'a>(lines: &[&'a str]) -> Vec<Shown<'a>> {
         }
     }
     out
+}
+
+/// The calls of a usage that is not indented under its heading: `Usage:`, then commands as they
+/// are typed. They go on up to the next heading. A line says nothing by where it is, so only the
+/// commands of one program count: the one that more lines call than any other.
+fn flat<'a>(lines: &[&'a str], at: usize) -> Vec<&'a str> {
+    let block: Vec<&str> = lines
+        .iter()
+        .filter(|line| !line.trim().is_empty())
+        .take_while(|line| indent(line) == at && !line.trim_end().ends_with(':'))
+        .map(|line| line.trim())
+        .filter(|line| !line.starts_with('#'))
+        // What follows ` # ` is said about the command.
+        .map(|line| line.split_once(" # ").map_or(line, |(command, _)| command))
+        .collect();
+    let calls = |line: &&'a str| -> Vec<(&'a str, &'a str)> {
+        commands(line)
+            .into_iter()
+            .filter_map(|command| {
+                let mut words = command.split_whitespace();
+                let first = words.find(|w| *w != "$" && !RUNNERS.contains(&program(w)))?;
+                Some((program(first), command.trim()))
+            })
+            .collect()
+    };
+    let mut count: BTreeMap<&str, usize> = BTreeMap::new();
+    for line in &block {
+        let mut called: BTreeSet<&str> = calls(line).into_iter().map(|(name, _)| name).collect();
+        // With no call of the tool itself, nothing is read: these are what its examples use.
+        called.retain(|name| !HELPERS.contains(name));
+        for name in called {
+            *count.entry(name).or_default() += 1;
+        }
+    }
+    let most = count.values().copied().max().unwrap_or(0);
+    let mut first = count.iter().filter(|(_, n)| **n == most);
+    let (Some((&program, _)), None) = (first.next(), first.next()) else {
+        return Vec::new();
+    };
+    if most < 2 {
+        return Vec::new();
+    }
+    block
+        .iter()
+        .flat_map(calls)
+        .filter_map(|(name, command)| (name == program).then_some(command))
+        .collect()
 }
 
 /// The last part of a path, when it can be a program and not an address.

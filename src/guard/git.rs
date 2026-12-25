@@ -73,6 +73,13 @@ fn text(out: &std::process::Output) -> String {
     String::from_utf8_lossy(&out.stdout).trim().to_string()
 }
 
+/// A path that git printed on a line of its own: a space at its start or end is part of it.
+fn line(out: &std::process::Output) -> String {
+    String::from_utf8_lossy(&out.stdout)
+        .trim_end_matches(['\n', '\r'])
+        .to_string()
+}
+
 /// A path as git stores it: bytes, which are not always text.
 fn path_of(bytes: &[u8]) -> PathBuf {
     #[cfg(unix)]
@@ -153,7 +160,7 @@ impl Snapshot {
                 dir.display()
             );
         }
-        let prefix = text(&git(dir, &["rev-parse", "--show-prefix"])?);
+        let prefix = line(&git(dir, &["rev-parse", "--show-prefix"])?);
         let shallow = text(&git(dir, &["rev-parse", "--is-shallow-repository"])?) == "true";
         let spec = format!("{base}^{{commit}}");
         let found = git(dir, &["rev-parse", "--verify", "--quiet", &spec])?;
@@ -178,7 +185,7 @@ impl Snapshot {
             _ => tip.clone(),
         };
         Ok(Self {
-            top: PathBuf::from(text(&top)),
+            top: PathBuf::from(line(&top)),
             prefix,
             name: base.to_string(),
             commit,
@@ -221,7 +228,7 @@ impl Snapshot {
         let top = git(&dir, &["rev-parse", "--show-toplevel"]).ok()?;
         let found = git(&dir, &["cat-file", "-e", &format!("{commit}^{{commit}}")]).ok()?;
         (top.status.success() && found.status.success()).then(|| Snapshot {
-            top: PathBuf::from(text(&top)),
+            top: PathBuf::from(line(&top)),
             prefix: String::new(),
             name: commit.to_string(),
             commit: commit.to_string(),
