@@ -166,14 +166,35 @@ impl Under {
 /// Put one unit, `name`, in the place of its parts.
 pub(super) fn collapse(r: &mut ScanReport, name: &str, parts: &Parts, dir: &Path) {
     let members: HashSet<&str> = parts.members.iter().map(String::as_str).collect();
-    let (inside, mut outside): (Vec<Unit>, Vec<Unit>) = std::mem::take(&mut r.units)
-        .into_iter()
-        // A unit that now has the name of the whole is read as part of it: two cannot share one.
-        .partition(|u| u.id == name || members.contains(u.id.as_str()));
+    let of_whole: HashSet<&String> = parts.files.iter().collect();
+    let mut used: HashSet<String> = r.units.iter().map(|u| u.id.clone()).collect();
+    used.extend(parts.members.iter().cloned());
+    used.insert(name.to_string());
+    let (mut inside, mut outside, mut renamed) = (Vec::new(), Vec::new(), None);
+    for mut u in std::mem::take(&mut r.units) {
+        // A unit is part of the whole only with no file of its own: what was left out, or came
+        // later, is not ported because a unit of the whole, or the whole itself, has its name.
+        let clashes = u.id == name || members.contains(u.id.as_str());
+        if clashes && u.files.iter().all(|f| of_whole.contains(f)) {
+            inside.push(u);
+            continue;
+        }
+        if clashes {
+            let new = free(&u.id, &used);
+            used.insert(new.clone());
+            if u.id == name {
+                renamed = Some(new.clone());
+            }
+            u.id = new;
+        }
+        outside.push(u);
+    }
     for u in &mut outside {
         for dep in &mut u.depends_on {
             if members.contains(dep.as_str()) {
                 *dep = name.to_string();
+            } else if let Some(new) = renamed.as_ref().filter(|_| dep == name) {
+                dep.clone_from(new);
             }
         }
         u.depends_on.dedup();
@@ -182,18 +203,28 @@ pub(super) fn collapse(r: &mut ScanReport, name: &str, parts: &Parts, dir: &Path
     let kept: Vec<bool> = r
         .cycles
         .iter()
-        .map(|c| !c.iter().any(|id| members.contains(id.as_str())))
+        .map(|c| {
+            !c.iter()
+                .any(|id| members.contains(id.as_str()) || id == name)
+        })
         .collect();
     let mut keep = kept.iter();
     r.cycles.retain(|_| keep.next() == Some(&true));
     let mut keep = kept.iter();
     r.cycle_advice.retain(|_| keep.next() == Some(&true));
     r.units = outside;
-    let mut files: BTreeSet<String> = parts.files.iter().cloned().collect();
-    let taken = inside.iter().filter(|u| u.id == name);
-    files.extend(taken.flat_map(|u| u.files.iter().cloned()));
-    let files: Vec<String> = files.into_iter().collect();
-    r.units.push(unit(name, &files, inside, dir));
+    r.units.push(unit(name, &parts.files, inside, dir));
+}
+
+/// A name for a unit that has one of the whole's and is not part of it.
+fn free(id: &str, used: &HashSet<String>) -> String {
+    let mut new = format!("{id}-left-out");
+    let mut n = 2;
+    while used.contains(&new) {
+        new = format!("{id}-left-out-{n}");
+        n += 1;
+    }
+    new
 }
 
 fn unit(name: &str, files: &[String], inside: Vec<Unit>, dir: &Path) -> Unit {
