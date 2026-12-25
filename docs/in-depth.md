@@ -1,6 +1,6 @@
 # cargo riir in depth
 
-Everything the README leaves out about `scan`, `plan`, `crates`, `diff`, `status` and `audit`. Every command was run against 0.7.0 (see the README for the short version).
+Everything the README leaves out about `scan`, `plan`, `crates`, `diff`, `status` and `audit`. Every command was run against 0.8.0 (see the README for the short version).
 
 `scan` and `plan` also state the licence of the original (from LICENSE/COPYING files, package manifests or
 SPDX headers): a port may count as a derivative work, so settle that before starting.
@@ -168,6 +168,7 @@ Each kind of failure is shrunk to the few bytes that matter, still failing for t
    from tests/parity/sigma-marks.txt: flip a bit
    shrunk from 35 to 4 bytes (26 runs)
    input: "aéa"
+   saved in .riir/findings/fuzz-1-39.txt
    stdout differs at line 1
      old:       1 aéa
      new:       2 a
@@ -454,7 +455,7 @@ In a project with a `riir.toml`, `audit . --original <dir>` also lists what the 
 port can be corrected without running the gate. It has no base there, so a process or a runtime that the base already had is listed too, and a program of `runs`
 counts even if it was added after the pin, which the gate does not do: the output says so.
 
-From `🦀 CERTIFIED CRAB` to `☢️ C WITH EXTRA STEPS`. Yes, we ran it on ourselves: 96/100, zero `unsafe`.
+From `🦀 CERTIFIED CRAB` to `☢️ C WITH EXTRA STEPS`. Yes, we ran it on ourselves: 95/100, zero `unsafe`.
 
 ## Share your verdict
 
