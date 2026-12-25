@@ -792,18 +792,54 @@ fn a_unit_of_the_same_name_does_not_dissolve_the_whole_one() {
     p.write("tool.py", "import sys\n");
     let next = p.next();
     assert_eq!(next["brief"]["whole"], true, "{next}");
-    assert_eq!(next["counts"]["total"], 1, "{next}");
+    assert_eq!(next["brief"]["unit"], "tool", "{next}");
+    assert_eq!(next["counts"]["total"], 2, "{next}");
     std::fs::remove_file(p.0.join("tool.py")).unwrap();
     p.write(
         "RIIR_PLAN.md",
         "# Plan\n\n## Units written by hand\n\n| | Unit | Files |\n|---|---|---|\n| [ ] | `tool` | `corpus/a.txt` |\n",
     );
-    assert_eq!(p.next()["counts"]["total"], 1);
+    assert_eq!(p.next()["counts"]["total"], 2);
     p.ok(&["unit", "park", "tool", "--reason", "needs a person"]);
+    // The whole stays parked and in one piece; the row is another unit.
     let next = p.next();
-    assert!(next["brief"].is_null(), "{next}");
+    assert_eq!(next["brief"]["unit"], "tool-left-out", "{next}");
     let (code, text) = p.riir(&["unit", "pin", "legacy/tool"]);
     assert_eq!(code, 2, "{text}");
+}
+
+#[test]
+fn what_was_left_out_of_a_passed_whole_never_counts_as_done() {
+    let p = driven("leftdone");
+    p.write("extra/k.php", "<?php echo 1;\n");
+    p.commit();
+    p.ok(&["unit", "pin", "k", "--whole", "legacy"]);
+    p.passed("k");
+    // The row that the tool proposes does not take the name of the whole.
+    let text = p.ok(&["next"]);
+    assert!(text.contains("`k-2` | `extra/k.php`"), "{text}");
+    p.write(
+        "RIIR_PLAN.md",
+        "# Plan\n\n## Units written by hand\n\n| | Unit | Files |\n|---|---|---|\n| [ ] | `k` | `extra/k.php` |\n",
+    );
+    let next = p.next();
+    assert_eq!(next["counts"]["total"], 2, "{next}");
+    assert_eq!(next["counts"]["passed"], 1, "{next}");
+    assert_eq!(next["brief"]["unit"], "k-left-out", "{next}");
+    assert!(next.to_string().contains("extra/k.php"), "{next}");
+}
+
+#[test]
+fn a_new_file_with_the_name_of_a_passed_whole_is_not_done() {
+    let p = driven("newdone");
+    p.ok(&["unit", "pin", "port", "--whole"]);
+    p.passed("port");
+    p.write("port.py", "def more():\n    return 2\n");
+    let next = p.next();
+    assert_eq!(next["counts"]["total"], 2, "{next}");
+    assert_eq!(next["counts"]["passed"], 1, "{next}");
+    assert_eq!(next["brief"]["unit"], "port-left-out", "{next}");
+    assert!(next.to_string().contains("not part of `port`"), "{next}");
 }
 
 #[test]

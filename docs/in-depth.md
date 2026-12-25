@@ -362,7 +362,7 @@ treat it like any unit, and it is not asked to be split, however long. It is pin
 refused. With paths (`--whole src lib`), the unit is only what is under them, for a project with helper scripts that are not the program, or a part
 that stays in its language: the pin prints what is left out, and `next` keeps saying it is not part of the unit and not ported. After a `reopen`,
 `unit pin <name>` is enough, and keeps the same files. Files added to the original after the pin are not part of it, and show as units of their
-own; a new file or a row of the plan with the unit's own name is read as part of it. The state keeps it with the fields a cycle has, so an earlier version reads the file (and lists the parts as units still to port).
+own, never done with it: one that has the unit's own name is listed with `-left-out` after it. The state keeps it with the fields a cycle has, so an earlier version reads the file (and lists the parts as units still to port).
 
 #### Passed, and in use
 

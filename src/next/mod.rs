@@ -183,6 +183,12 @@ pub(crate) fn survey(
             ));
         }
     }
+    // A row of the plan must not be proposed under a name that a unit, or a part of one, has.
+    let named = |id: &str| {
+        r.units.iter().any(|u| u.id == id)
+            || st.unit.contains_key(id)
+            || st.unit.values().any(|e| e.members.iter().any(|m| m == id))
+    };
     let taken: std::collections::HashSet<&String> = r.units.iter().flat_map(|u| &u.files).collect();
     for (language, mut left) in unread {
         left.retain(|f| !taken.contains(f));
@@ -193,7 +199,7 @@ pub(crate) fn survey(
             "the scan does not read the imports of {}, so these files are in no unit: {}. Write each unit as a row of {PLAN_FILE}, in the order to port them, such as {}",
             language,
             crate::plan::file_list(&left),
-            crate::plan::example(&left)
+            crate::plan::example_apart(&left, &named)
         ));
     }
     Ok((r, notes))
