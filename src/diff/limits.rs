@@ -3,6 +3,7 @@
 //! prove nothing and a difference would blame the port for noise. Such a case is neither.
 
 use super::exec::{MAX_OUTPUT, RunOutput};
+use super::show::{clip, visible};
 use super::signature::Ending;
 use super::{CaseResult, DiffReport};
 
@@ -30,7 +31,9 @@ const NAMED: usize = 5;
 
 /// `, arguments `…``, for a case that has them: its name alone does not say what to run again.
 pub(super) fn with(args: Option<&str>) -> String {
-    args.map_or_else(String::new, |a| format!(", arguments `{a}`"))
+    args.map_or_else(String::new, |a| {
+        format!(", arguments `{}`", clip(&visible(a.as_bytes())))
+    })
 }
 
 impl DiffReport {

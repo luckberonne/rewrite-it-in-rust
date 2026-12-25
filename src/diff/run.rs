@@ -142,10 +142,14 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
         let (problems, first_diff) = compare::problems(&ran, &written, opts);
         let limit = limits::both(old, new);
         let ok = problems.is_empty() && limit.is_none();
+        // The made-up arguments of a generated case are variables in `case.args`.
         let limit_args = limit
             .as_ref()
-            .filter(|_| !case.args.is_empty())
-            .map(|_| case.args.clone());
+            .map(|_| match fuzzed.as_ref().filter(|_| generated) {
+                Some(f) => f.replay(index - corpus, None).0,
+                None => case.args.clone(),
+            })
+            .filter(|args| !args.is_empty());
         let problems = match &limit {
             Some(limit) => vec![format!(
                 "both programs hit the same limit ({limit}): not compared{}",
@@ -262,7 +266,7 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
                 .flatten(),
             warned: opts
                 .self_check
-                .then(|| own_path::warned(old, opts))
+                .then(|| own_path::warned(old, case, opts))
                 .flatten(),
             crash: traceback::of(old, opts).map(|crash| traceback::Crash {
                 replay: (!generated).then(|| traceback::replay_line(&opts.old, case)),
