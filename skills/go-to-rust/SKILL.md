@@ -3,7 +3,7 @@ name: go-to-rust
 description: Migrate Go code to Rust - deciding whether it is worth it, strangler-fig service replacement over HTTP/gRPC (axum, tonic), cgo with a Rust static library, mapping Go concepts (goroutines, channels, select, context, interfaces, errors, defer, struct tags) to Rust, and the Go behaviours that change in a port (encoding/json HTML escaping and sorted map keys, byte strings, integer wrap-around, time layouts, unbuffered channels). Use when rewriting Go services, CLIs or libraries in Rust, or when cargo riir recommends the go-to-rust skill.
 license: MIT
 metadata:
-  version: "0.8.0"
+  version: "0.8.1"
   repository: "https://github.com/luckberonne/rewrite-it-in-rust"
 ---
 
