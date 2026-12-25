@@ -780,5 +780,29 @@ fn a_c_file_that_the_build_takes_by_a_pattern_is_not_in_use_for_that() {
         "Makefile",
         "SRC = $(wildcard src/*.c)\ntool: $(SRC)\n\tcc -o tool $(SRC)\n",
     );
-    assert_eq!(p.not_in_use(), [unit]);
+    assert_eq!(p.not_in_use(), std::slice::from_ref(&unit));
+    // Patterns for other folders, and dropping the file from the build: the port is in.
+    p.write(
+        "Makefile",
+        "SRC = src/main.c\nTESTS = $(wildcard tests/*.c)\ntool: $(SRC)\n\tcc -o tool $(SRC) libport.a\n",
+    );
+    assert_eq!(p.not_in_use(), Vec::<String>::new());
+}
+
+#[test]
+fn a_reopen_says_the_gate_runs_it_had_and_keeps_the_state_as_older_versions_read_it() {
+    let p = library("reopen-count");
+    p.ok(&["unit", "pin", "lib/leaf"]);
+    let state = p.read("riir.migrate.toml");
+    p.write(
+        "riir.migrate.toml",
+        &state
+            .replace("status = \"pinned\"", "status = \"porting\"")
+            .replace("attempts = 0", "attempts = 3"),
+    );
+    let said = p.ok(&["unit", "reopen", "lib/leaf", "--reason", "a wrong case"]);
+    assert!(said.contains("lib/leaf 3"), "{said}");
+    let state = p.read("riir.migrate.toml");
+    let reopened = state.split("reopened]]").nth(1).unwrap();
+    assert!(!reopened.contains("attempts"), "{state}");
 }

@@ -87,13 +87,6 @@ pub struct Entry {
 pub struct Reopened {
     pub pin: String,
     pub reason: String,
-    /// The gate runs it had taken under that pin: the count of the unit starts again.
-    #[serde(default, skip_serializing_if = "is_zero")]
-    pub attempts: u32,
-}
-
-fn is_zero(n: &u32) -> bool {
-    *n == 0
 }
 
 /// Something only the person can decide, kept until they answer: the session that asked may be gone.
@@ -272,7 +265,8 @@ impl State {
     /// A person takes the pin back, to correct the cases or the driver: the unit is pending again
     /// and is pinned and gated like the first time, also when it had passed. Pinning again holds
     /// the rules to those of the units that still stand passed.
-    pub fn reopen(&mut self, id: &str, reason: &str) -> Result<()> {
+    /// Returns the gate runs that the unit had taken under that pin: the count starts again.
+    pub fn reopen(&mut self, id: &str, reason: &str) -> Result<u32> {
         if reason.trim().is_empty() {
             bail!(
                 "say what was wrong: `cargo riir unit reopen {id} --reason \"…\"` (the gate shows it)"
@@ -294,14 +288,13 @@ impl State {
         e.reopened.push(Reopened {
             pin,
             reason: reason.trim().to_string(),
-            attempts: e.attempts,
         });
         e.status = Status::Pending;
-        e.attempts = 0;
+        let taken = std::mem::take(&mut e.attempts);
         e.repeats = 0;
         e.fingerprint = None;
         e.in_use = None;
-        Ok(())
+        Ok(taken)
     }
 
     /// The units that were reopened and are not pinned again, with what was wrong.
@@ -640,8 +633,6 @@ mod tests {
         assert!(s.reopen("a", " ").is_err());
         assert!(s.reopen("b", "why").is_err());
         s.reopen("a", "the driver printed a path").unwrap();
-        // The count starts again, and the file keeps what it had come to.
-        assert_eq!(s.unit["a"].reopened[0].attempts, 1);
         assert!(s.is_reopened("a") && s.in_flight().is_empty());
         assert!(s.gateable("a").is_err() && s.reopen("a", "again").is_err());
         s.pin("a", "def", &[], &[]).unwrap();

@@ -246,7 +246,9 @@ fn written_by_the_run(ctx: &Context, checks: &mut [Check]) {
         again.reason
     );
     again.fix = again.fix.map(|fix| {
-        format!("have it write under `target/` or a path that .gitignore leaves out; {fix}")
+        format!(
+            "have it write under `target/`, or a path that the `.gitignore` of the base leaves out (a new line counts once it is in the pinned commit); {fix}"
+        )
     });
     *guard = again;
 }

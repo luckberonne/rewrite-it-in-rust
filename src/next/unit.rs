@@ -144,11 +144,13 @@ pub fn run(dir: &Path, action: Action) -> Result<ExitCode> {
             }
             // All or none. One that is reopened already is left as it is, so that the command a
             // refused pin prints can name them all.
+            let mut had = Vec::new();
             state::note(dir, |s| {
                 let mut taken = 0;
                 for id in &leads {
                     if !s.is_reopened(id) {
-                        s.reopen(id, &reason)?;
+                        let runs = s.reopen(id, &reason)?;
+                        had.extend((runs > 0).then(|| format!("{id} {runs}")));
                         taken += 1;
                     }
                 }
@@ -169,6 +171,12 @@ pub fn run(dir: &Path, action: Action) -> Result<ExitCode> {
                 },
                 pins.join(", ")
             );
+            if !had.is_empty() {
+                println!(
+                    "Gate runs under the pin taken back: {}. The count starts again.",
+                    had.join(", ")
+                );
+            }
         }
         Action::Ask { question, unit } => {
             let unit = unit.map(|id| lead_of(dir, &id)).transpose()?;

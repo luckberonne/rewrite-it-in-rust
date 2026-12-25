@@ -42,6 +42,11 @@ const RUNNERS: [&str; 10] = [
     "python", "python3", "node", "perl", "ruby", "php", "java", "sh", "bash", "env",
 ];
 
+/// Programs that examples use around the one they are about.
+const HELPERS: [&str; 12] = [
+    "git", "cat", "echo", "printf", "export", "curl", "sudo", "diff", "find", "grep", "ls", "less",
+];
+
 /// A line that shows the program in use.
 struct Shown<'a> {
     text: &'a str,
@@ -119,7 +124,9 @@ fn flat<'a>(lines: &[&'a str], at: usize) -> Vec<&'a str> {
     };
     let mut count: BTreeMap<&str, usize> = BTreeMap::new();
     for line in &block {
-        let called: BTreeSet<&str> = calls(line).into_iter().map(|(name, _)| name).collect();
+        let mut called: BTreeSet<&str> = calls(line).into_iter().map(|(name, _)| name).collect();
+        // With no call of the tool itself, nothing is read: these are what its examples use.
+        called.retain(|name| !HELPERS.contains(name));
         for name in called {
             *count.entry(name).or_default() += 1;
         }

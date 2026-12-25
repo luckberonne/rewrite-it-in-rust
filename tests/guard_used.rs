@@ -186,6 +186,7 @@ fn gate_says_what_its_own_run_wrote_into_a_fixture() {
     assert_eq!(guard["status"], "fail", "{guard}");
     let said = guard.to_string();
     assert!(said.contains("written during this run"), "{said}");
+    assert!(said.contains("`.gitignore` of the base"), "{said}");
     assert!(said.contains("fix/made.txt"), "{said}");
     let _ = std::fs::remove_dir_all(&dir);
 }

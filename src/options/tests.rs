@@ -446,6 +446,9 @@ git config --global core.pager \"conv | less -RFX\"
 git config --global alias.c \"conv --patch\"
 ";
     assert_eq!(names(help), ["--colors", "--set-defaults"]);
+    // Only the set-up of another program, and no call of the tool.
+    let set_up = "Usage:\ngit config --global core.pager conv\ngit config --global alias.c conv\n";
+    assert_eq!(names(set_up), Vec::<String>::new());
     // Two programs as often as each other: nothing says which one the help is of.
     let tie = "Usage:\nconv --one\nconv -q\nother --two\nother -x\n";
     assert_eq!(names(tie), Vec::<String>::new());

@@ -523,11 +523,19 @@ impl<'a> Project<'a> {
             .filter(|p| is_build_file(p))
             .filter_map(|p| Some((p.as_str(), self.code_of(p)?)))
             .collect();
-        if sources.iter().all(|f| {
-            !built_now
+        // What each held at the pin, to tell a pattern that is new from one that was there.
+        let mut by_pattern = false;
+        for (path, now) in built_now.iter().filter(|(_, t)| t.contains("*.")) {
+            let before = at_pin(path)?.unwrap_or_default();
+            by_pattern |= sources
                 .iter()
-                .any(|(_, t)| builds(t, f) || still::takes_by_pattern(t, f))
-        }) {
+                .any(|f| still::takes_by_pattern(now, &before, path, f));
+        }
+        if !by_pattern
+            && sources
+                .iter()
+                .all(|f| !built_now.iter().any(|(_, t)| builds(t, f)))
+        {
             for path in changed.iter().filter(|p| is_build_file(p)) {
                 let Some(before) = at_pin(path)? else {
                     continue;
