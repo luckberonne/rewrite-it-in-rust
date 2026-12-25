@@ -174,7 +174,15 @@ pub(crate) fn survey(
         .map(|(n, left)| (n.language.clone(), left))
         .collect();
     r.units.extend(found.units);
-    whole::apply(&mut r, st, dir);
+    if let Some(name) = whole::apply(&mut r, st, dir) {
+        let left = whole::left_out(&r, name);
+        if !left.is_empty() {
+            notes.push(format!(
+                "not part of `{name}`, so left out of it, not ported and not done: {}",
+                crate::plan::file_list(&left)
+            ));
+        }
+    }
     let taken: std::collections::HashSet<&String> = r.units.iter().flat_map(|u| &u.files).collect();
     for (language, mut left) in unread {
         left.retain(|f| !taken.contains(f));

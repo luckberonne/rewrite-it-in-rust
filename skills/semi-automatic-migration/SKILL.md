@@ -62,7 +62,8 @@ yourself.
 **The whole program at once.** Only when the person asks for it (`/riir:migrate whole`, or in words): a port not
 made unit by unit is one unit, pinned before any other is. Choose a name no unit of the scan has (the program's),
 write the cases for the program as its users run it (step 2, no driver needed), and pin with
-`cargo riir unit pin <name> --whole`. From there `next`, `gate --unit <name>` and the steps below are the same;
+`cargo riir unit pin <name> --whole`; when the person says that only part of the project is the program (helper scripts
+aside, or a part that stays as it is), add the paths (`--whole src`) and show them what the pin says was left out. From there `next`, `gate --unit <name>` and the steps below are the same;
 there is one round, and it is not split for its size. Say that a single round over a large program costs more and
 fails harder than unit by unit.
 

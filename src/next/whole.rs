@@ -25,19 +25,25 @@ pub(super) fn is_one(e: &Entry) -> bool {
     !e.members.is_empty() && !e.files.is_empty()
 }
 
-/// The entry of the state that is a whole program: it has members and files, and the scan has no
-/// unit of its name, which tells it from a cycle and from a unit written by hand.
-pub(super) fn entry<'a>(st: &'a State, r: &ScanReport) -> Option<(&'a str, &'a Entry)> {
+/// The entry of the state that is a whole program. It is told by its own shape: a unit of the
+/// same name, a new file or a row of the plan, does not make it something else.
+pub(super) fn entry(st: &State) -> Option<(&str, &Entry)> {
     st.unit
         .iter()
-        .find(|(id, e)| is_one(e) && !r.units.iter().any(|u| &u.id == *id))
+        .find(|(_, e)| is_one(e))
         .map(|(id, e)| (id.as_str(), e))
 }
 
-/// Everything there is to port now, for a unit called `name`. `r` is the scan with the units of
-/// the plan, and nothing made into one.
-pub(super) fn parts(r: &ScanReport, st: &State, name: &str) -> Result<Parts> {
-    if r.units.iter().any(|u| u.id == name) {
+/// What there is to port now under `paths` (all of it, with none), for a unit called `name`. `r`
+/// is the scan with the units of the plan, and nothing made into one.
+pub(super) fn parts(r: &ScanReport, st: &State, name: &str, paths: &[String]) -> Result<Parts> {
+    let entry = st.unit.get(name);
+    if entry.is_some_and(|e| !is_one(e)) {
+        bail!(
+            "{FILE} has a unit `{name}` already, which is not the whole program: give the whole program another name"
+        );
+    }
+    if entry.is_none() && r.units.iter().any(|u| u.id == name) {
         bail!("`{name}` is a unit of the scan: give the whole program a name that none has");
     }
     let others: Vec<&str> = st
@@ -52,11 +58,32 @@ pub(super) fn parts(r: &ScanReport, st: &State, name: &str) -> Result<Parts> {
             others.join(", ")
         );
     }
-    let mut members: Vec<String> = r.units.iter().map(|u| u.id.clone()).collect();
-    let mut files: BTreeSet<String> = r.units.iter().flat_map(|u| u.files.clone()).collect();
+    let under = Under::new(paths);
+    let mut members = Vec::new();
+    let mut files = BTreeSet::new();
+    for u in &r.units {
+        match u.files.iter().filter(|f| under.has(f)).count() {
+            0 => {}
+            n if n == u.files.len() => {
+                members.push(u.id.clone());
+                files.extend(u.files.iter().cloned());
+            }
+            _ => bail!(
+                "the unit `{}` is ported whole and has files both under those paths and outside them: {}",
+                u.id,
+                u.files.join(", ")
+            ),
+        }
+    }
     for (_, left) in crate::plan::unread(r, &r.units) {
-        members.extend(left.iter().filter(|f| !files.contains(*f)).cloned());
-        files.extend(left);
+        for file in left.into_iter().filter(|f| under.has(f)) {
+            if files.insert(file.clone()) {
+                members.push(file);
+            }
+        }
+    }
+    if let Some(path) = under.0.iter().find(|p| !files.iter().any(|f| within(f, p))) {
+        bail!("the scan has no file to port under `{path}`");
     }
     if files.is_empty() {
         bail!(
@@ -69,12 +96,80 @@ pub(super) fn parts(r: &ScanReport, st: &State, name: &str) -> Result<Parts> {
     })
 }
 
+/// For `unit pin id`: what the unit is made of when it is the whole program, and what was left
+/// out of it just now. With `--whole` (`paths` is `Some`) `r` becomes the one unit; without it,
+/// the entry of the state says, as after a `reopen`.
+pub(super) fn to_pin(
+    r: &mut ScanReport,
+    st: &State,
+    id: &str,
+    paths: Option<&[String]>,
+    dir: &Path,
+) -> Result<(Option<Parts>, Vec<String>)> {
+    let Some(paths) = paths else {
+        let of_entry = entry(st).filter(|(name, _)| *name == id);
+        let parts = of_entry.map(|(_, e)| Parts {
+            members: e.members.clone(),
+            files: e.sources.clone(),
+        });
+        return Ok((parts, Vec::new()));
+    };
+    let all = parts(r, st, id, paths)?;
+    collapse(r, id, &all, dir);
+    let left = left_out(r, id);
+    Ok((Some(all), left))
+}
+
+/// The files that the scan has and the unit `name` does not: after `collapse`, or `apply`.
+pub(super) fn left_out(r: &ScanReport, name: &str) -> Vec<String> {
+    let of_it: HashSet<&String> = r
+        .units
+        .iter()
+        .filter(|u| u.id == name)
+        .flat_map(|u| &u.files)
+        .collect();
+    let others = r.units.iter().filter(|u| u.id != name);
+    let mut left: BTreeSet<String> = others.flat_map(|u| u.files.iter().cloned()).collect();
+    for (_, files) in crate::plan::unread(r, &r.units) {
+        left.extend(files);
+    }
+    left.into_iter().filter(|f| !of_it.contains(f)).collect()
+}
+
+fn within(file: &str, path: &str) -> bool {
+    file.strip_prefix(path)
+        .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+}
+
+/// The paths that limit the whole, as the scan writes paths; none for all of the project.
+struct Under(Vec<String>);
+
+impl Under {
+    fn new(paths: &[String]) -> Self {
+        let clean = |p: &String| {
+            let p = p.replace('\\', "/");
+            let p = p.trim_start_matches("./").trim_end_matches('/');
+            p.to_string()
+        };
+        let paths: Vec<String> = paths.iter().map(clean).collect();
+        if paths.iter().any(|p| p.is_empty() || p == ".") {
+            return Self(Vec::new());
+        }
+        Self(paths)
+    }
+
+    fn has(&self, file: &str) -> bool {
+        self.0.is_empty() || self.0.iter().any(|p| within(file, p))
+    }
+}
+
 /// Put one unit, `name`, in the place of its parts.
 pub(super) fn collapse(r: &mut ScanReport, name: &str, parts: &Parts, dir: &Path) {
     let members: HashSet<&str> = parts.members.iter().map(String::as_str).collect();
     let (inside, mut outside): (Vec<Unit>, Vec<Unit>) = std::mem::take(&mut r.units)
         .into_iter()
-        .partition(|u| members.contains(u.id.as_str()));
+        // A unit that now has the name of the whole is read as part of it: two cannot share one.
+        .partition(|u| u.id == name || members.contains(u.id.as_str()));
     for u in &mut outside {
         for dep in &mut u.depends_on {
             if members.contains(dep.as_str()) {
@@ -94,7 +189,11 @@ pub(super) fn collapse(r: &mut ScanReport, name: &str, parts: &Parts, dir: &Path
     let mut keep = kept.iter();
     r.cycle_advice.retain(|_| keep.next() == Some(&true));
     r.units = outside;
-    r.units.push(unit(name, &parts.files, inside, dir));
+    let mut files: BTreeSet<String> = parts.files.iter().cloned().collect();
+    let taken = inside.iter().filter(|u| u.id == name);
+    files.extend(taken.flat_map(|u| u.files.iter().cloned()));
+    let files: Vec<String> = files.into_iter().collect();
+    r.units.push(unit(name, &files, inside, dir));
 }
 
 fn unit(name: &str, files: &[String], inside: Vec<Unit>, dir: &Path) -> Unit {
@@ -135,16 +234,13 @@ fn unit(name: &str, files: &[String], inside: Vec<Unit>, dir: &Path) -> Unit {
     all
 }
 
-/// Make the state's whole program, if it has one, the unit that everything sees.
-pub(super) fn apply(r: &mut ScanReport, st: &State, dir: &Path) -> bool {
-    let Some((name, e)) = entry(st, r) else {
-        return false;
-    };
+/// Make the state's whole program, if it has one, the unit that everything sees. Returns its name.
+pub(super) fn apply<'a>(r: &mut ScanReport, st: &'a State, dir: &Path) -> Option<&'a str> {
+    let (name, e) = entry(st)?;
     let parts = Parts {
         members: e.members.clone(),
         files: e.sources.clone(),
     };
-    let name = name.to_string();
-    collapse(r, &name, &parts, dir);
-    true
+    collapse(r, name, &parts, dir);
+    Some(name)
 }

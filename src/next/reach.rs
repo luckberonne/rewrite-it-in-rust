@@ -105,6 +105,36 @@ fn builds(text: &str, file: &str) -> bool {
         .any(|w| has_word(text, w))
 }
 
+/// Is each program that the command line starts one that Cargo built (`target/…`), or `cargo run`?
+/// An interpreter or a script may still run the original.
+fn runs_a_built_program(command: &str) -> bool {
+    let words = crate::options::shell_words(command);
+    // `a; b` written as `a;` hides where the next program starts.
+    let glued = |w: &String| w.contains([';', '|', '`']) && !matches!(w.as_str(), "|" | "||" | ";");
+    if words.iter().any(glued) {
+        return false;
+    }
+    let mut ran = false;
+    let segments = words.split(|w| matches!(w.as_str(), "&&" | "||" | "|" | ";"));
+    for segment in segments {
+        let mut words = segment.iter().skip_while(|w| w.contains('='));
+        let Some(program) = words.next() else {
+            continue;
+        };
+        if program == "cd" {
+            continue;
+        }
+        let built = program.starts_with("target/") || program.contains("/target/");
+        let cargo = program == "cargo" && words.any(|w| w == "run");
+        let script = program.ends_with(".sh") || program.ends_with(".py");
+        if !(built && !script || cargo) {
+            return false;
+        }
+        ran = true;
+    }
+    ran
+}
+
 /// Does the code name this file as a module, other than in an import: `pkg.a.f()`, or
 /// `"pkg.a:main"` in a manifest?
 fn mentions(text: &str, file: &str) -> bool {
@@ -348,9 +378,7 @@ impl<'a> Project<'a> {
     /// original runs it: by naming a file of it or of the frozen copy, as a module, or as the
     /// program that its `main` builds.
     fn is_whole(&self, ids: &[&str], files: &[String]) -> bool {
-        let used = self.r.units.iter().any(|u: &Unit| {
-            !ids.contains(&u.id.as_str()) && u.depends_on.iter().any(|d| ids.contains(&d.as_str()))
-        });
+        let used = self.used_outside(ids);
         let runs_original = crate::scan::named_files(self.dir, &self.new)
             .iter()
             .any(|n| self.r.units.iter().any(|u| u.files.contains(n)));
@@ -414,6 +442,30 @@ impl<'a> Project<'a> {
                             .is_ok_and(|r| r.is_match(&code))
                     })
             })
+    }
+
+    /// Nothing outside the whole program's unit uses it, and `new` runs what Cargo builds: the
+    /// port is the program, however `old` reaches the original (a driver, the frozen copy).
+    fn replaced_by_the_build(&self, ids: &[&str]) -> bool {
+        let runs_original = crate::scan::named_files(self.dir, &self.new)
+            .iter()
+            .any(|n| {
+                self.r.units.iter().any(|u| u.files.contains(n))
+                    || self
+                        .original
+                        .as_ref()
+                        .is_some_and(|o| Path::new(n).starts_with(o))
+            });
+        !self.used_outside(ids)
+            && !runs_original
+            && self.dir.join("Cargo.toml").is_file()
+            && runs_a_built_program(&self.new)
+    }
+
+    fn used_outside(&self, ids: &[&str]) -> bool {
+        self.r.units.iter().any(|u: &Unit| {
+            !ids.contains(&u.id.as_str()) && u.depends_on.iter().any(|d| ids.contains(&d.as_str()))
+        })
     }
 
     /// A file that may import a unit: code of the program, not a test, a driver or the copy.
@@ -585,7 +637,13 @@ impl<'a> Project<'a> {
 
     fn reach(&self, st: &State, id: &str) -> Reach {
         let files = files_of(st, self.r, id);
-        if self.is_whole(&members(st, id), &files) {
+        let whole = st.unit.get(id).is_some_and(super::whole::is_one);
+        let is_program = if whole {
+            self.replaced_by_the_build(&members(st, id))
+        } else {
+            self.is_whole(&members(st, id), &files)
+        };
+        if is_program {
             return Reach::Whole;
         }
         let Some(pin) = st.unit.get(id).and_then(|e| e.pin.as_deref()) else {
@@ -674,6 +732,29 @@ pub fn not_in_use(dir: &Path, st: &State, r: &ScanReport) -> Vec<NotInUse> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_interpreter_or_a_script_is_no_built_program() {
+        for command in [
+            "./target/release/drv {}",
+            "cd port && ./target/debug/drv {} 2>&1",
+            "cargo run -q -- {}",
+            "A=1 {root}/target/release/drv {}",
+        ] {
+            assert!(runs_a_built_program(command), "{command}");
+        }
+        for command in [
+            "python3 port/shim.py {}",
+            "sh run.sh {}",
+            "./run.sh {}",
+            "./target/release/gen | python3 judge.py",
+            "cargo build; ./drv",
+            "true; ./target/release/drv",
+            "",
+        ] {
+            assert!(!runs_a_built_program(command), "{command}");
+        }
+    }
 
     #[test]
     fn a_build_names_a_file_or_its_object() {
