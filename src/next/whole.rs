@@ -133,6 +133,8 @@ pub(super) fn left_out(r: &ScanReport, name: &str) -> Vec<String> {
     for (_, files) in crate::plan::unread(r, &r.units) {
         left.extend(files);
     }
+    let tools = r.left_out.iter().filter(|l| crate::scan::is_tool(l));
+    left.extend(tools.map(|l| l.file.clone()));
     left.into_iter().filter(|f| !of_it.contains(f)).collect()
 }
 

@@ -726,6 +726,16 @@ fn tools_that_the_contract_does_not_run_as_the_program_are_left_out_and_named() 
     assert!(left.contains("generators/make.py"), "{left}");
     assert!(!left.contains("tools/release.py"), "{left}");
 
+    // A migration that has a unit there goes on with it.
+    project.write("app/core.py", b"\n");
+    project.write(
+        "riir.migrate.toml",
+        b"[unit.\"tools/release\"]\nstatus = \"pinned\"\n",
+    );
+    let left = project.scan().0["left_out"].to_string();
+    assert!(!left.contains("tools/release.py"), "{left}");
+    project.write("riir.migrate.toml", b"");
+
     // Without a contract that says what the program is, everything counts.
     project.write(
         "riir.toml",

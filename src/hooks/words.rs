@@ -13,6 +13,9 @@ pub struct Cmd {
     pub heredoc: String,
     /// Commands inside `$(…)` and backticks.
     pub subs: Vec<String>,
+    /// The operators between the command before and this one: `;` (also a new line), `&&`, `||`,
+    /// `|`, `&`, `(` and `)`.
+    pub before: Vec<&'static str>,
 }
 
 #[derive(Default)]
@@ -21,6 +24,11 @@ struct Lexer {
     at: usize,
     out: Vec<Cmd>,
     cur: Cmd,
+    between: Vec<&'static str>,
+    /// `${` that are open: what is in them is part of the word.
+    braces: usize,
+    /// Braces are read as any other character.
+    flat: bool,
     word: String,
     started: bool,
     /// What the next word is: a file written, a file read (not a path we care about), a heredoc's end mark.
@@ -39,7 +47,17 @@ enum Next {
 
 /// The simple commands of `src`, in order.
 pub fn parse(src: &str) -> Vec<Cmd> {
+    read(src, false)
+}
+
+/// The same with `${…}` read as any other text, so that what looks like a command in it is one.
+pub fn parse_flat(src: &str) -> Vec<Cmd> {
+    read(src, true)
+}
+
+fn read(src: &str, flat: bool) -> Vec<Cmd> {
     let mut lx = Lexer {
+        flat,
         chars: src.chars().collect(),
         ..Lexer::default()
     };
@@ -76,11 +94,19 @@ impl Lexer {
 
     fn end_command(&mut self) {
         self.end_word();
-        let cmd = std::mem::take(&mut self.cur);
+        let mut cmd = std::mem::take(&mut self.cur);
         if !(cmd.words.is_empty() && cmd.redirects.is_empty() && cmd.subs.is_empty()) {
+            cmd.before = std::mem::take(&mut self.between);
             self.out.push(cmd);
         }
         self.next = Next::Word;
+    }
+
+    /// An operator of `len` characters: it ends the command.
+    fn operator(&mut self, operator: &'static str, len: usize) {
+        self.at += len;
+        self.end_command();
+        self.between.push(operator);
     }
 
     fn step(&mut self) {
@@ -91,21 +117,52 @@ impl Lexer {
             '"' => self.double(),
             '`' => self.backtick(),
             '$' if self.peek(1) == Some('(') => self.substitution(),
+            // `$$` is the shell's process id: a `{` after it opens nothing.
+            '$' if !self.flat && self.peek(1) == Some('$') => {
+                self.at += 2;
+                self.push('$');
+                self.push('$');
+            }
+            // `${ cmd; }` runs commands, so a space or `|` after the brace is not a parameter.
+            '$' if !self.flat
+                && self.peek(1) == Some('{')
+                && self.peek(2).is_some_and(|c| c != '|' && !c.is_whitespace()) =>
+            {
+                self.at += 2;
+                self.braces += 1;
+                self.push('$');
+                self.push('{');
+            }
+            '}' if self.braces > 0 => {
+                self.at += 1;
+                self.braces -= 1;
+                self.push('}');
+            }
+            // A process substitution runs in there too: `<(`, `>(` and `=(` of zsh.
+            '<' | '>' | '=' if self.braces > 0 && self.peek(1) == Some('(') => self.substitution(),
+            c if self.braces > 0 => {
+                self.at += 1;
+                self.push(c);
+            }
             '#' if !self.started => self.skip_comment(),
             '\n' => {
                 self.at += 1;
                 self.end_command();
+                // After `&&`, `||` or a pipe the line goes on.
+                if !matches!(self.between.last(), Some(&("&&" | "||" | "|"))) {
+                    self.between.push(";");
+                }
                 self.heredoc_bodies();
             }
-            ';' | '|' | '(' | ')' => {
-                self.at += 1;
-                self.end_command();
-            }
+            ';' => self.operator(";", 1),
+            '(' => self.operator("(", 1),
+            ')' => self.operator(")", 1),
+            '|' if self.peek(1) == Some('|') => self.operator("||", 2),
+            // `|&` also pipes what is written to stderr.
+            '|' => self.operator("|", if self.peek(1) == Some('&') { 2 } else { 1 }),
             '&' if self.peek(1) == Some('>') => self.redirect(),
-            '&' => {
-                self.at += 1;
-                self.end_command();
-            }
+            '&' if self.peek(1) == Some('&') => self.operator("&&", 2),
+            '&' => self.operator("&", 1),
             '>' | '<' => self.redirect(),
             c if c.is_whitespace() => {
                 self.at += 1;

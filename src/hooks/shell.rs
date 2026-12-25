@@ -3,9 +3,10 @@
 //! pipe or a program that opens the file itself gets past it. The gate does not.
 
 use super::guarded::{Protected, resolve};
-use super::repo::{elsewhere, git_dir};
+use super::plain;
+use super::repo::{elsewhere, git_dir, work_trees};
 use super::script;
-use super::words::{Cmd, parse};
+use super::words::{Cmd, parse, parse_flat};
 use std::path::{Path, PathBuf};
 
 /// Words that write to, move or delete their arguments.
@@ -121,12 +122,15 @@ fn git_verdict(words: &[String], cwd: &Path, sure: bool, p: &Protected) -> Optio
         return None;
     }
     let (dir, moved) = git_dir(words, cwd);
+    // Paths are counted from the folder of git, and from a work tree that it is given.
+    let trees = work_trees(words, &dir);
     let touches = rest.iter().any(|w| {
-        (w == "." && !moved)
-            || w == ":/"
-            || paths(&dir, w)
+        let at = |dir: &Path, holds: bool| {
+            paths(dir, w)
                 .iter()
-                .any(|path| p.freezes(path) || p.in_corpus(path) || (moved && p.holds(path)))
+                .any(|path| p.freezes(path) || p.in_corpus(path) || (holds && p.holds(path)))
+        };
+        (w == "." && !moved) || w == ":/" || at(&dir, moved) || trees.iter().any(|t| at(t, true))
     });
     // What has no path to name is about a repository: that of the project, or another.
     let by_path = matches!(sub, "checkout" | "restore" | "rm" | "mv") && touches;
@@ -329,96 +333,239 @@ fn simple(cmd: &Cmd, cwd: &Path, sure: bool, p: &Protected) -> Option<String> {
         .or_else(|| script_verdict(cmd, cwd, p))
 }
 
-/// Every simple command of `command`, also those a shell, `eval` or `$(…)` runs, with the folder
-/// it runs in. The first that `judge` refuses.
+/// Words that a command may start with, before the program it runs.
+const BEFORE_A_COMMAND: &[&str] = &[
+    "{", "if", "then", "elif", "else", "while", "until", "do", "!", "time", "command", "builtin",
+];
+/// How many folders one command is judged in. Nobody moves that often without knowing where to.
+const FOLDERS: usize = 16;
+
+/// Add the folders of `more` that `to` does not have.
+fn merge(to: &mut Vec<PathBuf>, more: &[PathBuf]) {
+    for dir in more {
+        if to.len() < FOLDERS && !to.contains(dir) {
+            to.push(dir.clone());
+        }
+    }
+}
+
+/// The folders the shell may be in, read off the commands of one line. A `cd` moves it for sure
+/// only outside a pipe, a block and the background, when nothing decides whether it runs. Where
+/// that is not so, both the old folder and the new one are kept. A subshell ends where it began.
+struct Folders {
+    now: Vec<PathBuf>,
+    /// Where it still is if a `cd` of this `&&` chain did not run or failed.
+    maybe: Vec<PathBuf>,
+    /// Where the list began, that `&` would run apart.
+    list: Vec<PathBuf>,
+    seen: Vec<PathBuf>,
+    /// `now`, `maybe` and `list` from before each subshell that is open.
+    outside: Vec<[Vec<PathBuf>; 3]>,
+    /// A `case` was read: a `)` may close a branch and not a subshell.
+    cased: bool,
+    blocks: usize,
+}
+
+impl Folders {
+    fn new(cwd: PathBuf) -> Self {
+        Self {
+            now: vec![cwd.clone()],
+            maybe: Vec::new(),
+            list: vec![cwd.clone()],
+            seen: vec![cwd],
+            outside: Vec::new(),
+            cased: false,
+            blocks: 0,
+        }
+    }
+
+    /// What the operators before `cmd` do, and the block it opens or closes.
+    fn enter(&mut self, cmd: &Cmd) {
+        for operator in &cmd.before {
+            match *operator {
+                "(" => self
+                    .outside
+                    .push([self.now.clone(), self.maybe.clone(), self.list.clone()]),
+                ")" => {
+                    if let Some([now, maybe, list]) = self.outside.pop() {
+                        if self.cased {
+                            merge(&mut self.now, &now);
+                        } else {
+                            (self.now, self.maybe, self.list) = (now, maybe, list);
+                        }
+                    }
+                }
+                ";" | "||" | "&" => {
+                    merge(&mut self.now, &std::mem::take(&mut self.maybe));
+                    if *operator == "&" {
+                        merge(&mut self.now, &self.list);
+                    }
+                    // Inside a block the list is still the one the block is part of.
+                    if *operator != "||" && self.blocks == 0 {
+                        self.list = self.now.clone();
+                    }
+                }
+                _ => {}
+            }
+        }
+        // Also after `do`, `then` or `{`: up to the first word that is not one of those.
+        let keywords = skipped(cmd) + 1;
+        for word in cmd.words.iter().take(keywords) {
+            match word.as_str() {
+                "{" | "if" | "while" | "until" | "for" | "select" => self.blocks += 1,
+                "case" => {
+                    self.cased = true;
+                    self.blocks += 1;
+                }
+                "}" | "fi" | "done" | "esac" => self.blocks = self.blocks.saturating_sub(1),
+                _ => {}
+            }
+        }
+    }
+
+    /// Where `cmd` leaves the shell. `after` are the operators that follow it.
+    fn leave(&mut self, cmd: &Cmd, after: &[&str]) {
+        let skipped = skipped(cmd);
+        let (verb, rest) = match &cmd.words[skipped..] {
+            [verb, rest @ ..] => (verb.as_str(), rest),
+            [] => return,
+        };
+        let to = rest.first();
+        // What `eval` runs moves this shell: it may be in either folder.
+        if verb == "eval" {
+            for inner in parse(&rest.join(" ")) {
+                if let [verb, to, ..] = inner.words.as_slice()
+                    && matches!(verb.as_str(), "cd" | "pushd")
+                {
+                    let moved: Vec<PathBuf> = self.now.iter().map(|d| resolve(d, to)).collect();
+                    merge(&mut self.seen, &moved);
+                    merge(&mut self.now, &moved);
+                }
+            }
+            return;
+        }
+        // Back to a folder it was in before: any of them.
+        if verb == "popd" || (verb == "cd" && to.is_some_and(|to| to == "-")) {
+            merge(&mut self.now, &self.seen);
+            return;
+        }
+        let Some(to) = to.filter(|to| !to.starts_with(['-', '$'])) else {
+            return;
+        };
+        if !matches!(verb, "cd" | "pushd") {
+            return;
+        }
+        let moved: Vec<PathBuf> = self.now.iter().map(|dir| resolve(dir, to)).collect();
+        merge(&mut self.seen, &moved);
+        // After a `case`, which `)` ends a subshell is not known.
+        let apart = self.cased
+            || self.blocks > 0
+            || skipped > 0
+            // `)` right before a command is the branch of a `case`.
+            || cmd.before.last() == Some(&")")
+            || cmd.before.iter().any(|o| matches!(*o, "|" | "||"))
+            || matches!(after.first(), Some(&("|" | "&")));
+        if apart {
+            merge(&mut self.now, &moved);
+            return;
+        }
+        if cmd.before.contains(&"&&") || !moved.iter().all(|dir| dir.is_dir()) {
+            merge(&mut self.maybe, &self.now);
+        }
+        self.now = moved;
+    }
+}
+
+/// The words of `cmd` before the one that names what it does.
+fn skipped(cmd: &Cmd) -> usize {
+    cmd.words
+        .iter()
+        .take_while(|w| BEFORE_A_COMMAND.contains(&w.as_str()))
+        .count()
+}
+
+/// Every simple command of `command`, also those a shell, `eval` or `$(…)` runs, with each folder
+/// it may run in, and then as `plain.rs` reads the line. The first that `judge` refuses.
 fn walk(
     command: &str,
-    mut cwd: PathBuf,
+    cwd: PathBuf,
+    judge: &dyn Fn(&Cmd, &Path) -> Option<String>,
+) -> Option<String> {
+    followed_walk(command, cwd.clone(), 0, judge)
+        .or_else(|| plain::walk(command, cwd, 0, judge, &shell_text))
+}
+
+/// The commands with the folders that subshells, pipes and blocks leave them in.
+fn followed_walk(
+    command: &str,
+    cwd: PathBuf,
     depth: usize,
     judge: &dyn Fn(&Cmd, &Path) -> Option<String>,
 ) -> Option<String> {
     if depth > 4 {
         return None;
     }
-    for cmd in parse(command) {
-        if let Some(why) = judge(&cmd, &cwd) {
-            return Some(why);
+    let cmds = parse(command);
+    let mut folders = Folders::new(cwd);
+    for (at, cmd) in cmds.iter().enumerate() {
+        folders.enter(cmd);
+        for cwd in &folders.now {
+            if let Some(why) = judge(cmd, cwd) {
+                return Some(why);
+            }
+            let eval = (cmd.words.first().map(String::as_str) == Some("eval"))
+                .then(|| cmd.words[1..].join(" "));
+            let inner = shell_text(&cmd.words)
+                .into_iter()
+                .chain(eval)
+                .chain(cmd.subs.iter().cloned());
+            let nested = inner
+                .into_iter()
+                .find_map(|t| followed_walk(&t, cwd.clone(), depth + 1, judge));
+            if nested.is_some() {
+                return nested;
+            }
         }
-        let eval = (cmd.words.first().map(String::as_str) == Some("eval"))
-            .then(|| cmd.words[1..].join(" "));
-        let inner = shell_text(&cmd.words)
-            .into_iter()
-            .chain(eval)
-            .chain(cmd.subs.iter().cloned());
-        let nested = inner
-            .into_iter()
-            .find_map(|t| walk(&t, cwd.clone(), depth + 1, judge));
-        if nested.is_some() {
-            return nested;
-        }
-        if let [cd, dir, ..] = cmd.words.as_slice()
-            && matches!(cd.as_str(), "cd" | "pushd")
-            && !dir.starts_with(['-', '$'])
-        {
-            cwd = resolve(&cwd, dir);
-        }
+        let after = cmds.get(at + 1).map_or(&[][..], |next| &next.before);
+        folders.leave(cmd, after);
     }
     None
 }
 
-/// Whether the folder each part of `command` runs in can be read off its text: no subshell, no
-/// pipe, and no `cd` to somewhere that only the shell knows.
-fn followed(command: &str) -> bool {
+/// Whether every `cd` of `command` says where it goes: not to somewhere only the shell knows.
+fn followed(commands: &[Cmd]) -> bool {
     let unknown = |cmd: &Cmd| match cmd.words.as_slice() {
         [first, rest @ ..] if matches!(first.as_str(), "cd" | "pushd" | "popd") => rest
             .first()
             .is_none_or(|to| to.starts_with(['-', '$']) || to.contains(['*', '?'])),
         _ => false,
     };
-    !parse(command).iter().any(unknown) && (!changes_folder(command) || in_one_shell(command))
+    !commands.iter().any(unknown)
 }
 
-/// Whether anything in the line may move to another folder.
-fn changes_folder(command: &str) -> bool {
-    let plain = command.replace(['\'', '"', '\\'], "");
-    ["cd", "pushd", "popd"].iter().any(|w| plain.contains(w))
-}
-
-/// No subshell, pipe or substitution, where a `cd` does not last. One that is only text between
-/// quotes is none, unless the text moves too: it may be a script for `sh -c`.
-fn in_one_shell(command: &str) -> bool {
-    let special = ['(', '|', '`'];
-    let mut chars = command.chars();
-    while let Some(c) = chars.next() {
-        match c {
-            '\\' => {
-                chars.next();
-            }
-            '\'' | '"' => {
-                let mut text = String::new();
-                while let Some(d) = chars.next().filter(|d| *d != c) {
-                    text.push(d);
-                    if d == '\\' && c == '"' {
-                        text.extend(chars.next());
-                    }
-                }
-                let runs = c == '"' && (text.contains("$(") || text.contains('`'));
-                if runs || changes_folder(&text) && text.contains(special) {
-                    return false;
-                }
-            }
-            c if special.contains(&c) => return false,
-            _ => {}
-        }
-    }
-    true
-}
-
+/// What is refused: by the folders that are followed, or by the plain reading. That one gives a
+/// repository of its own to a `git` elsewhere only where no `cd` can be lost, or where the line is
+/// plain enough for the followed folders to be right.
 pub fn verdict(command: &str, cwd: &Path, p: &Protected) -> Option<String> {
-    let sure = followed(command);
-    walk(command, cwd.to_path_buf(), 0, &|cmd, cwd| {
+    let sure = followed(&parse(command));
+    let flat = followed(&parse_flat(command))
+        && (plain::in_one_shell(command) || (sure && plain::is_plain(command)));
+    followed_walk(command, cwd.to_path_buf(), 0, &|cmd, cwd| {
         simple(cmd, cwd, sure, p)
     })
+    .or_else(|| {
+        let judge = |cmd: &Cmd, cwd: &Path| simple(cmd, cwd, flat, p);
+        plain::walk(command, cwd.to_path_buf(), 0, &judge, &shell_text)
+    })
+}
+
+/// The rule that the followed folders may only add to: every literal `cd` in the order it is
+/// written, and no `git` elsewhere where a `cd` can be lost.
+#[cfg(all(test, unix))]
+pub(super) fn read_in_order(command: &str, cwd: &Path, p: &Protected) -> Option<String> {
+    let sure = followed(&parse_flat(command)) && plain::in_one_shell(command);
+    let judge = |cmd: &Cmd, cwd: &Path| simple(cmd, cwd, sure, p);
+    plain::walk(command, cwd.to_path_buf(), 0, &judge, &shell_text)
 }
 
 /// `git checkout .` or `git restore .`, with nothing before it but `cd`, while the files of the
@@ -465,7 +612,7 @@ fn restores_nothing_of(command: &str, cwd: &Path, state: &Protected) -> bool {
 /// refused, and writing, moving, removing or restoring a file of `state`.
 pub fn persons_only(command: &str, cwd: &Path, state: &Protected) -> Option<String> {
     let harmless = restores_nothing_of(command, cwd, state);
-    walk(command, cwd.to_path_buf(), 0, &|cmd, cwd| {
+    walk(command, cwd.to_path_buf(), &|cmd, cwd| {
         let words = &cmd.words;
         let shows = words.first().is_some_and(|w| is(w, SHOWERS));
         // Of git, only what changes files: stash, push or `--no-verify` are free here.
@@ -492,7 +639,7 @@ pub fn persons_only(command: &str, cwd: &Path, state: &Protected) -> Option<Stri
 /// several projects the session need not be in the one a command reaches.
 pub fn reaches(command: &str, cwd: &Path) -> Vec<PathBuf> {
     let found = std::cell::RefCell::new(Vec::new());
-    walk(command, cwd.to_path_buf(), 0, &|cmd, cwd| {
+    walk(command, cwd.to_path_buf(), &|cmd, cwd| {
         let mut found = found.borrow_mut();
         found.push(cwd.to_path_buf());
         for word in cmd.words.iter().chain(&cmd.redirects) {

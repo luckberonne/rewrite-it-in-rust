@@ -21,18 +21,33 @@ const CORPUS: &str = "an input of the cases in riir.toml";
 
 /// What the contract took out of the work, for who reads only `next` and not the scan: a driver
 /// or a corpus can be named wrong, and then work is missing from the list.
-pub(crate) fn omissions(left_out: &[LeftOut]) -> Option<String> {
-    let named: Vec<&str> = left_out
-        .iter()
-        .filter(|l| [HELPER, CORPUS, TOOL].contains(&l.reason))
-        .map(|l| l.file.as_str())
-        .collect();
-    (!named.is_empty()).then(|| {
-        format!(
-            "riir.toml names these to judge the port, so they are not counted as work: {} (`cargo riir scan` says why each)",
-            named.join(", ")
-        )
-    })
+pub(crate) fn omissions(left_out: &[LeftOut]) -> Vec<String> {
+    let of = |reasons: &[&str]| -> Vec<&str> {
+        let found = left_out.iter().filter(|l| reasons.contains(&l.reason));
+        found.map(|l| l.file.as_str()).collect()
+    };
+    let said = |why: &str, files: Vec<&str>| {
+        (!files.is_empty()).then(|| {
+            format!(
+                "{why}, so they are not counted as work: {} (`cargo riir scan` says why each)",
+                files.join(", ")
+            )
+        })
+    };
+    let named = said(
+        "riir.toml names these to judge the port",
+        of(&[HELPER, CORPUS]),
+    );
+    let tools = said(
+        "these are in folders of tools that riir.toml does not run as the program",
+        of(&[TOOL]),
+    );
+    named.into_iter().chain(tools).collect()
+}
+
+/// A file of a folder of tools: not work, and listed with what a whole program leaves out.
+pub(crate) fn is_tool(left_out: &LeftOut) -> bool {
+    left_out.reason == TOOL
 }
 
 /// `a/b` for `./a//b/`, `{root}/a/b` or `a\b`: a path from the project's folder. `None` when it is

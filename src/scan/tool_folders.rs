@@ -31,6 +31,10 @@ pub(super) fn unused(
         .into_iter()
         .filter(|t| files.iter().any(|f| inside(&f.rel, t)) && !holds(t))
         .collect();
+    // A migration that already has a unit there goes on with it.
+    let state = std::fs::read(root.join("riir.migrate.toml")).unwrap_or_default();
+    let state = String::from_utf8_lossy(&state);
+    tools.retain(|t| !names_folder(&state, t));
     for f in files {
         if tools.is_empty() {
             break;

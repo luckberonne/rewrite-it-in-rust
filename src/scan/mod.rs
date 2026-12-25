@@ -30,7 +30,7 @@ use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
 
-pub(crate) use contract_files::{helpers, judge_programs, named_files, omissions};
+pub(crate) use contract_files::{helpers, is_tool, judge_programs, named_files, omissions};
 pub use count::count_code;
 pub use left_out::{Skipped, Uncounted, describe as describe_uncounted};
 pub use license::License;
