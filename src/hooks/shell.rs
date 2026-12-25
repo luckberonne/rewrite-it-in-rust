@@ -3,9 +3,10 @@
 //! pipe or a program that opens the file itself gets past it. The gate does not.
 
 use super::guarded::{Protected, resolve};
+use super::plain;
 use super::repo::{elsewhere, git_dir, work_trees};
 use super::script;
-use super::words::{Cmd, parse};
+use super::words::{Cmd, parse, parse_flat};
 use std::path::{Path, PathBuf};
 
 /// Words that write to, move or delete their arguments.
@@ -484,8 +485,18 @@ fn skipped(cmd: &Cmd) -> usize {
 }
 
 /// Every simple command of `command`, also those a shell, `eval` or `$(…)` runs, with each folder
-/// it may run in. The first that `judge` refuses.
+/// it may run in, and then as `plain.rs` reads the line. The first that `judge` refuses.
 fn walk(
+    command: &str,
+    cwd: PathBuf,
+    judge: &dyn Fn(&Cmd, &Path) -> Option<String>,
+) -> Option<String> {
+    followed_walk(command, cwd.clone(), 0, judge)
+        .or_else(|| plain::walk(command, cwd, 0, judge, &shell_text))
+}
+
+/// The commands with the folders that subshells, pipes and blocks leave them in.
+fn followed_walk(
     command: &str,
     cwd: PathBuf,
     depth: usize,
@@ -510,7 +521,7 @@ fn walk(
                 .chain(cmd.subs.iter().cloned());
             let nested = inner
                 .into_iter()
-                .find_map(|t| walk(&t, cwd.clone(), depth + 1, judge));
+                .find_map(|t| followed_walk(&t, cwd.clone(), depth + 1, judge));
             if nested.is_some() {
                 return nested;
             }
@@ -522,21 +533,39 @@ fn walk(
 }
 
 /// Whether every `cd` of `command` says where it goes: not to somewhere only the shell knows.
-fn followed(command: &str) -> bool {
+fn followed(commands: &[Cmd]) -> bool {
     let unknown = |cmd: &Cmd| match cmd.words.as_slice() {
         [first, rest @ ..] if matches!(first.as_str(), "cd" | "pushd" | "popd") => rest
             .first()
             .is_none_or(|to| to.starts_with(['-', '$']) || to.contains(['*', '?'])),
         _ => false,
     };
-    !parse(command).iter().any(unknown)
+    !commands.iter().any(unknown)
 }
 
+/// What is refused: by the folders that are followed, or by the plain reading. That one gives a
+/// repository of its own to a `git` elsewhere only where no `cd` can be lost, or where the line is
+/// plain enough for the followed folders to be right.
 pub fn verdict(command: &str, cwd: &Path, p: &Protected) -> Option<String> {
-    let sure = followed(command);
-    walk(command, cwd.to_path_buf(), 0, &|cmd, cwd| {
+    let sure = followed(&parse(command));
+    let flat = followed(&parse_flat(command))
+        && (plain::in_one_shell(command) || (sure && plain::is_plain(command)));
+    followed_walk(command, cwd.to_path_buf(), 0, &|cmd, cwd| {
         simple(cmd, cwd, sure, p)
     })
+    .or_else(|| {
+        let judge = |cmd: &Cmd, cwd: &Path| simple(cmd, cwd, flat, p);
+        plain::walk(command, cwd.to_path_buf(), 0, &judge, &shell_text)
+    })
+}
+
+/// The rule that the followed folders may only add to: every literal `cd` in the order it is
+/// written, and no `git` elsewhere where a `cd` can be lost.
+#[cfg(all(test, unix))]
+pub(super) fn read_in_order(command: &str, cwd: &Path, p: &Protected) -> Option<String> {
+    let sure = followed(&parse_flat(command)) && plain::in_one_shell(command);
+    let judge = |cmd: &Cmd, cwd: &Path| simple(cmd, cwd, sure, p);
+    plain::walk(command, cwd.to_path_buf(), 0, &judge, &shell_text)
 }
 
 /// `git checkout .` or `git restore .`, with nothing before it but `cd`, while the files of the
@@ -583,7 +612,7 @@ fn restores_nothing_of(command: &str, cwd: &Path, state: &Protected) -> bool {
 /// refused, and writing, moving, removing or restoring a file of `state`.
 pub fn persons_only(command: &str, cwd: &Path, state: &Protected) -> Option<String> {
     let harmless = restores_nothing_of(command, cwd, state);
-    walk(command, cwd.to_path_buf(), 0, &|cmd, cwd| {
+    walk(command, cwd.to_path_buf(), &|cmd, cwd| {
         let words = &cmd.words;
         let shows = words.first().is_some_and(|w| is(w, SHOWERS));
         // Of git, only what changes files: stash, push or `--no-verify` are free here.
@@ -610,7 +639,7 @@ pub fn persons_only(command: &str, cwd: &Path, state: &Protected) -> Option<Stri
 /// several projects the session need not be in the one a command reaches.
 pub fn reaches(command: &str, cwd: &Path) -> Vec<PathBuf> {
     let found = std::cell::RefCell::new(Vec::new());
-    walk(command, cwd.to_path_buf(), 0, &|cmd, cwd| {
+    walk(command, cwd.to_path_buf(), &|cmd, cwd| {
         let mut found = found.borrow_mut();
         found.push(cwd.to_path_buf());
         for word in cmd.words.iter().chain(&cmd.redirects) {

@@ -27,6 +27,8 @@ struct Lexer {
     between: Vec<&'static str>,
     /// `${` that are open: what is in them is part of the word.
     braces: usize,
+    /// Braces are read as any other character.
+    flat: bool,
     word: String,
     started: bool,
     /// What the next word is: a file written, a file read (not a path we care about), a heredoc's end mark.
@@ -45,7 +47,17 @@ enum Next {
 
 /// The simple commands of `src`, in order.
 pub fn parse(src: &str) -> Vec<Cmd> {
+    read(src, false)
+}
+
+/// The same with `${…}` read as any other text, so that what looks like a command in it is one.
+pub fn parse_flat(src: &str) -> Vec<Cmd> {
+    read(src, true)
+}
+
+fn read(src: &str, flat: bool) -> Vec<Cmd> {
     let mut lx = Lexer {
+        flat,
         chars: src.chars().collect(),
         ..Lexer::default()
     };
@@ -106,13 +118,14 @@ impl Lexer {
             '`' => self.backtick(),
             '$' if self.peek(1) == Some('(') => self.substitution(),
             // `$$` is the shell's process id: a `{` after it opens nothing.
-            '$' if self.peek(1) == Some('$') => {
+            '$' if !self.flat && self.peek(1) == Some('$') => {
                 self.at += 2;
                 self.push('$');
                 self.push('$');
             }
             // `${ cmd; }` runs commands, so a space or `|` after the brace is not a parameter.
-            '$' if self.peek(1) == Some('{')
+            '$' if !self.flat
+                && self.peek(1) == Some('{')
                 && self.peek(2).is_some_and(|c| c != '|' && !c.is_whitespace()) =>
             {
                 self.at += 2;
@@ -125,6 +138,8 @@ impl Lexer {
                 self.braces -= 1;
                 self.push('}');
             }
+            // A process substitution runs in there too: `<(`, `>(` and `=(` of zsh.
+            '<' | '>' | '=' if self.braces > 0 && self.peek(1) == Some('(') => self.substitution(),
             c if self.braces > 0 => {
                 self.at += 1;
                 self.push(c);
