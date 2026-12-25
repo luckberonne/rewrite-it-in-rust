@@ -11,6 +11,7 @@ use std::path::PathBuf;
 #[cfg(unix)]
 fn protected() -> Protected {
     Protected {
+        root: PathBuf::from("/p"),
         frozen: vec![PathBuf::from("/p/riir.toml")],
         append_only: vec![PathBuf::from("/p/corpus")],
         names: vec!["riir.toml".into(), "corpus".into()],
@@ -110,5 +111,78 @@ fn the_usual_ways_of_running_it_anyway_are_refused() {
         "git checkout --force",
     ] {
         assert!(denied(c), "{c}");
+    }
+}
+
+#[test]
+#[cfg(unix)]
+fn a_script_that_only_reads_the_rules_may_write_elsewhere() {
+    for c in [
+        "python3 -c \"print(open('riir.toml').read().replace('a', 'b'))\"",
+        "python3 -c \"open('out.txt','w').write(open('riir.toml').read())\"",
+        "python3 -c \"from pathlib import Path; Path('out.txt').write_text(Path('riir.toml').read_text())\"",
+        "python3 - <<'PY'\ndata = open('riir.toml').read()\nwith open('out.txt', 'w') as f:\n    f.write(data)\nPY",
+        "node -e \"const fs=require('fs'); fs.writeFileSync('out.txt', fs.readFileSync('riir.toml','utf8').replace(/a/g, ''))\"",
+        "git restore --staged .",
+        "git restore -S riir.toml",
+    ] {
+        assert!(!denied(c), "{c}");
+    }
+    for c in [
+        "python3 -c \"from pathlib import Path; Path('riir.toml').replace('x')\"",
+        "python3 -c \"import os; os.replace('x', 'riir.toml')\"",
+        "python3 -c \"import os; os.replace('riir.toml', 'x')\"",
+        "python3 -c \"p='riir.toml'; open(p,'w').write('')\"",
+        "python3 -c \"open('out.txt','w').write(''); open('riir.toml','w').write('')\"",
+        "python3 -c \"f=open('riir.toml','r+'); open('out.txt','w').write(''); f.write('')\"",
+        "python3 - <<'PY'\nwith open('out.txt', 'w') as f:\n    f.write('')\nf = open('riir.toml', 'r+')\nf.write('')\nPY",
+        "python3 -c \"import os; os.chdir('corpus'); open('a.txt','w').write('riir.toml')\"",
+        "git restore --staged --worktree .",
+        "git restore -SW .",
+        "git restore --staged --source=HEAD~3 riir.toml",
+        "git restore .",
+    ] {
+        assert!(denied(c), "{c}");
+    }
+}
+
+/// The documented matching of a `Bash(…)` rule: `*` is any text, and one that only ends the rule
+/// after a space matches the command without arguments too.
+fn matches(rule: &str, command: &str) -> bool {
+    let pattern = rule.strip_prefix("Bash(").and_then(|r| r.strip_suffix(')'));
+    let Some(pattern) = pattern else {
+        return false;
+    };
+    let bare = pattern.strip_suffix(" *").filter(|p| !p.contains('*'));
+    let text = regex::escape(pattern).replace("\\*", ".*");
+    bare == Some(command)
+        || regex::Regex::new(&format!("(?s)^{text}$"))
+            .unwrap()
+            .is_match(command)
+}
+
+#[test]
+fn a_rule_stops_a_persons_step_and_not_a_text_that_names_it() {
+    let rules = super::print::deny();
+    let stopped = |command: &str| {
+        let rules = rules.as_array().unwrap();
+        rules.iter().any(|r| matches(r.as_str().unwrap(), command))
+    };
+    for c in [
+        "cargo riir unit reopen u1 --reason x",
+        "cargo-riir unit answer u1 x",
+        "cargo +1.90 riir unit forget u1 --restart",
+        "./target/release/cargo-riir diff --accept x",
+        "/usr/bin/cargo-riir riir accept x",
+        "cargo riir accept",
+    ] {
+        assert!(stopped(c), "{c}");
+    }
+    for c in [
+        "git commit -m \"say when riir unit reopen is refused\"",
+        "grep -rn \"riir accept \" docs",
+        "rg 'cargo riir unit answer u1' .",
+    ] {
+        assert!(!stopped(c), "{c}");
     }
 }

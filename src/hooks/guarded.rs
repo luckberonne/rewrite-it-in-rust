@@ -14,6 +14,8 @@ const FIXED: &[&str] = &[
 
 #[derive(Debug, Default)]
 pub struct Protected {
+    /// The folder of the project.
+    pub root: PathBuf,
     /// Not even a new file may be added in these folders' place: exact files and folders of the original.
     pub frozen: Vec<PathBuf>,
     /// Corpus folders: cases may be added, none changed or removed.
@@ -78,7 +80,10 @@ fn under(root: &Path, f: impl AsRef<Path>) -> PathBuf {
 
 /// What the contract names: the corpus, the recording, the original's files, the known failures.
 pub fn load(root: &Path) -> Protected {
-    let mut p = Protected::default();
+    let mut p = Protected {
+        root: real(root),
+        ..Protected::default()
+    };
     p.frozen.extend(FIXED.iter().map(|f| under(root, f)));
     let contract = root.join(crate::contract::FILE);
     if let Ok(o) = crate::contract::load(&contract) {
@@ -156,6 +161,7 @@ pub const BY_THE_TOOL: &str = "riir.migrate.toml and riir.ported.toml say what p
 /// With nothing pinned the rules can be edited: only the state files and the person's steps are kept.
 pub fn idle(input: &Value, root: &Path, cwd: &Path) -> Option<String> {
     let mut state = Protected {
+        root: real(root),
         frozen: STATE.iter().map(|f| under(root, f)).collect(),
         ..Protected::default()
     };
