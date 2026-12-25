@@ -7,7 +7,7 @@
 
 use super::exec::at;
 use super::{CaseSpec, DiffOptions};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread;
@@ -59,7 +59,7 @@ impl Plan {
         if let Some(why) = everything.filter(|_| jobs > 1) {
             notes.push(format!("{why}: the cases run one at a time"));
         }
-        let lanes: Vec<Lane> = specs
+        let mut lanes: Vec<Lane> = specs
             .iter()
             .map(|case| match everything {
                 Some(_) => Lane::Alone,
@@ -67,6 +67,11 @@ impl Plan {
                 None => Lane::Files(files_of(opts, case)),
             })
             .collect();
+        // A hard link is the file it links to, whatever it is called.
+        one_name_each(lanes.iter_mut().filter_map(|lane| match lane {
+            Lane::Files(files) => Some(files),
+            Lane::Alone => None,
+        }));
         if everything.is_none() && jobs > 1 {
             let apart = specs.iter().filter(|c| c.serial).count();
             if apart > 0 {
@@ -100,6 +105,27 @@ fn files_of(opts: &DiffOptions, case: &CaseSpec) -> Vec<PathBuf> {
             std::fs::canonicalize(&full).unwrap_or(full)
         })
         .collect()
+}
+
+/// Give each file one path, also when it has several names: hard links share device and inode.
+fn one_name_each<'a>(all: impl Iterator<Item = &'a mut Vec<PathBuf>>) {
+    let mut names: HashMap<(u64, u64), PathBuf> = HashMap::new();
+    for file in all.flatten() {
+        if let Some(id) = identity(file) {
+            file.clone_from(names.entry(id).or_insert_with(|| file.clone()));
+        }
+    }
+}
+
+#[cfg(unix)]
+fn identity(path: &std::path::Path) -> Option<(u64, u64)> {
+    use std::os::unix::fs::MetadataExt;
+    std::fs::metadata(path).ok().map(|m| (m.dev(), m.ino()))
+}
+
+#[cfg(not(unix))]
+fn identity(_: &std::path::Path) -> Option<(u64, u64)> {
+    None
 }
 
 /// How many cases share a file with another one.
