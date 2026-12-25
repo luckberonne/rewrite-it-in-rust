@@ -399,32 +399,50 @@ impl Folders {
                     if *operator == "&" {
                         merge(&mut self.now, &self.list);
                     }
-                    if *operator != "||" {
+                    // Inside a block the list is still the one the block is part of.
+                    if *operator != "||" && self.blocks == 0 {
                         self.list = self.now.clone();
                     }
                 }
                 _ => {}
             }
         }
-        self.cased |= cmd.words.first().is_some_and(|w| w == "case");
-        match cmd.words.first().map(String::as_str) {
-            Some("{" | "if" | "while" | "until" | "for" | "case" | "select") => self.blocks += 1,
-            Some("}" | "fi" | "done" | "esac") => self.blocks = self.blocks.saturating_sub(1),
-            _ => {}
+        // Also after `do`, `then` or `{`: up to the first word that is not one of those.
+        let keywords = skipped(cmd) + 1;
+        for word in cmd.words.iter().take(keywords) {
+            match word.as_str() {
+                "{" | "if" | "while" | "until" | "for" | "select" => self.blocks += 1,
+                "case" => {
+                    self.cased = true;
+                    self.blocks += 1;
+                }
+                "}" | "fi" | "done" | "esac" => self.blocks = self.blocks.saturating_sub(1),
+                _ => {}
+            }
         }
     }
 
     /// Where `cmd` leaves the shell. `after` are the operators that follow it.
     fn leave(&mut self, cmd: &Cmd, after: &[&str]) {
-        let skipped = cmd
-            .words
-            .iter()
-            .take_while(|w| BEFORE_A_COMMAND.contains(&w.as_str()))
-            .count();
-        let (verb, to) = match &cmd.words[skipped..] {
-            [verb, rest @ ..] => (verb.as_str(), rest.first()),
+        let skipped = skipped(cmd);
+        let (verb, rest) = match &cmd.words[skipped..] {
+            [verb, rest @ ..] => (verb.as_str(), rest),
             [] => return,
         };
+        let to = rest.first();
+        // What `eval` runs moves this shell: it may be in either folder.
+        if verb == "eval" {
+            for inner in parse(&rest.join(" ")) {
+                if let [verb, to, ..] = inner.words.as_slice()
+                    && matches!(verb.as_str(), "cd" | "pushd")
+                {
+                    let moved: Vec<PathBuf> = self.now.iter().map(|d| resolve(d, to)).collect();
+                    merge(&mut self.seen, &moved);
+                    merge(&mut self.now, &moved);
+                }
+            }
+            return;
+        }
         // Back to a folder it was in before: any of them.
         if verb == "popd" || (verb == "cd" && to.is_some_and(|to| to == "-")) {
             merge(&mut self.now, &self.seen);
@@ -438,7 +456,9 @@ impl Folders {
         }
         let moved: Vec<PathBuf> = self.now.iter().map(|dir| resolve(dir, to)).collect();
         merge(&mut self.seen, &moved);
-        let apart = self.blocks > 0
+        // After a `case`, which `)` ends a subshell is not known.
+        let apart = self.cased
+            || self.blocks > 0
             || skipped > 0
             // `)` right before a command is the branch of a `case`.
             || cmd.before.last() == Some(&")")
@@ -453,6 +473,14 @@ impl Folders {
         }
         self.now = moved;
     }
+}
+
+/// The words of `cmd` before the one that names what it does.
+fn skipped(cmd: &Cmd) -> usize {
+    cmd.words
+        .iter()
+        .take_while(|w| BEFORE_A_COMMAND.contains(&w.as_str()))
+        .count()
 }
 
 /// Every simple command of `command`, also those a shell, `eval` or `$(…)` runs, with each folder

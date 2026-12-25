@@ -25,6 +25,8 @@ struct Lexer {
     out: Vec<Cmd>,
     cur: Cmd,
     between: Vec<&'static str>,
+    /// `${` that are open: what is in them is part of the word.
+    braces: usize,
     word: String,
     started: bool,
     /// What the next word is: a file written, a file read (not a path we care about), a heredoc's end mark.
@@ -103,6 +105,30 @@ impl Lexer {
             '"' => self.double(),
             '`' => self.backtick(),
             '$' if self.peek(1) == Some('(') => self.substitution(),
+            // `$$` is the shell's process id: a `{` after it opens nothing.
+            '$' if self.peek(1) == Some('$') => {
+                self.at += 2;
+                self.push('$');
+                self.push('$');
+            }
+            // `${ cmd; }` runs commands, so a space or `|` after the brace is not a parameter.
+            '$' if self.peek(1) == Some('{')
+                && self.peek(2).is_some_and(|c| c != '|' && !c.is_whitespace()) =>
+            {
+                self.at += 2;
+                self.braces += 1;
+                self.push('$');
+                self.push('{');
+            }
+            '}' if self.braces > 0 => {
+                self.at += 1;
+                self.braces -= 1;
+                self.push('}');
+            }
+            c if self.braces > 0 => {
+                self.at += 1;
+                self.push(c);
+            }
             '#' if !self.started => self.skip_comment(),
             '\n' => {
                 self.at += 1;

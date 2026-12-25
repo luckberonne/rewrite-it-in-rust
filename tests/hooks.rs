@@ -635,6 +635,18 @@ fn a_cd_that_may_not_last_is_judged_in_both_folders() {
         format!("git -C {other} --work-tree ../{name} checkout HEAD -- riir.toml"),
         format!("git -C {other} -c core.workTree=../{name} restore riir.toml"),
         format!("GIT_WORK_TREE=../{name} git -C {other} checkout -- riir.toml"),
+        // A `)` of a `case` branch or of `${…}` ends no subshell.
+        format!("(if true; then case x in x) :;; esac; fi; cd {other}); git stash"),
+        format!("(for a in b; do case x in x) :;; esac; done; cd {other}); git stash"),
+        format!("(true && case x in x) :;; esac; cd {other}); git stash"),
+        format!("({{ case x in x) :;; esac; }}; cd {other}); git stash"),
+        format!("(case x in y) :;; esac; cd {other}); echo x >> riir.toml"),
+        format!("(echo ${{x:-)}}; cd {other}); git stash"),
+        format!("cd {other}; echo ${{x:-(}}; cd ../{name}; echo ${{y:-)}}; git stash"),
+        "echo $${; git stash".to_string(),
+        format!("if false; then if true; then :; fi; cd {other}; fi; git stash"),
+        format!("cd {other} && {{ true; }} & git stash"),
+        format!("cd {other}; eval 'cd ../{name}'; git stash"),
     ] {
         assert!(denied(&bash(&dir, &c)), "{c}");
     }
@@ -647,6 +659,9 @@ fn a_cd_that_may_not_last_is_judged_in_both_folders() {
         format!("(cd {other} && git push); echo done"),
         format!("cd {other} &&\n  git push"),
         "cd src && echo x > out.txt".to_string(),
+        format!("echo case; cd {other} && git push"),
+        format!("echo ${{x:-(}}; cd {other} && git push"),
+        format!("cd {other}; eval \"$(true)\"; git push"),
     ] {
         assert!(!denied(&bash(&dir, &c)), "{c}");
     }
