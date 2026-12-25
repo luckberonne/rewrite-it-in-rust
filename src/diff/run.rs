@@ -275,6 +275,7 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
     if let Some(f) = &fuzzed {
         let generated = cases.get_mut(corpus..).unwrap_or_default();
         failures.settle(opts, f, generated);
+        findings::keep_limited(opts, f, generated);
         if opts.self_check {
             findings::keep_crash(opts, f, generated);
         }

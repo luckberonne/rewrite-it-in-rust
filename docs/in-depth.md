@@ -151,6 +151,8 @@ Programs that write files: `{out}` in the commands is a new, empty directory for
 commands run. `cwd = "fresh"` starts every run of every program in its own empty directory (`{root}` is the
 project; `fixture = "dir"` is copied in first and never modified) and compares what is left there. `before = "git init -q"` and `steps = ["add x", "list"]` in a case run a program that remembers state step by
 step, comparing every step and naming the one that differs. Missing, extra and different files fail like any other output, with the file and the line.
+With `before`, `.` in a case is the directory it filled. `[diff.fuzz] generator` can use `{root}` too. When both programs hit the
+same limit on a generated input, nothing is compared there; a few such inputs are kept in `.riir/findings` to look into.
 If both programs fail without output on every input, the run fails too: agreeing on nothing is not parity.
 The report says what a match means: `byte for byte`, or which rules the matches needed. It also plants
 one-character changes in the outputs, in memory, to check that your masks still let `diff` notice a wrong port.
