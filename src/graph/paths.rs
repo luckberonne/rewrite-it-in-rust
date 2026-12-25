@@ -25,7 +25,7 @@ pub(super) fn join(dir: &str, spec: &str) -> String {
 
 /// `spec` seen from `dir`, or `None` when it climbs out of the project. A leading `/` counts from
 /// the root.
-pub(super) fn resolve(dir: &str, spec: &str) -> Option<String> {
+pub(crate) fn resolve(dir: &str, spec: &str) -> Option<String> {
     let mut parts: Vec<&str> = Vec::new();
     let dir = if spec.starts_with('/') { "" } else { dir };
     for segment in dir.split('/').chain(spec.split('/')) {

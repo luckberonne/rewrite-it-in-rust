@@ -807,6 +807,8 @@ fn gate_definition() -> Value {
             "seed": { "type": "integer", "minimum": 0, "description": "Replay the inputs of a previous run." },
             "original": { "type": "string",
                           "description": "The original program, for the audit. Default: `original` in [gate] of riir.toml." },
+            "jobs": { "type": "integer", "minimum": 1,
+                      "description": "Cases to run at once. Default: what the diff of the contract uses." },
         }),
         &["base"],
     );
@@ -827,15 +829,19 @@ struct GateArgs {
     fuzz: Option<usize>,
     seed: Option<u64>,
     original: Option<PathBuf>,
+    jobs: Option<usize>,
 }
 
 fn gate_tool(a: GateArgs) -> Result<Output> {
+    if a.jobs == Some(0) {
+        bail!("jobs: give 1 or more");
+    }
     let report = crate::gate::judge(&crate::gate::Request {
         dir: PathBuf::from("."),
         base: a.base,
         fuzz: a.fuzz.filter(|n| *n > 0).unwrap_or(200),
         seed: a.seed,
-        jobs: None,
+        jobs: a.jobs,
         original: a.original.map(|p| std::path::absolute(&p).unwrap_or(p)),
         corpus: Vec::new(),
         record: None,

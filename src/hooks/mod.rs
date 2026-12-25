@@ -13,6 +13,8 @@
 
 mod guarded;
 mod print;
+mod repo;
+mod script;
 mod shell;
 mod stop;
 #[cfg(test)]

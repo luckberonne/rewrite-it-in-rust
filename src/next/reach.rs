@@ -7,6 +7,7 @@
 //! that it cannot. The text says which was seen.
 
 use super::state::{State, Status};
+use super::still;
 use crate::contract;
 use crate::guard::Snapshot;
 use crate::lang::Lang;
@@ -466,7 +467,7 @@ impl<'a> Project<'a> {
     /// Positive evidence that the program no longer runs the unit as it did: its files are gone,
     /// its code names the port, nothing imports it any more, or the build no longer names it. An
     /// edit is none of these.
-    fn seen(&self, pin: &str, files: &[String]) -> Result<Option<String>, String> {
+    fn seen(&self, pin: &str, ids: &[&str], files: &[String]) -> Result<Option<String>, String> {
         let base = Snapshot::open(self.dir, pin).map_err(|e| format!("{e:#}"))?;
         let was = |p: &str| base.read(Path::new(p)).map_err(|e| format!("{e:#}"));
         let mut then = Vec::new();
@@ -522,9 +523,18 @@ impl<'a> Project<'a> {
             .filter(|p| is_build_file(p))
             .filter_map(|p| Some((p.as_str(), self.code_of(p)?)))
             .collect();
-        if sources
-            .iter()
-            .all(|f| !built_now.iter().any(|(_, t)| builds(t, f)))
+        // What each held at the pin, to tell a pattern that is new from one that was there.
+        let mut by_pattern = false;
+        for (path, now) in built_now.iter().filter(|(_, t)| t.contains("*.")) {
+            let before = at_pin(path)?.unwrap_or_default();
+            by_pattern |= sources
+                .iter()
+                .any(|f| still::takes_by_pattern(now, &before, path, f));
+        }
+        if !by_pattern
+            && sources
+                .iter()
+                .all(|f| !built_now.iter().any(|(_, t)| builds(t, f)))
         {
             for path in changed.iter().filter(|p| is_build_file(p)) {
                 let Some(before) = at_pin(path)? else {
@@ -548,13 +558,19 @@ impl<'a> Project<'a> {
                 .iter()
                 .any(|t| sources.iter().any(|f| named_imports::names(t, f)))
         };
-        let still = self.files.iter().filter(|p| caller(p)).any(|path| {
+        let named = |code: &str, path: &str| {
+            sources
+                .iter()
+                .any(|f| mentions(code, f) || still::loads_by_name(code, path, f))
+        };
+        let imported = self.files.iter().filter(|p| caller(p)).any(|path| {
             self.code_of(path)
-                .is_some_and(|c| imports(&c, path) || sources.iter().any(|f| mentions(&c, f)))
-        }) || built_now
-            .iter()
-            .any(|(_, t)| sources.iter().any(|f| mentions(t, f)));
-        if still {
+                .is_some_and(|c| imports(&c, path) || named(&c, path))
+        }) || still::depended_on(&self.r.units, ids, caller)
+            || built_now
+                .iter()
+                .any(|(_, t)| sources.iter().any(|f| mentions(t, f)));
+        if imported {
             return Ok(None);
         }
         for path in changed.iter().filter(|p| caller(p)) {
@@ -578,7 +594,7 @@ impl<'a> Project<'a> {
         if files.is_empty() {
             return Reach::Unknown("the scan no longer says which files it had".into());
         }
-        match self.seen(pin, &files) {
+        match self.seen(pin, &members(st, id), &files) {
             Ok(Some(how)) => Reach::Used(how),
             Ok(None) => Reach::Unused,
             Err(why) => Reach::Unknown(why),

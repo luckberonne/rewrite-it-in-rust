@@ -430,3 +430,28 @@ fn without_a_port_only_the_original_is_judged() {
     assert!(!r.untested.is_empty());
     assert!(!r.notes.iter().any(|n| n.contains("port")), "{:?}", r.notes);
 }
+
+#[test]
+fn a_usage_of_calls_that_is_not_indented_is_read() {
+    let help = "\
+conv 1.0
+Usage:
+
+git log | conv                   # read a log
+conv --colors                    # show the colours, as `git add --patch` does
+conv --set-defaults
+git config --global core.pager \"conv | less -RFX\"
+
+# Set it up:
+git config --global alias.c \"conv --patch\"
+";
+    assert_eq!(names(help), ["--colors", "--set-defaults"]);
+    // Only the set-up of another program, and no call of the tool.
+    let set_up = "Usage:\ngit config --global core.pager conv\ngit config --global alias.c conv\n";
+    assert_eq!(names(set_up), Vec::<String>::new());
+    // Two programs as often as each other: nothing says which one the help is of.
+    let tie = "Usage:\nconv --one\nconv -q\nother --two\nother -x\n";
+    assert_eq!(names(tie), Vec::<String>::new());
+    let then = "Usage:\nconv --one\nconv --two\nSee also:\nother --three\n";
+    assert_eq!(names(then), ["--one", "--two"]);
+}

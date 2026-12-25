@@ -10,10 +10,12 @@ use super::format::{Case, Source};
 use crate::diff::cases::{clean, collect_inputs};
 use crate::diff::exec::at;
 use crate::diff::fresh;
+use crate::diff::select::glob;
 use crate::diff::watch::CACHES;
 use crate::diff::{CaseSpec, DiffOptions};
 use crate::sha256::sha256;
 use anyhow::{Context, Result, bail};
+use regex::Regex;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt::Write as _;
 use std::path::Path;
@@ -138,6 +140,21 @@ pub(super) fn source_changes(then: &[Source], opts: &DiffOptions) -> Result<Vec<
     Ok(changes.lines())
 }
 
+/// The cases that `--case` names. Every case when it names none.
+struct Asked(Vec<Regex>);
+
+impl Asked {
+    fn of(patterns: &[String]) -> Result<Self> {
+        Ok(Self(
+            patterns.iter().map(|p| glob(p)).collect::<Result<_>>()?,
+        ))
+    }
+
+    fn has(&self, name: &str) -> bool {
+        self.0.is_empty() || self.0.iter().any(|re| re.is_match(name))
+    }
+}
+
 /// What no longer fits, and the cases where that happens. The same change is told once.
 #[derive(Default)]
 struct Changes(Vec<(String, Vec<String>)>);
@@ -218,9 +235,16 @@ impl Recording {
                 );
             }
         }
+        let names: HashSet<String> = cases.iter().map(|c| clean(&c.name)).collect();
+        // With every recorded case still here, what is not recorded was added since, and `--case`
+        // may leave it out. A recorded case that is gone may be one of them under a new name.
+        let only_added = recorded.keys().all(|name| names.contains(*name));
+        let asked = Asked::of(&opts.select.cases)?;
         for spec in cases {
             let now = describe(spec, opts)?;
             match recorded.get(now.name.as_str()) {
+                // It is not run, and the report says that the run is a part of the contract.
+                None if only_added && !asked.has(&now.name) => {}
                 None => changes.add(
                     "not in the recording, so nobody knows what the original answers".to_string(),
                     &now.name,
@@ -228,7 +252,6 @@ impl Recording {
                 Some(then) => self.check_case(then, &now, spec, opts, &mut changes)?,
             }
         }
-        let names: HashSet<String> = cases.iter().map(|c| clean(&c.name)).collect();
         for found in &self.contents.cases {
             if !names.contains(&found.case.name) {
                 changes.add(

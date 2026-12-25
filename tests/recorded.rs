@@ -147,6 +147,20 @@ stdin = "words.txt"
     }
 
     #[test]
+    fn a_case_added_since_does_not_stop_the_ones_asked_for() {
+        let dir = recorded("added-case");
+        write(&dir, "corpus/c.txt", "new\n");
+        let out = riir(&dir, &["--case", "corpus/b.txt"]);
+        // A part of the contract passed, which is not a pass of it.
+        assert_eq!(out.status.code(), Some(3), "{}", text(&out));
+        for args in [&[][..], &["--case", "corpus/c.txt"]] {
+            let out = riir(&dir, args);
+            assert_eq!(out.status.code(), Some(2), "{}", text(&out));
+            assert!(text(&out).contains("`corpus/c.txt`"), "{}", text(&out));
+        }
+    }
+
+    #[test]
     fn every_report_says_that_the_original_did_not_run() {
         let dir = recorded("reports");
         let out = riir(&dir, &[]);

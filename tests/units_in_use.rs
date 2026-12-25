@@ -761,3 +761,104 @@ fn a_program_ported_whole_is_pinned_gated_and_done_as_one_unit() {
     assert_eq!(p.next()["brief"]["unit"], "tool");
     p.ok(&["unit", "pin", "tool"]);
 }
+
+/// `app.js` takes `leaf.js` of `util`, a script runs `app.js`, and `leaf` has passed.
+fn scripts(name: &str, more: &[(&str, &str)]) -> Project {
+    let p = Project::new(name);
+    p.write("util/leaf.js", "module.exports = (x) => x + 1;\n");
+    p.write(
+        "app.js",
+        "const path = require('path');\nconst leaf = require('./util/leaf');\nconsole.log(leaf(1));\n",
+    );
+    for (path, text) in more {
+        p.write(path, text);
+    }
+    p.write(
+        "riir.toml",
+        "[diff]\nold = \"node app.js {}\"\nnew = \"./target/release/drv {}\"\n",
+    );
+    p.write("Cargo.toml", "[package]\nname = \"port\"\n");
+    p.commit();
+    p.passed("util/leaf");
+    assert_eq!(p.not_in_use(), ["util/leaf"]);
+    p
+}
+
+/// `app.js` as it was pinned, but for how it loads `leaf`.
+fn loads(p: &Project, how: &str) {
+    p.git(&["checkout", "-q", "app.js"]);
+    let app = p.read("app.js").replace("require('./util/leaf')", how);
+    p.write("app.js", &app);
+}
+
+#[test]
+fn a_module_loaded_by_a_computed_path_is_not_in_use_for_that() {
+    let p = scripts("computed", &[]);
+    loads(&p, "require(path.join(__dirname, 'util', 'leaf'))");
+    assert_eq!(p.not_in_use(), ["util/leaf"]);
+    loads(&p, "require(`${__dirname}/util/leaf.js`)");
+    assert_eq!(p.not_in_use(), ["util/leaf"]);
+    // Gone for good.
+    loads(&p, "require(path.join(__dirname, 'other'))");
+    assert_eq!(p.not_in_use(), Vec::<String>::new());
+}
+
+#[test]
+fn a_module_imported_by_an_alias_is_not_in_use_for_that() {
+    let config = "{ \"compilerOptions\": { \"paths\": { \"@one\": [\"./util/leaf\"] } } }\n";
+    let p = scripts("alias", &[("jsconfig.json", config)]);
+    loads(&p, "require('@one')");
+    assert_eq!(p.not_in_use(), ["util/leaf"]);
+}
+
+#[test]
+fn a_c_file_that_the_build_takes_by_a_pattern_is_not_in_use_for_that() {
+    let p = Project::new("wildcard");
+    p.write("src/hex.c", "int hex(int x) {\n    return x;\n}\n");
+    p.write(
+        "src/main.c",
+        "#include \"hex.h\"\nint main(void) {\n    return hex(0);\n}\n",
+    );
+    p.write("src/hex.h", "int hex(int x);\n");
+    p.write(
+        "Makefile",
+        "SRC = src/main.c src/hex.c\ntool: $(SRC)\n\tcc -o tool $(SRC)\n",
+    );
+    p.write(
+        "riir.toml",
+        "[diff]\nold = \"./tool {}\"\nnew = \"./tool {}\"\n",
+    );
+    p.commit();
+    let unit = p.next()["brief"]["unit"].as_str().unwrap().to_string();
+    p.passed(&unit);
+    assert_eq!(p.not_in_use(), std::slice::from_ref(&unit));
+    p.write(
+        "Makefile",
+        "SRC = $(wildcard src/*.c)\ntool: $(SRC)\n\tcc -o tool $(SRC)\n",
+    );
+    assert_eq!(p.not_in_use(), std::slice::from_ref(&unit));
+    // Patterns for other folders, and dropping the file from the build: the port is in.
+    p.write(
+        "Makefile",
+        "SRC = src/main.c\nTESTS = $(wildcard tests/*.c)\ntool: $(SRC)\n\tcc -o tool $(SRC) libport.a\n",
+    );
+    assert_eq!(p.not_in_use(), Vec::<String>::new());
+}
+
+#[test]
+fn a_reopen_says_the_gate_runs_it_had_and_keeps_the_state_as_older_versions_read_it() {
+    let p = library("reopen-count");
+    p.ok(&["unit", "pin", "lib/leaf"]);
+    let state = p.read("riir.migrate.toml");
+    p.write(
+        "riir.migrate.toml",
+        &state
+            .replace("status = \"pinned\"", "status = \"porting\"")
+            .replace("attempts = 0", "attempts = 3"),
+    );
+    let said = p.ok(&["unit", "reopen", "lib/leaf", "--reason", "a wrong case"]);
+    assert!(said.contains("lib/leaf 3"), "{said}");
+    let state = p.read("riir.migrate.toml");
+    let reopened = state.split("reopened]]").nth(1).unwrap();
+    assert!(!reopened.contains("attempts"), "{state}");
+}

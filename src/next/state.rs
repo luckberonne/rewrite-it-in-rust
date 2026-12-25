@@ -265,7 +265,8 @@ impl State {
     /// A person takes the pin back, to correct the cases or the driver: the unit is pending again
     /// and is pinned and gated like the first time, also when it had passed. Pinning again holds
     /// the rules to those of the units that still stand passed.
-    pub fn reopen(&mut self, id: &str, reason: &str) -> Result<()> {
+    /// Returns the gate runs that the unit had taken under that pin: the count starts again.
+    pub fn reopen(&mut self, id: &str, reason: &str) -> Result<u32> {
         if reason.trim().is_empty() {
             bail!(
                 "say what was wrong: `cargo riir unit reopen {id} --reason \"…\"` (the gate shows it)"
@@ -289,11 +290,11 @@ impl State {
             reason: reason.trim().to_string(),
         });
         e.status = Status::Pending;
-        e.attempts = 0;
+        let taken = std::mem::take(&mut e.attempts);
         e.repeats = 0;
         e.fingerprint = None;
         e.in_use = None;
-        Ok(())
+        Ok(taken)
     }
 
     /// The units that were reopened and are not pinned again, with what was wrong.

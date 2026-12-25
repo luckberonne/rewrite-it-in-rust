@@ -159,3 +159,47 @@ fn a_file_added_to_a_fixture_is_said() {
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// What a test writes into a fixture would only fail the next run: this one says it.
+#[test]
+#[cfg(unix)]
+fn gate_says_what_its_own_run_wrote_into_a_fixture() {
+    let extra = "cwd = \"fresh\"\n[[diff.case]]\nname = \"c\"\nfixture = \"fix\"\n";
+    let dir = pinned("run-wrote", extra, &["fix/a.txt"]);
+    let manifest =
+        "[package]\nname = \"port\"\nversion = \"0.1.0\"\nedition = \"2021\"\n[workspace]\n";
+    write(&dir, "Cargo.toml", manifest);
+    let test = "#[test]\nfn writes() {\n    std::fs::write(concat!(env!(\"CARGO_MANIFEST_DIR\"), \"/fix/made.txt\"), \"x\").unwrap();\n}\n";
+    write(&dir, "src/lib.rs", test);
+    write(&dir, ".gitignore", "target/\nCargo.lock\n");
+    git(&dir, &["add", "-A"]);
+    git(&dir, &["commit", "-q", "-m", "port"]);
+    let out = Command::new(env!("CARGO_BIN_EXE_cargo-riir"))
+        .args(["riir", "gate", "--base", "HEAD", "--json"])
+        .current_dir(&dir)
+        .env_remove("CARGO_TARGET_DIR")
+        .output()
+        .unwrap();
+    let report: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    let checks = report["checks"].as_array().unwrap();
+    let guard = checks.iter().find(|c| c["id"] == "guard").unwrap();
+    assert_eq!(guard["status"], "fail", "{guard}");
+    let said = guard.to_string();
+    assert!(said.contains("written during this run"), "{said}");
+    assert!(said.contains("`.gitignore` of the base"), "{said}");
+    assert!(said.contains("fix/made.txt"), "{said}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// git prints the folder on a line: a space at the end of its name is not the end of the line.
+#[test]
+#[cfg(unix)]
+fn a_folder_whose_name_ends_in_a_space_is_read() {
+    let dir = pinned("space", "", &[]);
+    let spaced = dir.with_file_name(format!("riir-used-spaced-{} ", std::process::id()));
+    let _ = std::fs::remove_dir_all(&spaced);
+    std::fs::rename(&dir, &spaced).unwrap();
+    let (code, said) = guard(&spaced);
+    assert_eq!(code, 0, "{said}");
+    let _ = std::fs::remove_dir_all(&spaced);
+}

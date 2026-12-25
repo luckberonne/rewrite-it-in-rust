@@ -66,7 +66,11 @@ pub fn all(dir: &Path) -> Vec<String> {
     ];
     // Git names the files from the top of the repository.
     let top = ok(&["rev-parse", "--show-prefix"])
-        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+        .map(|o| {
+            String::from_utf8_lossy(&o.stdout)
+                .trim_end_matches(['\n', '\r'])
+                .to_string()
+        })
         .unwrap_or_default();
     let Some(out) = ok(&status) else {
         return Vec::new();

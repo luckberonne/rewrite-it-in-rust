@@ -10,7 +10,7 @@ mod go;
 mod index;
 mod js;
 mod jvm;
-mod paths;
+pub(crate) mod paths;
 mod project;
 mod python;
 mod ruby;
