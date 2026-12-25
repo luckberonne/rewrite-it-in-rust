@@ -272,7 +272,7 @@ pub(super) fn programs(source: &Source, dir: &Path, base: &File, out: &mut Verdi
         .filter_map(|p| below(dir, &p))
         .collect();
     let written = written(dir, section);
-    for program in crate::scan::judge_programs(base, &known, &read) {
+    for (program, new_side) in crate::scan::judge_programs(base, &known, &read) {
         let path = PathBuf::from(&program);
         if original.iter().any(|o| path.starts_with(o)) || written.contains(&path) {
             continue;
@@ -283,7 +283,8 @@ pub(super) fn programs(source: &Source, dir: &Path, base: &File, out: &mut Verdi
         }
         if let Some(what) = changed(snapshot, dir, &path, &|_| false)? {
             let what = format!("a command of the contract runs it, or what it imports: {what}");
-            out.review_file(PROGRAMS, what, path, Way::Restore);
+            let way = if new_side { Way::Keep } else { Way::Restore };
+            out.review_file(PROGRAMS, what, path, way);
         }
     }
     Ok(())

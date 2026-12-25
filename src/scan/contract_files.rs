@@ -140,12 +140,13 @@ pub(crate) fn helpers(dir: &Path, all: &[String]) -> Vec<String> {
 /// The files that the commands of a contract judge the port with: what `old`, `before`, the
 /// generator and the original's tests run, what only `new` runs if it is called a driver (else it
 /// is the port's own wiring), and what those import from their own folder. Rust sources and
-/// manifests are the port. `read` gives the text of a file.
+/// manifests are the port. `read` gives the text of a file. Each comes with whether only the new
+/// side runs it: then it is a file of the port's, which nobody should be told to throw away.
 pub(crate) fn judge_programs(
     file: &File,
     known: &HashSet<&str>,
     read: &dyn Fn(&str) -> String,
-) -> BTreeSet<String> {
+) -> BTreeMap<String, bool> {
     let d = &file.diff;
     let run = |command: &Option<String>| {
         command
@@ -153,12 +154,27 @@ pub(crate) fn judge_programs(
             .map(|c| named(c, known))
             .unwrap_or_default()
     };
-    let mut left = run(&d.old);
-    left.extend(run(&d.before));
-    left.extend(run(&d.fuzz.generator));
-    left.extend(run(&file.gate.original_tests));
-    left.extend(d.cases.iter().flat_map(|c| run(&c.before)));
-    left.extend(run(&d.new).into_iter().filter(|f| is_called_a_driver(f)));
+    let mut old = run(&d.old);
+    old.extend(run(&d.before));
+    old.extend(run(&d.fuzz.generator));
+    old.extend(run(&file.gate.original_tests));
+    old.extend(d.cases.iter().flat_map(|c| run(&c.before)));
+    let mut new = run(&d.new);
+    new.retain(|f| is_called_a_driver(f));
+    let mut found: BTreeMap<String, bool> = imported(new, known, read)
+        .into_iter()
+        .map(|f| (f, true))
+        .collect();
+    found.extend(imported(old, known, read).into_iter().map(|f| (f, false)));
+    found
+}
+
+/// `left` and what they import from their own folder, without what is Rust's.
+fn imported(
+    mut left: Vec<String>,
+    known: &HashSet<&str>,
+    read: &dyn Fn(&str) -> String,
+) -> BTreeSet<String> {
     let mut found = BTreeSet::new();
     while let Some(next) = left.pop() {
         let port = next.ends_with(".rs")

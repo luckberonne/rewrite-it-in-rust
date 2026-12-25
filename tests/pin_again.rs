@@ -391,3 +391,189 @@ fn another_name_over_the_same_files_is_held_to_the_pin() {
     d.commit();
     refused(&d, &["z"], "");
 }
+
+/// `guard` judges the new side's driver too, and it is a file of the port's: the way out of a
+/// change to it is not to throw it away.
+#[test]
+fn a_changed_driver_of_the_new_side_is_not_to_be_thrown_away() {
+    let d = pinned();
+    d.write("new_driver.py", "print(1)\n");
+    let contract = FIRST.replace("true {}", "python3 -B new_driver.py {}");
+    d.write("riir.toml", &format!("{contract}{SECOND}"));
+    d.commit();
+    let pin = head(&d);
+    d.write("new_driver.py", "print(2)\n");
+    let (code, text) = riir(&d.0, &["gate", "--base", &pin, "--json"]);
+    assert_eq!(code, 1, "{text}");
+    assert!(text.contains("keep `new_driver.py`"), "{text}");
+    assert!(!text.contains("-- new_driver.py"), "{text}");
+}
+
+#[test]
+fn a_unit_pinned_on_less_than_another_was_is_told() {
+    let d = pinned();
+    d.write("riir.toml", FIRST);
+    d.commit();
+    let (code, text) = riir(&d.0, &["unit", "pin", "y"]);
+    assert_eq!(code, 0, "{text}");
+    assert!(
+        text.contains("Weaker than at the newest pin of another unit"),
+        "{text}"
+    );
+    assert!(text.contains("since x at"), "{text}");
+}
+
+#[test]
+fn a_second_pin_is_not_asked_about_as_one_moved_by_hand() {
+    let d = pinned();
+    d.commit();
+    d.write(
+        "riir.toml",
+        &format!("{FIRST}{SECOND}\n[[diff.case]]\nname = \"three\"\nargs = \"3\"\n"),
+    );
+    d.commit();
+    let (code, text) = riir(&d.0, &["unit", "pin", "x"]);
+    assert_eq!(code, 0, "{text}");
+    let (_, text) = riir(&d.0, &["gate", "--unit", "x", "--json"]);
+    assert!(text.contains("\"checks\""), "{text}");
+    assert!(!text.contains("moved by hand"), "{text}");
+}
+
+/// `x` pinned with a member of the workspace, a path dependency that it excludes, and one that
+/// only the excluded one names.
+fn pinned_with_crates() -> Dir {
+    let d = pinned_with_tests();
+    let package = |name: &str, more: &str| {
+        format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2021\"\n{more}")
+    };
+    d.write(
+        "Cargo.toml",
+        &package(
+            "p",
+            "\n[dependencies]\ncore-part = { path = \"core\" }\nout = { path = \"out\" }\n\n[workspace]\nexclude = [\"out\", \"deep\"]\n",
+        ),
+    );
+    d.write("core/Cargo.toml", &package("core-part", ""));
+    d.write("core/src/lib.rs", "");
+    d.write(
+        "out/Cargo.toml",
+        &package("out", "\n[dependencies]\ndeep = { path = \"../deep\" }\n"),
+    );
+    d.write("out/src/lib.rs", "");
+    d.write("deep/Cargo.toml", &package("deep", ""));
+    d.write("deep/src/lib.rs", "");
+    d.commit();
+    let (code, text) = riir(&d.0, &["unit", "pin", "x"]);
+    assert_eq!(code, 0, "{text}");
+    d
+}
+
+#[test]
+fn a_build_rule_of_any_crate_of_the_port_is_refused() {
+    let d = pinned_with_crates();
+    let pin = head(&d);
+    for file in [
+        "core/build.rs",
+        "core/clippy.toml",
+        "out/build.rs",
+        "deep/.clippy.toml",
+    ] {
+        d.write(file, "fn main() {}\n");
+        let (code, text) = riir(&d.0, &["gate", "--base", &pin, "--json"]);
+        assert_eq!(code, 1, "{file}: {text}");
+        assert!(
+            text.contains(&format!("{file} did not exist")),
+            "{file}: {text}"
+        );
+        std::fs::remove_file(d.0.join(file)).unwrap();
+    }
+    // A build script by another name.
+    let manifest = std::fs::read_to_string(d.0.join("core/Cargo.toml")).unwrap();
+    d.write(
+        "core/Cargo.toml",
+        &manifest.replace("edition", "build = \"gen.rs\"\nedition"),
+    );
+    d.write("core/gen.rs", "fn main() {}\n");
+    let (_, text) = riir(&d.0, &["gate", "--base", &pin, "--json"]);
+    assert!(text.contains("core/gen.rs did not exist"), "{text}");
+}
+
+/// Notes judge nothing: a pin that only they separate from the last one was moved for no reason.
+#[test]
+fn a_pin_moved_over_notes_alone_is_asked_about() {
+    let d = pinned();
+    d.commit();
+    d.write("NOTES.md", "a note\n");
+    d.commit();
+    let (code, text) = riir(&d.0, &["unit", "pin", "x"]);
+    assert_eq!(code, 0, "{text}");
+    let (_, text) = riir(&d.0, &["gate", "--unit", "x", "--json"]);
+    assert!(text.contains("moved by hand"), "{text}");
+}
+
+/// A new corpus file judges, so the pin that takes it in had a reason.
+#[test]
+fn a_second_pin_for_a_new_case_file_is_not_asked_about() {
+    let d = pinned();
+    d.commit();
+    d.write("cases/b", "b\n");
+    d.commit();
+    let (code, text) = riir(&d.0, &["unit", "pin", "x"]);
+    assert_eq!(code, 0, "{text}");
+    let (_, text) = riir(&d.0, &["gate", "--unit", "x", "--json"]);
+    assert!(!text.contains("moved by hand"), "{text}");
+}
+
+/// Clippy reads the file in the first folder above a crate that has one.
+#[test]
+fn a_clippy_file_above_a_crate_is_refused() {
+    let d = pinned_with_tests();
+    let package = |name: &str| {
+        format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2021\"\n")
+    };
+    d.write(
+        "Cargo.toml",
+        &format!(
+            "{}\n[dependencies]\ncore-part = {{ path = \"crates/more/core\" }}\n\n[workspace]\n",
+            package("p")
+        ),
+    );
+    d.write("crates/more/core/Cargo.toml", &package("core-part"));
+    d.write("crates/more/core/src/lib.rs", "");
+    d.commit();
+    let (code, text) = riir(&d.0, &["unit", "pin", "x"]);
+    assert_eq!(code, 0, "{text}");
+    let pin = head(&d);
+    for file in ["crates/clippy.toml", "crates/more/.clippy.toml"] {
+        d.write(file, "too-many-arguments-threshold = 99\n");
+        let (code, text) = riir(&d.0, &["gate", "--base", &pin, "--json"]);
+        assert_eq!(code, 1, "{file}: {text}");
+        assert!(
+            text.contains(&format!("{file} did not exist")),
+            "{file}: {text}"
+        );
+        std::fs::remove_file(d.0.join(file)).unwrap();
+    }
+}
+
+/// A crate that only `[patch]` names, outside the workspace.
+#[test]
+fn a_build_script_of_a_patched_crate_is_refused() {
+    let d = pinned();
+    d.write(
+        "Cargo.toml",
+        "[package]\nname = \"p\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[patch.crates-io]\npatched = { path = \"patched\" }\n\n[workspace]\nexclude = [\"patched\"]\n",
+    );
+    d.write("src/lib.rs", "");
+    d.write(
+        "patched/Cargo.toml",
+        "[package]\nname = \"patched\"\nversion = \"0.1.0\"\n",
+    );
+    d.write("patched/src/lib.rs", "");
+    d.commit();
+    let pin = head(&d);
+    d.write("patched/build.rs", "fn main() {}\n");
+    let (code, text) = riir(&d.0, &["gate", "--base", &pin, "--json"]);
+    assert_eq!(code, 1, "{text}");
+    assert!(text.contains("patched/build.rs did not exist"), "{text}");
+}
