@@ -123,8 +123,9 @@ Write the Rust behind the existing interface with a switch to fall back to the o
 standalone program, the new binary next to the old script is the switch). Do not
 edit the pinned files. Types that other units will share go first, and stay as they are.
 At the project's root or in any crate of the port, add no `build.rs`, `.cargo/config.toml`, clippy or toolchain
-file: they change what the build and its checks mean, and the gate fails `sources` on a new one at the root. Data goes in with a `const`, `include_str!` or `include_bytes!`; code
-that has to be generated is generated once, by a script, and committed. A `build.rs` that nothing replaces is the
+file: they change what the build and its checks mean, and the gate fails `sources` on a new one at the root, and
+on a `build.rs` or `clippy.toml` in any crate of the workspace or path dependency inside the project. Data goes in
+with a `const`, `include_str!` or `include_bytes!`; code that has to be generated is generated once, by a script, and committed. A `build.rs` that nothing replaces is the
 person's to commit and pin.
 
 **4. Gate.** `cargo riir gate --unit <id> --original <path of the original> --record <original files> --to <rust path>`.

@@ -26,7 +26,8 @@ Follow the `rewrite-it-in-rust` skill and the language skill for the source lang
    behaviour, not syntax. Keep quirks and bugs of the original, each marked `// PARITY: <why>`.
    Look up dependencies with `cargo riir crates <name>` or the `rust-crate-equivalents` skill.
    In a migration add no `build.rs`, `.cargo/config.toml`, clippy or toolchain file, at the project's root or in
-   any crate of the port (the gate fails `sources` on a new one at the root):
+   any crate of the port (the gate fails `sources` on a new one at the root, and on a `build.rs` or `clippy.toml`
+   in any crate of the workspace or path dependency inside the project):
    use `const`, `include_str!` or `include_bytes!` for data, and commit generated code with the script that made
    it. If nothing replaces a `build.rs`, stop and report it: the person commits and pins it.
 4. **Wire it in** behind the same interface (FFI export, native extension, same CLI, same endpoint),
