@@ -344,13 +344,6 @@ git bisect run sh -c 'cargo build --release || exit 125
   input). They run once each and don't count toward the speed. A port fitted to the corpus, down to
   Options to combine, generators and shrinking: [references/fuzz.md](references/fuzz.md).
 
-### Drivers written by hand
-
-A driver per side is a second port that nothing checks: what it prints differently looks like a bug of the port,
-and what both drivers drop is never compared. Keep each one thin (read the input, call the unit, print the result
-and the error, in one shape on both sides) with no logic of its own, or test the driver itself, error inputs
-included.
-
 ## Library-level differential property test (Rust calling both)
 
 ```rust
@@ -496,12 +489,9 @@ neither.
 
 ## Performance parity
 
-A passing comparison says nothing about time: it has hidden quadratic paths. Time both on inputs that grow, say 40,
-80 and 160 kB, made of what the program treats specially (a long run of one marker, deep nesting, one huge line).
-Where doubling the input takes the port about four times as long and the original not, that is a bug of the port.
-
 - `hyperfine --warmup 3 'old < input' 'new < input'` for programs; `criterion` or `divan` for
   functions. Release builds only.
+- Time both on inputs of 40, 80 and 160 kB: a passing comparison hides quadratic paths that only length shows.
 - Record numbers in the PR. Don't claim "blazingly fast" without them; if the port is slower,
   profile (`cargo flamegraph`, `perf`) before shipping.
 
