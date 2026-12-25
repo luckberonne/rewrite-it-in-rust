@@ -3,6 +3,7 @@
 //! pipe or a program that opens the file itself gets past it. The gate does not.
 
 use super::guarded::{Protected, resolve};
+use super::script;
 use super::words::{Cmd, parse};
 use std::path::{Path, PathBuf};
 
@@ -22,12 +23,6 @@ const SHOWERS: &[&str] = &[
     "echo", "printf", "grep", "rg", "ag", "cat", "man", "less", "which", "type", "head", "tail",
     "wc",
 ];
-/// What a script that writes a file says, whatever the language.
-const WRITES: &[&str] = &[
-    "write", "unlink", "remove", "rename", "replace", "rmtree", "copy", "move", "truncate", "'w",
-    "\"w", "'a'", "\"a\"", "sed -i", "tee ",
-];
-
 /// The program's name: no folder, no `.exe`.
 fn base(word: &str) -> &str {
     let name = word.rsplit(['/', '\\']).next().unwrap_or(word);
@@ -56,6 +51,63 @@ fn git_sub(words: &[String]) -> Option<(usize, &str)> {
         }
     }
     None
+}
+
+/// The folder `git` works in: `cwd`, moved by each `-C`.
+fn git_dir(words: &[String], cwd: &Path) -> (PathBuf, bool) {
+    let mut dir = cwd.to_path_buf();
+    let mut moved = false;
+    let mut options = words.iter().skip_while(|w| base(w) != "git").skip(1);
+    while let Some(w) = options.next() {
+        match w.as_str() {
+            "-C" => {
+                if let Some(to) = options.next() {
+                    dir = resolve(&dir, to);
+                    moved = true;
+                }
+            }
+            "-c" | "--git-dir" | "--work-tree" | "--namespace" => {
+                options.next();
+            }
+            o if o.starts_with('-') => {}
+            _ => break,
+        }
+    }
+    (dir, moved)
+}
+
+/// The repository that holds `dir`.
+fn repository(dir: &Path) -> Option<&Path> {
+    dir.ancestors().find(|d| d.join(".git").exists())
+}
+
+/// Whether this `git` is seen to work in a repository that is not the project's. `sure` says
+/// that the folder of the session can be followed through the command.
+fn elsewhere(words: &[String], cwd: &Path, sure: bool, p: &Protected) -> bool {
+    let told = |w: &String| w.starts_with("GIT_") || w == "--git-dir" || w == "--work-tree";
+    if words.iter().any(told) {
+        return false;
+    }
+    let (dir, moved) = git_dir(words, cwd);
+    let written = words
+        .windows(2)
+        .any(|w| w[0] == "-C" && Path::new(&w[1]).is_absolute());
+    (sure || (moved && written))
+        && dir.is_dir()
+        && !dir.starts_with(&p.root)
+        && repository(&dir).is_some_and(|r| Some(r) != repository(&p.root))
+}
+
+/// `restore --staged` alone changes the index and no file.
+fn index_only(sub: &str, rest: &[String]) -> bool {
+    let options = || {
+        rest.iter()
+            .take_while(|w| *w != "--")
+            .filter(|w| w.starts_with('-'))
+    };
+    sub == "restore"
+        && options().any(|o| o == "--staged" || o == "-S")
+        && options().all(|o| matches!(o.as_str(), "--staged" | "-S" | "--quiet" | "-q"))
 }
 
 /// What follows `riir` or `cargo-riir`, without the options and the folder of `--dir`.
@@ -105,17 +157,26 @@ fn persons_step(words: &[String]) -> Option<String> {
     ))
 }
 
-fn git_verdict(words: &[String], cwd: &Path, p: &Protected) -> Option<String> {
+fn git_verdict(words: &[String], cwd: &Path, sure: bool, p: &Protected) -> Option<String> {
     let (at, sub) = git_sub(words)?;
     let rest = &words[at + 1..];
     let flag = |f: &str| rest.iter().any(|w| w == f);
+    if index_only(sub, rest) {
+        return None;
+    }
+    let (dir, moved) = git_dir(words, cwd);
     let touches = rest.iter().any(|w| {
-        w == "."
+        (w == "." && !moved)
             || w == ":/"
-            || paths(cwd, w)
+            || paths(&dir, w)
                 .iter()
-                .any(|path| p.freezes(path) || p.in_corpus(path))
+                .any(|path| p.freezes(path) || p.in_corpus(path) || (moved && p.holds(path)))
     });
+    // What has no path to name is about a repository: that of the project, or another.
+    let by_path = matches!(sub, "checkout" | "restore" | "rm" | "mv") && touches;
+    if !by_path && elsewhere(words, cwd, sure, p) {
+        return None;
+    }
     match sub {
         "stash" if matches!(rest.first().map(String::as_str), Some("list" | "show")) => None,
         "stash" => Some("`git stash` hides work and loses it on a pop: commit instead".into()),
@@ -271,7 +332,7 @@ fn riir_verdict(words: &[String]) -> Option<String> {
 }
 
 /// `python3 -c "…"`, `node -e "…"`, `python3 - <<EOF`: code that names a frozen file and writes.
-fn script_verdict(cmd: &Cmd, p: &Protected) -> Option<String> {
+fn script_verdict(cmd: &Cmd, cwd: &Path, p: &Protected) -> Option<String> {
     let at = cmd.words.iter().position(|w| is(w, INTERPRETERS))?;
     let args = &cmd.words[at + 1..];
     let inline = !cmd.heredoc.is_empty()
@@ -283,7 +344,7 @@ fn script_verdict(cmd: &Cmd, p: &Protected) -> Option<String> {
     }
     let text = format!("{} {}", args.join(" "), cmd.heredoc);
     let name = p.names.iter().find(|n| text.contains(n.as_str()))?;
-    WRITES.iter().any(|w| text.contains(w)).then(|| {
+    script::writes(&text, cwd, p).then(|| {
         format!("this script names {name} and writes: it is frozen while a unit is pinned. Use the Edit tool if it is yours to change, or ask the person")
     })
 }
@@ -298,10 +359,10 @@ fn shell_text(words: &[String]) -> Option<String> {
     rest.get(flag + 1).cloned()
 }
 
-fn simple(cmd: &Cmd, cwd: &Path, p: &Protected) -> Option<String> {
+fn simple(cmd: &Cmd, cwd: &Path, sure: bool, p: &Protected) -> Option<String> {
     let words = &cmd.words;
     if !words.first().is_some_and(|w| is(w, SHOWERS)) {
-        let plain = git_verdict(words, cwd, p).or_else(|| riir_verdict(words));
+        let plain = git_verdict(words, cwd, sure, p).or_else(|| riir_verdict(words));
         if plain.is_some() {
             return plain;
         }
@@ -309,7 +370,7 @@ fn simple(cmd: &Cmd, cwd: &Path, p: &Protected) -> Option<String> {
     write_verdict(words, cwd, p)
         .or_else(|| find_verdict(words, cwd, p))
         .or_else(|| redirect_verdict(cmd, cwd, p))
-        .or_else(|| script_verdict(cmd, p))
+        .or_else(|| script_verdict(cmd, cwd, p))
 }
 
 /// Every simple command of `command`, also those a shell, `eval` or `$(…)` runs, with the folder
@@ -349,29 +410,84 @@ fn walk(
     None
 }
 
+/// Whether the folder each part of `command` runs in can be read off its text: no subshell, no
+/// pipe, and no `cd` to somewhere that only the shell knows.
+fn followed(command: &str) -> bool {
+    let unknown = |cmd: &Cmd| match cmd.words.as_slice() {
+        [first, rest @ ..] if matches!(first.as_str(), "cd" | "pushd" | "popd") => rest
+            .first()
+            .is_none_or(|to| to.starts_with(['-', '$']) || to.contains(['*', '?'])),
+        _ => false,
+    };
+    !command.contains(['(', '|', '`']) && !parse(command).iter().any(unknown)
+}
+
 pub fn verdict(command: &str, cwd: &Path, p: &Protected) -> Option<String> {
+    let sure = followed(command);
     walk(command, cwd.to_path_buf(), 0, &|cmd, cwd| {
-        simple(cmd, cwd, p)
+        simple(cmd, cwd, sure, p)
     })
+}
+
+/// `git checkout .` or `git restore .`, with nothing before it but `cd`, while the files of the
+/// state are as the index has them: it writes back what they hold already.
+fn restores_nothing_of(command: &str, cwd: &Path, state: &Protected) -> bool {
+    let commands = parse(command);
+    let Some((last, before)) = commands.split_last() else {
+        return false;
+    };
+    let cd = |c: &Cmd| c.words.first().is_some_and(|w| w == "cd") && c.redirects.is_empty();
+    let [git, sub, rest @ ..] = last.words.as_slice() else {
+        return false;
+    };
+    let whole = rest
+        .iter()
+        .filter(|w| *w != "--")
+        .all(|w| w == "." || w == ":/");
+    if !before.iter().all(cd)
+        || !last.subs.is_empty()
+        || !last.redirects.is_empty()
+        || git != "git"
+        || !matches!(sub.as_str(), "checkout" | "restore")
+        || !whole
+    {
+        return false;
+    }
+    let dir = before.iter().fold(cwd.to_path_buf(), |dir, c| {
+        c.words.get(1).map_or(dir.clone(), |to| resolve(&dir, to))
+    });
+    // Nothing unstaged and nothing untracked: what is staged is what gets written back.
+    std::process::Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args(["status", "--porcelain", "--"])
+        .args(&state.frozen)
+        .output()
+        .is_ok_and(|out| {
+            let left = String::from_utf8_lossy(&out.stdout);
+            out.status.success() && left.lines().all(|l| l.as_bytes().get(1) == Some(&b' '))
+        })
 }
 
 /// With nothing pinned the rules can be edited, so only the steps that are a person's are
 /// refused, and writing, moving, removing or restoring a file of `state`.
 pub fn persons_only(command: &str, cwd: &Path, state: &Protected) -> Option<String> {
+    let harmless = restores_nothing_of(command, cwd, state);
     walk(command, cwd.to_path_buf(), 0, &|cmd, cwd| {
         let words = &cmd.words;
         let shows = words.first().is_some_and(|w| is(w, SHOWERS));
         // Of git, only what changes files: stash, push or `--no-verify` are free here.
         let restores = !shows
+            && !harmless
             && git_sub(words).is_some_and(|(_, sub)| {
                 matches!(sub, "checkout" | "switch" | "restore" | "rm" | "mv")
             });
         let writes = restores
-            .then(|| git_verdict(words, cwd, state))
+            .then(|| git_verdict(words, cwd, true, state))
             .flatten()
             .or_else(|| write_verdict(words, cwd, state))
             .or_else(|| redirect_verdict(cmd, cwd, state))
-            .or_else(|| script_verdict(cmd, state));
+            .or_else(|| script_verdict(cmd, cwd, state));
         (!shows)
             .then(|| persons_step(words))
             .flatten()

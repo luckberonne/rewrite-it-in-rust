@@ -30,27 +30,48 @@ pub fn hooks() -> Value {
     })
 }
 
+/// How the program is written when it is run. A rule that starts with `*` would also stop a
+/// commit message or a search that has the words of a step.
+const PROGRAM: &[&str] = &[
+    "cargo riir",
+    "cargo +* riir",
+    "cargo-riir",
+    "cargo-riir riir",
+    "*/cargo-riir",
+    "*/cargo-riir riir",
+];
+
+/// The person's steps of a migration.
+const STEPS: &[&str] = &[
+    "unit reopen *",
+    "unit answer *",
+    "unit forget * --restart*",
+    "unit forget --restart*",
+    "diff * --accept*",
+    "diff --accept*",
+    "accept *",
+];
+
 /// Rules that hold with no hook running: Claude Code applies them itself, and they also bind `claude -p`.
 /// They hold always, so they are for the settings of the project being migrated, not for the plugin.
 pub fn deny() -> Value {
-    json!([
-        "Bash(git stash *)",
-        "Bash(git reset --hard *)",
-        "Bash(git push *)",
-        "Bash(git clean *)",
-        "Bash(git * --no-verify*)",
-        // The person's steps of a migration, as `cargo riir`, `cargo-riir` or a path to it.
-        "Bash(*riir unit reopen *)",
-        "Bash(*riir unit answer *)",
-        "Bash(*riir unit forget * --restart*)",
-        "Bash(*riir unit forget --restart*)",
-        "Bash(*riir diff * --accept*)",
-        "Bash(*riir diff --accept*)",
-        "Bash(*riir accept *)",
-        // Only the tool writes what passed and what is ported.
-        "Edit(**/riir.migrate.toml)",
-        "Edit(**/riir.ported.toml)",
-    ])
+    let mut rules: Vec<String> = [
+        "git stash *",
+        "git reset --hard *",
+        "git push *",
+        "git clean *",
+        "git * --no-verify*",
+    ]
+    .map(|command| format!("Bash({command})"))
+    .into();
+    for step in STEPS {
+        rules.extend(PROGRAM.iter().map(|p| format!("Bash({p} {step})")));
+    }
+    // Only the tool writes what passed and what is ported.
+    for file in ["riir.migrate.toml", "riir.ported.toml"] {
+        rules.push(format!("Edit(**/{file})"));
+    }
+    json!(rules)
 }
 
 const LIMITS: &str = "\
@@ -59,7 +80,7 @@ What these cannot stop (the gate is the judge, they are a fence):
   - any agent or mode that does not run Claude Code's hooks (`claude --bare`, other agents, an editor);
   - a person editing the files by hand, which is allowed: the rules freeze for the agent, not for you.
 The hooks act while riir.migrate.toml has a unit that is pinned or being ported. With the file and no such unit they refuse only\nthe person's steps (`unit reopen`, `unit answer`, `unit forget --restart`, `diff --accept`) and writes to\nriir.migrate.toml and riir.ported.toml; without the file, nothing.
-The `permissions.deny` rules (printed without --plugin) hold in every session that reads these settings, migrating or not: put them in the settings of the project being migrated, and take them out when it is done.
+The `permissions.deny` rules (printed without --plugin) hold in every session that reads these settings, migrating or not: put them in the settings of the project being migrated, and take them out when it is done.\nThey match a command as it is usually written; the hooks also read what a shell is given with `-c`.
 `cargo riir gate --unit` compares with the pinned commit whether they ran or not.";
 
 pub fn print(plugin: bool) -> Result<ExitCode> {

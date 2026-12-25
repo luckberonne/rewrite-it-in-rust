@@ -500,3 +500,68 @@ fn a_project_below_the_session_is_guarded_where_a_command_or_an_edit_reaches_it(
         }
     }
 }
+
+#[test]
+fn the_state_file_of_a_finished_migration_does_not_block_a_restore_that_keeps_it() {
+    let dir = project("finished", Some("passed"));
+    git(&dir, &["add", "riir.migrate.toml"]);
+    git(&dir, &["commit", "-q", "-m", "done"]);
+    for c in ["git checkout .", "git checkout -- .", "git restore ."] {
+        assert!(!denied(&bash(&dir, c)), "{c}");
+    }
+    // From somewhere else, from a commit, or after something that may change what is staged.
+    for c in [
+        "git checkout HEAD~1 -- .",
+        "git restore --source=HEAD~1 .",
+        "git reset HEAD~1 -- riir.migrate.toml && git checkout .",
+    ] {
+        assert!(denied(&bash(&dir, c)), "{c}");
+    }
+    // What is not staged would be lost.
+    std::fs::write(
+        dir.join("riir.migrate.toml"),
+        "[unit.x]\nstatus = \"parked\"\n",
+    )
+    .unwrap();
+    assert!(denied(&bash(&dir, "git checkout .")));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn git_is_judged_in_the_folder_it_is_told_to_work_in() {
+    let dir = project("from-above", Some("pinned"));
+    let above = dir.parent().unwrap();
+    let name = dir.file_name().unwrap().to_str().unwrap();
+    for c in [
+        format!("git -C {name} checkout HEAD -- riir.migrate.toml"),
+        format!("git -C {name} restore corpus"),
+        format!("git -C {name} checkout ."),
+        format!("git -C {name} stash"),
+        format!("cd {name} && git push"),
+    ] {
+        assert!(denied(&bash(above, &c)), "{c}");
+    }
+    // Another repository is not the migration's business.
+    let other = above.join(format!("{name}-other"));
+    std::fs::create_dir_all(&other).unwrap();
+    git(&other, &["init", "-q"]);
+    let other = other.file_name().unwrap().to_str().unwrap();
+    for c in [
+        format!(
+            "cat {name}/riir.toml && git -C {} push",
+            above.join(other).display()
+        ),
+        format!("cat {name}/riir.toml; cd {other} && git stash"),
+    ] {
+        assert!(!denied(&bash(above, &c)), "{c}");
+    }
+    // A folder that only the shell knows, or a `cd` that may not have run, proves nothing.
+    for c in [
+        format!("cat {name}/riir.toml; cd \"$WHERE\" && git -C {other} push"),
+        format!("cd {name}; (cd ../{other}); git push"),
+    ] {
+        assert!(denied(&bash(above, &c)), "{c}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+    let _ = std::fs::remove_dir_all(above.join(other));
+}
