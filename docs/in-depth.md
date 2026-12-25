@@ -201,8 +201,10 @@ generator = "python3 tests/gen.py"   # prints one input; the seed is in $RIIR_SE
 
 With a generator, `--fuzz N` is N inputs in all: half from the generator, half mutated (all from the generator if the
 corpus has nothing to mutate), and the report counts both. The same seed gives the same inputs if the generator is
-deterministic. A generator that fails, takes longer than `timeout`, prints nothing, prints more than 1 MiB or repeats an
-input stops the run with the seed to try it by hand: less would be covered than the run says.
+deterministic. A generator that repeats an input is asked for more seeds; with fewer inputs than asked, the run goes
+on with those it has and the report says so (under `gate --unit`, at least 100 generated inputs in all). One that
+fails, takes longer than `timeout`, prints nothing, prints more than 1 MiB, or has less than a tenth of what was asked
+(or one input for several) stops the run with the seeds to try it by hand.
 Which options does no case run? With `help = "--help"` in `[diff]` (or `help = { old = "-h", new = "--help" }`),
 `cargo riir options` runs both programs' help (before the port exists, the original's alone) and reads the options out of it, those only shown in the usage or in an example included: the ones the original documents and
 the port does not, the other way round, and the ones no `[[diff.case]]` (`args` or `steps`) and no `[diff.fuzz] args` runs (a port that

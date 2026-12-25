@@ -45,9 +45,10 @@ fn featured(ctx: &Context) -> Check {
         return Check::pass(
             "diff",
             format!(
-                "{} of {} cases match, {fuzz} of them generated inputs{}",
+                "{} of {} cases match, {fuzz} of them generated inputs{}{}",
                 r.matched,
                 r.total,
+                short(r),
                 accepted(r)
             ),
         );
@@ -100,6 +101,14 @@ fn featured(ctx: &Context) -> Check {
     })
     .facts(r.groups.iter().map(|g| format!("failure {}", g.failure.id)))
     .details(how)
+}
+
+/// Said next to the count when the generator had fewer inputs than asked for.
+fn short(r: &DiffReport) -> String {
+    let asked = r.fuzz.as_ref().and_then(|f| f.generator.as_ref()?.asked);
+    asked.map_or_else(String::new, |n| {
+        format!(" (the generator repeats itself: asked for {n})")
+    })
 }
 
 /// What `diff` says about cases that ran together, when they did.
