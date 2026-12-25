@@ -29,5 +29,8 @@ Values can't be empty or have `"`, a line break or a final backslash, and `{word
 `RIIR_SEED`: `--fuzz N` is then N in all, half from it and half mutated. A generator that repeats an input is
 asked for more seeds, and the report says when it has fewer than asked. One that fails, hangs, prints nothing or has
 almost nothing to give stops the run with the seed, since less would be covered than the report says.
+When the program accepts a language (regular expressions, a query or template syntax, a markup), write a generator
+from its grammar: nest its constructs at random, seeded by `RIIR_SEED`, and break some on purpose. Mutating the
+corpus seldom builds a new, valid sentence, and `args` only combines the values somebody listed.
 To find the options nobody runs, put `help = "--help"` in `[diff]` and run `cargo riir options`: see
 [references/options.md](references/options.md).

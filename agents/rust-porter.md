@@ -25,6 +25,9 @@ Follow the `rewrite-it-in-rust` skill and the language skill for the source lang
 3. **Port.** Write the Rust core as safe, idiomatic-enough Rust; keep the boundary thin. Translate
    behaviour, not syntax. Keep quirks and bugs of the original, each marked `// PARITY: <why>`.
    Look up dependencies with `cargo riir crates <name>` or the `rust-crate-equivalents` skill.
+   In a migration add no `build.rs`, `.cargo/config.toml`, clippy or toolchain file (the gate fails `sources`):
+   use `const`, `include_str!` or `include_bytes!` for data, and commit generated code with the script that made
+   it. If nothing replaces a `build.rs`, stop and report it: the person commits and pins it.
 4. **Wire it in** behind the same interface (FFI export, native extension, same CLI, same endpoint),
    with a switch to fall back to the old implementation while it bakes. In a migration, `[gate] connect` in
    `riir.toml` says when: `each` means this unit is connected now (the gate fails it otherwise), `end` means the

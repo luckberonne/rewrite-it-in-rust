@@ -336,6 +336,8 @@ fn the_gate_says_it_and_fails_when_the_contract_connects_each_unit() {
     assert_eq!(code, 0, "{text}");
     assert!(text.contains("NOT IN USE:"), "{text}");
     assert!(text.contains("they say nothing of app/calc"), "{text}");
+    // A command rewritten whole has a way to say so.
+    assert!(text.contains("--whole"), "{text}");
     assert!(p.read("riir.migrate.toml").contains("in_use = false"));
 
     p.write("riir.migrate.toml", &pinned);

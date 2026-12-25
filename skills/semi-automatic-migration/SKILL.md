@@ -60,7 +60,8 @@ port them; from there `next`, `unit` and `gate` treat them like the others, but 
 yourself.
 
 **The whole program at once.** Only when the person asks for it (`/riir:migrate whole`, or in words): a port not
-made unit by unit is one unit, pinned before any other is. Choose a name no unit of the scan has (the program's),
+made unit by unit is one unit, pinned before any other is. It works for a language the scan reads too (a Python or
+TypeScript program rewritten as one binary, which needs no sign of use: `new` is what Cargo builds). Choose a name no unit of the scan has (the program's),
 write the cases for the program as its users run it (step 2, no driver needed), and pin with
 `cargo riir unit pin <name> --whole`; when the person says that only part of the project is the program (helper scripts
 aside, or a part that stays as it is), add the paths (`--whole src`) and show them what the pin says was left out. From there `next`, `gate --unit <name>` and the steps below are the same;
@@ -117,6 +118,10 @@ show them to the person.
 Write the Rust behind the existing interface with a switch to fall back to the original while it bakes (for a
 standalone program, the new binary next to the old script is the switch). Do not
 edit the pinned files. Types that other units will share go first, and stay as they are.
+Add no `build.rs`, `.cargo/config.toml`, clippy or toolchain file: they change what the build and its checks mean,
+and the gate fails `sources` on a new one. Data goes in with a `const`, `include_str!` or `include_bytes!`; code
+that has to be generated is generated once, by a script, and committed. A `build.rs` that nothing replaces is the
+person's to commit and pin.
 
 **4. Gate.** `cargo riir gate --unit <id> --original <path of the original> --record <original files> --to <rust path>`.
 **Passed is not used.** A port can pass every check while the program still runs the original: the cases go

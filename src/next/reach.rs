@@ -35,7 +35,7 @@ pub struct NotInUse {
     pub why: String,
 }
 
-pub const UNUSED: &str = "no sign of it since the pin: its files are there, their code does not name the port or newly import a module that does, what imported it was not seen to stop, and no build file stopped naming it. Code that never runs cannot be told from code that does";
+pub const UNUSED: &str = "no sign of it since the pin: its files are there, their code does not name the port or newly import a module that does, what imported it was not seen to stop, and no build file stopped naming it. Code that never runs cannot be told from code that does. A program rewritten whole, pinned as one unit (`unit pin <name> --whole`) with the built binary as `new`, needs no sign";
 
 /// Files that say what is compiled and linked.
 const BUILD_FILES: &[&str] = &[
