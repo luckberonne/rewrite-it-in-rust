@@ -59,8 +59,10 @@ the unit and did not write its cases. Try to break it with inputs the cases lack
   the port. (The gate fails a contract that got weaker, so an edit would be found anyway.)
 - Run `cargo riir diff --fuzz 500`, plant a change in a copy of the port (or `cargo mutants`) and see whether
   a case notices, and read the audit lines about what the port starts or copies.
-- Time the port and the original on inputs of 40, 80 and 160 kB (a long run of the characters the program treats
-  specially, deep nesting): a time that grows four times when the input doubles is a finding, whatever the gate said.
+- Run the port and the original on inputs that grow to about 1 MB (a long run of the characters the program treats
+  specially, deep nesting), as one very long line as well as many lines, with each option that changes how a line
+  is read. Compare output and exit status too: an error that only the port gives is a finding, however fast. So is a
+  time that grows four times when the input doubles. Both, whatever the gate said.
 - After adding cases, run `cargo riir gate --base <the unit's pin> --original <original>` (no `--unit`:
   the unit already passed). Report the new cases that fail, with the input and both outputs; the caller sends
   them back to the porter.
