@@ -3,9 +3,11 @@
 use super::state::{self, Note, State, Status};
 use super::{PLAN_FILE, mark_ported, pick, progress};
 use crate::scan::ScanReport;
+use crate::{contract, guard};
 use anyhow::{Result, bail};
 use clap::Subcommand;
-use std::path::Path;
+use std::collections::BTreeMap;
+use std::path::{Component, Path, PathBuf};
 use std::process::{Command, ExitCode};
 
 #[derive(Debug, Subcommand)]
@@ -509,24 +511,45 @@ fn moved_by_hand(dir: &Path, id: &str, entry: &state::Entry, now: &str) -> Optio
 fn held_since(dir: &Path, was: &str, now: &str) -> bool {
     let ahead = git(dir, &["merge-base", "--is-ancestor", was, now]);
     let new_rules = || {
-        git(dir, &["diff", "--name-only", was, now])
-            .is_some_and(|o| String::from_utf8_lossy(&o.stdout).lines().any(judges))
+        let changed = ["diff", "--name-only", "--relative", "-z", was, now];
+        git(dir, &changed).is_some_and(|o| {
+            let changed = String::from_utf8_lossy(&o.stdout);
+            changed.split('\0').any(judging(dir))
+        })
     };
     ahead.is_some_and(|o| o.status.success())
         && new_rules()
         && crate::gate::against(dir, was).is_ok_and(|weaker| weaker.is_empty())
 }
 
-/// Not the state, a manifest or the port's code. A `.rs` file under `tests` is a test.
-fn judges(path: &str) -> bool {
-    let path = Path::new(path);
-    let name = path
-        .file_name()
-        .and_then(|n| n.to_str())
-        .unwrap_or_default();
-    let code = path.extension().is_some_and(|e| e == "rs")
-        && !path.components().any(|c| c.as_os_str() == "tests");
-    !code && ![state::FILE, "Cargo.toml", "Cargo.lock"].contains(&name)
+/// Whether a path is something that judges the port: the contract and its known failures, what
+/// `guard` compares for it (the corpus, the recording, the files of the cases), the original, the
+/// programs that the commands run, or anything under `tests`. Notes and the port's code are not.
+fn judging(dir: &Path) -> impl Fn(&str) -> bool {
+    let text = std::fs::read_to_string(dir.join(contract::FILE)).unwrap_or_default();
+    let mut paths = vec![PathBuf::from(contract::FILE), "riir-known.toml".into()];
+    let mut programs = BTreeMap::new();
+    if let Ok(file) = contract::raw(&text) {
+        paths.extend(guard::judged(dir, &file));
+        paths.extend(file.diff.old_sources.clone());
+        paths.extend(file.gate.original.clone());
+        let listed = git(dir, &["ls-files", "-z"]).map(|o| o.stdout);
+        let listed = String::from_utf8_lossy(&listed.unwrap_or_default()).into_owned();
+        let known = listed.split('\0').filter(|p| !p.is_empty()).collect();
+        let read = |rel: &str| std::fs::read_to_string(dir.join(rel)).unwrap_or_default();
+        programs = crate::scan::judge_programs(&file, &known, &read);
+    }
+    // `./cases` is `cases`.
+    let paths: Vec<PathBuf> = paths
+        .iter()
+        .map(|p| p.components().filter(|c| *c != Component::CurDir).collect())
+        .collect();
+    move |path| {
+        let at = Path::new(path);
+        programs.contains_key(path)
+            || at.components().any(|c| c.as_os_str() == "tests")
+            || paths.iter().any(|p| !path.is_empty() && at.starts_with(p))
+    }
 }
 
 #[cfg(test)]

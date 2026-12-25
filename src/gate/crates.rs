@@ -9,8 +9,8 @@ use serde_json::Value;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
-/// What cargo and clippy read from the folder of each crate.
-const PER_CRATE: &[&str] = &["build.rs", "clippy.toml", ".clippy.toml"];
+/// What clippy reads from a crate's folder, or from the first folder above that has one.
+const LINTS: &[&str] = &["clippy.toml", ".clippy.toml"];
 
 /// Keys of a manifest under which a dependency can name a folder.
 const DEPENDENCIES: &[&str] = &["dependencies", "dev-dependencies", "build-dependencies"];
@@ -53,7 +53,8 @@ fn rule_files(ctx: &Context) -> BTreeSet<PathBuf> {
         let real = Path::new(path).canonicalize().ok()?;
         real.strip_prefix(&root).map(Path::to_path_buf).ok()
     };
-    let mut next: Vec<PathBuf> = Vec::new();
+    // The root too: a virtual workspace has no package there, and may patch in a path.
+    let mut next: Vec<PathBuf> = vec![PathBuf::new()];
     for package in metadata["packages"].as_array().into_iter().flatten() {
         let manifest = package["manifest_path"].as_str();
         next.extend(
@@ -85,23 +86,42 @@ fn rule_files(ctx: &Context) -> BTreeSet<PathBuf> {
         }
     }
     // The root's own are in the list of the build rules.
-    for folder in seen.iter().filter(|f| !f.as_os_str().is_empty()) {
-        found.extend(PER_CRATE.iter().map(|name| folder.join(name)));
+    let below = |f: &&Path| !f.as_os_str().is_empty();
+    for folder in &seen {
+        if below(&folder.as_path()) {
+            found.insert(folder.join("build.rs"));
+        }
+        for above in folder.ancestors().filter(below) {
+            found.extend(LINTS.iter().map(|name| above.join(name)));
+        }
     }
     found.remove(Path::new("build.rs"));
+    // With `/` on every system, as the root's are named.
     found
+        .into_iter()
+        .map(|path| {
+            let parts: Vec<_> = path.iter().map(|p| p.to_string_lossy()).collect();
+            PathBuf::from(parts.join("/"))
+        })
+        .collect()
 }
 
-/// The `path` of each dependency of a manifest, those of one platform included.
+/// The `path` of each dependency of a manifest, those of one platform and patches included.
 fn paths_of(manifest: &toml::Table) -> Vec<String> {
     let platforms = manifest
         .get("target")
         .and_then(toml::Value::as_table)
         .into_iter()
         .flat_map(|t| t.values().filter_map(toml::Value::as_table));
+    let patches = manifest
+        .get("patch")
+        .and_then(toml::Value::as_table)
+        .into_iter()
+        .flat_map(|sources| sources.values().filter_map(toml::Value::as_table));
     std::iter::once(manifest)
         .chain(platforms)
         .flat_map(|t| DEPENDENCIES.iter().filter_map(|k| t.get(*k)?.as_table()))
+        .chain(patches)
         .flat_map(|deps| deps.values())
         .filter_map(|d| d.get("path")?.as_str().map(str::to_string))
         .collect()

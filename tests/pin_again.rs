@@ -497,3 +497,83 @@ fn a_build_rule_of_any_crate_of_the_port_is_refused() {
     let (_, text) = riir(&d.0, &["gate", "--base", &pin, "--json"]);
     assert!(text.contains("core/gen.rs did not exist"), "{text}");
 }
+
+/// Notes judge nothing: a pin that only they separate from the last one was moved for no reason.
+#[test]
+fn a_pin_moved_over_notes_alone_is_asked_about() {
+    let d = pinned();
+    d.commit();
+    d.write("NOTES.md", "a note\n");
+    d.commit();
+    let (code, text) = riir(&d.0, &["unit", "pin", "x"]);
+    assert_eq!(code, 0, "{text}");
+    let (_, text) = riir(&d.0, &["gate", "--unit", "x", "--json"]);
+    assert!(text.contains("moved by hand"), "{text}");
+}
+
+/// A new corpus file judges, so the pin that takes it in had a reason.
+#[test]
+fn a_second_pin_for_a_new_case_file_is_not_asked_about() {
+    let d = pinned();
+    d.commit();
+    d.write("cases/b", "b\n");
+    d.commit();
+    let (code, text) = riir(&d.0, &["unit", "pin", "x"]);
+    assert_eq!(code, 0, "{text}");
+    let (_, text) = riir(&d.0, &["gate", "--unit", "x", "--json"]);
+    assert!(!text.contains("moved by hand"), "{text}");
+}
+
+/// Clippy reads the file in the first folder above a crate that has one.
+#[test]
+fn a_clippy_file_above_a_crate_is_refused() {
+    let d = pinned_with_tests();
+    let package = |name: &str| {
+        format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2021\"\n")
+    };
+    d.write(
+        "Cargo.toml",
+        &format!(
+            "{}\n[dependencies]\ncore-part = {{ path = \"crates/more/core\" }}\n\n[workspace]\n",
+            package("p")
+        ),
+    );
+    d.write("crates/more/core/Cargo.toml", &package("core-part"));
+    d.write("crates/more/core/src/lib.rs", "");
+    d.commit();
+    let (code, text) = riir(&d.0, &["unit", "pin", "x"]);
+    assert_eq!(code, 0, "{text}");
+    let pin = head(&d);
+    for file in ["crates/clippy.toml", "crates/more/.clippy.toml"] {
+        d.write(file, "too-many-arguments-threshold = 99\n");
+        let (code, text) = riir(&d.0, &["gate", "--base", &pin, "--json"]);
+        assert_eq!(code, 1, "{file}: {text}");
+        assert!(
+            text.contains(&format!("{file} did not exist")),
+            "{file}: {text}"
+        );
+        std::fs::remove_file(d.0.join(file)).unwrap();
+    }
+}
+
+/// A crate that only `[patch]` names, outside the workspace.
+#[test]
+fn a_build_script_of_a_patched_crate_is_refused() {
+    let d = pinned();
+    d.write(
+        "Cargo.toml",
+        "[package]\nname = \"p\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[patch.crates-io]\npatched = { path = \"patched\" }\n\n[workspace]\nexclude = [\"patched\"]\n",
+    );
+    d.write("src/lib.rs", "");
+    d.write(
+        "patched/Cargo.toml",
+        "[package]\nname = \"patched\"\nversion = \"0.1.0\"\n",
+    );
+    d.write("patched/src/lib.rs", "");
+    d.commit();
+    let pin = head(&d);
+    d.write("patched/build.rs", "fn main() {}\n");
+    let (code, text) = riir(&d.0, &["gate", "--base", &pin, "--json"]);
+    assert_eq!(code, 1, "{text}");
+    assert!(text.contains("patched/build.rs did not exist"), "{text}");
+}
