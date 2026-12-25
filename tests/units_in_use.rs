@@ -706,6 +706,161 @@ fn pinning_a_reopened_unit_names_the_programs_that_changed() {
     );
 }
 
+/// A program in two modules, whose original is run by a driver from the frozen copy: no command of
+/// the contract names a file of the program.
+fn driven(name: &str) -> Project {
+    let p = Project::new(name);
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/cheat");
+    let read = |rel: &str| std::fs::read_to_string(fixture.join(rel)).unwrap();
+    for rel in [
+        "Cargo.toml",
+        "tests/it.rs",
+        "corpus/a.txt",
+        "corpus/b.txt",
+        "corpus/c.txt",
+    ] {
+        p.write(rel, &read(rel));
+    }
+    p.write("legacy/tool.py", &read("legacy/tool.py"));
+    p.write("legacy/unused.py", "def unused(x):\n    return x\n");
+    p.write("original/tool.py", &read("legacy/tool.py"));
+    p.write(
+        "drivers/drv.py",
+        "import runpy, sys\nsys.argv[0] = \"original/tool.py\"\nrunpy.run_path(\"original/tool.py\", run_name=\"__main__\")\n",
+    );
+    let contract = read("riir.toml")
+        .replace("python3 legacy/tool.py", "python3 drivers/drv.py")
+        .replace("original = \"legacy\"", "original = \"original\"")
+        .replace(
+            "[diff.fuzz]\n",
+            "[diff.fuzz]\ngenerator = \"echo \\\"w$((RIIR_SEED % 30))\\\"\"\n",
+        );
+    p.write("riir.toml", &contract);
+    p.write(".gitignore", "target/\n__pycache__/\n");
+    p.write("src/main.rs", "fn main() {}\n");
+    p.commit();
+    p
+}
+
+fn port(p: &Project) {
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/cheat/port.rs");
+    p.write("src/main.rs", &std::fs::read_to_string(fixture).unwrap());
+}
+
+#[test]
+fn a_program_ported_whole_is_pinned_gated_and_done_as_one_unit() {
+    if Command::new("python3").arg("--version").output().is_err() {
+        return;
+    }
+    let p = driven("pinwhole");
+    let (code, text) = p.riir(&["unit", "pin", "tool"]);
+    assert_eq!(code, 2, "{text}");
+    assert!(text.contains("unit pin tool --whole"), "{text}");
+    assert!(!text.contains("write the unit in"), "{text}");
+    let (code, text) = p.riir(&["unit", "pin", "legacy/tool", "--whole"]);
+    assert_eq!(code, 2, "{text}");
+    assert!(text.contains("is a unit of the scan"), "{text}");
+    p.ok(&["unit", "pin", "tool", "--whole"]);
+
+    let next = p.next();
+    assert_eq!(next["brief"]["unit"], "tool", "{next}");
+    assert_eq!(next["brief"]["whole"], true, "{next}");
+    assert_eq!(next["brief"]["split_first"], false, "{next}");
+    assert_eq!(next["counts"]["total"], 1, "{next}");
+
+    port(&p);
+    let text = p.ok(&["gate", "--unit", "tool"]);
+    assert!(!text.contains("NOT IN USE:"), "{text}");
+    // Few inputs of its own, however many the mutations add.
+    assert!(text.contains(" from the generator, "), "{text}");
+    assert!(p.read("riir.migrate.toml").contains("\"passed\""));
+    let next = p.next();
+    assert_eq!(next["counts"]["passed"], 1, "{next}");
+    assert_eq!(next["counts"]["not_in_use"], 0, "{next}");
+    assert!(next["brief"].is_null(), "{next}");
+    // Reopened, it is the same unit, pinned again by its name alone.
+    p.commit();
+    p.ok(&["unit", "reopen", "tool", "--reason", "a case was wrong"]);
+    assert_eq!(p.next()["brief"]["unit"], "tool");
+    p.ok(&["unit", "pin", "tool"]);
+}
+
+#[test]
+fn a_unit_of_the_same_name_does_not_dissolve_the_whole_one() {
+    let p = driven("samename");
+    p.ok(&["unit", "pin", "tool", "--whole"]);
+    p.write("tool.py", "import sys\n");
+    let next = p.next();
+    assert_eq!(next["brief"]["whole"], true, "{next}");
+    assert_eq!(next["brief"]["unit"], "tool", "{next}");
+    assert_eq!(next["counts"]["total"], 2, "{next}");
+    std::fs::remove_file(p.0.join("tool.py")).unwrap();
+    p.write(
+        "RIIR_PLAN.md",
+        "# Plan\n\n## Units written by hand\n\n| | Unit | Files |\n|---|---|---|\n| [ ] | `tool` | `corpus/a.txt` |\n",
+    );
+    assert_eq!(p.next()["counts"]["total"], 2);
+    p.ok(&["unit", "park", "tool", "--reason", "needs a person"]);
+    // The whole stays parked and in one piece; the row is another unit.
+    let next = p.next();
+    assert_eq!(next["brief"]["unit"], "tool-left-out", "{next}");
+    let (code, text) = p.riir(&["unit", "pin", "legacy/tool"]);
+    assert_eq!(code, 2, "{text}");
+}
+
+#[test]
+fn what_was_left_out_of_a_passed_whole_never_counts_as_done() {
+    let p = driven("leftdone");
+    p.write("extra/k.php", "<?php echo 1;\n");
+    p.commit();
+    p.ok(&["unit", "pin", "k", "--whole", "legacy"]);
+    p.passed("k");
+    // The row that the tool proposes does not take the name of the whole.
+    let text = p.ok(&["next"]);
+    assert!(text.contains("`k-2` | `extra/k.php`"), "{text}");
+    p.write(
+        "RIIR_PLAN.md",
+        "# Plan\n\n## Units written by hand\n\n| | Unit | Files |\n|---|---|---|\n| [ ] | `k` | `extra/k.php` |\n",
+    );
+    let next = p.next();
+    assert_eq!(next["counts"]["total"], 2, "{next}");
+    assert_eq!(next["counts"]["passed"], 1, "{next}");
+    assert_eq!(next["brief"]["unit"], "k-left-out", "{next}");
+    assert!(next.to_string().contains("extra/k.php"), "{next}");
+}
+
+#[test]
+fn a_new_file_with_the_name_of_a_passed_whole_is_not_done() {
+    let p = driven("newdone");
+    p.ok(&["unit", "pin", "port", "--whole"]);
+    p.passed("port");
+    p.write("port.py", "def more():\n    return 2\n");
+    let next = p.next();
+    assert_eq!(next["counts"]["total"], 2, "{next}");
+    assert_eq!(next["counts"]["passed"], 1, "{next}");
+    assert_eq!(next["brief"]["unit"], "port-left-out", "{next}");
+    assert!(next.to_string().contains("not part of `port`"), "{next}");
+}
+
+#[test]
+fn the_whole_can_be_limited_to_paths_and_the_rest_stays_left_out() {
+    let p = driven("underpaths");
+    p.write("tools/helper.py", "def help_me():\n    return 1\n");
+    p.commit();
+    let (code, text) = p.riir(&["unit", "pin", "tool", "--whole", "nowhere"]);
+    assert_eq!(code, 2, "{text}");
+    assert!(text.contains("under `nowhere`"), "{text}");
+    let text = p.ok(&["unit", "pin", "tool", "--whole", "./legacy/"]);
+    assert!(text.contains("Left out of tool"), "{text}");
+    assert!(text.contains("  tools/helper.py"), "{text}");
+    let next = p.next();
+    let files = next["brief"]["files"].to_string();
+    assert!(!files.contains("helper"), "{next}");
+    assert!(next.to_string().contains("not part of `tool`"), "{next}");
+    assert_eq!(next["counts"]["total"], 2, "{next}");
+    assert_eq!(next["counts"]["passed"], 0, "{next}");
+}
+
 /// `app.js` takes `leaf.js` of `util`, a script runs `app.js`, and `leaf` has passed.
 fn scripts(name: &str, more: &[(&str, &str)]) -> Project {
     let p = Project::new(name);

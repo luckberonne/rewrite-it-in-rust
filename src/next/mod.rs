@@ -19,6 +19,7 @@ mod still;
 mod traps;
 mod uncommitted;
 mod unit;
+mod whole;
 
 pub use brief::Brief;
 pub use reach::{NotInUse, Reach, UNUSED};
@@ -169,16 +170,50 @@ pub(crate) fn survey(
     let found = crate::plan::units_by_hand(&r, &rows, dir, &|id| passed.contains(id));
     let mut notes = found.notes;
     notes.extend(scan::omissions(&r.left_out));
-    for (n, left) in crate::plan::unread(&r, &found.units) {
+    let unread: Vec<(String, Vec<String>)> = crate::plan::unread(&r, &found.units)
+        .into_iter()
+        .map(|(n, left)| (n.language.clone(), left))
+        .collect();
+    r.units.extend(found.units);
+    if let Some(name) = whole::apply(&mut r, st, dir) {
+        let left = whole::left_out(&r, name);
+        if !left.is_empty() {
+            notes.push(format!(
+                "not part of `{name}`, so left out of it, not ported and not done: {}",
+                crate::plan::file_list(&left)
+            ));
+        }
+    }
+    // A row of the plan must not be proposed under a name that a unit, or a part of one, has.
+    let named = |id: &str| {
+        r.units.iter().any(|u| u.id == id)
+            || st.unit.contains_key(id)
+            || st.unit.values().any(|e| e.members.iter().any(|m| m == id))
+    };
+    let taken: std::collections::HashSet<&String> = r.units.iter().flat_map(|u| &u.files).collect();
+    for (language, mut left) in unread {
+        left.retain(|f| !taken.contains(f));
+        if left.is_empty() {
+            continue;
+        }
         notes.push(format!(
             "the scan does not read the imports of {}, so these files are in no unit: {}. Write each unit as a row of {PLAN_FILE}, in the order to port them, such as {}",
-            n.language,
+            language,
             crate::plan::file_list(&left),
-            crate::plan::example(&left)
+            crate::plan::example_apart(&left, &named)
         ));
     }
-    r.units.extend(found.units);
     Ok((r, notes))
+}
+
+/// A whole program is not split: the size that says so is of a unit.
+fn whole_brief(mut b: brief::Brief, st: &state::State) -> brief::Brief {
+    if st.unit.get(&b.unit).is_some_and(whole::is_one) {
+        b.whole = true;
+        b.split_first = false;
+        b.modules.clear();
+    }
+    b
 }
 
 /// Does the unit wait for an answer of the person?
@@ -230,6 +265,7 @@ pub fn answer(
             ),
         },
     };
+    let brief = brief.map(|b| whole_brief(b, &st));
     for (id, _) in st.unit.iter().filter(|(id, _)| {
         !matches!(st.status(id), Status::Passed | Status::Parked)
             && !r.units.iter().any(|u| &u.id == *id)

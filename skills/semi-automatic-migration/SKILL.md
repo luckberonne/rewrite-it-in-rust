@@ -53,11 +53,19 @@ start, a crash, a compaction or another agent. Find the line and go to that step
 and says what to read: files, size, what it exports (keep these names), crates, traps of the language, the
 skill to follow. A cycle is one unit. If it says "split first" (about 1,000 lines or more), or nothing can be
 ported (a cycle too big, a parked unit others wait for), stop and tell the person: splitting changes the
-original or the plan, and that is theirs to decide. No `RIIR_PLAN.md`? Write one (`cargo riir plan . -o RIIR_PLAN.md`:
+original or the plan, and that is theirs to decide (or porting the whole program at once, below). No `RIIR_PLAN.md`? Write one (`cargo riir plan . -o RIIR_PLAN.md`:
 it only adds a file; say so) and go on. Do not ask. A language the scan does not read (Perl, C# and others): the
 plan names the files and has a table for units written by hand. Write one row per unit with its files, in the order to
 port them; from there `next`, `unit` and `gate` treat them like the others, but nobody read what they need: look
 yourself.
+
+**The whole program at once.** Only when the person asks for it (`/riir:migrate whole`, or in words): a port not
+made unit by unit is one unit, pinned before any other is. Choose a name no unit of the scan has (the program's),
+write the cases for the program as its users run it (step 2, no driver needed), and pin with
+`cargo riir unit pin <name> --whole`; when the person says that only part of the project is the program (helper scripts
+aside, or a part that stays as it is), add the paths (`--whole src`) and show them what the pin says was left out. From there `next`, `gate --unit <name>` and the steps below are the same;
+there is one round, and it is not split for its size. Say that a single round over a large program costs more and
+fails harder than unit by unit.
 
 **2. Pin.** A role that will not port writes the cases (in Claude Code: the `case-pinner` agent; elsewhere, a
 fresh session told to read only the original and the skill `rust-parity-testing`). It writes `riir.toml` if

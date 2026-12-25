@@ -192,10 +192,22 @@ fn first(files: &[String], n: usize) -> String {
 
 /// How to write one, with files the project has.
 pub fn example(files: &[String]) -> String {
+    example_apart(files, &|_| false)
+}
+
+/// The same, with a name that no unit has: `taken` says which ones are.
+pub fn example_apart(files: &[String], taken: &dyn Fn(&str) -> bool) -> String {
     let file = files.first().map_or("bin/convert.pl", String::as_str);
     let name = file.rsplit('/').next().unwrap_or(file);
     let stem = name.split('.').next().filter(|s| !s.is_empty());
-    format!("| [ ] | `{}` | `{file}` |", stem.unwrap_or("unit"))
+    let stem = stem.unwrap_or("unit");
+    let mut name = stem.to_string();
+    let mut n = 2;
+    while taken(&name) {
+        name = format!("{stem}-{n}");
+        n += 1;
+    }
+    format!("| [ ] | `{name}` | `{file}` |")
 }
 
 /// The languages of `r` that nobody orders, with their files that are in no unit. Shell scripts

@@ -83,7 +83,12 @@ fn a_contract_that_does_not_compare_the_trace_passes() {
         let dir = project(name, TRACE, rules);
         let (code, shown) = check(&dir, "60");
         assert_eq!(code, Some(0), "{shown}");
-        assert!(shown.contains("Its stderr is not compared"), "{shown}");
+        // Under `strict` only the trace is left out, and the report must not say more.
+        let said = match name {
+            "warn" => "Its stderr is not compared",
+            _ => "what the rules leave of stderr",
+        };
+        assert!(shown.contains(said), "{shown}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

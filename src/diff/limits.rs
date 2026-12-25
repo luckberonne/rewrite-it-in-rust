@@ -36,9 +36,17 @@ impl DiffReport {
         let first = self.cases.iter().find(|c| c.limit.is_some())?;
         limits.sort_unstable();
         limits.dedup();
+        let saved = self
+            .cases
+            .iter()
+            .filter(|c| c.limit.is_some())
+            .find_map(|c| c.fuzz.as_ref()?.saved.as_deref())
+            .map_or(String::new(), |path| {
+                format!(" Such a generated input is kept at `{path}`.")
+            });
         Some(format!(
             "{} not compared: both programs hit the same limit ({}), e.g. `{}`. That is neither a match \
-             nor a difference of the port: raise `timeout`, or give the case an input that ends.",
+             nor a difference of the port: raise `timeout`, or give the case an input that ends.{saved}",
             self.limited,
             limits.join(", "),
             first.input

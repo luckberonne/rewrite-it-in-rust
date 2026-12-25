@@ -84,6 +84,51 @@ fn without_outputs(template: &str) -> String {
     line
 }
 
+/// Programs that delete what they are pointed at, and everything when pointed at nothing.
+const DESTROYS: &[&str] = &["find", "rm"];
+
+/// Run another program that is named after them.
+const WRAPPERS: &[&str] = &["command", "env", "exec", "nice", "nohup", "sudo", "xargs"];
+
+/// The program that the help flag would reach, if it is one that deletes.
+fn destroys(template: &str) -> Option<&'static str> {
+    let mut segment = String::new();
+    let mut quote = None;
+    let mut last = '\0';
+    let mut chars = template.chars();
+    while let Some(c) = chars.next() {
+        let separates = match quote {
+            Some(q) => {
+                if c == q {
+                    quote = None;
+                }
+                false
+            }
+            None if c == '\'' || c == '"' => {
+                quote = Some(c);
+                false
+            }
+            None if c == '\\' => {
+                segment.extend([c].into_iter().chain(chars.next()));
+                continue;
+            }
+            // `2>&1` is a redirection.
+            None => matches!(c, ';' | '|' | '(' | ')' | '\n') || (c == '&' && last != '>'),
+        };
+        last = c;
+        if separates {
+            segment.clear();
+        } else {
+            segment.push(c);
+        }
+    }
+    let program = crate::options::shell_words(&segment)
+        .into_iter()
+        .find(|w| !w.contains('=') && !w.starts_with('-') && !WRAPPERS.contains(&w.as_str()))?;
+    let name = program.rsplit('/').next().unwrap_or(&program);
+    DESTROYS.iter().find(|d| **d == name).copied()
+}
+
 /// What `side` prints for its help option: stdout, then stderr, because some programs (Go's
 /// `flag`) print their usage on stderr. A help option that exits with an error still counts.
 pub fn run_help(opts: &DiffOptions, side: Side) -> Result<String> {
@@ -99,6 +144,11 @@ pub fn run_help(opts: &DiffOptions, side: Side) -> Result<String> {
             Side::Old => bail!("the original is only recorded: its help can't be run"),
             Side::New => bail!(NotThere("the contract has no `new` command".to_string())),
         }
+    }
+    if let Some(program) = destroys(template) {
+        bail!(
+            "the command runs `{program}`, and a help option or a missing argument can make it delete: not run (`{template}`)"
+        );
     }
     let asked = without_outputs(template);
     let case = CaseSpec {
@@ -154,6 +204,28 @@ pub fn run_help(opts: &DiffOptions, side: Side) -> Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_command_that_deletes_is_not_asked_for_help() {
+        for line in [
+            "find {out} -delete",
+            "rm -rf {out}",
+            "cd x;rm {out}",
+            "true && /bin/rm {out} 2>&1",
+            "A=1 env rm {}",
+            "find . -exec cat {} \\;",
+        ] {
+            assert!(destroys(line).is_some(), "{line}");
+        }
+        for line in [
+            "rm -rf {out}/x; tool {}",
+            "tool find {}",
+            "echo 'a; rm x'",
+            "firm {}",
+        ] {
+            assert_eq!(destroys(line), None, "{line}");
+        }
+    }
 
     #[test]
     fn only_the_places_for_outputs_are_dropped() {

@@ -1,15 +1,16 @@
 //! `[diff.fuzz] generator = "cmd"`: inputs made by a program of the user.
 //!
 //! The program prints one input for the seed in `RIIR_SEED`. It knows the format of the input
-//! better than any mutation does. A generator that fails, hangs, prints nothing or prints the same
-//! input twice covers less than the run says, so the run stops and says which seed, instead of
-//! quietly running fewer inputs.
+//! better than any mutation does. One that fails, hangs or prints nothing stops the run, with the
+//! seed to see why. One that repeats an input is asked for more seeds; with few inputs to give, the
+//! run goes on with those it has and the report says how many that is.
 
 use super::CaseSpec;
 use super::DiffOptions;
 use super::env;
 use super::exec::{capture, exit, shell};
 use super::files::Place;
+use super::fresh;
 use super::process::kill_tree;
 use crate::fuzz::{MAX_SEED, Rng};
 use anyhow::{Result, bail};
@@ -26,8 +27,13 @@ const ENOUGH: usize = 5;
 
 /// What one run of the generator gave.
 fn once(command: &str, seed: u64, opts: &DiffOptions) -> Result<Vec<u8>, String> {
-    let mut run = shell(command);
-    env::apply(&mut run, &CaseSpec::default(), opts, &Place::default());
+    // `{root}` is the project here as in the other commands.
+    let mut run = shell(&command.replace(fresh::ROOT, fresh::ROOT_VAR));
+    let place = Place {
+        root: Some(fresh::root(opts)),
+        ..Place::default()
+    };
+    env::apply(&mut run, &CaseSpec::default(), opts, &place);
     run.env("RIIR_SEED", seed.to_string());
     if let Some(dir) = &opts.dir {
         run.current_dir(dir);
@@ -83,8 +89,13 @@ fn once(command: &str, seed: u64, opts: &DiffOptions) -> Result<Vec<u8>, String>
     Ok(stdout)
 }
 
-/// `n` distinct inputs from the generator, none in `seen` (which gets them). Any seed that gives
-/// no input is an error, with what happened.
+/// Repeats in a row after which the generator has no new input to give.
+const EXHAUSTED: usize = 100;
+
+/// Up to `n` distinct inputs from the generator, none in `seen` (which gets them). The seeds it is
+/// asked with follow from `seed`, so the same run asks the same ones and gets the same inputs. A
+/// seed that gives no input is an error, with what happened, and so is a generator with almost
+/// nothing to give: less than a tenth of `n`, or one input for several.
 pub(super) fn run(
     command: &str,
     n: usize,
@@ -95,24 +106,37 @@ pub(super) fn run(
     let mut rng = Rng::new(seed ^ SALT);
     let mut out = Vec::with_capacity(n);
     let mut problems = Vec::new();
-    for _ in 0..n {
-        let one = rng.next_u64() % 1_000_000_000;
-        match once(command, one, opts) {
-            Ok(data) if seen.insert(data.clone()) => out.push(data),
-            Ok(_) => problems.push(format!(
-                "RIIR_SEED={one}: the same input as an earlier one or as a corpus file"
-            )),
-            Err(why) => problems.push(format!("RIIR_SEED={one}: {why}")),
-        }
-        if problems.len() >= ENOUGH {
+    let (mut in_a_row, mut repeat) = (0, None);
+    for _ in 0..2 * n + EXHAUSTED {
+        if out.len() == n || problems.len() >= ENOUGH || in_a_row == EXHAUSTED {
             break;
         }
+        let one = rng.next_u64() % 1_000_000_000;
+        match once(command, one, opts) {
+            Ok(data) if seen.insert(data.clone()) => {
+                out.push(data);
+                in_a_row = 0;
+            }
+            Ok(_) => {
+                repeat = Some(one);
+                in_a_row += 1;
+            }
+            Err(why) => problems.push(format!("RIIR_SEED={one}: {why}")),
+        }
     }
-    if problems.is_empty() {
+    let least = n.div_ceil(10).max(2).min(n);
+    if problems.is_empty() && out.len() >= least {
         return Ok(out);
     }
+    if let Some(one) = repeat.filter(|_| out.len() < least) {
+        problems.push(format!(
+            "RIIR_SEED={one}: the same input as an earlier one or as a corpus file"
+        ));
+    }
+    // The seed first: a report may show only the start of the line.
     bail!(
-        "the generator `{command}` gave {} input(s) of the {n} asked for, so --fuzz would cover less than it says:\n  {}\nRun it by hand with the seed in the environment to see why, and make it print a different non-empty input for each seed",
+        "with --fuzz {} --seed {seed}, the generator `{command}` gave {} input(s) of the {n} asked for:\n  {}\nRun it by hand with the RIIR_SEED in the environment to see why, and make it print a non-empty input that differs from seed to seed",
+        opts.fuzz,
         out.len(),
         problems.join("\n  ")
     )
@@ -125,4 +149,7 @@ pub struct FuzzGenerator {
     pub inputs: usize,
     /// Generated cases whose input is a mutation of the corpus.
     pub mutated: usize,
+    /// How many it was asked for, when it repeats itself and gave fewer.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub asked: Option<usize>,
 }

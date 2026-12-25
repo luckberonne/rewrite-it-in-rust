@@ -15,6 +15,13 @@ pub enum Action {
     Pin {
         /// The unit, as `cargo riir next` names it.
         id: String,
+        /// Pin everything there is to port as one unit called `id`, for a port that is not made
+        /// unit by unit. Before any other unit is pinned.
+        #[arg(long)]
+        whole: bool,
+        /// With `--whole`, only what is under these paths; the rest is left out.
+        #[arg(value_name = "PATH", requires = "whole")]
+        paths: Vec<String>,
         /// The commit that has the contract and the cases. Default: HEAD, which must have no uncommitted change to riir.toml.
         #[arg(long, default_value = "HEAD")]
         commit: String,
@@ -115,7 +122,12 @@ fn check_pin(dir: &Path, commit: &str, typed: &str) -> Result<()> {
 
 pub fn run(dir: &Path, action: Action) -> Result<ExitCode> {
     match action {
-        Action::Pin { id, commit } => pin(dir, &id, &commit)?,
+        Action::Pin {
+            id,
+            whole,
+            paths,
+            commit,
+        } => pin(dir, &id, &commit, whole.then_some(paths.as_slice()))?,
         Action::Park { id, reason } => {
             // The scan runs under the lock: another park rewriting the state file in the middle
             // of the walk is an error on Windows.
@@ -281,16 +293,28 @@ fn still_there(dir: &Path, id: &str) -> Result<()> {
     Ok(())
 }
 
-fn pin(dir: &Path, id: &str, typed: &str) -> Result<()> {
+/// `whole` is `Some` with `--whole`, with the paths that limit it.
+fn pin(dir: &Path, id: &str, typed: &str, whole: Option<&[String]>) -> Result<()> {
     let commit = commit_of(dir, typed)?;
     check_pin(dir, &commit, typed)?;
     let st = state::load(dir)?;
     let plan = std::fs::read_to_string(dir.join(PLAN_FILE)).ok();
-    let report = super::survey(dir, plan.as_deref(), &st, false)?.0;
+    // With `--whole` the parts are read again, as the scan and the plan have them now.
+    let none = State::default();
+    let seen = if whole.is_some() { &none } else { &st };
+    let mut report = super::survey(dir, plan.as_deref(), seen, false)?.0;
+    let (parts, left) = super::whole::to_pin(&mut report, &st, id, whole, dir)?;
     let groups = pick::groups(&report);
     let Some(g) = groups.iter().find(|g| g.includes(id)) else {
+        let by_hand = if crate::plan::unread(&report, &report.units).is_empty() {
+            String::new()
+        } else {
+            format!(
+                " For files the scan does not read, write the unit in {PLAN_FILE} first: | [ ] | `{id}` | `its file` |"
+            )
+        };
         bail!(
-            "no unit `{id}` in the scan: `cargo riir next` names the units. For a language the scan does not read, write the unit in {PLAN_FILE} first: | [ ] | `{id}` | `its file` |"
+            "no unit `{id}` in the scan: `cargo riir next` names the units. To port the whole program as one unit: `cargo riir unit pin {id} --whole`.{by_hand}"
         );
     };
     let mut p = progress(&st, plan.as_deref());
@@ -305,15 +329,22 @@ fn pin(dir: &Path, id: &str, typed: &str) -> Result<()> {
     {
         bail!("{} cannot be ported yet: it {why}", g.lead);
     }
-    let (lead, members) = (g.lead.clone(), g.ids());
-    let by_hand = g.members.iter().filter(|u| crate::plan::is_by_hand(u));
-    let files: Vec<String> = by_hand.flat_map(|u| u.files.clone()).collect();
-    let sources: Vec<String> = g.members.iter().flat_map(|u| u.files.clone()).collect();
+    let lead = g.lead.clone();
+    let (members, files, sources) = match parts {
+        Some(all) => (all.members, all.files.clone(), all.files),
+        None => {
+            let by_hand = g.members.iter().filter(|u| crate::plan::is_by_hand(u));
+            let files: Vec<String> = by_hand.flat_map(|u| u.files.clone()).collect();
+            let sources = g.members.iter().flat_map(|u| u.files.clone()).collect();
+            (g.ids(), files, sources)
+        }
+    };
     if st.is_reopened(&lead) {
         super::repin::check(dir, &st, &lead, &commit)?;
     }
     let had = super::again::check(dir, &st, &lead, &sources, &commit)?;
     state::update(dir, |s| {
+        s.refuse_held(&lead, &sources)?;
         s.pin(&lead, &commit, &members, &files)?;
         if let Some(e) = s.unit.get_mut(&lead) {
             e.sources = sources;
@@ -325,6 +356,12 @@ fn pin(dir: &Path, id: &str, typed: &str) -> Result<()> {
         format!(" again: the contract is no weaker than at its pin {had}")
     });
     println!("Pinned {lead} at {short}{again}. Port it, then `cargo riir gate --unit {lead}`.");
+    if !left.is_empty() {
+        println!("Left out of {lead}, and not ported by it: show this to the person.");
+        for file in &left {
+            println!("  {file}");
+        }
+    }
     let programs = super::repin::changed_programs(dir, &st, &lead, &commit)?;
     if let Some(was) = st.unit.get(&lead).and_then(|e| e.reopened.last())
         && !programs.is_empty()
