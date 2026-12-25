@@ -77,3 +77,41 @@ pub fn write_atomic(path: &Path, text: &str) -> Result<()> {
     }
     done.with_context(|| format!("cannot write {}", path.display()))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn folder(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("riir-lock-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir(&dir).unwrap();
+        dir
+    }
+
+    /// Windows refuses access to a lock file that is still being deleted: that is a busy lock.
+    #[test]
+    fn many_takers_at_once_all_get_the_lock() {
+        let dir = folder("many");
+        let state = dir.join("state.toml");
+        let failed: Vec<String> = std::thread::scope(|scope| {
+            let takers: Vec<_> = (0..32)
+                .map(|_| {
+                    scope.spawn(|| {
+                        (0..200)
+                            .filter_map(|_| Lock::take(&state).err().map(|e| format!("{e:#}")))
+                            .collect::<Vec<_>>()
+                    })
+                })
+                .collect();
+            takers.into_iter().flat_map(|t| t.join().unwrap()).collect()
+        });
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert!(
+            failed.is_empty(),
+            "{} failed: {:?}",
+            failed.len(),
+            failed.first()
+        );
+    }
+}
