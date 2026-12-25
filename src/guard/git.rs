@@ -196,6 +196,13 @@ impl Snapshot {
         })
     }
 
+    /// The commit `rev` itself, not where this branch left it.
+    pub fn exact(dir: &Path, rev: &str) -> Result<Self> {
+        let mut found = Self::open(dir, rev)?;
+        found.commit = found.tip.clone();
+        Ok(found)
+    }
+
     /// The submodules the base had, anywhere in the repository.
     fn modules(&self) -> Result<&[Module]> {
         if let Some(known) = self.modules.get() {

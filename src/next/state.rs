@@ -81,6 +81,15 @@ pub struct Entry {
     pub reopened: Vec<Reopened>,
 }
 
+impl Entry {
+    /// Whether the unit has one of `files`.
+    pub fn has_any(&self, files: &[String]) -> bool {
+        files
+            .iter()
+            .any(|f| self.files.contains(f) || self.sources.contains(f))
+    }
+}
+
 /// A pin that a person took back.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

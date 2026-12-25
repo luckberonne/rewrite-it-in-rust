@@ -376,6 +376,11 @@ load that spells its name (`require(path.join(…, 'leaf'))`), a unit that depen
 (`$(wildcard src/*.c)`). The list of weaker rules compares the rules of the contract, not the driver files. A program wired that way can skip the check for good with
 `[[gate.skip]] check = "in_use"`.
 
+A pinned unit whose port has not started may be pinned again, at `HEAD`, to add cases. The contract on disk is compared
+with the one at its pin by the rules of `guard`, and the original with what it was: anything weaker, or that only a person can
+tell (another `new`, a changed driver or case file), is refused and listed, and the pin stays. So is a unit of another name in
+the plan that has files of one that passed. A person who wants those rules takes the pin back with `unit reopen`.
+
 A reopened unit is pinned again at `HEAD` even when others have passed, if the rules are no weaker than theirs:
 `guard` against the pin of the newest passed unit (what changed before it was in force when that unit passed), and the original unchanged. A program that the commands run and that a passed unit had may not change unless that unit
 is reopened too (`unit reopen a b c`; a reopened unit counts as ported again only when it passes the gate; its pin also prints the programs that changed since the one taken back). What the unit's first pin brought (its cases and inputs) may change. A rule that is weaker than at any
@@ -394,7 +399,7 @@ Limit: the gate does not compare `riir.migrate.toml` with a base. A file edited 
 only the tool should write it: keep it out of the agent's reach with a hook, and read it in review like any rule of the project.
 
 ```console
-$ cargo riir unit pin <id>                  # after committing the cases; refuses a unit that waits on unported ones, and uncommitted, untracked or ignored files of the contract (named)
+$ cargo riir unit pin <id>                  # after committing the cases; refuses a unit that waits on unported ones, and uncommitted, untracked or ignored files of the contract (named); again only with a contract no weaker
 $ cargo riir gate --unit <id>               # compares with the pin, records the attempt; the only way to `passed`
 $ cargo riir unit park <id> --reason "…"    # `unpark` undoes it, and `forget` too for a unit that was split
 $ cargo riir unit reopen <id>… --reason "…" # a person takes the pin back, also of a passed unit, to correct a case or a driver; pin and gate again
