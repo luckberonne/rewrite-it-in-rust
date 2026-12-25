@@ -555,6 +555,17 @@ fn git_is_judged_in_the_folder_it_is_told_to_work_in() {
     ] {
         assert!(!denied(&bash(above, &c)), "{c}");
     }
+    // The project reached through a link is the project, and so is a worktree of it.
+    let link = above.join(format!("{name}-link"));
+    let _ = std::fs::remove_file(&link);
+    std::os::unix::fs::symlink(&dir, &link).unwrap();
+    assert!(denied(&bash(&link, "git stash")));
+    let tree = above.join(format!("{name}-tree"));
+    let _ = std::fs::remove_dir_all(&tree);
+    git(&dir, &["commit", "-q", "--allow-empty", "-m", "tree"]);
+    git(&dir, &["worktree", "add", "-q", tree.to_str().unwrap()]);
+    let stash = format!("cat {name}/riir.toml && git -C {} stash", tree.display());
+    assert!(denied(&bash(above, &stash)), "{stash}");
     // A folder that only the shell knows, or a `cd` that may not have run, proves nothing.
     for c in [
         format!("cat {name}/riir.toml; cd \"$WHERE\" && git -C {other} push"),

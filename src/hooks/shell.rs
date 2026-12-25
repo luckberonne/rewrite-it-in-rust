@@ -3,6 +3,7 @@
 //! pipe or a program that opens the file itself gets past it. The gate does not.
 
 use super::guarded::{Protected, resolve};
+use super::repo::{elsewhere, git_dir};
 use super::script;
 use super::words::{Cmd, parse};
 use std::path::{Path, PathBuf};
@@ -24,7 +25,7 @@ const SHOWERS: &[&str] = &[
     "wc",
 ];
 /// The program's name: no folder, no `.exe`.
-fn base(word: &str) -> &str {
+pub(super) fn base(word: &str) -> &str {
     let name = word.rsplit(['/', '\\']).next().unwrap_or(word);
     name.strip_suffix(".exe").unwrap_or(name)
 }
@@ -51,51 +52,6 @@ fn git_sub(words: &[String]) -> Option<(usize, &str)> {
         }
     }
     None
-}
-
-/// The folder `git` works in: `cwd`, moved by each `-C`.
-fn git_dir(words: &[String], cwd: &Path) -> (PathBuf, bool) {
-    let mut dir = cwd.to_path_buf();
-    let mut moved = false;
-    let mut options = words.iter().skip_while(|w| base(w) != "git").skip(1);
-    while let Some(w) = options.next() {
-        match w.as_str() {
-            "-C" => {
-                if let Some(to) = options.next() {
-                    dir = resolve(&dir, to);
-                    moved = true;
-                }
-            }
-            "-c" | "--git-dir" | "--work-tree" | "--namespace" => {
-                options.next();
-            }
-            o if o.starts_with('-') => {}
-            _ => break,
-        }
-    }
-    (dir, moved)
-}
-
-/// The repository that holds `dir`.
-fn repository(dir: &Path) -> Option<&Path> {
-    dir.ancestors().find(|d| d.join(".git").exists())
-}
-
-/// Whether this `git` is seen to work in a repository that is not the project's. `sure` says
-/// that the folder of the session can be followed through the command.
-fn elsewhere(words: &[String], cwd: &Path, sure: bool, p: &Protected) -> bool {
-    let told = |w: &String| w.starts_with("GIT_") || w == "--git-dir" || w == "--work-tree";
-    if words.iter().any(told) {
-        return false;
-    }
-    let (dir, moved) = git_dir(words, cwd);
-    let written = words
-        .windows(2)
-        .any(|w| w[0] == "-C" && Path::new(&w[1]).is_absolute());
-    (sure || (moved && written))
-        && dir.is_dir()
-        && !dir.starts_with(&p.root)
-        && repository(&dir).is_some_and(|r| Some(r) != repository(&p.root))
 }
 
 /// `restore --staged` alone changes the index and no file.
