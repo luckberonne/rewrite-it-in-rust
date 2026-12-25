@@ -8,6 +8,8 @@ use std::path::{Path, PathBuf};
 pub enum Base {
     /// A branch, tag or commit; the contract is read as it was where this branch left it.
     Ref(String),
+    /// That commit itself, wherever this branch is now.
+    Commit(String),
     /// A copy of the contract. Files it points to are looked for next to it.
     File(PathBuf),
 }
@@ -22,6 +24,10 @@ impl Base {
     pub(crate) fn open(&self, dir: &Path, file: &Path) -> Result<Source> {
         match self {
             Base::Ref(name) => Ok(Source::Git(Snapshot::open(dir, name)?, file.to_path_buf())),
+            Base::Commit(commit) => Ok(Source::Git(
+                Snapshot::exact(dir, commit)?,
+                file.to_path_buf(),
+            )),
             Base::File(path) => {
                 if !path.is_file() {
                     bail!("the base contract {} does not exist", path.display());

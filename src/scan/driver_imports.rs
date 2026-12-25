@@ -34,9 +34,14 @@ fn folder(rel: &str) -> &str {
 /// The files of the project that `rel` imports, or names, in its own folder.
 fn imports(root: &Path, rel: &str, known: &HashSet<&str>) -> Vec<String> {
     let text = std::fs::read_to_string(root.join(rel)).unwrap_or_default();
+    imports_in(&text, rel, known)
+}
+
+/// `imports` of a file whose text is at hand.
+pub(super) fn imports_in(text: &str, rel: &str, known: &HashSet<&str>) -> Vec<String> {
     let mut names: Vec<String> = Vec::new();
     if rel.ends_with(".py") {
-        for c in PYTHON.captures_iter(&text) {
+        for c in PYTHON.captures_iter(text) {
             let found = c.get(1).or_else(|| c.get(2)).map_or("", |m| m.as_str());
             for one in found.split(',') {
                 let module = one.split_whitespace().next().unwrap_or("");
@@ -45,12 +50,12 @@ fn imports(root: &Path, rel: &str, known: &HashSet<&str>) -> Vec<String> {
             }
         }
     } else {
-        for c in SCRIPT.captures_iter(&text) {
+        for c in SCRIPT.captures_iter(text) {
             let path = &c[1];
             names.extend(["", ".js", ".ts", ".mjs", "/index.js"].map(|end| format!("{path}{end}")));
         }
     }
-    names.extend(NAMED.captures_iter(&text).map(|c| c[1].to_string()));
+    names.extend(NAMED.captures_iter(text).map(|c| c[1].to_string()));
     let dir = folder(rel);
     names
         .into_iter()

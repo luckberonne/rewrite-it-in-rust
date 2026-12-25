@@ -223,7 +223,12 @@ pub fn check(dir: &Path, st: &State, id: &str, commit: &str) -> Result<()> {
     });
     for (other, pin) in newest {
         let verdict = guard::check_except(&path, &Base::Ref(pin.to_string()), own.clone())?;
-        for f in verdict.findings {
+        // The programs have a rule of their own below: a unit may change its own driver.
+        for f in verdict
+            .findings
+            .into_iter()
+            .filter(|f| f.key != guard::PROGRAMS)
+        {
             found.insert(format!("{} (since {other}): {}", f.key, f.what));
         }
         if let Some(original) = &original {

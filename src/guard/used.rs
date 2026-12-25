@@ -248,6 +248,50 @@ pub(crate) fn judged(dir: &Path, contract: &File) -> Vec<PathBuf> {
     all
 }
 
+/// Say which of the programs that judge the port are not what the base had: the drivers, the
+/// generator and what they import. The contract names them in its commands, so their text can
+/// change while the contract's does not.
+pub(super) fn programs(source: &Source, dir: &Path, base: &File, out: &mut Verdict) -> Result<()> {
+    let Source::Git(snapshot, _) = source else {
+        return Ok(());
+    };
+    // Not what submodules hold, which may not be checked out here.
+    let names = snapshot.own_files()?;
+    let known = names.iter().map(String::as_str).collect();
+    let read = |rel: &str| {
+        let held = snapshot.read(Path::new(rel)).ok().flatten();
+        String::from_utf8_lossy(&held.unwrap_or_default()).into_owned()
+    };
+    // What the contract calls the original is what `gate` compares as sources.
+    let section = &base.diff;
+    let original: Vec<PathBuf> = section
+        .old_sources
+        .iter()
+        .cloned()
+        .chain(base.gate.original.iter().map(PathBuf::from))
+        .filter_map(|p| below(dir, &p))
+        .collect();
+    let written = written(dir, section);
+    for program in crate::scan::judge_programs(base, &known, &read) {
+        let path = PathBuf::from(&program);
+        if original.iter().any(|o| path.starts_with(o)) || written.contains(&path) {
+            continue;
+        }
+        let said = |f: &super::Finding| f.file.as_ref().is_some_and(|(at, _)| *at == path);
+        if out.own.files.contains(&path) || out.findings.iter().any(said) {
+            continue;
+        }
+        if let Some(what) = changed(snapshot, dir, &path, &|_| false)? {
+            let what = format!("a command of the contract runs it, or what it imports: {what}");
+            out.review_file(PROGRAMS, what, path, Way::Restore);
+        }
+    }
+    Ok(())
+}
+
+/// The key of the findings of `programs`.
+pub(crate) const PROGRAMS: &str = "programs";
+
 /// Say which of the files the cases use are not what the base had, and what the fixtures have
 /// that it did not.
 pub(super) fn compare(source: &Source, dir: &Path, base: &File, out: &mut Verdict) -> Result<()> {

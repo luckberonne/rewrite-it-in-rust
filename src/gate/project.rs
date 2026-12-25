@@ -195,7 +195,7 @@ fn lint(ctx: &Context, features: &[String]) -> Option<Check> {
 }
 
 /// Clippy is clean because it was told to look away: `#[allow]` that the base did not have.
-fn suppressed(ctx: &Context) -> Option<Check> {
+pub(super) fn suppressed(ctx: &Context) -> Option<Check> {
     let before = match ctx.base_tree() {
         Ok(Some(tree)) => super::suppressed::count(tree),
         _ => 0,

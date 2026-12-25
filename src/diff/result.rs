@@ -61,6 +61,9 @@ pub struct CaseResult {
     /// compared, so the case is neither a match nor a difference.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub limit: Option<String>,
+    /// The arguments of a case with a `limit`, to run it again by hand.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub limit_args: Option<String>,
     /// A program answered differently when it ran again on this same case.
     pub unstable: bool,
     /// The case matches, and neither program printed anything that is compared.
@@ -86,6 +89,9 @@ pub struct CaseResult {
     /// The path of the original's file that its output holds, for `--self-check`.
     #[serde(skip)]
     pub(super) own_path: Option<String>,
+    /// The file that a warning of the original's interpreter names, for `--self-check`.
+    #[serde(skip)]
+    pub(super) warned: Option<String>,
 }
 
 impl CaseResult {

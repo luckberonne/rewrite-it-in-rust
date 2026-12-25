@@ -60,12 +60,21 @@ pub fn parse(help: &str) -> Parsed {
     let lines: Vec<&str> = clean.lines().collect();
     let mut found = Vec::new();
     let mut unread = Vec::new();
+    // Where the description of the last option starts: a wrapped line of it may start with `--`.
+    // Only for argparse, which wraps a description wherever the words fall. Elsewhere such a
+    // line may be an option in an odd place, and is counted as unread.
+    let argparse = is_argparse(&lines);
+    let mut wrapped = Wrapped::default();
     for (at, line) in lines.iter().enumerate() {
         let trimmed = line.trim_start();
-        if !starts_like_option(trimmed) {
+        if wrapped.takes(line) || !starts_like_option(trimmed) {
             continue;
         }
-        match option(trimmed) {
+        let read = option(trimmed);
+        if argparse && read.is_some() {
+            wrapped = Wrapped::after(line, &lines[at + 1..]);
+        }
+        match read {
             Some(opt) => found.push(Line {
                 at,
                 indent: indent(line),
@@ -86,6 +95,46 @@ pub fn parse(help: &str) -> Parsed {
         .collect();
     super::usage::add(&lines, &mut options);
     Parsed { options, unread }
+}
+
+fn is_argparse(lines: &[&str]) -> bool {
+    lines.iter().any(|l| l.starts_with("usage: "))
+        && lines
+            .iter()
+            .any(|l| matches!(l.trim_end(), "options:" | "optional arguments:"))
+}
+
+/// The column of the description of an option, while its lines go on.
+#[derive(Default)]
+struct Wrapped(Option<usize>);
+
+impl Wrapped {
+    /// From the line of the option: the column of the text beside it, or of the line under it
+    /// when that one is indented well past it.
+    fn after(line: &str, rest: &[&str]) -> Self {
+        let (_, text) = split_spec(line.trim_start());
+        if !text.is_empty() {
+            return Wrapped(line.trim_end().len().checked_sub(text.len()));
+        }
+        let under = rest
+            .first()
+            .filter(|next| !starts_like_option(next.trim_start()));
+        Wrapped(
+            under
+                .map(|next| indent(next))
+                .filter(|i| *i > indent(line) + SLACK),
+        )
+    }
+
+    /// Is this line more of that description? One that is not ends it.
+    fn takes(&mut self, line: &str) -> bool {
+        let goes_on =
+            !line.trim().is_empty() && self.0.is_some_and(|column| indent(line) == column);
+        if !goes_on && self.0.is_some_and(|column| indent(line) < column) {
+            self.0 = None;
+        }
+        goes_on && starts_like_option(line.trim_start())
+    }
 }
 
 pub(super) fn indent(line: &str) -> usize {
@@ -122,7 +171,7 @@ fn describe(line: Line, lines: &[&str], starts: &[usize]) -> Opt {
         let continues = !next.trim().is_empty()
             && indent(next) > line.indent
             && !starts.contains(&at)
-            && !starts_like_option(next.trim_start());
+            && (!starts_like_option(next.trim_start()) || indent(next) > line.indent + SLACK);
         if !continues || at > line.at + TEXT_LINES {
             break;
         }
