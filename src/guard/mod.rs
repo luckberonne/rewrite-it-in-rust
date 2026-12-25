@@ -9,6 +9,7 @@ mod base;
 mod content;
 mod frozen;
 mod git;
+mod hidden;
 mod rules;
 mod tables;
 #[cfg(test)]
@@ -24,6 +25,7 @@ use serde::Serialize;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+pub(crate) use used::PROGRAMS;
 pub(crate) use used::judged;
 
 /// One way the contract is weaker than the base, or changed in a way the guard cannot judge.

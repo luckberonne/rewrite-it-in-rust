@@ -151,6 +151,8 @@ Programs that write files: `{out}` in the commands is a new, empty directory for
 commands run. `cwd = "fresh"` starts every run of every program in its own empty directory (`{root}` is the
 project; `fixture = "dir"` is copied in first and never modified) and compares what is left there. `before = "git init -q"` and `steps = ["add x", "list"]` in a case run a program that remembers state step by
 step, comparing every step and naming the one that differs. Missing, extra and different files fail like any other output, with the file and the line.
+With `before`, `.` in a case is the directory it filled. `[diff.fuzz] generator` can use `{root}` too. When both programs hit the
+same limit on a generated input, nothing is compared there; a few such inputs are kept in `.riir/findings` to look into.
 If both programs fail without output on every input, the run fails too: agreeing on nothing is not parity.
 The report says what a match means: `byte for byte`, or which rules the matches needed. It also plants
 one-character changes in the outputs, in memory, to check that your masks still let `diff` notice a wrong port.
@@ -390,6 +392,25 @@ load that spells its name (`require(path.join(…, 'leaf'))`), a unit that depen
 (`$(wildcard src/*.c)`). The list of weaker rules compares the rules of the contract, not the driver files. A program wired that way can skip the check for good with
 `[[gate.skip]] check = "in_use"`.
 
+A pinned unit whose port has not started may be pinned again, at `HEAD`, to add cases or tests. The new pin would be the
+base of the gate, so it is held to the present one by what the gate judges against its base: `sources`, `guard`, the lints
+allowed, the assertions of the tests, and how many tests run and are ignored (a test may fail: the port is not there yet).
+Anything weaker, or that only a person can tell (another `new`, a changed driver or case file), is refused and listed, and
+the pin stays. It is what is committed that is pinned, so the disk has to be what `HEAD` holds, file by file, also a file
+that git was told not to look at (`--assume-unchanged`, `--skip-worktree`), and have nothing that is in no commit. So is a
+unit of another name in the plan that has files of a pinned or passed one. A person who wants those rules takes the pin back
+with `unit reopen`.
+
+`guard` compares the programs that the contract's commands run with the base: those of `old`, `before`, the generator and
+`original_tests`, what only `new` runs if it is called a driver (`drivers/`, `harness`, `test`, `shim`…), and what they
+import from their own folder. Rust sources and manifests are the port. `clean_env = true` added is not weaker: it fixes
+`TZ` and `LANG`, which whoever runs the commands could set anyway.
+
+Limits of this: a file that only `new` runs and that is not called a driver is taken for the port's own wiring; an import
+that is built at run time, or from another folder, is not followed; renaming the original's file, `unit forget` and a pin
+under the new name is not held to the old pin; and `riir.migrate.toml` edited by hand is believed (the agent hooks refuse
+edits and shell writes of it, and `unit reopen`, but not a script that writes it).
+
 A reopened unit is pinned again at `HEAD` even when others have passed, if the rules are no weaker than theirs:
 `guard` against the pin of the newest passed unit (what changed before it was in force when that unit passed), and the original unchanged. A program that the commands run and that a passed unit had may not change unless that unit
 is reopened too (`unit reopen a b c`; a reopened unit counts as ported again only when it passes the gate; its pin also prints the programs that changed since the one taken back). What the unit's first pin brought (its cases and inputs) may change. A rule that is weaker than at any
@@ -408,7 +429,7 @@ Limit: the gate does not compare `riir.migrate.toml` with a base. A file edited 
 only the tool should write it: keep it out of the agent's reach with a hook, and read it in review like any rule of the project.
 
 ```console
-$ cargo riir unit pin <id>                  # after committing the cases; refuses a unit that waits on unported ones, and uncommitted, untracked or ignored files of the contract (named)
+$ cargo riir unit pin <id>                  # after committing the cases; refuses a unit that waits on unported ones, and uncommitted, untracked or ignored files of the contract (named); again only with a contract no weaker
 $ cargo riir unit pin <name> --whole [path…] # the whole program as one unit, when it is not ported unit by unit
 $ cargo riir gate --unit <id>               # compares with the pin, records the attempt; the only way to `passed`
 $ cargo riir unit park <id> --reason "…"    # `unpark` undoes it, and `forget` too for a unit that was split

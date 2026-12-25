@@ -54,7 +54,7 @@ fn failed_tests(text: &str) -> Vec<String> {
 
 /// What the tests of the base ran, for each build of [`features::builds`]. `None`: the base has no
 /// such build (the port added the feature). A base with no project ran none.
-fn baseline(ctx: &Context) -> Result<Vec<Option<Counts>>, String> {
+fn baseline(ctx: &Context, every: &[&str]) -> Result<Vec<Option<Counts>>, String> {
     let builds = features::builds(&ctx.keys.features);
     let none = || vec![Some(Counts::default()); builds.len()];
     let Some(tree) = ctx.base_tree().clone()? else {
@@ -66,6 +66,7 @@ fn baseline(ctx: &Context) -> Result<Vec<Option<Counts>>, String> {
     let mut each = Vec::new();
     for flags in &builds {
         let mut args = vec!["test"];
+        args.extend(every);
         args.extend(flags.iter().map(String::as_str));
         let out = cargo(&tree, &args, Some(&ctx.base_target()));
         if let Some(e) = out.error {
@@ -79,14 +80,27 @@ fn baseline(ctx: &Context) -> Result<Vec<Option<Counts>>, String> {
 }
 
 pub(super) fn tests(ctx: &Context) -> Check {
+    judge(ctx, false)
+}
+
+/// The same for a new pin, which comes before the port: a test may fail, but as many have to run
+/// as at the base and none may be newly ignored.
+pub(super) fn held(ctx: &Context) -> Check {
+    judge(ctx, true)
+}
+
+fn judge(ctx: &Context, may_fail: bool) -> Check {
     if !ctx.dir.join("Cargo.toml").is_file() {
         return Check::not_checked("tests", "there is no Cargo.toml in the project folder");
     }
     // The default build first and the features last, so that what stays in `target/` is theirs.
     let mut after = Vec::new();
     let (mut failing, mut failed, mut broken) = (Vec::new(), 0, None);
+    // Without it cargo stops at the first binary that fails, and the rest is not counted.
+    let every: &[&str] = if may_fail { &["--no-fail-fast"] } else { &[] };
     for flags in features::builds(&ctx.keys.features) {
         let mut args = vec!["test"];
+        args.extend(every);
         args.extend(flags.iter().map(String::as_str));
         let now = cargo(&ctx.dir, &args, None);
         if let Some(e) = now.error {
@@ -103,7 +117,7 @@ pub(super) fn tests(ctx: &Context) -> Check {
     }
     failing.sort();
     failing.dedup();
-    let before = match baseline(ctx) {
+    let before = match baseline(ctx, every) {
         Ok(b) => b,
         Err(e) => {
             return Check::not_checked(
@@ -112,14 +126,14 @@ pub(super) fn tests(ctx: &Context) -> Check {
             );
         }
     };
-    if !failing.is_empty() || (broken.is_some() && failed > 0) {
+    if !may_fail && (!failing.is_empty() || (broken.is_some() && failed > 0)) {
         let first = failing.first().map_or("see `cargo test`", String::as_str);
         return Check::fail("tests", format!("{} test(s) fail: {first}", failing.len().max(failed)))
             .fix("fix the port, not the test: a test that changed since the base is read by the next attempt")
             .facts(failing.iter().map(|t| format!("failing test {t}")))
             .details(failing);
     }
-    if let Some(last) = broken {
+    if let Some(last) = broken.filter(|_| !may_fail || failed == 0) {
         return Check::fail("tests", format!("`cargo test` fails: {last}"))
             .facts(["cargo test does not build".to_string()]);
     }

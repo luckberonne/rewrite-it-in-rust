@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 
 /// The contract, its cases and corpus, the known failures: `cargo riir guard`.
 pub(super) fn guard(ctx: &Context) -> Check {
-    let verdict = match guard::check(&ctx.contract, &Base::Ref(ctx.base.commit.clone())) {
+    let verdict = match guard::check(&ctx.contract, &Base::Commit(ctx.base.commit.clone())) {
         Ok(v) => v,
         Err(e) => {
             let e = format!("{e:#}");
