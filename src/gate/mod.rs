@@ -84,6 +84,9 @@ pub struct Check {
     /// the first few; this has all of them, and the text report shows more of it than of `details`.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub listed: Vec<String>,
+    /// `false` on a pass that held nothing: there was no test to run or to keep. Absent otherwise.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub protected: Option<bool>,
     /// What names the problem, for the fingerprint.
     #[serde(skip)]
     pub facts: Vec<String>,
@@ -113,6 +116,7 @@ impl Check {
             fix: None,
             details: Vec::new(),
             listed: Vec::new(),
+            protected: None,
             facts: Vec::new(),
         }
     }
@@ -125,6 +129,12 @@ impl Check {
     /// Examples to show. Only the first few are kept.
     pub fn details(mut self, lines: impl IntoIterator<Item = String>) -> Self {
         self.details = lines.into_iter().take(DETAILS).collect();
+        self
+    }
+
+    /// A pass that had nothing to hold the port with.
+    pub fn unprotected(mut self) -> Self {
+        self.protected = Some(false);
         self
     }
 

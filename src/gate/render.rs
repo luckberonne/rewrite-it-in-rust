@@ -25,7 +25,11 @@ pub fn text(r: &Report) -> String {
     }
     out.push('\n');
     if r.passed {
-        out.push_str(&format!("{}\n", green(&bold("PASS: every check passed"))));
+        out.push_str(&format!(
+            "{}{}\n",
+            green(&bold("PASS: every check passed")),
+            empty(r)
+        ));
     } else {
         out.push_str(&format!(
             "{} fingerprint {}\n",
@@ -68,6 +72,20 @@ pub fn text(r: &Report) -> String {
         out.push_str(&format!("{rec}\n"));
     }
     out
+}
+
+/// Said next to PASS: the checks that passed with nothing to hold the port with.
+fn empty(r: &Report) -> String {
+    let n = r
+        .checks
+        .iter()
+        .filter(|c| c.protected == Some(false))
+        .count();
+    match n {
+        0 => String::new(),
+        1 => yellow("; 1 of them protected nothing"),
+        _ => yellow(&format!("; {n} of them protected nothing")),
+    }
 }
 
 /// What to read under a check. A failure shows its first examples; what a check lists to be read

@@ -200,6 +200,7 @@ pub(super) fn assertions(ctx: &Context) -> Check {
             "assertions",
             "NOTHING WAS PROTECTED: the base had no tests, so there was no assertion to keep",
         )
+        .unprotected()
     } else {
         Check::pass(
             "assertions",
