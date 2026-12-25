@@ -167,8 +167,9 @@ pub enum Command {
         /// Run N cases at the same time [default: 1]. The report, the exit code and the history are
         /// those of a run in order; times are not: no speed is claimed from cases that ran together,
         /// and a timeout or an unstable answer seen under load is confirmed by running the case
-        /// alone. Cases that share an input file don't run together, unless riir.toml says
-        /// `inputs_read_only = true`; `serial = true` there (for the contract or a case) keeps
+        /// alone. Cases that share an input file don't run together, unless a person wrote
+        /// `inputs_read_only = true` in riir.toml (then no input is put back, and a run during
+        /// which one changes ends in an error); `serial = true` there (for the contract or a case) keeps
         /// the ones that share something else apart. With
         /// --fail-fast the cases run in order.
         #[arg(long, value_name = "N")]
@@ -753,13 +754,20 @@ pub fn run(cmd: Command) -> Result<ExitCode> {
             } else {
                 path
             };
-            let drift = diff::drift(&contract::load(&contract)?)?;
+            let opts = contract::load(&contract)?;
+            let drift = diff::drift(&opts)?;
             if json {
                 let mut v = serde_json::to_value(&drift)?;
                 v["holds"] = drift.holds().into();
+                if opts.inputs_read_only {
+                    v["inputs_read_only"] = true.into();
+                }
                 println!("{}", serde_json::to_string_pretty(&v)?);
             } else {
                 print_drift(&drift);
+                if opts.inputs_read_only {
+                    println!("  {} {}\n", yellow("!"), diff::read_only_note());
+                }
             }
             Ok(if drift.holds() {
                 ExitCode::SUCCESS
@@ -1636,6 +1644,12 @@ fn print_status(records: &[Record], last: usize) {
         );
     }
     println!();
+    if latest.inputs_read_only {
+        println!(
+            "  {} the latest run had `inputs_read_only = true`: no input was put back",
+            yellow("!")
+        );
+    }
     if records.iter().any(|r| !r.replaced.is_empty()) {
         println!(
             "  {}",

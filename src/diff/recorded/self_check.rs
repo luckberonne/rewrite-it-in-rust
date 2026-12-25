@@ -8,6 +8,7 @@
 use super::save::{REFUSED, steady};
 use crate::diff::cases::accept_for;
 use crate::diff::compare::BOTH_CRASHED;
+use crate::diff::read_only;
 use crate::diff::{CaseResult, CaseSpec, DiffOptions, DiffReport, FileProblem, Known, run};
 use anyhow::Result;
 use serde::Serialize;
@@ -51,6 +52,9 @@ pub fn self_check(opts: &DiffOptions) -> Result<SelfCheck> {
         notes: Vec::new(),
         report: None,
     };
+    if opts.inputs_read_only {
+        out.notes.push(read_only::note().to_string());
+    }
     let cases: Vec<CaseSpec> = match steady(&opts) {
         Ok(ran) => {
             out.cases = ran.specs.len();

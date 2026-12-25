@@ -5,6 +5,7 @@ use super::files::{Files, OUT, Place};
 use super::fresh;
 use super::input::Original;
 use super::process::{group_is_alive, kill_tree};
+use super::read_only::ReadOnly;
 use super::recorded::Recording;
 use super::suggest::{self, Mask};
 use super::time::{Limit, Limits};
@@ -400,16 +401,15 @@ pub(super) fn run_case(
     opts: &DiffOptions,
     files: &Files<'_>,
     recording: Option<&Recording>,
-    shared: Option<&Original>,
+    read_only: &ReadOnly,
 ) -> CaseRun {
-    // An input that can't be read is reported by the program, or by `run_one`. One that other cases
-    // share was read before any of them ran: now it could be what one of them wrote.
+    // An input that can't be read is reported by the program, or by `run_one`.
     let own = case
         .input
         .as_ref()
-        .filter(|_| shared.is_none())
+        .filter(|input| !read_only.holds(input))
         .and_then(|input| Original::read(input, at(opts.dir.as_deref(), input)).ok());
-    let original = shared.or(own.as_ref());
+    let original = own.as_ref();
     let _protected = original.and_then(Original::protect);
     let mut limits = Limits::new(case, opts);
     let mut pair = |round: usize| {

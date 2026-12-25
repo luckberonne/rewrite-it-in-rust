@@ -8,6 +8,7 @@ use super::{OldRecorded, Recording, open, original, run_old};
 use crate::diff::cases::build_cases;
 use crate::diff::exec::{CaseRun, RunOutput, broken, quoted_placeholder};
 use crate::diff::files::Files;
+use crate::diff::read_only::ReadOnly;
 use crate::diff::{CaseSpec, DiffOptions, FirstDiff, compare};
 use anyhow::{Result, bail};
 use serde::Serialize;
@@ -64,12 +65,13 @@ pub fn drift(opts: &DiffOptions) -> Result<Drift> {
     };
     let specs = build_cases(opts)?;
     recording.check_cases(opts, &specs)?;
+    let read_only = ReadOnly::before(opts, &specs);
     let files = Files::new(opts, &specs)?;
     let mut drifted = Vec::new();
     // Why the original did not run to the end, for each case where it didn't.
     let mut broken = Vec::new();
     for (index, case) in specs.iter().enumerate() {
-        match look(&recording, &files, case, index, opts) {
+        match look(&recording, &files, case, index, opts, &read_only) {
             Seen::Same => {}
             Seen::Drifted(case) => drifted.push(case),
             Seen::Broken(why) => {
@@ -82,6 +84,7 @@ pub fn drift(opts: &DiffOptions) -> Result<Drift> {
             }
         }
     }
+    read_only.check()?;
     // An original that isn't here did not change.
     if let Some(why) = broken.first().filter(|_| broken.len() == specs.len()) {
         bail!("nothing was checked, because the original does not run here: {why}");
@@ -108,8 +111,9 @@ fn look(
     case: &CaseSpec,
     index: usize,
     opts: &DiffOptions,
+    read_only: &ReadOnly,
 ) -> Seen {
-    let original = original(case, opts);
+    let original = original(case, opts, read_only);
     let ran = CaseRun {
         old: recording.play(case, original.as_ref()),
         new: run_old(files, "now", case, index, opts, original.as_ref()),

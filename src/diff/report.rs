@@ -590,6 +590,11 @@ pub fn junit(r: &DiffReport) -> String {
             .chain(r.only_exit_codes.then(|| ONLY_EXIT_CODES.to_string()))
             .chain(r.conditions.replaced_line())
             .chain(
+                r.coverage
+                    .inputs_read_only
+                    .then(|| super::read_only::note().to_string()),
+            )
+            .chain(
                 r.old_recorded
                     .iter()
                     .map(|old| format!("old: {}", old.line())),

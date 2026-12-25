@@ -15,8 +15,9 @@
 //! before = "git init -q"            # optional: prepares each of those, not timed; a failure is an error
 //! known = "riir-known.toml"          # optional: cases that fail for now (this is the default)
 //! serial = true                      # optional: never run two cases at the same time
-//! inputs_read_only = true            # optional: --jobs runs cases that share an input together. Not if
-//!                                    # a program locks its input, keeps a cache for it, or writes it
+//! inputs_read_only = true            # optional, set by a person: --jobs runs cases that share an input
+//!                                    # together, and no input is put back. Not if a program locks its
+//!                                    # input, keeps a cache for it, or writes it
 //! help = "--help"                    # optional, for `cargo riir options`: or { old = "-h", new = "--help" }
 //! timeout_factor = 10                # optional: the port gets 10 times the original's time
 //! stderr = "strict"                  # "warn" (default) reports a difference, "ignore" allows it
@@ -166,7 +167,7 @@ pub(crate) struct Section {
     #[serde(default)]
     pub(crate) serial: bool,
     /// A person says that the programs do nothing with their inputs but read them: cases that
-    /// share one may then run together.
+    /// share one may then run together, and a run during which an input changes is an error.
     #[serde(default)]
     pub(crate) inputs_read_only: bool,
     /// Where the commands start: `fresh` is a new, empty directory for every run.

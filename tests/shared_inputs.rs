@@ -4,7 +4,8 @@
 
 use serde_json::Value;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Output, Stdio};
+use std::time::Duration;
 
 /// `old` reads the input, as the port's options do over one file; `new` prints what it held at
 /// first, from a copy that no case touches. A case that read what another one wrote differs.
@@ -20,6 +21,8 @@ case "$KIND" in
   beside) echo lock > "$RIIR_INPUT.lock"; sleep 0.2; rm "$RIIR_INPUT.lock" ;;
   # Writes the other input, and puts back what it found there.
   other) b="$(dirname "$RIIR_INPUT")/b"; cp -p "$b" keep; echo spoiled >> "$b"; sleep 0.2; cat keep > "$b"; rm keep ;;
+  # Waits for a person to have done something to an input.
+  wait) touch "$MARKS/waiting"; while [ ! -e "$MARKS/go" ]; do sleep 0.02; done ;;
   *) sleep 0.05 ;;
 esac
 if [ "$KIND" = read ]; then cat "$RIIR_INPUT"; else echo done; fi
@@ -80,13 +83,6 @@ fn at_once(dir: &Path) -> usize {
         .unwrap_or(0)
 }
 
-fn untouched(dir: &Path) {
-    for file in ["a", "b"] {
-        let now = std::fs::read_to_string(dir.join("corpus").join(file)).unwrap();
-        assert_eq!(now, format!("text of {file}\n"));
-    }
-}
-
 fn outcomes(report: &Value) -> Vec<(String, bool)> {
     let cases = report["cases"].as_array().unwrap();
     cases
@@ -101,9 +97,6 @@ fn readers_of_one_file_run_together() {
     let (code, many) = report(&dir, "5");
     assert_eq!(code, Some(0), "{many}");
     assert!(at_once(&dir) > 2, "{many}");
-    let notes = many["parallel"]["notes"].to_string();
-    assert!(notes.contains("16 case(s) use an input file"), "{notes}");
-    assert_eq!(many["parallel"]["rechecked"].as_array().unwrap().len(), 0);
     assert_eq!(many["coverage"]["inputs_read_only"], true, "{many}");
 }
 
@@ -116,36 +109,176 @@ fn unless_the_contract_says_so_a_shared_file_is_not_shared() {
     assert!(at_once(&dir) <= 2 * 2, "{many}");
     let notes = many["parallel"]["notes"].to_string();
     assert!(
-        notes.contains("they don't run together (`inputs_read_only"),
+        notes.contains("they don't run together (a person may set `inputs_read_only = true`"),
         "{notes}"
     );
+    assert!(notes.contains("do not add it yourself"), "{notes}");
     assert!(many["coverage"].get("inputs_read_only").is_none(), "{many}");
 }
 
+fn riir(dir: &Path, args: &[&str]) -> Command {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_cargo-riir"));
+    command
+        .arg("riir")
+        .args(args)
+        .current_dir(dir)
+        .env("NO_COLOR", "1");
+    command
+}
+
+fn said(out: &Output) -> String {
+    let text = |bytes: &[u8]| String::from_utf8_lossy(bytes).into_owned();
+    text(&out.stdout) + &text(&out.stderr)
+}
+
+/// The run ended without a verdict, and says which file and what to do.
+fn not_judged(out: &Output, file: &str) {
+    let text = said(out);
+    assert_eq!(out.status.code(), Some(2), "{text}");
+    for part in [file, "inputs_read_only = true", "take the key out"] {
+        assert!(text.contains(part), "no {part:?} in: {text}");
+    }
+    assert!(!text.contains("\"total\""), "a report: {text}");
+}
+
 #[test]
-fn a_case_that_writes_the_shared_file_spoils_no_other() {
-    let repeats = std::env::var("RIIR_REPEATS")
-        .ok()
-        .and_then(|r| r.parse().ok())
-        .unwrap_or(3);
-    for kind in ["edit", "undo", "beside"] {
+fn a_program_that_writes_an_input_ends_the_run_in_an_error() {
+    for (kind, file) in [
+        ("edit", "corpus/"),
+        ("undo", "corpus/"),
+        ("beside", "beside `corpus/"),
+        ("other", "corpus/"),
+    ] {
         let mut kinds = vec!["read"; 14];
-        kinds.insert(3, kind);
-        kinds.insert(8, kind);
+        kinds.insert(2, kind);
         let dir = fresh(kind, &kinds, READ_ONLY);
-        let (code, one) = report(&dir, "1");
-        for _ in 0..repeats {
-            let (jobs_code, many) = report(&dir, "5");
-            assert_eq!(code, jobs_code, "{kind}: {many}");
-            assert_eq!(outcomes(&one), outcomes(&many), "{kind}: {many}");
-            untouched(&dir);
-            let rechecked = many["parallel"]["rechecked"].as_array().unwrap();
-            assert!(
-                !rechecked.is_empty(),
-                "{kind}: the write was not seen: {many}"
-            );
+        for jobs in ["1", "5"] {
+            let out = riir(&dir, &["diff", "--json", "--jobs", jobs])
+                .output()
+                .unwrap();
+            not_judged(&out, file);
+        }
+        if kind == "edit" {
+            // Nothing was put back.
+            let now = std::fs::read_to_string(dir.join("corpus/a")).unwrap();
+            assert!(now.contains("spoiled"), "{now}");
         }
     }
+}
+
+/// Run the cases, do `edit` while the last one waits, and let it end.
+fn while_running(dir: &Path, jobs: &str, edit: impl Fn()) -> Output {
+    for mark in ["waiting", "go"] {
+        let _ = std::fs::remove_file(dir.join("marks").join(mark));
+    }
+    let child = riir(dir, &["diff", "--jobs", jobs])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    for _ in 0..3000 {
+        if dir.join("marks/waiting").exists() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    std::thread::sleep(Duration::from_millis(300));
+    edit();
+    std::fs::write(dir.join("marks/go"), "").unwrap();
+    child.wait_with_output().unwrap()
+}
+
+#[test]
+fn what_a_person_does_to_an_input_during_a_run_is_kept() {
+    let dir = fresh("person", &["read", "read", "read", "read"], READ_ONLY);
+    std::fs::write(dir.join("settings.txt"), "v1\n").unwrap();
+    let mut contract = std::fs::read_to_string(dir.join("riir.toml")).unwrap();
+    for name in ["s1", "s2"] {
+        contract.push_str(&format!(
+            "[[diff.case]]\nname = '{name}'\nstdin = 'settings.txt'\nargs = ''\nenv = {{ KIND = 'x' }}\n"
+        ));
+    }
+    contract.push_str("[[diff.case]]\nname = 'last'\nargs = ''\nenv = { KIND = 'wait' }\n");
+    std::fs::write(dir.join("riir.toml"), contract).unwrap();
+    let (a, settings) = (dir.join("corpus/a"), dir.join("settings.txt"));
+    for jobs in ["1", "5"] {
+        std::fs::write(&a, "text of a\n").unwrap();
+        let out = while_running(&dir, jobs, || std::fs::write(&a, "by a person\n").unwrap());
+        not_judged(&out, "corpus/a");
+        assert_eq!(std::fs::read_to_string(&a).unwrap(), "by a person\n");
+
+        let out = while_running(&dir, jobs, || std::fs::remove_file(&a).unwrap());
+        not_judged(&out, "corpus/a");
+        assert!(!a.exists());
+        std::fs::write(&a, "text of a\n").unwrap();
+
+        let out = while_running(&dir, jobs, || {
+            std::fs::write(&settings, "v2 by a person\n").unwrap();
+        });
+        not_judged(&out, "settings.txt");
+        let now = std::fs::read_to_string(&settings).unwrap();
+        assert_eq!(now, "v2 by a person\n");
+        std::fs::write(&settings, "v1\n").unwrap();
+    }
+}
+
+/// Saving a failure under `.riir` is no change next to an input of the project's folder.
+#[test]
+fn a_difference_is_a_failure_also_next_to_the_contract() {
+    let dir = fresh("root", &[], READ_ONLY);
+    std::fs::write(dir.join("data.txt"), "some data\n").unwrap();
+    let contract = "[diff]\nold = 'cat {}'\nnew = 'tr a e < {}'\nruns = 1\ncwd = \"fresh\"\ninputs_read_only = true\n[[diff.case]]\nname = 'c'\ninput = 'data.txt'\n";
+    std::fs::write(dir.join("riir.toml"), contract).unwrap();
+    let out = riir(&dir, &["diff", "--fuzz", "20"]).output().unwrap();
+    assert_eq!(out.status.code(), Some(1), "{}", said(&out));
+    assert!(dir.join(".riir/findings").is_dir(), "{}", said(&out));
+}
+
+#[test]
+fn every_report_says_that_the_key_is_on() {
+    let dir = fresh("says", &["read"; 4], READ_ONLY);
+    let run = |args: &[&str]| {
+        let out = riir(&dir, args).output().unwrap();
+        (out.status.code(), said(&out))
+    };
+    let key = "`inputs_read_only = true` in riir.toml: no input is put back";
+
+    let (code, text) = run(&["diff", "--junit", "junit.xml", "--record"]);
+    assert_eq!(code, Some(0), "{text}");
+    assert!(text.contains(key), "{text}");
+    let junit = std::fs::read_to_string(dir.join("junit.xml")).unwrap();
+    assert!(junit.contains(key), "{junit}");
+    let history = std::fs::read_to_string(dir.join(".riir/history.jsonl")).unwrap();
+    assert!(history.contains("\"inputs_read_only\":true"), "{history}");
+    let (_, text) = run(&["status"]);
+    assert!(text.contains("`inputs_read_only = true`"), "{text}");
+    let (_, text) = run(&["status", "--json"]);
+    assert!(text.contains("\"inputs_read_only\": true"), "{text}");
+
+    let (_, text) = run(&["diff", "--self-check", "--fuzz", "3"]);
+    assert!(text.contains(key), "{text}");
+    let (_, text) = run(&["diff", "--self-check", "--fuzz", "3", "--json"]);
+    assert!(text.contains(key), "{text}");
+
+    let (code, text) = run(&["diff", "--save-old", "old.jsonl"]);
+    assert_eq!(code, Some(0), "{text}");
+    assert!(text.contains(key), "{text}");
+    let recording = std::fs::read_to_string(dir.join("old.jsonl")).unwrap();
+    assert!(
+        recording.contains("\"inputs_read_only\":true"),
+        "{recording}"
+    );
+    let (code, text) = run(&["diff", "--old-recorded", "old.jsonl"]);
+    assert_eq!(code, Some(0), "{text}");
+
+    git(&dir, &["init", "-q"]);
+    git(&dir, &["add", "-A"]);
+    git(&dir, &["commit", "-qm", "pin"]);
+    let (_, text) = run(&["gate", "--base", "HEAD"]);
+    assert!(text.contains(&format!("note: {key}")), "{text}");
+    let (_, text) = run(&["gate", "--base", "HEAD", "--json"]);
+    let gate: Value = serde_json::from_str(&text[text.find('{').unwrap()..]).unwrap();
+    assert!(gate["caveats"].to_string().contains(key), "{gate}");
 }
 
 /// Cases of `tool` over `a` and `b`; `new` answers each option wrong.
@@ -205,41 +338,46 @@ fn a_hard_link_is_the_file_it_links_to() {
             std::fs::remove_file(dir.join(folder).join("b")).unwrap();
             std::fs::hard_link(dir.join(folder).join("a"), dir.join(folder).join("b")).unwrap();
         }
+        if keys == READ_ONLY {
+            let out = riir(&dir, &["diff", "--jobs", "5"]).output().unwrap();
+            not_judged(&out, "corpus/");
+            continue;
+        }
         let (code, one) = report(&dir, "1");
         assert_eq!(code, Some(0), "{one}");
         for _ in 0..3 {
             let (jobs_code, many) = report(&dir, "5");
             assert_eq!(code, jobs_code, "{name}: {many}");
             assert_eq!(outcomes(&one), outcomes(&many), "{name}: {many}");
-            let seen = !many["parallel"]["rechecked"].as_array().unwrap().is_empty();
-            assert_eq!(seen, keys == READ_ONLY, "{name}: {many}");
+            assert_eq!(many["parallel"]["rechecked"].as_array().unwrap().len(), 0);
         }
     }
+}
+
+fn git(dir: &Path, args: &[&str]) {
+    let named = [
+        "-c",
+        "user.name=t",
+        "-c",
+        "user.email=t@t",
+        "-c",
+        "commit.gpgsign=false",
+    ];
+    let out = Command::new("git")
+        .args(named)
+        .args(args)
+        .current_dir(dir)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "git {args:?}");
 }
 
 #[test]
 fn guard_counts_the_key_as_weaker() {
     let dir = fresh("guard", &["read"; 2], FRESH);
-    let git = |args: &[&str]| {
-        let named = [
-            "-c",
-            "user.name=t",
-            "-c",
-            "user.email=t@t",
-            "-c",
-            "commit.gpgsign=false",
-        ];
-        let out = Command::new("git")
-            .args(named)
-            .args(args)
-            .current_dir(&dir)
-            .output()
-            .unwrap();
-        assert!(out.status.success(), "git {args:?}");
-    };
-    git(&["init", "-q"]);
-    git(&["add", "-A"]);
-    git(&["commit", "-qm", "pin"]);
+    git(&dir, &["init", "-q"]);
+    git(&dir, &["add", "-A"]);
+    git(&dir, &["commit", "-qm", "pin"]);
     let contract = std::fs::read_to_string(dir.join("riir.toml")).unwrap();
     let with = contract.replace(FRESH, READ_ONLY);
     std::fs::write(dir.join("riir.toml"), with).unwrap();
@@ -252,21 +390,4 @@ fn guard_counts_the_key_as_weaker() {
     let text = String::from_utf8_lossy(&out.stdout);
     assert_eq!(out.status.code(), Some(1), "{text}");
     assert!(text.contains("inputs_read_only went on"), "{text}");
-}
-
-/// Against the word of the contract, two cases of `a` write `b`: its readers still read it as it
-/// was, and it ends as it was.
-#[test]
-fn a_write_to_the_input_of_another_case_is_undone() {
-    let mut kinds = vec!["read"; 14];
-    kinds.insert(2, "other");
-    kinds.insert(8, "other");
-    let dir = fresh("other", &kinds, READ_ONLY);
-    let (code, one) = report(&dir, "1");
-    for _ in 0..3 {
-        let (jobs_code, many) = report(&dir, "5");
-        assert_eq!(code, jobs_code, "{many}");
-        assert_eq!(outcomes(&one), outcomes(&many), "{many}");
-        untouched(&dir);
-    }
 }

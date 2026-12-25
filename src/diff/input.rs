@@ -8,10 +8,10 @@
 
 use super::files::fresh_temp_dir;
 use super::tree::{Entry, Kind, Name, Tree, entry, remove, writable};
+use std::cell::OnceCell;
 use std::fs::{File, Permissions};
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
 use std::time::SystemTime;
 
 /// Larger inputs are only checked: a change in one fails the case.
@@ -30,7 +30,7 @@ pub(super) struct Original {
     modified: Option<SystemTime>,
     permissions: Permissions,
     /// A copy of it, once it could not be put back.
-    kept: OnceLock<Option<PathBuf>>,
+    kept: OnceCell<Option<PathBuf>>,
 }
 
 /// The input after a run.
@@ -56,22 +56,9 @@ impl Original {
             size: meta.len(),
             modified: meta.modified().ok(),
             permissions: meta.permissions(),
-            kept: OnceLock::new(),
+            kept: OnceCell::new(),
             path,
         })
-    }
-
-    /// Its contents are held, so whatever a program does to them can be undone.
-    pub(super) fn can_be_put_back(&self) -> bool {
-        self.data.is_some()
-    }
-
-    /// Put it back if a program left it changed. Only while none is running.
-    pub(super) fn restore(&self) {
-        if !self.is_intact() {
-            // The case that runs next says what is wrong with a file that can't be written.
-            let _ = self.put_back();
-        }
     }
 
     /// Have the input put back if we are interrupted while a program may be editing it.

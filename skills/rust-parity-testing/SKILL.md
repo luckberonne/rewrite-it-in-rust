@@ -314,7 +314,7 @@ None of them is a verdict. The report says `12 of 340 inputs` and never "Parity 
 and the exit status is 3, not 0, when nothing that ran differs. Status 0 means that every case ran and none differs,
 1 that a case differs, 2 that the comparison could not run, 4 that a known failure has to come off its list. Finish with a full run, and quote that one.
 `--jobs N` runs N cases at a time for a big corpus; the report and exit status are those of a run in order. It never
-runs together two cases with the same input file (unless the person put `inputs_read_only = true`), nor any when `[diff.files] compare` lists paths. If your programs
+runs together two cases with the same input file (unless a person, not you, set `inputs_read_only = true`: ask), nor any when `[diff.files] compare` lists paths. If your programs
 share anything else (a fixed output file in the working directory, a port, a database, a folder they watch), put
 `serial = true` under `[diff]` or in the `[[diff.case]]` that needs it: the tool can't see that from the contract.
 A timeout or an unstable answer under load is confirmed by running the case alone, and no speed is claimed from

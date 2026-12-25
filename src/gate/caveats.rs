@@ -83,6 +83,9 @@ pub(super) fn of(ctx: &Context) -> Vec<String> {
             "--seed {seed}: the generated inputs were known before this run"
         ));
     }
+    if crate::contract::load(&ctx.contract).is_ok_and(|o| o.inputs_read_only) {
+        out.push(crate::diff::read_only_note().to_string());
+    }
     out
 }
 

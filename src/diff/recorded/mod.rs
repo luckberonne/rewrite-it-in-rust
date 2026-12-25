@@ -23,6 +23,7 @@ use super::cases::clean;
 use super::exec::{RunOutput, at};
 use super::files::Files;
 use super::input::Original;
+use super::read_only::ReadOnly;
 use super::time::Limits;
 use super::{CaseSpec, DiffOptions};
 use anyhow::{Context, Result, bail};
@@ -107,8 +108,8 @@ pub(super) fn open(opts: &DiffOptions) -> Result<Option<Recording>> {
 
 /// The input of a case, to put it back after a run. One that can't be read is reported by the
 /// program, or by `run_one`.
-fn original(case: &CaseSpec, opts: &DiffOptions) -> Option<Original> {
-    let input = case.input.as_ref()?;
+fn original(case: &CaseSpec, opts: &DiffOptions, read_only: &ReadOnly) -> Option<Original> {
+    let input = case.input.as_ref().filter(|i| !read_only.holds(i))?;
     Original::read(input, at(opts.dir.as_deref(), input)).ok()
 }
 

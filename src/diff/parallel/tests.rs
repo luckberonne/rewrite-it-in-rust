@@ -7,7 +7,6 @@ fn plan(lanes: Vec<Lane>, jobs: usize) -> Plan {
         lanes,
         notes: Vec::new(),
         jobs,
-        shared: SharedFiles::default(),
     }
 }
 
