@@ -50,6 +50,8 @@ gives. `diff` is a tool only when the user started the server with `--allow-diff
   test suites, entry points, build system, platforms, who consumes the code (ABI? CLI? HTTP? Python import?).
   Vendored test frameworks (`greatest.h`, `munit.h`, `unity.h`, `catch.hpp`, `doctest.h`) that only tests include, and `stb_*.h` libraries, are listed in `left_out` with the reason, and are not first targets; headers without code come after the modules.
   Once a port has started, `rust_side` says which files were left out because they only serve the new crates.
+  With a `riir.toml`, `left_out` also has what judges the port or works on the program (drivers, the corpus, a `tools/`
+  folder that nothing outside names): check the list, a unit left out by mistake is not ported.
 - Ask only what you cannot discover: the **goal** (memory safety, speed, footprint, single binary,
   maintainability), **end state**, and hard constraints (platforms, deadlines, public API/ABI).
 - If the verdict is "please don't" or "hot paths only", propose that scope instead of a full port.

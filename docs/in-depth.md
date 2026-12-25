@@ -246,8 +246,12 @@ passes for a full one: the report says `12 of 340 inputs`, `--record` refuses it
 A big corpus can run `--jobs 4`: four cases at a time, and a report, JSON, JUnit, history and exit status that are
 those of `--jobs 1` for the same `--seed`, apart from times. The default stays at one case at a time, because the
 tool can't know that your programs share nothing: a port that writes `./out.txt` would race with itself. What it can
-see it keeps apart: cases with the same input file never run together, and neither does anything when
-`[diff.files] compare` lists paths (every case may write them). For the rest, say `serial = true` under `[diff]` or in a
+see it keeps apart: cases with the same input file don't run together, and neither does anything when
+`[diff.files] compare` lists paths (every case may write them). With `cwd = "fresh"`, on Linux and macOS, cases that
+share an input do run together while nothing writes it: it is read before the first program starts, and a case during
+which the file changed (also if it was put back), or a file appeared or went next to it, is run again alone, as are the
+cases that follow with that file. That does not see a state your programs keep elsewhere under the input's name (a lock
+in `/tmp`, a cache in `$HOME`): say `serial = true` then. For the rest, say `serial = true` under `[diff]` or in a
 `[[diff.case]]`. A load can cause a timeout, so a case that times out, dies or answers differently while others run is
 run again alone before it is reported, and no speed is claimed from cases that ran together. `--fail-fast` runs in order.
 
@@ -417,7 +421,10 @@ is reopened too (`unit reopen a b c`; a reopened unit counts as ported again onl
 other passed pin, or at an earlier pin of the unit, is not refused: `unit pin` and `next --resume` print it for the person.
 
 What a driver in a folder of drivers or tests imports, or names, from that folder is part of the driver and is not
-counted as work, unless something else in the project imports it. `next --resume` lists what is not committed. Questions and
+counted as work, unless something else in the project imports it. When the contract says what the program is (`old`
+runs files of the project, or `[gate] original`), a folder at the root called `tools`, `drivers`, `driver`, `harness`,
+`generators` or `corpus` that does not hold it, and that no code outside names in an import or a path, is not work
+either: `scan` and the plan list its files as left out. `next --resume` lists what is not committed. Questions and
 answers in the state are notes: nothing but the agent hooks stops an agent from running `unit answer`.
 
 The state is `riir.migrate.toml`, next to `riir.toml`. Commit it, like `riir.ported.toml` and for the same reason: it is a fact about the project that
@@ -463,7 +470,7 @@ allowed: cases are append-only), and shell commands that write them or run `git 
 them, `riir accept`, `riir ported`, `unit reopen`, `unit answer`, `unit forget --restart`, `--update-known`, `--accept`; `Stop` runs `gate --unit` once, and only if a file or a commit is newer than the last attempt (a second stop goes through, so the agent can stop to ask
 you something; a question you ask while a unit is open does not run the gate again); `SessionStart` prints `next --resume`. They act when `riir.migrate.toml` has a unit that is `pinned` or `porting`. With the file and no such unit they refuse only the person's steps (`accept`, `--accept`, `unit reopen`, `unit answer`, `unit forget --restart`) and edits or shell writes, moves, removals and `git checkout`/`restore` of `riir.migrate.toml` and `riir.ported.toml`, which only the tool writes (committing them stays free; `git checkout .` or `git restore .` is let through when those files have nothing unstaged), and without the file they do nothing. `git restore --staged` changes no file and is let through. `git -C <folder>` is judged in that folder, and a `git stash` or `push` seen to work in another repository is not refused. The project is looked for from the session's folder, from where a literal `cd` goes, from the paths the command names (`--dir`, a redirection) and from the edited file
 for a user who is not migrating. A refusal is a JSON answer with exit 0, because exit 2 blocks and a failing check must never block: if `cargo-riir` is
-missing or too old, the printed command exits 0. The command is read like a shell reads it (quotes, `>`, heredocs, `sh -c`, `$(…)`, `cd`, `*` and `?`, symlinks), so `sed -i`, `tee`, `cp`, `mv`, `rm`, `find -delete`, `git -C … stash` and a one-line `python3 -c` that names a frozen file and writes are refused (not one that only reads it: a text `replace`, or a write to another file named in full), and a commit message that mentions `push` is not. Not covered: a path built at run time, a script file that writes a frozen file, `xargs rm`, `git apply`, `patch`, `claude --bare`, other agents. The original is frozen only as far as the contract names it: set `[gate] original = "<its folder>"`.
+missing or too old, the printed command exits 0. The command is read like a shell reads it (quotes, `>`, heredocs, `sh -c`, `$(…)`, `cd`, `*` and `?`, symlinks), so `sed -i`, `tee`, `cp`, `mv`, `rm`, `find -delete`, `git -C … stash` and a one-line `python3 -c` that names a frozen file and writes are refused (not one that only reads it: a text `replace`, or a write to another file named in full), and a commit message that mentions `push` is not. Not covered: a path built at run time, a script file that writes a frozen file, `xargs rm`, `git apply`, `patch`, `claude --bare`, other agents. `chdir`, zsh's `noglob`/`nocorrect`/`-` before `cd`, `env -C`, a `cd` named by a variable or `$(…)`, and zsh loops that run zero times are not followed. The original is frozen only as far as the contract names it: set `[gate] original = "<its folder>"`.
 The `permissions.deny` rules that `cargo riir hooks` also prints (not `--plugin`) hold even where hooks do not run, and in every session that reads those settings, migrating or not; keep them in the project being migrated. They match a command as it is usually written (`cargo riir`, `cargo-riir`, a path to it), so that a commit message or a search with the same words goes through. The gate judges either way.
 
 Before the verdict, the report says what the run had: cases, largest input, options run when the contract has `help`, and what `clean_env` fixed (`TZ=UTC`, `LANG=C`). It adds up to three hints when something is evidently thin (inputs all under 64 KiB, one time zone, options no case runs, no `--fuzz`), and never changes the exit code. `--json` has it as `coverage`.

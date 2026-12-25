@@ -7,6 +7,7 @@
 use super::LeftOut;
 use super::driver_imports;
 use super::read::FileRec;
+use super::tool_folders::{self, TOOL};
 use crate::contract::{self, File};
 use crate::options::shell_words;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
@@ -23,7 +24,7 @@ const CORPUS: &str = "an input of the cases in riir.toml";
 pub(crate) fn omissions(left_out: &[LeftOut]) -> Option<String> {
     let named: Vec<&str> = left_out
         .iter()
-        .filter(|l| [HELPER, CORPUS].contains(&l.reason))
+        .filter(|l| [HELPER, CORPUS, TOOL].contains(&l.reason))
         .map(|l| l.file.as_str())
         .collect();
     (!named.is_empty()).then(|| {
@@ -376,6 +377,14 @@ pub(super) fn leave_out(root: &Path, files: &mut Vec<FileRec>, left_out: &mut Ve
         roles.helpers.extend(theirs);
     }
     let mut why: BTreeMap<String, &'static str> = BTreeMap::new();
+    // The contract has to say what the program is before anything can be said not to be.
+    let tools = if roles.original.is_some() || !roles.program.is_empty() {
+        tool_folders::unused(root, files, &|folder| {
+            roles.holds_the_original(folder) || roles.is_original(folder)
+        })
+    } else {
+        Vec::new()
+    };
     for f in files.iter().filter(|f| !roles.is_original(&f.rel)) {
         let of = |list: &[String]| {
             list.iter()
@@ -385,6 +394,8 @@ pub(super) fn leave_out(root: &Path, files: &mut Vec<FileRec>, left_out: &mut Ve
             why.insert(f.rel.clone(), CORPUS);
         } else if of(&roles.helpers) {
             why.insert(f.rel.clone(), HELPER);
+        } else if tools.iter().any(|t| within(&f.rel, t)) {
+            why.insert(f.rel.clone(), TOOL);
         }
     }
     if let Some(original) = &roles.original {

@@ -7,6 +7,7 @@
 
 use super::exec::at;
 use super::{CaseSpec, DiffOptions};
+use shared::{Shared as SharedFiles, real};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
@@ -37,6 +38,8 @@ pub(super) struct Plan {
     pub(super) notes: Vec<String>,
     /// The threads that run cases.
     pub(super) jobs: usize,
+    /// The files that cases share while they run together: not in their lanes.
+    pub(super) shared: SharedFiles,
 }
 
 impl Plan {
@@ -59,7 +62,7 @@ impl Plan {
         if let Some(why) = everything.filter(|_| jobs > 1) {
             notes.push(format!("{why}: the cases run one at a time"));
         }
-        let lanes: Vec<Lane> = specs
+        let mut lanes: Vec<Lane> = specs
             .iter()
             .map(|case| match everything {
                 Some(_) => Lane::Alone,
@@ -74,14 +77,47 @@ impl Plan {
                     "{apart} case(s) have `serial = true` and run alone"
                 ));
             }
-            let shared = shared_inputs(&lanes);
-            if shared > 0 {
+        }
+        let mut shared = SharedFiles::default();
+        if everything.is_none() && jobs > 1 {
+            let used = shared_inputs(&lanes);
+            let files: Vec<Vec<PathBuf>> = lanes
+                .iter()
+                .map(|lane| match lane {
+                    Lane::Files(files) => files.clone(),
+                    Lane::Alone => Vec::new(),
+                })
+                .collect();
+            shared = SharedFiles::new(opts, specs, &files);
+            for lane in &mut lanes {
+                if let Lane::Files(files) = lane {
+                    files.retain(|f| !shared.holds(f));
+                }
+            }
+            let apart = shared_inputs(&lanes);
+            if used > apart {
                 notes.push(format!(
-                    "{shared} case(s) use an input file that another case uses: they don't run together"
+                    "{} case(s) use an input file that another case uses and run together, each held to the file as it was: one that writes it, or beside it, runs alone",
+                    used - apart
+                ));
+            }
+            if apart > 0 {
+                let how = if opts.fresh {
+                    ""
+                } else {
+                    " (with `cwd = \"fresh\"` they may, on Linux and macOS)"
+                };
+                notes.push(format!(
+                    "{apart} case(s) use an input file that another case uses: they don't run together{how}"
                 ));
             }
         }
-        Plan { lanes, notes, jobs }
+        Plan {
+            lanes,
+            notes,
+            jobs,
+            shared,
+        }
     }
 
     /// The case runs by itself, so its times are not those of a loaded machine.
@@ -95,10 +131,7 @@ fn files_of(opts: &DiffOptions, case: &CaseSpec) -> Vec<PathBuf> {
     case.input
         .iter()
         .chain(&case.stdin)
-        .map(|path| {
-            let full = at(opts.dir.as_deref(), path);
-            std::fs::canonicalize(&full).unwrap_or(full)
-        })
+        .map(|path| real(&at(opts.dir.as_deref(), path)))
         .collect()
 }
 
@@ -152,7 +185,7 @@ impl Parallel {
         }
         if !rechecked.is_empty() {
             notes.push(format!(
-                "{} case(s) timed out, died or answered differently while others ran, and were run again alone: {}",
+                "{} case(s) timed out, died, answered differently or had a shared input written while others ran, and were run again alone: {}",
                 rechecked.len(),
                 rechecked.join(", ")
             ));
@@ -294,10 +327,11 @@ fn worker<T>(
 ) {
     let _stops = Stops(shared);
     let window = plan.jobs * 2;
-    while let Some(index) = start(shared, plan, window) {
+    while let Some((index, alone)) = start(shared, plan, window) {
         let first = work(index);
-        let alone = plan.lanes[index] == Lane::Alone;
-        let (value, again) = if !alone && doubtful(&first) {
+        // Asked first, to be noted for the cases to come.
+        let disturbed = !alone && plan.shared.disturbed(index);
+        let (value, again) = if !alone && (doubtful(&first) || disturbed) {
             // Its files go first: the second run uses the same places.
             drop(first);
             if !wait_for_quiet(shared, index) {
@@ -319,14 +353,18 @@ fn worker<T>(
 }
 
 /// Take the next case, once nothing it could disturb is running. `None`: nothing left to do.
-fn start<T>(shared: &Shared<T>, plan: &Plan, window: usize) -> Option<usize> {
+fn start<T>(shared: &Shared<T>, plan: &Plan, window: usize) -> Option<(usize, bool)> {
     let mut state = shared.lock();
     loop {
         if state.stop || state.next >= plan.lanes.len() {
             return None;
         }
         let index = state.next;
-        let lane = &plan.lanes[index];
+        let lane = if plan.shared.written(index) {
+            &Lane::Alone
+        } else {
+            &plan.lanes[index]
+        };
         let free = !state.exclusive
             && state.waiting == 0
             && index < state.consumed + window
@@ -338,7 +376,7 @@ fn start<T>(shared: &Shared<T>, plan: &Plan, window: usize) -> Option<usize> {
             state.next += 1;
             state.running.push(index);
             state.exclusive |= *lane == Lane::Alone;
-            return Some(index);
+            return Some((index, *lane == Lane::Alone));
         }
         state = shared.wait(state);
     }
@@ -361,6 +399,8 @@ fn wait_for_quiet<T>(shared: &Shared<T>, index: usize) -> bool {
     state.running.push(index);
     true
 }
+
+mod shared;
 
 #[cfg(test)]
 mod tests;

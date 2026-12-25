@@ -14,6 +14,7 @@ mod rust_side;
 mod score;
 #[cfg(test)]
 mod tests;
+mod tool_folders;
 mod vendored;
 
 use crate::cratemap;

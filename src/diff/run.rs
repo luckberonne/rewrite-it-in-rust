@@ -93,7 +93,8 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
         let case = &specs[index];
         let own = opts.for_case(seed_of(index).unwrap_or(&case.name));
         let runs = if index >= corpus { 1 } else { runs };
-        run_case(case, index, runs, &own, &files, recording.as_ref())
+        let (recorded, shared) = (recording.as_ref(), plan.shared.original(case));
+        run_case(case, index, runs, &own, &files, recorded, shared)
     };
     let mut rechecked = Vec::new();
     run_ordered(&plan, work, CaseRun::doubtful, |index, ran, again| {

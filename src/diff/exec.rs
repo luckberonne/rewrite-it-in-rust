@@ -400,13 +400,16 @@ pub(super) fn run_case(
     opts: &DiffOptions,
     files: &Files<'_>,
     recording: Option<&Recording>,
+    shared: Option<&Original>,
 ) -> CaseRun {
-    // An input that can't be read is reported by the program, or by `run_one`.
-    let original = case
+    // An input that can't be read is reported by the program, or by `run_one`. One that other cases
+    // share was read before any of them ran: now it could be what one of them wrote.
+    let own = case
         .input
         .as_ref()
+        .filter(|_| shared.is_none())
         .and_then(|input| Original::read(input, at(opts.dir.as_deref(), input)).ok());
-    let original = original.as_ref();
+    let original = shared.or(own.as_ref());
     let _protected = original.and_then(Original::protect);
     let mut limits = Limits::new(case, opts);
     let mut pair = |round: usize| {
