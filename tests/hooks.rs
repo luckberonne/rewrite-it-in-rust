@@ -603,3 +603,53 @@ fn git_is_judged_in_the_folder_it_is_told_to_work_in() {
     let _ = std::fs::remove_dir_all(&dir);
     let _ = std::fs::remove_dir_all(above.join(other));
 }
+
+/// A `cd` of a subshell, a pipe or a command that may not run does not say where the shell is.
+#[test]
+#[cfg(unix)]
+fn a_cd_that_may_not_last_is_judged_in_both_folders() {
+    let dir = project("may-move", Some("pinned"));
+    let name = dir.file_name().unwrap().to_str().unwrap();
+    let other = format!("../{name}-other");
+    let there = dir.join(&other);
+    std::fs::create_dir_all(&there).unwrap();
+    git(&there, &["init", "-q"]);
+    for c in [
+        "(cd src && ls); echo x >> riir.toml".to_string(),
+        "(cd src && ls)\nsed -i s/a/b/ riir.toml".to_string(),
+        format!("cd {other} | true; rm riir.toml"),
+        format!("cd {other} & git stash"),
+        format!("false && cd {other}; git stash"),
+        format!("if false; then\n  cd {other}\nfi\ngit stash"),
+        format!("{{ cd {other}; }} | cat; git stash"),
+        format!("pushd {other}; popd; echo x >> riir.toml"),
+        "cd nowhere; echo x >> riir.toml".to_string(),
+        "cd nowhere || echo x >> riir.toml".to_string(),
+        "(case a in a) cd src;; esac); echo x >> riir.toml".to_string(),
+        // Quotes in comments and heredocs are not quotes.
+        format!("true # '\n( # '\ncd {other}\n) ; git stash"),
+        format!("# don't lose it\n(echo 'there'; cd {other}); git stash"),
+        format!("cat <<A\n'\nA\n(\ncat <<B\n'\nB\ncd {other}\n); git stash"),
+        // A work tree that git is given holds the paths too.
+        format!("git -C {other} --work-tree=../{name} checkout -- riir.toml"),
+        format!("git -C {other} --work-tree ../{name} checkout HEAD -- riir.toml"),
+        format!("git -C {other} -c core.workTree=../{name} restore riir.toml"),
+        format!("GIT_WORK_TREE=../{name} git -C {other} checkout -- riir.toml"),
+    ] {
+        assert!(denied(&bash(&dir, &c)), "{c}");
+    }
+    for c in [
+        format!("git -C {other} push 2>&1 | tail -3"),
+        format!("cd {other} && git add -A && git commit -m 'x (y)' && git push"),
+        format!("cd {other}\ngit stash"),
+        format!("true && cd {other} && git push"),
+        format!("(cd src && ls); git -C {other} push"),
+        format!("(cd {other} && git push); echo done"),
+        format!("cd {other} &&\n  git push"),
+        "cd src && echo x > out.txt".to_string(),
+    ] {
+        assert!(!denied(&bash(&dir, &c)), "{c}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+    let _ = std::fs::remove_dir_all(&there);
+}

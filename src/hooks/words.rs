@@ -13,6 +13,9 @@ pub struct Cmd {
     pub heredoc: String,
     /// Commands inside `$(…)` and backticks.
     pub subs: Vec<String>,
+    /// The operators between the command before and this one: `;` (also a new line), `&&`, `||`,
+    /// `|`, `&`, `(` and `)`.
+    pub before: Vec<&'static str>,
 }
 
 #[derive(Default)]
@@ -21,6 +24,7 @@ struct Lexer {
     at: usize,
     out: Vec<Cmd>,
     cur: Cmd,
+    between: Vec<&'static str>,
     word: String,
     started: bool,
     /// What the next word is: a file written, a file read (not a path we care about), a heredoc's end mark.
@@ -76,11 +80,19 @@ impl Lexer {
 
     fn end_command(&mut self) {
         self.end_word();
-        let cmd = std::mem::take(&mut self.cur);
+        let mut cmd = std::mem::take(&mut self.cur);
         if !(cmd.words.is_empty() && cmd.redirects.is_empty() && cmd.subs.is_empty()) {
+            cmd.before = std::mem::take(&mut self.between);
             self.out.push(cmd);
         }
         self.next = Next::Word;
+    }
+
+    /// An operator of `len` characters: it ends the command.
+    fn operator(&mut self, operator: &'static str, len: usize) {
+        self.at += len;
+        self.end_command();
+        self.between.push(operator);
     }
 
     fn step(&mut self) {
@@ -95,17 +107,21 @@ impl Lexer {
             '\n' => {
                 self.at += 1;
                 self.end_command();
+                // After `&&`, `||` or a pipe the line goes on.
+                if !matches!(self.between.last(), Some(&("&&" | "||" | "|"))) {
+                    self.between.push(";");
+                }
                 self.heredoc_bodies();
             }
-            ';' | '|' | '(' | ')' => {
-                self.at += 1;
-                self.end_command();
-            }
+            ';' => self.operator(";", 1),
+            '(' => self.operator("(", 1),
+            ')' => self.operator(")", 1),
+            '|' if self.peek(1) == Some('|') => self.operator("||", 2),
+            // `|&` also pipes what is written to stderr.
+            '|' => self.operator("|", if self.peek(1) == Some('&') { 2 } else { 1 }),
             '&' if self.peek(1) == Some('>') => self.redirect(),
-            '&' => {
-                self.at += 1;
-                self.end_command();
-            }
+            '&' if self.peek(1) == Some('&') => self.operator("&&", 2),
+            '&' => self.operator("&", 1),
             '>' | '<' => self.redirect(),
             c if c.is_whitespace() => {
                 self.at += 1;
