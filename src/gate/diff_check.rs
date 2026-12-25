@@ -45,9 +45,10 @@ fn featured(ctx: &Context) -> Check {
         return Check::pass(
             "diff",
             format!(
-                "{} of {} cases match, {fuzz} of them generated inputs{}",
+                "{} of {} cases match, {fuzz} of them generated inputs{}{}",
                 r.matched,
                 r.total,
+                from_each(r),
                 accepted(r)
             ),
         );
@@ -100,6 +101,21 @@ fn featured(ctx: &Context) -> Check {
     })
     .facts(r.groups.iter().map(|g| format!("failure {}", g.failure.id)))
     .details(how)
+}
+
+/// Said next to the count when there is a generator: how many inputs are its own, as the
+/// mutations of the corpus make the total large however few it has.
+fn from_each(r: &DiffReport) -> String {
+    let generator = r.fuzz.as_ref().and_then(|f| f.generator.as_ref());
+    generator.map_or_else(String::new, |g| {
+        let asked = g.asked.map_or_else(String::new, |n| {
+            format!("; the generator was asked for {n} and repeats itself")
+        });
+        format!(
+            " ({} from the generator, {} mutated from the corpus{asked})",
+            g.inputs, g.mutated
+        )
+    })
 }
 
 /// What `diff` says about cases that ran together, when they did.

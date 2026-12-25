@@ -232,6 +232,25 @@ pub(super) fn keep_crash(opts: &DiffOptions, fuzzed: &Fuzzed, cases: &mut [CaseR
     }
 }
 
+/// Inputs that took both programs over a limit that are kept: a few are enough to look into.
+const LIMITED: usize = 5;
+
+/// Keep generated inputs on which both programs hit the same limit. Nothing was compared there,
+/// and what is behind it, such as a path that takes quadratic time, can't be looked into without
+/// the input.
+pub(super) fn keep_limited(opts: &DiffOptions, fuzzed: &Fuzzed, cases: &mut [CaseResult]) {
+    let limited = cases
+        .iter_mut()
+        .enumerate()
+        .filter(|(_, c)| c.limit.is_some());
+    for (i, case) in limited.take(LIMITED) {
+        let saved = save(opts, fuzzed, i, None, &fuzzed.cases[i].3);
+        if let Some(fuzz) = &mut case.fuzz {
+            fuzz.saved = saved;
+        }
+    }
+}
+
 fn note(cases: &mut [CaseResult], i: usize, change: impl FnOnce(&mut FuzzCase)) {
     if let Some(fuzz) = &mut cases[i].fuzz {
         change(fuzz);

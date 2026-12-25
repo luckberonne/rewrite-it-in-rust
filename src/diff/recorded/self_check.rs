@@ -225,8 +225,14 @@ fn crashes(
         ));
     }
     if let Some(example) = example(false).filter(|_| !opts.ignore_stderr) {
+        // Under `strict` it is the rules that take the trace out, and what they leave counts.
+        let asked = if opts.compare_stderr {
+            "A rule of the contract takes the trace out of the stderr that is compared, so a port needs the same exit status, stdout and what the rules leave of stderr"
+        } else {
+            "Its stderr is not compared, so a port only needs the same exit status and stdout"
+        };
         notes.push(format!(
-            "the original dies on {}. Its stderr is not compared, so a port only needs the same exit status and stdout:{example}",
+            "the original dies on {}. {asked}:{example}",
             count(false)
         ));
     }
@@ -249,12 +255,24 @@ fn warned_of_itself(report: &DiffReport) -> Option<String> {
 /// The original writes its own path, which a port must not carry: the rule that maps both names has
 /// to be pinned with the cases.
 fn named_itself(report: &DiffReport) -> Option<String> {
-    let mut found = report.cases.iter().filter_map(|c| c.own_path.as_deref());
-    let path = found.next()?;
-    let times = 1 + found.count();
+    let found: Vec<(&CaseResult, &str)> = report
+        .cases
+        .iter()
+        .filter_map(|c| Some((c, c.own_path.as_deref()?)))
+        .collect();
+    // A case of the contract first: it has a name to look for.
+    let (first, path) = *found
+        .iter()
+        .find(|(c, _)| c.fuzz.is_none())
+        .or(found.first())?;
+    let first = match first.fuzz {
+        Some(_) => "a generated input".to_string(),
+        None => format!("case `{}`", first.input),
+    };
+    let times = found.len();
     let pattern = regex::escape(path);
     Some(format!(
-        "the original prints its own path `{path}` in {times} output(s). A port that carries it fails the audit: let it print its own name, \
+        "the original prints its own path `{path}` in {times} output(s), such as that of {first}. A port that carries it fails the audit: let it print its own name, \
          and map both before the pin, with [[diff.replace]] `pattern = '{pattern}|<the port's name>'` and `with = \"PROG\"`"
     ))
 }

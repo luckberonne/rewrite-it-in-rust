@@ -4,7 +4,7 @@
 
 use serde::Serialize;
 use std::collections::BTreeSet;
-use std::path::Path;
+use std::path::{Component, Path};
 
 /// The licence of the scanned project, as far as its files say.
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -242,9 +242,29 @@ fn in_folder(dir: &Path, prefix: &str) -> Option<License> {
     (!files.is_empty()).then_some(License { ids, files })
 }
 
-/// Looks in the scanned folder, then up to the root of its repository, then at the source headers.
+/// The licence in the frozen copy of the original (`[gate] original`): the code that is ported is
+/// there, and often the licence with it and nowhere else.
+fn of_the_original(root: &Path) -> Option<License> {
+    let text = read(&root.join(crate::contract::FILE))?;
+    let original = crate::contract::raw(&text).ok()?.gate.original?;
+    // Only a folder of this project.
+    let mut prefix = String::new();
+    for part in original.components() {
+        match part {
+            Component::Normal(name) => {
+                prefix.push_str(&name.to_string_lossy());
+                prefix.push('/');
+            }
+            Component::CurDir => {}
+            _ => return None,
+        }
+    }
+    in_folder(&root.join(&original), &prefix)
+}
+
+/// Looks in the scanned folder, then in the original's, then up to the root of its repository, then at the source headers.
 pub(super) fn detect(root: &Path, headers: BTreeSet<String>) -> Option<License> {
-    if let Some(found) = in_folder(root, "") {
+    if let Some(found) = in_folder(root, "").or_else(|| of_the_original(root)) {
         return Some(found);
     }
     let repository = root.ancestors().find(|a| a.join(".git").exists());

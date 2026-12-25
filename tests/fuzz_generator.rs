@@ -76,6 +76,7 @@ fn a_generator_that_gives_less_than_it_should_stops_the_run() {
         assert!(text.contains("RIIR_SEED="), "{name}: {text}");
         assert!(text.contains(why), "{name}: {text}");
         assert!(text.contains("generator"), "{name}: {text}");
+        assert!(text.contains("--fuzz 10 --seed 1"), "{name}: {text}");
     }
 }
 
@@ -92,4 +93,35 @@ fn without_the_key_inputs_are_all_mutations() {
     let r: Value = serde_json::from_slice(&out.stdout).unwrap();
     assert!(r["fuzz"]["generator"].is_null());
     assert_eq!(r["fuzz"]["generated"], 10);
+}
+
+/// Thirty inputs in all: asked for a hundred, the generator has no more.
+#[test]
+fn a_generator_that_repeats_itself_runs_with_what_it_has_and_says_so() {
+    let dir = project("few", "echo \"n$((RIIR_SEED % 30))\"");
+    let args = ["diff", "--fuzz", "200", "--seed", "7", "--json"];
+    let out = riir(&dir, &args);
+    assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
+    let r: Value = serde_json::from_slice(&out.stdout).unwrap();
+    let made = r["fuzz"]["generator"]["inputs"].as_u64().unwrap();
+    assert!((10..=30).contains(&made), "{}", r["fuzz"]);
+    assert_eq!(r["fuzz"]["generator"]["asked"], 100);
+    assert_eq!(r["fuzz"]["generated"], 100 + made);
+    // The same seed asks the same ones.
+    let again: Value = serde_json::from_slice(&riir(&dir, &args).stdout).unwrap();
+    let inputs = |r: &Value| {
+        let cases = r["cases"].as_array().unwrap();
+        let ids = cases.iter().map(|c| c["fuzz"]["input_id"].to_string());
+        ids.collect::<Vec<_>>()
+    };
+    assert_eq!(inputs(&r), inputs(&again));
+    let text = riir(&dir, &["diff", "--fuzz", "200", "--seed", "7"]);
+    let text = String::from_utf8_lossy(&text.stdout);
+    assert!(text.contains("asked for 100 and repeats itself"), "{text}");
+    // A few repeats alone are replaced.
+    let many = project("some", "echo \"n$((RIIR_SEED % 1000))\"");
+    let out = riir(&many, &["diff", "--fuzz", "200", "--seed", "7", "--json"]);
+    let r: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(r["fuzz"]["generator"]["inputs"], 100, "{}", r["fuzz"]);
+    assert!(r["fuzz"]["generator"].get("asked").is_none());
 }

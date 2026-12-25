@@ -54,9 +54,17 @@ impl DiffReport {
         if self.limited > named.len() {
             named.push(format!("{} more", self.limited - named.len()));
         }
+        let saved = self
+            .cases
+            .iter()
+            .filter(|c| c.limit.is_some())
+            .find_map(|c| c.fuzz.as_ref()?.saved.as_deref())
+            .map_or(String::new(), |path| {
+                format!(" Such a generated input is kept at `{path}`.")
+            });
         Some(format!(
             "{} not compared: both programs hit the same limit ({}): {}. That is neither a match \
-             nor a difference of the port: raise `timeout`, or give the case an input that ends.",
+             nor a difference of the port: raise `timeout`, or give the case an input that ends.{saved}",
             self.limited,
             limits.join(", "),
             named.join("; ")

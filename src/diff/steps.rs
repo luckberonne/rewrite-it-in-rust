@@ -76,8 +76,9 @@ pub(super) fn check(opts: &DiffOptions, cases: &[CaseSpec]) -> Result<()> {
         }
         let fixture = fresh::fixture_of(case, opts);
         let lines = case.steps.iter().chain(before_of(case, opts));
+        let prepared = before_of(case, opts).is_some();
         for line in lines {
-            fresh::relative_paths(&format!("case `{name}`"), line, opts, fixture)?;
+            fresh::relative_paths(&format!("case `{name}`"), line, opts, fixture, prepared)?;
         }
     }
     Ok(())

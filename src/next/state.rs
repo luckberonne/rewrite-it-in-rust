@@ -223,12 +223,7 @@ impl State {
             Some(Status::Passed) => bail!("{id} already passed the gate: nothing to pin"),
             Some(Status::Parked) => bail!("{id} is parked: `cargo riir unit unpark {id}` first"),
         }
-        if let Some((other, file)) = self.holder(id, files) {
-            bail!(
-                "`{file}` is already in {other}, which is {}: another name in the plan does not make it another unit. Go on with {other}; a person who wants other rules for it takes its pin back: `cargo riir unit reopen {other} --reason \"…\"`",
-                self.status(other)
-            );
-        }
+        self.refuse_held(id, files)?;
         let reopened = self.unit.get(id).map(|e| e.reopened.clone());
         self.unit.insert(
             id.to_string(),
@@ -246,6 +241,17 @@ impl State {
                 reopened: reopened.unwrap_or_default(),
             },
         );
+        Ok(())
+    }
+
+    /// Refuses a unit with a file that another one holds.
+    pub fn refuse_held(&self, id: &str, files: &[String]) -> Result<()> {
+        if let Some((other, file)) = self.holder(id, files) {
+            bail!(
+                "`{file}` is already in {other}, which is {}: another name in the plan does not make it another unit. Go on with {other}; a person who wants other rules for it takes its pin back: `cargo riir unit reopen {other} --reason \"…\"`",
+                self.status(other)
+            );
+        }
         Ok(())
     }
 

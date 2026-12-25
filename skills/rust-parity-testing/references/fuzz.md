@@ -26,7 +26,8 @@ Failures are shrunk to the fewest options that still fail the same way, and save
 hundreds of times. A port that only differs in what an option does is invisible to `--fuzz` without this key.
 Values can't be empty or have `"`, a line break or a final backslash, and `{word}` never makes a `%`.
 `[diff.fuzz] generator = "python3 gen.py"` adds inputs from a program that prints one input for the seed in
-`RIIR_SEED`: `--fuzz N` is then N in all, half from it and half mutated. A generator that fails, hangs, prints
-nothing or repeats an input stops the run with the seed, since less would be covered than the report says.
+`RIIR_SEED`: `--fuzz N` is then N in all, half from it and half mutated. A generator that repeats an input is
+asked for more seeds, and the report says when it has fewer than asked. One that fails, hangs, prints nothing or has
+almost nothing to give stops the run with the seed, since less would be covered than the report says.
 To find the options nobody runs, put `help = "--help"` in `[diff]` and run `cargo riir options`: see
 [references/options.md](references/options.md).
