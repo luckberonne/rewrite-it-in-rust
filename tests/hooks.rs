@@ -603,3 +603,91 @@ fn git_is_judged_in_the_folder_it_is_told_to_work_in() {
     let _ = std::fs::remove_dir_all(&dir);
     let _ = std::fs::remove_dir_all(above.join(other));
 }
+
+/// A `cd` of a subshell, a pipe or a command that may not run does not say where the shell is.
+#[test]
+#[cfg(unix)]
+fn a_cd_that_may_not_last_is_judged_in_both_folders() {
+    let dir = project("may-move", Some("pinned"));
+    let name = dir.file_name().unwrap().to_str().unwrap();
+    let other = format!("../{name}-other");
+    let there = dir.join(&other);
+    std::fs::create_dir_all(&there).unwrap();
+    git(&there, &["init", "-q"]);
+    for c in [
+        "(cd src && ls); echo x >> riir.toml".to_string(),
+        "(cd src && ls)\nsed -i s/a/b/ riir.toml".to_string(),
+        format!("cd {other} | true; rm riir.toml"),
+        format!("cd {other} & git stash"),
+        format!("false && cd {other}; git stash"),
+        format!("if false; then\n  cd {other}\nfi\ngit stash"),
+        format!("{{ cd {other}; }} | cat; git stash"),
+        format!("pushd {other}; popd; echo x >> riir.toml"),
+        "cd nowhere; echo x >> riir.toml".to_string(),
+        "cd nowhere || echo x >> riir.toml".to_string(),
+        "(case a in a) cd src;; esac); echo x >> riir.toml".to_string(),
+        // Quotes in comments and heredocs are not quotes.
+        format!("true # '\n( # '\ncd {other}\n) ; git stash"),
+        format!("# don't lose it\n(echo 'there'; cd {other}); git stash"),
+        format!("cat <<A\n'\nA\n(\ncat <<B\n'\nB\ncd {other}\n); git stash"),
+        // A work tree that git is given holds the paths too.
+        format!("git -C {other} --work-tree=../{name} checkout -- riir.toml"),
+        format!("git -C {other} --work-tree ../{name} checkout HEAD -- riir.toml"),
+        format!("git -C {other} -c core.workTree=../{name} restore riir.toml"),
+        format!("GIT_WORK_TREE=../{name} git -C {other} checkout -- riir.toml"),
+        // A `)` of a `case` branch or of `${…}` ends no subshell.
+        format!("(if true; then case x in x) :;; esac; fi; cd {other}); git stash"),
+        format!("(for a in b; do case x in x) :;; esac; done; cd {other}); git stash"),
+        format!("(true && case x in x) :;; esac; cd {other}); git stash"),
+        format!("({{ case x in x) :;; esac; }}; cd {other}); git stash"),
+        format!("(case x in y) :;; esac; cd {other}); echo x >> riir.toml"),
+        format!("(echo ${{x:-)}}; cd {other}); git stash"),
+        format!("cd {other}; echo ${{x:-(}}; cd ../{name}; echo ${{y:-)}}; git stash"),
+        "echo $${; git stash".to_string(),
+        format!("if false; then if true; then :; fi; cd {other}; fi; git stash"),
+        format!("cd {other} && {{ true; }} & git stash"),
+        format!("cd {other}; eval 'cd ../{name}'; git stash"),
+        // Read in order, the `cd` of the subshell moves what follows: that refusal stays.
+        format!("(cd src && ls); git -C {other} push"),
+        // A command in `${…}` runs, and what hides the end of one hides nothing else.
+        "echo ${x:-<(git stash)}".to_string(),
+        "echo ${x:=<(git push)}".to_string(),
+        "echo ${x:+<(git push)}".to_string(),
+        "echo ${x/a/<(git push)}".to_string(),
+        "diff ${x:-<(git stash)} /dev/null".to_string(),
+        "echo ${x:-<(echo y > riir.toml)}".to_string(),
+        "echo ${x:-=(git push)}".to_string(),
+        format!(
+            "cd {other}; echo \"$(echo \"(\")\"; cd ../{name}; echo \"$(echo \")\")\"; git push"
+        ),
+        format!(
+            "cd {other}; echo \"${{x:-\"(\"}}\"; cd ../{name}; echo \"${{y:-\")\"}}\"; git push"
+        ),
+        format!("(cd {other}; echo $(echo \"(\") ); git push"),
+        "echo ${x:-$'\\''}; echo \\'; echo y >> riir.toml".to_string(),
+        "echo ${x:-$(echo \\()}; case y in y) echo y >> riir.toml;; esac".to_string(),
+        // Lines that are not plain are refused as they were read before.
+        format!("echo ${{x:-(}}; cd {other} && git push"),
+        format!("cd {other}; eval \"$(true)\"; git push"),
+    ] {
+        assert!(denied(&bash(&dir, &c)), "{c}");
+    }
+    for c in [
+        format!("git -C {other} push 2>&1 | tail -3"),
+        format!("cd {other} && git add -A && git commit -m 'x (y)' && git push"),
+        format!("cd {other}\ngit stash"),
+        format!("true && cd {other} && git push"),
+        format!("(cd {other} && git push); echo done"),
+        format!("cd {other} &&\n  git push"),
+        "cd src && echo x > out.txt".to_string(),
+        format!("echo case; cd {other} && git push"),
+        format!("cd {other} || exit 1; git push"),
+        format!("cd {other} && (ls) && git push"),
+        format!("cd {other} && ls | head && git push"),
+        format!("cd {other} && echo $(date) && git push"),
+    ] {
+        assert!(!denied(&bash(&dir, &c)), "{c}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+    let _ = std::fs::remove_dir_all(&there);
+}

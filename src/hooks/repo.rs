@@ -28,6 +28,26 @@ pub(super) fn git_dir(words: &[String], cwd: &Path) -> (PathBuf, bool) {
     (dir, moved)
 }
 
+/// The work trees a command gives to `git`, seen from `dir`: by option, configuration or variable.
+pub(super) fn work_trees(words: &[String], dir: &Path) -> Vec<PathBuf> {
+    let mut trees = Vec::new();
+    for (at, word) in words.iter().enumerate() {
+        let tree = match word.split_once('=') {
+            _ if word == "--work-tree" => words.get(at + 1).map(String::as_str),
+            Some((key, value))
+                if key == "--work-tree"
+                    || key == "GIT_WORK_TREE"
+                    || key.eq_ignore_ascii_case("core.worktree") =>
+            {
+                Some(value)
+            }
+            _ => None,
+        };
+        trees.extend(tree.map(|tree| resolve(dir, tree)));
+    }
+    trees
+}
+
 /// The repository that holds `dir`.
 fn repository(dir: &Path) -> Option<&Path> {
     dir.ancestors().find(|d| d.join(".git").exists())

@@ -12,6 +12,7 @@
 //! These are a fence, not a judge. The gate compares with the pinned commit and decides.
 
 mod guarded;
+mod plain;
 mod print;
 mod repo;
 mod script;
