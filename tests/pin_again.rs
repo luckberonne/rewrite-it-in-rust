@@ -170,7 +170,7 @@ fn a_changed_original_is_not_pinned_over_the_old_one() {
     assert_eq!(code, 0, "{text}");
     d.write("original/a.txt", "b\n");
     d.commit();
-    refused(&d, &["x"], "original/a.txt was edited");
+    refused(&d, &["x"], "a.txt was edited since the base");
 }
 
 #[test]
