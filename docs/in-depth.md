@@ -151,6 +151,8 @@ Programs that write files: `{out}` in the commands is a new, empty directory for
 commands run. `cwd = "fresh"` starts every run of every program in its own empty directory (`{root}` is the
 project; `fixture = "dir"` is copied in first and never modified) and compares what is left there. `before = "git init -q"` and `steps = ["add x", "list"]` in a case run a program that remembers state step by
 step, comparing every step and naming the one that differs. Missing, extra and different files fail like any other output, with the file and the line.
+With `before`, `.` in a case is the directory it filled. `[diff.fuzz] generator` can use `{root}` too. When both programs hit the
+same limit on a generated input, nothing is compared there; a few such inputs are kept in `.riir/findings` to look into.
 If both programs fail without output on every input, the run fails too: agreeing on nothing is not parity.
 The report says what a match means: `byte for byte`, or which rules the matches needed. It also plants
 one-character changes in the outputs, in memory, to check that your masks still let `diff` notice a wrong port.
@@ -201,15 +203,17 @@ generator = "python3 tests/gen.py"   # prints one input; the seed is in $RIIR_SE
 
 With a generator, `--fuzz N` is N inputs in all: half from the generator, half mutated (all from the generator if the
 corpus has nothing to mutate), and the report counts both. The same seed gives the same inputs if the generator is
-deterministic. A generator that fails, takes longer than `timeout`, prints nothing, prints more than 1 MiB or repeats an
-input stops the run with the seed to try it by hand: less would be covered than the run says.
+deterministic. A generator that repeats an input is asked for more seeds; with fewer inputs than asked, the run goes
+on with those it has and the report says so (under `gate --unit`, at least 100 generated inputs in all). One that
+fails, takes longer than `timeout`, prints nothing, prints more than 1 MiB, or has less than a tenth of what was asked
+(or one input for several) stops the run with the seeds to try it by hand.
 Which options does no case run? With `help = "--help"` in `[diff]` (or `help = { old = "-h", new = "--help" }`),
 `cargo riir options` runs both programs' help (before the port exists, the original's alone) and reads the options out of it, those only shown in the usage or in an example included: the ones the original documents and
 the port does not, the other way round, and the ones no `[[diff.case]]` (`args` or `steps`) and no `[diff.fuzz] args` runs (a port that
 accepts a flag and ignores it is what a case list misses). It prints a `[diff.fuzz] args` list to paste, with a warning
 on options that write or delete. Help text has no standard, so it counts the lines that start like an option and could
 not be read, and says so when it found none. It is a report; `--fail-on-untested-options` makes it a gate.
-Set `LC_ALL=C` in `[diff.env]` first if the original translates its help.
+Set `LC_ALL=C` in `[diff.env]` first if the original translates its help. A command whose program is `find` or `rm` is not run for its help.
 
 Before you fix the cases, `cargo riir diff --self-check` runs the original against itself: every case at least twice, more than a second apart, then 200
 generated inputs (`--fuzz N`). Whatever differs there is the original or the driver that calls it, and no port could match it. The port does not have to exist.
@@ -270,7 +274,7 @@ help. It runs every check, even when one fails, and each is `pass`, `fail`, `not
 `sources` (the original's files, with no new file in its folder, `riir.ported.toml`, `build.rs`, `.cargo/config.toml`, `rust-toolchain*`, `clippy.toml`, `[lints]` and what decides the tests in `Cargo.toml` (`[[test]]`, `harness`, `test = false`, `required-features`, `build`, `[patch]`, panic and overflow profile keys) are as at the base; `--original` must be the contract's),
 `guard`, `build`, `diff` (the whole contract plus `--fuzz`, default 200, a new seed each time, printed), `compared` (a complete run that compared real
 output; with `old_recorded` nothing can be fuzzed, so it is `not checked` unless declared `n/a`), `audit` (no code of the original, no copied answers, no runtimes or processes the base lacked), `gaps` (see below), `clippy` (also: no new `#[allow]`),
-`tests` (they pass, as many run as at the base, none newly ignored), `assertions` (the text of the base's tests, see below) and `original_tests`. `--json` adds a `fingerprint`: the same problem gives the same text at the next attempt,
+`tests` (they pass, as many run as at the base, none newly ignored), `assertions` (the text of the base's tests, see below) and `original_tests`. A `tests` or `assertions` that passed with no test to hold the port says `NOTHING WAS PROTECTED`, has `protected: false` in `--json` and is counted next to `PASS`. `--json` adds a `fingerprint`: the same problem gives the same text at the next attempt,
 so a loop can tell it is stuck. `--jobs N` runs N cases of `diff` at a time, as `diff --jobs` does (same default of one, same warnings, listed under `diff`); the verdict is the same. With `--unit` there is one more check, `inputs`: a run that passes a unit has no `--seed` and at least 100 `--fuzz`, because inputs known before the port can be fitted by it. Exit 0 pass, 1 fail, 2 could not judge (no such base, not in the history of `HEAD`, no contract).
 A check that does not apply is declared in `riir.toml` with a reason, and `guard` fails a declaration that the base did not have:
 
@@ -352,6 +356,16 @@ commands to run. For a language whose imports the scan does not read (Perl, C#�
 name and its files is a unit for `next`, `unit` and `gate`, in the order you wrote them, and the brief says that nobody read what it needs. When nothing can be ported it says why (a cycle too big, a parked unit others wait for). It works without `RIIR_PLAN.md` and without
 `riir.toml`, and says what is missing.
 
+#### The whole program as one unit
+
+For a program ported in one piece, `cargo riir unit pin <name> --whole` pins everything there is to port as one unit, under a name no unit of
+the scan has: the scan's units, the rows written by hand and the files the scan does not read. `next`, `gate --unit <name>`, `park` and `reopen`
+treat it like any unit, and it is not asked to be split, however long. It is pinned before anything else is: with other units in the state it is
+refused. With paths (`--whole src lib`), the unit is only what is under them, for a project with helper scripts that are not the program, or a part
+that stays in its language: the pin prints what is left out, and `next` keeps saying it is not part of the unit and not ported. After a `reopen`,
+`unit pin <name>` is enough, and keeps the same files. Files added to the original after the pin are not part of it, and show as units of their
+own, never done with it: one that has the unit's own name is listed with `-left-out` after it. The state keeps it with the fields a cycle has, so an earlier version reads the file (and lists the parts as units still to port).
+
 #### Passed, and in use
 
 A unit passes because the port behaves like the original. That says nothing about the program calling it. `gate --unit`
@@ -366,7 +380,9 @@ An edit is no sign: comments, docstrings, quotes, wrapping and relative forms of
 the report has a `NOT IN USE` line, the original's own tests are said to say nothing of the unit, and `next`, `plan` and
 `unit pin` count it until there is one, or a whole program that needs it passes. With `[gate] connect = "each"` the gate
 fails instead. A whole program needs no sign: nothing uses it, `new` runs no file of the original, and `old` runs it by
-a file, a module (`-m`) or the program that its `main` builds.
+a file, a module (`-m`) or the program that its `main` builds. A unit pinned with `--whole` needs none when nothing outside it uses it
+and `new` runs what Cargo builds (`target/…`, or `cargo run`) and names no file of the original, however `old` reaches it; with an interpreter
+or a script as `new`, it is judged by the signs.
 
 This reads files and runs nothing. An import or a call that never runs cannot be told from one that does. Wiring it
 cannot see gives no sign: a C file that hands each function to the port and stays in the build, or a port loaded by a
@@ -395,6 +411,7 @@ only the tool should write it: keep it out of the agent's reach with a hook, and
 
 ```console
 $ cargo riir unit pin <id>                  # after committing the cases; refuses a unit that waits on unported ones, and uncommitted, untracked or ignored files of the contract (named)
+$ cargo riir unit pin <name> --whole [path…] # the whole program as one unit, when it is not ported unit by unit
 $ cargo riir gate --unit <id>               # compares with the pin, records the attempt; the only way to `passed`
 $ cargo riir unit park <id> --reason "…"    # `unpark` undoes it, and `forget` too for a unit that was split
 $ cargo riir unit reopen <id>… --reason "…" # a person takes the pin back, also of a passed unit, to correct a case or a driver; pin and gate again
@@ -408,7 +425,7 @@ split, six park). A pinned cases commit cannot be changed once the port started;
 
 ### `/riir:migrate`: one round per unit
 
-`/riir:migrate [N | wave]` in Claude Code, and the `semi-automatic-migration` skill in any agent, run this round and pause after it:
+`/riir:migrate [N | wave | whole]` in Claude Code, and the `semi-automatic-migration` skill in any agent, run this round and pause after it:
 `next` → cases written by a separate role (`case-pinner`; the original has to agree with itself in `diff --self-check`, and the person
 sees the contract of the first unit in its summary) and committed → `unit pin` → port behind the existing interface (`rust-porter`) → `gate --unit` → fix from its
 reasons, with its fresh-context / park ladder → independent check in a new context (`parity-checker`, which may only add cases) → one local commit →

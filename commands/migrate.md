@@ -1,11 +1,11 @@
 ---
 description: Migrate the next unit to Rust (or N units, or the whole wave) - pin the cases, port, gate, check, commit, pause
-argument-hint: "[N | wave]"
+argument-hint: "[N | wave | whole]"
 ---
 
 Migrate with `$ARGUMENTS`: nothing means one unit, a number `N` means that many in a row, `wave` means until
-every unit of the plan's current wave has passed (or something below stops the run). Anything else: ask what
-was meant.
+every unit of the plan's current wave has passed (or something below stops the run), `whole` means the whole
+program as one unit (the skill's "The whole program at once"). Anything else: ask what was meant.
 
 Read and follow the **semi-automatic-migration** skill, step by step. It is resumable: always start with
 `cargo riir next --resume` and `git status --short`, and go to the step that says. Claude Code specifics:

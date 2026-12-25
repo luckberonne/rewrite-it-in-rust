@@ -356,6 +356,7 @@ pub(super) fn fuzz_cases(opts: &DiffOptions, corpus: &[CaseSpec]) -> Result<Fuzz
         generator: opts.fuzz_generator.as_ref().map(|_| FuzzGenerator {
             inputs: by_generator,
             mutated,
+            asked: (by_generator < from_generator).then_some(from_generator),
         }),
         _scratch: scratch,
         cases,

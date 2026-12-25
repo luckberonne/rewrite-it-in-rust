@@ -60,12 +60,18 @@ pub(super) fn check(opts: &DiffOptions, cases: &[CaseSpec]) -> Result<()> {
             bail!("fixture `{}` is not a directory", fixture.display());
         }
     }
+    let prepared = |case: &CaseSpec| {
+        let before = case.before.as_ref().or(opts.before.as_ref());
+        before.is_some_and(|line| !line.trim().is_empty())
+    };
+    let all_prepared = !cases.is_empty() && cases.iter().all(prepared);
     for (what, template) in [("old", &opts.old), ("new", &opts.new)] {
-        relative_paths(what, template, opts, None)?;
+        relative_paths(what, template, opts, None, all_prepared)?;
     }
     for case in cases {
         let what = format!("case `{}`", case.name);
-        relative_paths(&what, &case.args, opts, fixture_of(case, opts))?;
+        let fixture = fixture_of(case, opts);
+        relative_paths(&what, &case.args, opts, fixture, prepared(case))?;
     }
     Ok(())
 }
@@ -77,6 +83,7 @@ pub(super) fn relative_paths(
     line: &str,
     opts: &DiffOptions,
     fixture: Option<&Path>,
+    prepared: bool,
 ) -> Result<()> {
     let dir = opts.dir.as_deref();
     for word in line.split_whitespace() {
@@ -84,7 +91,9 @@ pub(super) fn relative_paths(
         let plain = !word.is_empty()
             && !word.starts_with(['-', '/', '$', '{', '~'])
             && !word.contains(['{', '$', '*', '=', ':'])
-            && !Path::new(word).has_root();
+            && !Path::new(word).has_root()
+            // The directory of the run itself, which `before` has filled.
+            && !(prepared && matches!(word, "." | "./"));
         if !plain || !(word.contains(['/', '\\']) || word.contains('.')) {
             continue;
         }
