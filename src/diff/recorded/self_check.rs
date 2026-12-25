@@ -8,7 +8,7 @@
 use super::save::{REFUSED, steady};
 use crate::diff::cases::accept_for;
 use crate::diff::compare::BOTH_CRASHED;
-use crate::diff::{CaseResult, CaseSpec, DiffOptions, DiffReport, Known, run};
+use crate::diff::{CaseResult, CaseSpec, DiffOptions, DiffReport, FileProblem, Known, run};
 use anyhow::Result;
 use serde::Serialize;
 
@@ -91,10 +91,12 @@ pub fn self_check(opts: &DiffOptions) -> Result<SelfCheck> {
             out.two_ways
         ));
     }
+    out.problems.extend(could_not_read(&report));
     let (problems, notes) = crashes(&report, generated, &opts);
     out.problems.extend(problems);
     out.notes.extend(notes);
     out.notes.extend(named_itself(&report));
+    out.notes.extend(warned_of_itself(&report));
     if generated == 0 {
         out.problems.push(
             "no input was generated, and the gate needs some: add a file to `inputs`, or a [diff.fuzz] generator".to_string(),
@@ -132,7 +134,29 @@ pub fn self_check(opts: &DiffOptions) -> Result<SelfCheck> {
 fn two_ways(case: &CaseResult) -> bool {
     let only_died = case.crash.as_ref().is_some_and(|c| c.signal)
         && case.problems.iter().all(|p| p == BOTH_CRASHED);
-    case.fails() && !only_died
+    case.fails() && !only_died && !unread(case)
+}
+
+/// All that is wrong with the case is that a file it wrote can't be read: that is no change of the
+/// original, and nothing was compared.
+fn unread(case: &CaseResult) -> bool {
+    !case.unstable
+        && !case.files.is_empty()
+        && case
+            .files
+            .iter()
+            .all(|f| f.problem == FileProblem::Unreadable)
+}
+
+fn could_not_read(report: &DiffReport) -> Option<String> {
+    let mut found = report.cases.iter().filter(|c| unread(c));
+    let first = found.next()?;
+    let times = 1 + found.count();
+    let what = first.files.first().map_or("a file", |f| f.path.as_str());
+    Some(format!(
+        "this tool could not read `{what}` of {times} input(s), e.g. `{}`: nothing was compared there, and that says nothing of the original being steady. Make the case leave its files and folders readable (a `before` that takes the permission away cannot be compared)",
+        first.input
+    ))
 }
 
 /// What to say of the inputs the original dies on: problems where a port would have to die the same
@@ -213,6 +237,19 @@ fn crashes(
         ));
     }
     (problems, notes)
+}
+
+/// The original's interpreter warns, and names the file it warns about by where this machine has it.
+fn warned_of_itself(report: &DiffReport) -> Option<String> {
+    let mut found = report.cases.iter().filter_map(|c| c.warned.as_deref());
+    let path = found.next()?;
+    let times = 1 + found.count();
+    let file = regex::escape(path.rsplit('/').next().unwrap_or(path));
+    Some(format!(
+        "a warning of the original's interpreter names its file `{path}` in {times} output(s). A port cannot print that path: keep \
+         what has to match, the warning, with [[diff.replace]] `pattern = '\\S+/{file}:\\d+: (\\w*Warning: [^\\n]*)\\n([ \\t][^\\n]*\\n)?'` and \
+         `with = \"$1\\n\"` before the pin"
+    ))
 }
 
 /// The original writes its own path, which a port must not carry: the rule that maps both names has
