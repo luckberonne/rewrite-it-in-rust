@@ -268,3 +268,16 @@ fn the_places_for_outputs_are_not_asked_for_help() {
     assert!(shown.contains("-q") && !shown.contains("-z"), "{shown}");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_command_that_deletes_is_not_run_for_its_help() {
+    let dir = setup(
+        "deletes",
+        "[diff]\nold = \"find {out} -delete\"\nnew = \"sh new.sh {}\"\ninputs = [\"corpus\"]\nhelp = \"-print\"\n",
+    );
+    let out = riir(&dir, &["options"]);
+    let shown = text(&out);
+    assert_eq!(out.status.code(), Some(2), "{shown}");
+    assert!(shown.contains("not run"), "{shown}");
+    assert!(dir.join("corpus/a.txt").is_file(), "{shown}");
+}

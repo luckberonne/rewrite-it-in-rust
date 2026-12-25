@@ -31,6 +31,9 @@ pub struct Brief {
     pub status: Status,
     /// More than one module: they are ported whole, as they need each other.
     pub modules: Vec<String>,
+    /// The unit is the whole program (`unit pin --whole`): there is nothing to split.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub whole: bool,
     pub language: String,
     pub files: Vec<String>,
     pub lines: usize,
@@ -166,6 +169,7 @@ pub fn build(
         .collect();
     Brief {
         unit: g.lead.clone(),
+        whole: false,
         status,
         modules: if ids.len() > 1 {
             ids.clone()
@@ -216,7 +220,9 @@ pub fn render(b: &Brief) -> String {
         out.push_str(&s);
         out.push('\n');
     };
-    let cycle = if b.modules.is_empty() {
+    let cycle = if b.whole {
+        " (the whole program: port it as one)".to_string()
+    } else if b.modules.is_empty() {
         String::new()
     } else {
         format!(" (a cycle of {}: port them whole)", b.modules.len())
