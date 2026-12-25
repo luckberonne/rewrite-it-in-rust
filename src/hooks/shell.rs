@@ -375,7 +375,43 @@ fn followed(command: &str) -> bool {
             .is_none_or(|to| to.starts_with(['-', '$']) || to.contains(['*', '?'])),
         _ => false,
     };
-    !command.contains(['(', '|', '`']) && !parse(command).iter().any(unknown)
+    !parse(command).iter().any(unknown) && (!changes_folder(command) || in_one_shell(command))
+}
+
+/// Whether anything in the line may move to another folder.
+fn changes_folder(command: &str) -> bool {
+    let plain = command.replace(['\'', '"', '\\'], "");
+    ["cd", "pushd", "popd"].iter().any(|w| plain.contains(w))
+}
+
+/// No subshell, pipe or substitution, where a `cd` does not last. One that is only text between
+/// quotes is none, unless the text moves too: it may be a script for `sh -c`.
+fn in_one_shell(command: &str) -> bool {
+    let special = ['(', '|', '`'];
+    let mut chars = command.chars();
+    while let Some(c) = chars.next() {
+        match c {
+            '\\' => {
+                chars.next();
+            }
+            '\'' | '"' => {
+                let mut text = String::new();
+                while let Some(d) = chars.next().filter(|d| *d != c) {
+                    text.push(d);
+                    if d == '\\' && c == '"' {
+                        text.extend(chars.next());
+                    }
+                }
+                let runs = c == '"' && (text.contains("$(") || text.contains('`'));
+                if runs || changes_folder(&text) && text.contains(special) {
+                    return false;
+                }
+            }
+            c if special.contains(&c) => return false,
+            _ => {}
+        }
+    }
+    true
 }
 
 pub fn verdict(command: &str, cwd: &Path, p: &Protected) -> Option<String> {

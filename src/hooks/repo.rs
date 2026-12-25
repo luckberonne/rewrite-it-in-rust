@@ -52,7 +52,13 @@ fn store(top: &Path) -> PathBuf {
 /// Whether this `git` is seen to work in a repository that is not the project's. `sure` says
 /// that the folder of the session can be followed through the command.
 pub(super) fn elsewhere(words: &[String], cwd: &Path, sure: bool, p: &Protected) -> bool {
-    let told = |w: &String| w.starts_with("GIT_") || w == "--git-dir" || w == "--work-tree";
+    // `--git-dir=…` too, and the work tree given as configuration.
+    let told = |w: &String| {
+        w.starts_with("GIT_")
+            || w.starts_with("--git-dir")
+            || w.starts_with("--work-tree")
+            || w.to_ascii_lowercase().contains("core.worktree=")
+    };
     if words.iter().any(told) {
         return false;
     }

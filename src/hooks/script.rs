@@ -8,7 +8,7 @@ use std::path::Path;
 /// What a script that writes a file says, whatever the language.
 const WRITES: &[&str] = &[
     "write", "unlink", "remove", "rename", "replace", "rmtree", "copy", "move", "truncate", "'w",
-    "\"w", "'a'", "\"a\"", "sed -i", "tee ",
+    "\"w", "'a'", "\"a\"", "sed -i", "tee ", "inplace",
 ];
 
 /// Whether `text` may write, run from `cwd`.

@@ -566,6 +566,33 @@ fn git_is_judged_in_the_folder_it_is_told_to_work_in() {
     git(&dir, &["worktree", "add", "-q", tree.to_str().unwrap()]);
     let stash = format!("cat {name}/riir.toml && git -C {} stash", tree.display());
     assert!(denied(&bash(above, &stash)), "{stash}");
+    // Where the repository is given to git itself, `-C` and `cd` say nothing.
+    let git_dir = format!("--git-dir={}/.git", dir.display());
+    let work_tree = format!("--work-tree={}", dir.display());
+    for c in [
+        format!("cd {other} && git {git_dir} {work_tree} reset --hard # {name}/riir.toml"),
+        format!("cat {name}/riir.toml; cd {other} && git {git_dir} stash"),
+        format!("cat {name}/riir.toml; cd {other} && git {work_tree} clean -fd"),
+        format!(
+            "cat {name}/riir.toml; cd {other} && git -c core.worktree={} push",
+            dir.display()
+        ),
+        format!("cat {name}/riir.toml; cd {name}; bash -c '(cd ../{other}); git push'"),
+        format!(
+            "cd {name} && python3 -c \"import fileinput\nfor l in fileinput.input('riir.migrate.toml', inplace=True): print(l.replace('a', 'b'))\""
+        ),
+    ] {
+        assert!(denied(&bash(above, &c)), "{c}");
+    }
+    // A pipe after the command, or one between quotes, moves nothing.
+    for c in [
+        format!("cat {name}/riir.toml; git -C {other} push 2>&1 | tail -3"),
+        format!(
+            "cat {name}/riir.toml; cd {other} && git commit --allow-empty -am 'x (y) | z' && git push"
+        ),
+    ] {
+        assert!(!denied(&bash(above, &c)), "{c}");
+    }
     // A folder that only the shell knows, or a `cd` that may not have run, proves nothing.
     for c in [
         format!("cat {name}/riir.toml; cd \"$WHERE\" && git -C {other} push"),
