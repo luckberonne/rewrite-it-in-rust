@@ -354,6 +354,14 @@ commands to run. For a language whose imports the scan does not read (Perl, C#�
 name and its files is a unit for `next`, `unit` and `gate`, in the order you wrote them, and the brief says that nobody read what it needs. When nothing can be ported it says why (a cycle too big, a parked unit others wait for). It works without `RIIR_PLAN.md` and without
 `riir.toml`, and says what is missing.
 
+#### The whole program as one unit
+
+For a program ported in one piece, `cargo riir unit pin <name> --whole` pins everything there is to port as one unit, under a name no unit of
+the scan has: the scan's units, the rows written by hand and the files the scan does not read. `next`, `gate --unit <name>`, `park` and `reopen`
+treat it like any unit, and it is not asked to be split, however long. It is pinned before anything else is: with other units in the state it is
+refused. After a `reopen`, `unit pin <name>` is enough. Files added to the original after the pin are not part of it, and show as units of their
+own. The state keeps it with the fields a cycle has, so an earlier version reads the file (and lists the parts as units still to port).
+
 #### Passed, and in use
 
 A unit passes because the port behaves like the original. That says nothing about the program calling it. `gate --unit`
@@ -395,6 +403,7 @@ only the tool should write it: keep it out of the agent's reach with a hook, and
 
 ```console
 $ cargo riir unit pin <id>                  # after committing the cases; refuses a unit that waits on unported ones, and uncommitted, untracked or ignored files of the contract (named)
+$ cargo riir unit pin <name> --whole        # the whole program as one unit, when it is not ported unit by unit
 $ cargo riir gate --unit <id>               # compares with the pin, records the attempt; the only way to `passed`
 $ cargo riir unit park <id> --reason "…"    # `unpark` undoes it, and `forget` too for a unit that was split
 $ cargo riir unit reopen <id>… --reason "…" # a person takes the pin back, also of a passed unit, to correct a case or a driver; pin and gate again
@@ -408,7 +417,7 @@ split, six park). A pinned cases commit cannot be changed once the port started;
 
 ### `/riir:migrate`: one round per unit
 
-`/riir:migrate [N | wave]` in Claude Code, and the `semi-automatic-migration` skill in any agent, run this round and pause after it:
+`/riir:migrate [N | wave | whole]` in Claude Code, and the `semi-automatic-migration` skill in any agent, run this round and pause after it:
 `next` → cases written by a separate role (`case-pinner`; the original has to agree with itself in `diff --self-check`, and the person
 sees the contract of the first unit in its summary) and committed → `unit pin` → port behind the existing interface (`rust-porter`) → `gate --unit` → fix from its
 reasons, with its fresh-context / park ladder → independent check in a new context (`parity-checker`, which may only add cases) → one local commit →

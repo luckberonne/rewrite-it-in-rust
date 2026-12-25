@@ -705,3 +705,59 @@ fn pinning_a_reopened_unit_names_the_programs_that_changed() {
         "{text}"
     );
 }
+
+#[test]
+fn a_program_ported_whole_is_pinned_gated_and_done_as_one_unit() {
+    if Command::new("python3").arg("--version").output().is_err() {
+        return;
+    }
+    let p = Project::new("pinwhole");
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/cheat");
+    for rel in [
+        "Cargo.toml",
+        "riir.toml",
+        "legacy/tool.py",
+        "tests/it.rs",
+        "corpus/a.txt",
+        "corpus/b.txt",
+        "corpus/c.txt",
+    ] {
+        p.write(rel, &std::fs::read_to_string(fixture.join(rel)).unwrap());
+    }
+    // A second module, so that no unit of the scan is the whole of it.
+    p.write("legacy/unused.py", "def unused(x):\n    return x\n");
+    p.write(".gitignore", "target/\n__pycache__/\n");
+    p.write("src/main.rs", "fn main() {}\n");
+    p.commit();
+
+    let (code, text) = p.riir(&["unit", "pin", "tool"]);
+    assert_eq!(code, 2, "{text}");
+    assert!(text.contains("unit pin tool --whole"), "{text}");
+    assert!(!text.contains("write the unit in"), "{text}");
+    let (code, text) = p.riir(&["unit", "pin", "legacy/tool", "--whole"]);
+    assert_eq!(code, 2, "{text}");
+    assert!(text.contains("is a unit of the scan"), "{text}");
+    p.ok(&["unit", "pin", "tool", "--whole"]);
+
+    let next = p.next();
+    assert_eq!(next["brief"]["unit"], "tool", "{next}");
+    assert_eq!(next["brief"]["whole"], true, "{next}");
+    assert_eq!(next["brief"]["split_first"], false, "{next}");
+    assert_eq!(next["counts"]["total"], 1, "{next}");
+
+    p.write(
+        "src/main.rs",
+        &std::fs::read_to_string(fixture.join("port.rs")).unwrap(),
+    );
+    let text = p.ok(&["gate", "--unit", "tool"]);
+    assert!(!text.contains("NOT IN USE:"), "{text}");
+    assert!(p.read("riir.migrate.toml").contains("\"passed\""));
+    let next = p.next();
+    assert_eq!(next["counts"]["passed"], 1, "{next}");
+    assert!(next["brief"].is_null(), "{next}");
+    // Reopened, it is the same unit, pinned again by its name alone.
+    p.commit();
+    p.ok(&["unit", "reopen", "tool", "--reason", "a case was wrong"]);
+    assert_eq!(p.next()["brief"]["unit"], "tool");
+    p.ok(&["unit", "pin", "tool"]);
+}
