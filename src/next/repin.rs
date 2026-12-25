@@ -162,6 +162,38 @@ pub fn weaker(dir: &Path, st: &State, id: Option<&str>) -> Vec<String> {
         .collect()
 }
 
+/// What is weaker than at the newest pin of another unit, passed or not: the contract is one for
+/// all of them, and a unit pinned after it was loosened is judged by the loose one. Only said, at
+/// the pin: another unit may have its reasons, and a person can tell.
+pub fn weaker_than_newest(dir: &Path, st: &State, id: &str) -> Vec<String> {
+    let pins: Vec<(&str, &str)> = st
+        .unit
+        .iter()
+        .filter(|(other, _)| other.as_str() != id)
+        .filter_map(|(other, e)| Some((other.as_str(), e.pin.as_deref()?)))
+        .collect();
+    let own = own(dir, st, id).unwrap_or_default();
+    let path = dir.join(contract::FILE);
+    let mut found = BTreeSet::new();
+    let newest = pins.iter().filter(|(_, pin)| {
+        !pins
+            .iter()
+            .any(|(_, later)| later != pin && before(dir, pin, later))
+    });
+    for (other, pin) in newest {
+        let base = Base::Commit(pin.to_string());
+        // What cannot be compared is said where the pin is used.
+        let Ok(verdict) = guard::check_except(&path, &base, own.clone()) else {
+            continue;
+        };
+        let short: String = pin.chars().take(10).collect();
+        for f in verdict.findings.iter().filter(|f| f.kind == "loosened") {
+            found.insert(format!("{}: {} (since {other} at {short})", f.key, f.what));
+        }
+    }
+    found.into_iter().collect()
+}
+
 /// The programs that the commands run and that are not what they were at the pin that was taken
 /// back, with that pin. The rules can be equal and the port still be judged by another program.
 pub fn changed_programs(dir: &Path, st: &State, id: &str, commit: &str) -> Result<Vec<String>> {
