@@ -36,3 +36,10 @@ hash map. Run `--fuzz` with two or three seeds before you call a port done, and 
 - `{root}` is the project, for `old`, `new` and `before` under `cwd = "fresh"`. `cargo riir options` runs the help the same
   way, in a fresh directory with `{root}` set, and counts the options that `steps` run. A help command that cannot start
   says "the help command failed" and exits 2.
+
+## Drivers written by hand
+
+A driver per side is a second port that nothing checks: what it prints differently looks like a bug of the port,
+and what both drivers drop is never compared. Keep each one thin (read the input, call the unit, print the result
+and the error, in one shape on both sides) with no logic of its own, or test the driver itself, error inputs
+included.

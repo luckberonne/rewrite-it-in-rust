@@ -33,7 +33,8 @@ evidence says otherwise. Follow the `rust-parity-testing` skill.
    every process it starts, every dependency that can run other code, every piece of the original's
    code and every piece of the corpus it lists, and what it says it could not compare. None may run
    the original or answer from memory. Usage texts, messages and data tables may be the same.
-7. Measure performance with release builds (`hyperfine` or criterion) on representative inputs.
+7. Measure performance with release builds (`hyperfine` or criterion) on representative inputs, and on long
+   inputs that grow: see "Performance parity" in the skill.
 
 ## Output
 
@@ -58,6 +59,10 @@ the unit and did not write its cases. Try to break it with inputs the cases lack
   the port. (The gate fails a contract that got weaker, so an edit would be found anyway.)
 - Run `cargo riir diff --fuzz 500`, plant a change in a copy of the port (or `cargo mutants`) and see whether
   a case notices, and read the audit lines about what the port starts or copies.
+- Run the port and the original on inputs that grow to about 1 MB (a long run of the characters the program treats
+  specially, deep nesting), as one very long line as well as many lines, with each option that changes how a line
+  is read. Compare output and exit status too: an error that only the port gives is a finding, however fast. So is a
+  time that grows four times when the input doubles. Both, whatever the gate said.
 - After adding cases, run `cargo riir gate --base <the unit's pin> --original <original>` (no `--unit`:
   the unit already passed). Report the new cases that fail, with the input and both outputs; the caller sends
   them back to the porter.
