@@ -381,7 +381,7 @@ the report has a `NOT IN USE` line, the original's own tests are said to say not
 `unit pin` count it until there is one, or a whole program that needs it passes. With `[gate] connect = "each"` the gate
 fails instead. A whole program needs no sign: nothing uses it, `new` runs no file of the original, and `old` runs it by
 a file, a module (`-m`) or the program that its `main` builds. A unit pinned with `--whole` needs none when nothing outside it uses it
-and `new` runs what Cargo builds (`target/…`, or `cargo run`) and names no file of the original, however `old` reaches it; with an interpreter
+and `new` runs what Cargo builds (`target/…`, or `cargo run`, with `Cargo.toml` at the project's root) and names no file of the original, however `old` reaches it; with an interpreter
 or a script as `new`, it is judged by the signs.
 
 This reads files and runs nothing. An import or a call that never runs cannot be told from one that does. Wiring it
