@@ -6,7 +6,6 @@
 //! differently while others were running is run again alone before anybody blames the port.
 
 use super::exec::at;
-use super::read_only;
 use super::{CaseSpec, DiffOptions};
 use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
@@ -65,8 +64,6 @@ impl Plan {
             .map(|case| match everything {
                 Some(_) => Lane::Alone,
                 None if case.serial => Lane::Alone,
-                // Nothing writes an input, by the word of the contract: nobody waits for one.
-                None if read_only::applies(opts) => Lane::Files(Vec::new()),
                 None => Lane::Files(files_of(opts, case)),
             })
             .collect();
@@ -85,7 +82,7 @@ impl Plan {
             let shared = shared_inputs(&lanes);
             if shared > 0 {
                 notes.push(format!(
-                    "{shared} case(s) use an input file that another case uses: they don't run together (a person may set `inputs_read_only = true` in riir.toml if the programs only read their inputs, with no lock on one and no cache for one beside it or elsewhere, or a difference can go unseen; Linux and macOS: ask, do not add it yourself)"
+                    "{shared} case(s) use an input file that another case uses: they don't run together"
                 ));
             }
         }

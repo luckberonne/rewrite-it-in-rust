@@ -246,19 +246,8 @@ passes for a full one: the report says `12 of 340 inputs`, `--record` refuses it
 A big corpus can run `--jobs 4`: four cases at a time, and a report, JSON, JUnit, history and exit status that are
 those of `--jobs 1` for the same `--seed`, apart from times. The default stays at one case at a time, because the
 tool can't know that your programs share nothing: a port that writes `./out.txt` would race with itself. What it can
-see it keeps apart: cases with the same input file don't run together (a hard link is that file too), and neither does
-anything when `[diff.files] compare` lists paths (every case may write them).
-
-A contract of many options over the same files can say `inputs_read_only = true` under `[diff]`: the programs do nothing
-with their inputs but read them, and on Linux and macOS the cases that share one then run together. It is a person's
-word: an agent asks, and does not add it itself. **Do not say it** when a program takes a lock on its input, keeps a
-cache for it (beside it or anywhere else), writes it, or when the runs share anything else: two programs that both find
-the lock taken print the same, and a wrong port passes. The tool cannot see that. With the key on, it writes no input of
-a case: none is put back after a run. It looks at each one before the first program starts and after the last one, and if
-one changed (also if it was put back), or a file came or went beside it, the run ends as an error that names it (exit 2;
-in `gate`, a check that could not look): either the word is false or somebody is working on the file, so take the key out
-or run again. Every report says that the key is on, `guard` counts adding it as weaker, and so a pinned unit is not
-pinned again with it. For the rest, say `serial = true` under `[diff]` or in a
+see it keeps apart: cases with the same input file (a hard link is that file too) never run together, and neither does anything when
+`[diff.files] compare` lists paths (every case may write them). For the rest, say `serial = true` under `[diff]` or in a
 `[[diff.case]]`. A load can cause a timeout, so a case that times out, dies or answers differently while others run is
 run again alone before it is reported, and no speed is claimed from cases that ran together. `--fail-fast` runs in order.
 

@@ -48,7 +48,6 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
     }
     let (mut specs, mut left_out) = select::pick(specs, opts)?;
     let corpus = specs.len();
-    let read_only = ReadOnly::before(opts, &specs);
     let fuzzed = if opts.fuzz > 0 {
         Some(fuzz_cases(opts, &specs)?)
     } else {
@@ -94,8 +93,7 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
         let case = &specs[index];
         let own = opts.for_case(seed_of(index).unwrap_or(&case.name));
         let runs = if index >= corpus { 1 } else { runs };
-        let recorded = recording.as_ref();
-        run_case(case, index, runs, &own, &files, recorded, &read_only)
+        run_case(case, index, runs, &own, &files, recording.as_ref())
     };
     let mut rechecked = Vec::new();
     run_ordered(&plan, work, CaseRun::doubtful, |index, ran, again| {
@@ -298,9 +296,6 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
             findings::keep_crash(opts, f, generated);
         }
     }
-
-    // Before any verdict: what the cases read may not be what the contract has.
-    read_only.check()?;
 
     // Nothing failed, and nothing was compared either: not one match has an output behind it.
     let nothing_compared = cases.iter().any(|c| c.ok)

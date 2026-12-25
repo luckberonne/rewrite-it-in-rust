@@ -15,9 +15,6 @@
 //! before = "git init -q"            # optional: prepares each of those, not timed; a failure is an error
 //! known = "riir-known.toml"          # optional: cases that fail for now (this is the default)
 //! serial = true                      # optional: never run two cases at the same time
-//! inputs_read_only = true            # optional, set by a person: --jobs runs cases that share an input
-//!                                    # together, and no input is put back. Not if a program locks its
-//!                                    # input, keeps a cache for it, or writes it
 //! help = "--help"                    # optional, for `cargo riir options`: or { old = "-h", new = "--help" }
 //! timeout_factor = 10                # optional: the port gets 10 times the original's time
 //! stderr = "strict"                  # "warn" (default) reports a difference, "ignore" allows it
@@ -166,10 +163,6 @@ pub(crate) struct Section {
     /// Never run two cases at the same time (`--jobs` then changes nothing).
     #[serde(default)]
     pub(crate) serial: bool,
-    /// A person says that the programs do nothing with their inputs but read them: cases that
-    /// share one may then run together, and a run during which an input changes is an error.
-    #[serde(default)]
-    pub(crate) inputs_read_only: bool,
     /// Where the commands start: `fresh` is a new, empty directory for every run.
     pub(crate) cwd: Option<Cwd>,
     /// Copied into each of those directories first.
@@ -390,7 +383,6 @@ pub fn parse(text: &str, dir: PathBuf) -> Result<DiffOptions> {
         ignore_trailing_whitespace: d.ignore_trailing_whitespace,
         ignore_crlf: d.ignore_crlf,
         serial: d.serial,
-        inputs_read_only: d.inputs_read_only,
         fresh: d.cwd == Some(Cwd::Fresh),
         fixture: d.fixture,
         before: d.before,

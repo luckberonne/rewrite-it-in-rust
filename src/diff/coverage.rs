@@ -7,7 +7,6 @@
 
 use super::conditions::Conditions;
 use super::exec::at;
-use super::read_only;
 use super::{CaseSpec, DiffOptions};
 use crate::options;
 use serde::Serialize;
@@ -38,10 +37,6 @@ pub struct Coverage {
     pub options_run: Option<usize>,
     /// What `clean_env` fixed, as `TZ=UTC`: a port that depends on it passes.
     pub fixed_by_clean_env: Vec<String>,
-    /// The contract says `inputs_read_only = true`: no input is put back, and cases that share
-    /// one run together.
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
-    pub inputs_read_only: bool,
     /// What is evidently thin, at most three. Empty on a run that has no reason to say more.
     pub hints: Vec<String>,
 }
@@ -72,7 +67,6 @@ impl Coverage {
             generated,
             largest_input_bytes: largest,
             fixed_by_clean_env: fixed,
-            inputs_read_only: opts.inputs_read_only,
             ..Coverage::default()
         }
     }
@@ -165,9 +159,6 @@ impl Coverage {
                 "clean_env fixed {}: a port that depends on {them} passes",
                 self.fixed_by_clean_env.join(" ")
             ));
-        }
-        if self.inputs_read_only {
-            lines.push(read_only::note().into());
         }
         lines
     }

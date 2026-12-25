@@ -38,9 +38,6 @@ pub(super) struct Header {
     pub(super) old: String,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub(super) clean_env: bool,
-    /// Recorded with `inputs_read_only = true`.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub(super) inputs_read_only: bool,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(super) env: BTreeMap<String, String>,
     /// `[diff.files] compare`.

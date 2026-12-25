@@ -124,8 +124,6 @@ fn scalar_keys_loosen_one_way() {
         "ignore_trailing_whitespace = true\n",
         "ignore_trailing_whitespace",
     );
-    loosens("", "inputs_read_only = true\n", "inputs_read_only");
-    passes("inputs_read_only = true\n", "");
     loosens("clean_env = true\n", "", "clean_env");
     passes("", "clean_env = true\n");
 }

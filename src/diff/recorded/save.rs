@@ -17,7 +17,6 @@ use crate::diff::mask::Side;
 use crate::diff::notes::{SUGGESTED, suggested_toml};
 use crate::diff::progress::Count;
 use crate::diff::quiet::last_error;
-use crate::diff::read_only::{self, ReadOnly};
 use crate::diff::report::uncompared;
 use crate::diff::watch::{Changes, Watch};
 use crate::diff::{CaseSpec, DiffOptions, suggest};
@@ -71,7 +70,6 @@ pub fn save_old(opts: &DiffOptions, to: &Path) -> Result<Saved> {
         first,
         runs,
         changes,
-        read_only,
     } = steady(opts)?;
 
     let mut notes = notes(opts, &specs, &first);
@@ -87,11 +85,6 @@ pub fn save_old(opts: &DiffOptions, to: &Path) -> Result<Saved> {
         bail!("not recorded: the recording does not read back as it was written. This is a bug");
     }
     notes.extend(too_big(&contents, text.len()));
-    // Again, right before the only thing that is written.
-    read_only.check()?;
-    if opts.inputs_read_only {
-        notes.push(read_only::note().to_string());
-    }
     replace(to, &text)?;
     Ok(Saved {
         file: name,
@@ -112,7 +105,6 @@ pub(super) struct Steady<'a> {
     first: Vec<RunOutput>,
     pub runs: usize,
     changes: Changes,
-    read_only: ReadOnly,
 }
 
 /// How the reasons not to trust an original start.
@@ -121,7 +113,6 @@ pub(super) const REFUSED: &str = "not recorded: ";
 /// Run every case of the contract on the original, and refuse one that breaks or changes its answer.
 pub(super) fn steady(opts: &DiffOptions) -> Result<Steady<'_>> {
     let specs = build_cases(opts)?;
-    let read_only = ReadOnly::before(opts, &specs);
     // Before anything runs: this is what the original is about to read.
     let about: Vec<Case> = specs
         .iter()
@@ -138,29 +129,17 @@ pub(super) fn steady(opts: &DiffOptions) -> Result<Steady<'_>> {
         .enumerate()
         .map(|(index, case)| {
             progress.step(index, specs.len(), 1, runs);
-            let original = original(case, opts, &read_only);
+            let original = original(case, opts);
             run_old(&files, "old-0", case, index, opts, original.as_ref())
         })
         .collect();
-    let answered = check_answers(opts, &specs, &first, &files).and_then(|()| {
-        for round in 1..runs {
-            if round == 1 {
-                thread::sleep(APART.saturating_sub(started.elapsed()));
-            }
-            check_again(
-                opts,
-                &specs,
-                &first,
-                (round, runs),
-                &mut progress,
-                &read_only,
-            )?;
+    check_answers(opts, &specs, &first, &files)?;
+    for round in 1..runs {
+        if round == 1 {
+            thread::sleep(APART.saturating_sub(started.elapsed()));
         }
-        Ok(())
-    });
-    // An input that was written explains any answer: said instead of it.
-    read_only.check()?;
-    answered?;
+        check_again(opts, &specs, &first, round, runs, &mut progress)?;
+    }
     let changes = watch.changes();
     if let Some(input) = changes.inputs.first() {
         bail!(
@@ -176,7 +155,6 @@ pub(super) fn steady(opts: &DiffOptions) -> Result<Steady<'_>> {
         first,
         runs,
         changes,
-        read_only,
     })
 }
 
@@ -220,7 +198,6 @@ fn header(opts: &DiffOptions) -> Header {
         made_by: env!("CARGO_PKG_VERSION").to_string(),
         old: opts.old.clone(),
         clean_env: opts.clean_env,
-        inputs_read_only: opts.inputs_read_only,
         env: opts.env.iter().cloned().collect(),
         files: compared_files(opts),
         fresh: opts.fresh,
@@ -361,9 +338,9 @@ fn check_again(
     opts: &DiffOptions,
     specs: &[CaseSpec],
     first: &[RunOutput],
-    (round, runs): (usize, usize),
+    round: usize,
+    runs: usize,
     progress: &mut Count,
-    read_only: &ReadOnly,
 ) -> Result<()> {
     let files = Files::new(opts, specs)?;
     let label = format!("old-{round}");
@@ -371,7 +348,7 @@ fn check_again(
     let mut masks = Vec::new();
     for (index, (case, before)) in specs.iter().zip(first).enumerate() {
         progress.step(index, specs.len(), round + 1, runs);
-        let original = original(case, opts, read_only);
+        let original = original(case, opts);
         let again = run_old(&files, &label, case, index, opts, original.as_ref());
         // With the `[[diff.compare]]` entries of the case.
         let opts = &*opts.for_case(&case.name);

@@ -37,9 +37,6 @@ pub struct Record {
     /// of the contract.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub replaced: Vec<String>,
-    /// The contract said `inputs_read_only = true`: no input was put back.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub inputs_read_only: bool,
 }
 
 fn is_zero(n: &usize) -> bool {
@@ -101,7 +98,6 @@ pub fn record(dir: &Path, r: &DiffReport) -> Result<PathBuf> {
         unverified: unverified(r),
         conditions: Some(r.conditions.key()),
         replaced: r.conditions.replaced.clone(),
-        inputs_read_only: r.coverage.inputs_read_only,
     };
     let path = dir.join(HISTORY);
     if let Some(parent) = path.parent() {
@@ -203,10 +199,6 @@ pub fn changed(before: &Record, now: &Record) -> Option<String> {
             what => format!("{} replaced on the command line", what.join(", ")),
         });
     }
-    if before.inputs_read_only != now.inputs_read_only {
-        let went = if now.inputs_read_only { "on" } else { "off" };
-        parts.push(format!("inputs_read_only went {went}"));
-    }
     (!parts.is_empty()).then(|| parts.join("; "))
 }
 
@@ -285,7 +277,6 @@ mod tests {
             unverified: Vec::new(),
             conditions: None,
             replaced: Vec::new(),
-            inputs_read_only: false,
         }
     }
 

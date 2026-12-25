@@ -154,7 +154,6 @@ fn section(base: &Section, cur: &Section, out: &mut Verdict) {
         timeout_factor,
         runs,
         serial: _, // only decides which cases run together
-        inputs_read_only,
         cwd,
         fixture,
         before,
@@ -201,12 +200,6 @@ fn section(base: &Section, cur: &Section, out: &mut Verdict) {
     }
     if env != &base.env {
         out.review("[diff.env]", env_change(&base.env, env));
-    }
-    if *inputs_read_only && !base.inputs_read_only {
-        out.loosened(
-            KEY,
-            "inputs_read_only went on: cases that share an input run together, and a lock or a cache for it can then hide a difference".into(),
-        );
     }
     if base.clean_env && !clean_env {
         out.loosened(

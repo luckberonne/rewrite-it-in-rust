@@ -12,7 +12,6 @@ use super::files::Files;
 use super::fuzz_args::fewest;
 use super::input::Original;
 use super::progress::{Progress, shown};
-use super::read_only::ReadOnly;
 use super::signature::{Ending, Signature};
 use super::time::{self, Limit};
 use super::traceback;
@@ -509,7 +508,7 @@ fn run_alone(
 ) -> Result<(CaseRun, Option<Signature>, Differences), Unshrunk> {
     let files = Files::new(opts, std::slice::from_ref(case)).map_err(|_| Unshrunk::Setup)?;
     // A recording has no generated inputs, so `--fuzz` never comes with one.
-    let ran = run_case(case, 0, runs, opts, &files, None, &ReadOnly::default());
+    let ran = run_case(case, 0, runs, opts, &files, None);
     let written = files.judge(&ran, opts);
     let how = Signature::of(&ran, &written, opts);
     let differences = compare::problems(&ran, &written, opts);
