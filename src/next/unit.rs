@@ -384,7 +384,9 @@ fn pin(dir: &Path, id: &str, typed: &str, whole: Option<&[String]>) -> Result<()
     // Once is enough: what was just said against a passed unit is not said again.
     let mut others = super::repin::weaker_than_newest(dir, &st, &lead);
     others.retain(|line| {
-        let rule = line.rsplit_once(" (since ").map_or(line.as_str(), |(r, _)| r);
+        let rule = line
+            .rsplit_once(" (since ")
+            .map_or(line.as_str(), |(r, _)| r);
         !weaker.iter().any(|said| said.starts_with(rule))
     });
     if !others.is_empty() {
@@ -518,7 +520,10 @@ fn held_since(dir: &Path, was: &str, now: &str) -> bool {
 /// Not the state, a manifest or the port's code. A `.rs` file under `tests` is a test.
 fn judges(path: &str) -> bool {
     let path = Path::new(path);
-    let name = path.file_name().and_then(|n| n.to_str()).unwrap_or_default();
+    let name = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or_default();
     let code = path.extension().is_some_and(|e| e == "rs")
         && !path.components().any(|c| c.as_os_str() == "tests");
     !code && ![state::FILE, "Cargo.toml", "Cargo.lock"].contains(&name)

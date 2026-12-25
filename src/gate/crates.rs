@@ -58,7 +58,7 @@ fn rule_files(ctx: &Context) -> BTreeSet<PathBuf> {
         let manifest = package["manifest_path"].as_str();
         next.extend(
             manifest
-                .and_then(&inside)
+                .and_then(inside)
                 .and_then(|m| Some(m.parent()?.to_path_buf())),
         );
         let paths = package["dependencies"].as_array().into_iter().flatten();
@@ -67,7 +67,7 @@ fn rule_files(ctx: &Context) -> BTreeSet<PathBuf> {
         for target in package["targets"].as_array().into_iter().flatten() {
             let kinds = target["kind"].as_array().into_iter().flatten();
             if kinds.into_iter().any(|k| k == "custom-build") {
-                found.extend(target["src_path"].as_str().and_then(&inside));
+                found.extend(target["src_path"].as_str().and_then(inside));
             }
         }
     }

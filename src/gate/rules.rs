@@ -89,7 +89,11 @@ fn undo(findings: &[guard::Finding]) -> String {
     } else {
         ""
     };
-    let contract = if rest { "; undo the rest in riir.toml" } else { "" };
+    let contract = if rest {
+        "; undo the rest in riir.toml"
+    } else {
+        ""
+    };
     let port = port.map_or_else(String::new, |port| format!("; {port}"));
     format!(
         "{how}{more}{contract}; to keep it, a person commits it and runs `gate --base <that commit>` (a unit: `unit reopen`){port}"
