@@ -116,7 +116,7 @@ fn what_is_not_a_file_the_cases_read_is_left_alone() {
         extra,
         &["out.txt", "log.txt", "in.txt", "other.txt"],
     );
-    for path in ["out.txt", "log.txt", "other.txt", "legacy/show.txt"] {
+    for path in ["out.txt", "log.txt", "other.txt"] {
         write(&dir, path, "changed\n");
     }
     write(&dir, "in.txt", "what the base had\r\n");

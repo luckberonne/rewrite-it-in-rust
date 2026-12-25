@@ -128,6 +128,23 @@ impl Context {
         })
     }
 
+    /// The same, against the commit `pin` itself, wherever this branch is now.
+    pub fn held(dir: &Path, pin: &str) -> Result<Self> {
+        let mut ctx = Context::open(&Request {
+            dir: dir.to_path_buf(),
+            base: "HEAD".to_string(),
+            fuzz: 0,
+            seed: None,
+            jobs: None,
+            original: None,
+            corpus: Vec::new(),
+            record: None,
+        })?;
+        ctx.base = Snapshot::exact(&ctx.dir, pin)?;
+        ctx.req.base = pin.to_string();
+        Ok(ctx)
+    }
+
     pub fn base_name(&self) -> String {
         let short: String = self.base.commit.chars().take(8).collect();
         if self.base.commit.starts_with(&self.base.name) {

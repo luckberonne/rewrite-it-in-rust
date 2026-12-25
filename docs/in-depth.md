@@ -392,10 +392,24 @@ load that spells its name (`require(path.join(…, 'leaf'))`), a unit that depen
 (`$(wildcard src/*.c)`). The list of weaker rules compares the rules of the contract, not the driver files. A program wired that way can skip the check for good with
 `[[gate.skip]] check = "in_use"`.
 
-A pinned unit whose port has not started may be pinned again, at `HEAD`, to add cases. The contract on disk is compared
-with the one at its pin by the rules of `guard`, and the original with what it was: anything weaker, or that only a person can
-tell (another `new`, a changed driver or case file), is refused and listed, and the pin stays. So is a unit of another name in
-the plan that has files of one that passed. A person who wants those rules takes the pin back with `unit reopen`.
+A pinned unit whose port has not started may be pinned again, at `HEAD`, to add cases or tests. The new pin would be the
+base of the gate, so it is held to the present one by what the gate judges against its base: `sources`, `guard`, the lints
+allowed, the assertions of the tests, and how many tests run and are ignored (a test may fail: the port is not there yet).
+Anything weaker, or that only a person can tell (another `new`, a changed driver or case file), is refused and listed, and
+the pin stays. It is what is committed that is pinned, so the disk has to be what `HEAD` holds, file by file, also a file
+that git was told not to look at (`--assume-unchanged`, `--skip-worktree`), and have nothing that is in no commit. So is a
+unit of another name in the plan that has files of a pinned or passed one. A person who wants those rules takes the pin back
+with `unit reopen`.
+
+`guard` compares the programs that the contract's commands run with the base: those of `old`, `before`, the generator and
+`original_tests`, what only `new` runs if it is called a driver (`drivers/`, `harness`, `test`, `shim`…), and what they
+import from their own folder. Rust sources and manifests are the port. `clean_env = true` added is not weaker: it fixes
+`TZ` and `LANG`, which whoever runs the commands could set anyway.
+
+Limits of this: a file that only `new` runs and that is not called a driver is taken for the port's own wiring; an import
+that is built at run time, or from another folder, is not followed; renaming the original's file, `unit forget` and a pin
+under the new name is not held to the old pin; and `riir.migrate.toml` edited by hand is believed (the agent hooks refuse
+edits and shell writes of it, and `unit reopen`, but not a script that writes it).
 
 A reopened unit is pinned again at `HEAD` even when others have passed, if the rules are no weaker than theirs:
 `guard` against the pin of the newest passed unit (what changed before it was in force when that unit passed), and the original unchanged. A program that the commands run and that a passed unit had may not change unless that unit

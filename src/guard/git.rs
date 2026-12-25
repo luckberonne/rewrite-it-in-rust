@@ -54,7 +54,16 @@ pub struct Held {
     pub link: bool,
 }
 
-fn git(dir: &Path, args: &[&str]) -> Result<std::process::Output> {
+/// The entries of a `-z` listing.
+fn text_of(listed: &[u8]) -> Vec<String> {
+    listed
+        .split(|&b| b == 0)
+        .filter(|e| !e.is_empty())
+        .map(|e| String::from_utf8_lossy(e).into_owned())
+        .collect()
+}
+
+pub(super) fn git(dir: &Path, args: &[&str]) -> Result<std::process::Output> {
     Command::new("git")
         // `git replace` can stand another commit in for the base without changing its name.
         .arg("--no-replace-objects")
@@ -194,6 +203,13 @@ impl Snapshot {
             under: String::new(),
             outer: None,
         })
+    }
+
+    /// The files under the contract's folder, without those of submodules.
+    pub(super) fn own_files(&self) -> Result<Vec<String>> {
+        let rev = format!("{}:{}", self.commit, self.prefix);
+        let out = git(&self.top, &["ls-tree", "-r", "--name-only", "-z", &rev])?;
+        Ok(text_of(&out.stdout))
     }
 
     /// The commit `rev` itself, not where this branch left it.

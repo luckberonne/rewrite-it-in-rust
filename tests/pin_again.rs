@@ -8,6 +8,7 @@ fn riir(dir: &Path, args: &[&str]) -> (i32, String) {
         .args(args)
         .current_dir(dir)
         .env("NO_COLOR", "1")
+        .env_remove("CARGO_TARGET_DIR")
         .output()
         .unwrap();
     let text = format!(
@@ -169,7 +170,7 @@ fn a_changed_original_is_not_pinned_over_the_old_one() {
     assert_eq!(code, 0, "{text}");
     d.write("original/a.txt", "b\n");
     d.commit();
-    refused(&d, &["x"], "the original");
+    refused(&d, &["x"], "original/a.txt was edited");
 }
 
 #[test]
@@ -234,4 +235,159 @@ fn another_name_for_the_files_of_a_passed_unit_is_held_to_its_pin() {
     let (code, text) = riir(&d.0, &["unit", "pin", "other"]);
     println!("{text}");
     assert_ne!(code, 0, "{text}");
+}
+
+/// Pin again, which is refused with `why` and leaves the state as it was.
+fn refused_after(d: &Dir, change: impl FnOnce(&Dir), why: &str) {
+    change(d);
+    d.commit();
+    refused(d, &["x"], why);
+}
+
+/// `x` pinned in a project that has Rust with two tests.
+fn pinned_with_tests() -> Dir {
+    let d = pinned();
+    d.write(
+        "Cargo.toml",
+        "[package]\nname = \"p\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[workspace]\n",
+    );
+    d.write("src/lib.rs", "pub fn two() -> u8 {\n    2\n}\n");
+    d.write("tests/t.rs", &format!("{ONE_TEST}{OTHER_TEST}"));
+    d.write(".gitignore", "target/\n");
+    d.commit();
+    let (code, text) = riir(&d.0, &["unit", "pin", "x"]);
+    assert_eq!(code, 0, "{text}");
+    d
+}
+
+const ONE_TEST: &str = "#[test]\nfn adds() {\n    assert_eq!(p::two(), 2);\n}\n";
+const OTHER_TEST: &str = "#[test]\nfn stays() {\n    assert_eq!(p::two() + 1, 3);\n}\n";
+
+#[test]
+fn a_build_rule_added_after_the_pin_is_refused() {
+    let d = pinned_with_tests();
+    refused_after(
+        &d,
+        |d| d.write("build.rs", "fn main() {}\n"),
+        "build.rs did not exist",
+    );
+}
+
+#[test]
+fn a_test_removed_after_the_pin_is_refused() {
+    let d = pinned_with_tests();
+    refused_after(&d, |d| d.write("tests/t.rs", ONE_TEST), "test stays");
+}
+
+#[test]
+fn a_test_ignored_after_the_pin_is_refused() {
+    let d = pinned_with_tests();
+    let ignored = OTHER_TEST.replace("#[test]", "#[test]\n#[ignore]");
+    refused_after(
+        &d,
+        |d| d.write("tests/t.rs", &format!("{ONE_TEST}{ignored}")),
+        "ignored",
+    );
+}
+
+#[test]
+fn a_lint_allowed_after_the_pin_is_refused() {
+    let d = pinned_with_tests();
+    refused_after(
+        &d,
+        |d| {
+            d.write(
+                "src/lib.rs",
+                "#![allow(warnings)]\npub fn two() -> u8 {\n    2\n}\n",
+            )
+        },
+        "allow",
+    );
+}
+
+/// The test that is added says what the port has to do, and no port is there yet.
+#[test]
+fn a_pin_with_more_tests_is_taken_again_even_if_one_fails() {
+    let d = pinned_with_tests();
+    d.write(
+        "tests/u.rs",
+        "#[test]\nfn not_ported_yet() {\n    assert_eq!(p::two(), 3);\n}\n",
+    );
+    d.commit();
+    let (code, text) = riir(&d.0, &["unit", "pin", "x"]);
+    assert_eq!(code, 0, "{text}");
+    assert!(text.contains("again"), "{text}");
+}
+
+#[test]
+fn a_case_file_that_git_was_told_not_to_look_at_is_judged_as_committed() {
+    for flag in ["--assume-unchanged", "--skip-worktree"] {
+        let d = pinned();
+        d.write("cases/a", "");
+        d.commit();
+        d.git(&["update-index", flag, "cases/a"]);
+        d.write("cases/a", "a\n");
+        refused(&d, &["x"], "`cases/a` differs from the commit");
+        // And `guard` says so by itself, though the disk is what the pin had.
+        let (code, text) = riir(&d.0, &["guard", "--base", "HEAD"]);
+        assert_eq!(code, 1, "{flag}: {text}");
+        assert!(text.contains("hidden from git"), "{flag}: {text}");
+    }
+}
+
+#[test]
+fn a_file_that_is_in_no_commit_stops_a_second_pin() {
+    let d = pinned();
+    d.write(".gitignore", "extra.rs\n");
+    d.git(&["add", ".gitignore"]);
+    d.git(&["commit", "-qm", "ignore"]);
+    d.write("extra.rs", "\n");
+    refused(&d, &["x"], "in no commit");
+}
+
+/// `x` pinned with a driver that imports a module, and a generator.
+fn pinned_with_driver() -> Dir {
+    let d = pinned();
+    d.write("drv.py", "import helper\nprint(helper.same(1))\n");
+    d.write("helper.py", "def same(a):\n    return a\n");
+    d.write("gen.py", "print(1)\n");
+    let contract = FIRST.replace("x.py", "drv.py");
+    d.write(
+        "riir.toml",
+        &format!("{contract}{SECOND}\n[diff.fuzz]\ngenerator = \"python3 gen.py\"\n"),
+    );
+    d.commit();
+    assert_eq!(
+        riir(&d.0, &["unit", "reopen", "x", "--reason", "driver"]).0,
+        0
+    );
+    let (code, text) = riir(&d.0, &["unit", "pin", "x"]);
+    assert_eq!(code, 0, "{text}");
+    d
+}
+
+#[test]
+fn a_driver_a_module_of_it_or_a_generator_that_changed_is_refused() {
+    for file in ["drv.py", "helper.py", "gen.py"] {
+        let d = pinned_with_driver();
+        let pin = head(&d);
+        d.write(file, "print('')\n");
+        let (code, text) = riir(&d.0, &["guard", "--base", &pin]);
+        assert_eq!(code, 1, "{file}: {text}");
+        assert!(text.contains(file), "{file}: {text}");
+        d.commit();
+        refused(&d, &["x"], file);
+    }
+}
+
+#[test]
+fn another_name_over_the_same_files_is_held_to_the_pin() {
+    let d = pinned();
+    d.write(
+        "RIIR_PLAN.md",
+        "# Plan\n\n## Units written by hand\n\n| | Unit | Files |\n|---|---|---|\n| [ ] | `z` | `x.py` |\n",
+    );
+    d.write("riir.toml", FIRST);
+    d.commit();
+    refused(&d, &["z"], "");
 }
