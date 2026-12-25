@@ -15,6 +15,7 @@ fn never_written(output: &files::Output<'_>) -> CaseResult {
         )),
         known: None,
         limit: None,
+        limit_args: None,
         problems: vec![output.never_written()],
         unstable: false,
         only_exit_code: false,
@@ -27,6 +28,7 @@ fn never_written(output: &files::Output<'_>) -> CaseResult {
         fuzz: None,
         crash: None,
         own_path: None,
+        warned: None,
     }
 }
 
@@ -140,9 +142,14 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
         let (problems, first_diff) = compare::problems(&ran, &written, opts);
         let limit = limits::both(old, new);
         let ok = problems.is_empty() && limit.is_none();
+        let limit_args = limit
+            .as_ref()
+            .filter(|_| !case.args.is_empty())
+            .map(|_| case.args.clone());
         let problems = match &limit {
             Some(limit) => vec![format!(
-                "both programs hit the same limit ({limit}): not compared"
+                "both programs hit the same limit ({limit}): not compared{}",
+                limits::with(limit_args.as_deref())
             )],
             None => problems,
         };
@@ -238,6 +245,7 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
             failure,
             known,
             limit,
+            limit_args,
             problems,
             unstable: !ran.changes.is_empty(),
             only_exit_code: quiet.last().is_some_and(Option::is_some),
@@ -251,6 +259,10 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
             own_path: opts
                 .self_check
                 .then(|| own_path::of(&opts.old, old, opts))
+                .flatten(),
+            warned: opts
+                .self_check
+                .then(|| own_path::warned(old, opts))
                 .flatten(),
             crash: traceback::of(old, opts).map(|crash| traceback::Crash {
                 replay: (!generated).then(|| traceback::replay_line(&opts.old, case)),

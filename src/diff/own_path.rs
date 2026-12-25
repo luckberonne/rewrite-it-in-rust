@@ -8,8 +8,10 @@ use super::DiffOptions;
 use super::compare::prepare;
 use super::exec::{RunOutput, at};
 use super::mask::Side;
+use regex::Regex;
 use std::io::Read;
 use std::path::Path;
+use std::sync::OnceLock;
 
 /// The name of a program without folder, `.exe` and version: `/usr/bin/python3.12` is `python`.
 fn name(word: &str) -> &str {
@@ -92,20 +94,42 @@ pub(super) fn of(command: &str, run: &RunOutput, opts: &DiffOptions) -> Option<S
     if !word.contains(['/', '.']) {
         return None;
     }
-    let mut streams = vec![("stdout", &run.stdout)];
-    if opts.compare_stderr {
-        streams.push(("stderr", &run.stderr));
-    }
-    let shown: Vec<Vec<u8>> = streams
-        .into_iter()
-        .flat_map(|(stream, bytes)| prepare(bytes, stream, Side::Old, opts))
-        .collect();
+    let shown = compared(run, opts);
     let holds = |word: &str| {
         shown
             .iter()
             .any(|line| line.windows(word.len()).any(|w| w == word.as_bytes()))
     };
     holds(word).then(|| word.to_string())
+}
+
+/// A file that a warning of an interpreter names, in an output under comparison: `…/x.py:7:
+/// FutureWarning: …`. The path is where this machine has the original, which no port can print.
+pub(super) fn warned(run: &RunOutput, opts: &DiffOptions) -> Option<String> {
+    static RE: OnceLock<Option<Regex>> = OnceLock::new();
+    let re = RE.get_or_init(|| {
+        Regex::new(r"(?m)^(\S*/\S+\.(?:py|pyc|js|mjs|cjs|rb|php)):\d+: \w*Warning\b").ok()
+    });
+    let re = re.as_ref()?;
+    compared(run, opts).iter().find_map(|line| {
+        let line = String::from_utf8_lossy(line);
+        let path = re.captures(&line)?.get(1)?.as_str();
+        at(opts.dir.as_deref(), Path::new(path))
+            .is_file()
+            .then(|| path.to_string())
+    })
+}
+
+/// The lines under comparison, after the rules of the contract.
+fn compared(run: &RunOutput, opts: &DiffOptions) -> Vec<Vec<u8>> {
+    let mut streams = vec![("stdout", &run.stdout)];
+    if opts.compare_stderr {
+        streams.push(("stderr", &run.stderr));
+    }
+    streams
+        .into_iter()
+        .flat_map(|(stream, bytes)| prepare(bytes, stream, Side::Old, opts))
+        .collect()
 }
 
 #[cfg(test)]

@@ -142,6 +142,18 @@ pub(super) struct Tree {
 }
 
 impl Tree {
+    /// The file that the reports call `path` is there and this tool can't read it.
+    pub(super) fn unreadable(&self, path: &str) -> bool {
+        let is = |name: &Name| name.show() == path;
+        self.errors.iter().any(|(name, _)| is(name))
+            || self
+                .entries
+                .iter()
+                .any(|(name, e)| is(name) && std::fs::File::open(&e.at).is_err())
+    }
+}
+
+impl Tree {
     /// What there is under a name, the input included.
     pub(super) fn get(&self, name: &Name) -> Option<&Entry> {
         match &self.input {

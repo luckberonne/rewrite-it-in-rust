@@ -5,7 +5,7 @@ use super::exec::{CaseRun, RunOutput, broken, exit_name};
 use super::mask::{Side, apply_all};
 use super::quiet::last_error;
 use super::show::{clip, describe, visible};
-use super::written::{self, Written, is_blank};
+use super::written::{self, FileProblem, Written, is_blank};
 use super::{DiffOptions, FirstDiff};
 use regex::bytes::{Match, Regex};
 use serde::Serialize;
@@ -110,7 +110,12 @@ pub(super) fn changed_between_runs(
     on_streams.or_else(|| {
         let now = format!("run {run}");
         let files = written::compare(&first.files, &again.files, ["run 1", &now], opts);
-        let d = files.diffs.first()?;
+        // A file that neither run could be read from did not change: the tool could not read it,
+        // and the comparison of the two programs says so.
+        let d = files.diffs.iter().find(|d| {
+            d.problem != FileProblem::Unreadable
+                || !(first.files.unreadable(&d.path) && again.files.unreadable(&d.path))
+        })?;
         Some(match &d.first_diff {
             Some(line) => format!(
                 "{who} changes between runs: `{}` {} is `{}` on run 1, `{}` on run {run}",

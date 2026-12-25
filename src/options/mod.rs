@@ -54,7 +54,7 @@ pub struct Report {
     pub untested: Vec<Opt>,
     /// Options of the original that only `--fuzz` runs.
     pub only_fuzzed: Vec<Opt>,
-    /// Help and version options, left out of `untested`: their text differs on purpose.
+    /// Help and version options, left out of `untested`: each program may word them its own way.
     pub information_skipped: Vec<String>,
     /// A `[diff.fuzz]` table for `untested`.
     pub suggestion: Option<String>,
@@ -284,7 +284,7 @@ impl Report {
         }
         if !self.information_skipped.is_empty() {
             out.push_str(&dim(&format!(
-                "left out: {} (their text differs on purpose)\n",
+                "left out: {} (help and version are not counted: each program may word them its own way)\n",
                 self.information_skipped.join(" ")
             )));
         }
