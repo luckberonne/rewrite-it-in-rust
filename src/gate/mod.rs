@@ -42,6 +42,7 @@ pub use render::text;
 
 use anyhow::Result;
 use serde::Serialize;
+use std::path::Path;
 use std::process::ExitCode;
 
 use context::Context;
@@ -236,6 +237,40 @@ fn judge_for(req: &Request, unit: Option<&str>) -> Result<Report> {
         not_in_use,
         unit: None,
     })
+}
+
+/// What is weaker in the project than at `commit`, by the checks that the gate judges against its
+/// base: one line each. For a new pin, which would become that base.
+pub(crate) fn against(dir: &Path, commit: &str) -> Result<Vec<String>> {
+    let ctx = Context::held(dir, commit)?;
+    let cargo = |found: bool| found || ctx.dir.join("Cargo.toml").is_file();
+    let tests = cargo(ctx.base.has(Path::new("Cargo.toml"))?);
+    let mut found = Vec::new();
+    for (id, run) in CHECKS {
+        let asked =
+            matches!(*id, "sources" | "guard") || matches!(*id, "tests" | "assertions") && tests;
+        if !asked {
+            continue;
+        }
+        let run = if *id == "tests" {
+            tests_check::held
+        } else {
+            *run
+        };
+        let check = decide(&ctx, id, run);
+        if !check.status.blocks() {
+            continue;
+        }
+        if check.details.is_empty() {
+            found.push(format!("{id}: {}", check.reason));
+        }
+        found.extend(check.details.iter().map(|line| format!("{id}: {line}")));
+    }
+    // The lints switched off are judged with clippy, which a pin has no need to run.
+    if tests && ctx.skipped("clippy").is_none() {
+        found.extend(project::suppressed(&ctx).map(|c| format!("{}: {}", c.id, c.reason)));
+    }
+    Ok(found)
 }
 
 /// The guard ran before the tests and the commands of the cases, and what they write into a fixture

@@ -9,7 +9,7 @@ use super::driver_imports;
 use super::read::FileRec;
 use crate::contract::{self, File};
 use crate::options::shell_words;
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::Path;
 
 const COPY: &str =
@@ -119,6 +119,39 @@ pub(crate) fn helpers(dir: &Path, all: &[String]) -> Vec<String> {
     out.sort();
     out.dedup();
     out
+}
+
+/// The files that the commands of a contract judge the port with: what `old`, `before`, the
+/// generator and the original's tests run, what only `new` runs if it is called a driver (else it
+/// is the port's own wiring), and what those import from their own folder. Rust sources and
+/// manifests are the port. `read` gives the text of a file.
+pub(crate) fn judge_programs(
+    file: &File,
+    known: &HashSet<&str>,
+    read: &dyn Fn(&str) -> String,
+) -> BTreeSet<String> {
+    let d = &file.diff;
+    let run = |command: &Option<String>| {
+        command
+            .as_deref()
+            .map(|c| named(c, known))
+            .unwrap_or_default()
+    };
+    let mut left = run(&d.old);
+    left.extend(run(&d.before));
+    left.extend(run(&d.fuzz.generator));
+    left.extend(run(&file.gate.original_tests));
+    left.extend(d.cases.iter().flat_map(|c| run(&c.before)));
+    left.extend(run(&d.new).into_iter().filter(|f| is_called_a_driver(f)));
+    let mut found = BTreeSet::new();
+    while let Some(next) = left.pop() {
+        let port = next.ends_with(".rs")
+            || matches!(next.rsplit('/').next(), Some("Cargo.toml" | "Cargo.lock"));
+        if !port && found.insert(next.clone()) {
+            left.extend(driver_imports::imports_in(&read(&next), &next, known));
+        }
+    }
+    found
 }
 
 /// Does the command give the original to what it runs: `python3 tools/drive.py legacy/tool.py {}`?

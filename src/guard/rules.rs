@@ -28,12 +28,16 @@ pub(super) fn compare(
     );
     gate(&base_file.gate, &cur_file.gate, out);
     super::used::compare(source, dir, &base_file, out)?;
+    let base_contract = raw(before).context("in the base contract")?;
     let (base, cur) = (base_file.diff, cur_file.diff);
     section(&base, &cur, out);
     tables::all(&base, &cur, out);
     recording(source, dir, &base, &cur, out)?;
     tables::corpus(source, dir, &base, &cur, out)?;
-    tables::known(source, dir, &base, &cur, out)
+    tables::known(source, dir, &base, &cur, out)?;
+    // Last, so that a file that another rule names is said once.
+    super::hidden::compare(source, dir, out)?;
+    super::used::programs(source, dir, &base_contract, out)
 }
 
 /// `[gate]`: a check declared not applicable is a check that no longer runs.

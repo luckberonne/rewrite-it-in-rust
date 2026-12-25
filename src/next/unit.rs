@@ -11,6 +11,7 @@ use std::process::{Command, ExitCode};
 #[derive(Debug, Subcommand)]
 pub enum Action {
     /// Fix the cases of a unit at a commit, before porting it. From then on `gate --unit` compares with it.
+    /// Pinning it again is taken only if the contract is no weaker than at that pin (the rules of `guard`).
     Pin {
         /// The unit, as `cargo riir next` names it.
         id: String,
@@ -341,6 +342,7 @@ fn pin(dir: &Path, id: &str, typed: &str, whole: Option<&[String]>) -> Result<()
     if st.is_reopened(&lead) {
         super::repin::check(dir, &st, &lead, &commit)?;
     }
+    let had = super::again::check(dir, &st, &lead, &sources, &commit)?;
     state::update(dir, |s| {
         s.refuse_held(&lead, &sources)?;
         s.pin(&lead, &commit, &members, &files)?;
@@ -350,7 +352,10 @@ fn pin(dir: &Path, id: &str, typed: &str, whole: Option<&[String]>) -> Result<()
         Ok(())
     })?;
     let short: String = commit.chars().take(10).collect();
-    println!("Pinned {lead} at {short}. Port it, then `cargo riir gate --unit {lead}`.");
+    let again = had.map_or(String::new(), |had| {
+        format!(" again: the contract is no weaker than at its pin {had}")
+    });
+    println!("Pinned {lead} at {short}{again}. Port it, then `cargo riir gate --unit {lead}`.");
     if !left.is_empty() {
         println!("Left out of {lead}, and not ported by it: show this to the person.");
         for file in &left {

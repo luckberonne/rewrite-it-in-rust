@@ -3,8 +3,8 @@
 //! or ignored would not be pinned at all, and the port could write its own.
 
 use crate::contract;
-use crate::guard::Snapshot;
-use anyhow::{Result, bail};
+use crate::guard::{self, Snapshot};
+use anyhow::{Context as _, Result, bail};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -200,4 +200,120 @@ fn list(files: &[String]) -> String {
         String::new()
     };
     format!("{}{tail}", shown.join(", "))
+}
+
+/// What the tool writes by itself, and a lock that a build makes where none is committed.
+const OWN: &[&str] = &[
+    "riir.migrate.toml",
+    "riir.ported.toml",
+    "RIIR_PLAN.md",
+    "Cargo.lock",
+];
+
+fn git(dir: &Path, args: &[&str]) -> Result<Vec<u8>> {
+    let out = Command::new("git")
+        .arg("--no-replace-objects")
+        .arg("-C")
+        .arg(dir)
+        .args(args)
+        .output()
+        .context("cannot run `git`")?;
+    if !out.status.success() {
+        bail!(
+            "git {}: {}",
+            args.join(" "),
+            String::from_utf8_lossy(&out.stderr).trim()
+        );
+    }
+    Ok(out.stdout)
+}
+
+fn entries(listed: &[u8]) -> impl Iterator<Item = String> {
+    listed
+        .split(|&b| b == 0)
+        .filter(|e| !e.is_empty())
+        .map(|e| String::from_utf8_lossy(e).into_owned())
+}
+
+fn not_a_case(path: &str) -> bool {
+    OWN.contains(&path)
+        || path.split('/').any(|part| {
+            CACHES.contains(&part) || matches!(part, ".riir" | "target") || part.ends_with(".pyc")
+        })
+}
+
+/// The disk is what `commit` holds, file by file. `git status` is not asked what changed: the
+/// index can be told not to look (`--assume-unchanged`, `--skip-worktree`).
+pub fn as_committed(dir: &Path, commit: &str) -> Result<()> {
+    let mut differ = Vec::new();
+    let (mut paths, mut held) = (Vec::new(), Vec::new());
+    for entry in entries(&git(dir, &["ls-tree", "-r", "-z", commit, "--", "."])?) {
+        // `mode type id\tpath`
+        let Some((head, path)) = entry.split_once('\t') else {
+            continue;
+        };
+        let mut head = head.split(' ');
+        let (mode, _, id) = (head.next(), head.next(), head.next().unwrap_or(""));
+        if mode == Some("160000") || OWN.contains(&path) {
+            continue;
+        }
+        if mode == Some("120000") {
+            let stored = git(dir, &["cat-file", "blob", id])?;
+            let same = std::fs::read_link(dir.join(path))
+                .is_ok_and(|to| to.to_string_lossy().as_bytes() == stored.as_slice());
+            if !same {
+                differ.push(format!("`{path}` differs from the commit"));
+            }
+        } else if dir.join(path).is_file() {
+            paths.push(std::path::absolute(dir.join(path))?);
+            held.push((id.to_string(), path.to_string()));
+        } else {
+            differ.push(format!("`{path}` differs from the commit"));
+        }
+    }
+    // All hashed at once; only what hashes otherwise is read, for its line endings.
+    let now = guard::blob_ids(&Snapshot::exact(dir, commit)?, &paths)?;
+    for ((id, path), now) in held.into_iter().zip(now) {
+        if now.as_ref() == Some(&id) {
+            continue;
+        }
+        let stored = git(dir, &["cat-file", "blob", &id])?;
+        if !std::fs::read(dir.join(&path)).is_ok_and(|here| guard::same_content(&stored, &here)) {
+            differ.push(format!("`{path}` differs from the commit"));
+        }
+    }
+    let untracked = git(
+        dir,
+        &["ls-files", "-o", "--exclude-standard", "-z", "--", "."],
+    )?;
+    // An ignored test or source is built and run all the same.
+    let ignored = git(
+        dir,
+        &[
+            "ls-files",
+            "-o",
+            "-i",
+            "--exclude-standard",
+            "-z",
+            "--",
+            "*.rs",
+        ],
+    )?;
+    for path in entries(&untracked).chain(entries(&ignored)) {
+        if !not_a_case(&path) {
+            differ.push(format!("`{path}` is in no commit"));
+        }
+    }
+    if differ.is_empty() {
+        return Ok(());
+    }
+    let more = differ.len().saturating_sub(8);
+    differ.truncate(8);
+    if more > 0 {
+        differ.push(format!("and {more} more"));
+    }
+    bail!(
+        "a second pin is judged by what is committed, and the disk holds something else:\n  {}\nCommit it and pin at HEAD, or put it back (`git ls-files -v` shows the files that git was told not to look at)",
+        differ.join("\n  ")
+    )
 }
