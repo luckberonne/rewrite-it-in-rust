@@ -1,5 +1,43 @@
 # Changelog
 
+## 0.8.1 — 2026-12-25
+
+What porting four real programs whole showed (diff-so-fancy, marked, codespell and sqlparse), and a hole in `unit pin`.
+
+**Checks that passed with 0.8.0 and can fail now**
+
+- `unit pin` refuses a second pin of a unit when its contract, build rules, lints or tests are weaker than at the present pin, or when something is not committed. It lists what is weaker; a person takes the pin back with `unit reopen`. 0.8.0 took the weaker contract without a word.
+- `guard` compares the drivers and generators that the contract's commands run, and what they import from their own folder. Complete a driver before the pin.
+- The gate's `sources` check fails on a new or changed `build.rs`, `clippy.toml` or `.clippy.toml` in any crate of the port, not only at the project's root.
+- The first `gate` run fails when the run itself writes a new file into a fixture; before, only the next one did.
+
+**The migration**
+
+- Added `cargo riir unit pin <name> --whole [PATH...]` and `/riir:migrate whole`: port a whole program as one unit.
+- Pinning a unit prints what is weaker than at the newest pin of another unit.
+- The hooks no longer allow a write to a frozen file after a `cd` that did not move the shell, such as one in a subshell or a pipe, and they judge `git -C` and `--work-tree` in their folder.
+- The hooks refuse less where nothing is at risk: `git restore --staged`, scripts that only read, a finished migration, other repositories. The `permissions.deny` rules for the person's steps are narrower.
+- Fewer false "in use" claims in `next` and `gate --unit`. `unit reopen` says how many gate runs the pin had taken.
+- Fixed: on Windows, runs at the same time could fail with "Access is denied" on the state lock. A run no longer spins forever on an old lock that it cannot remove.
+- Skills and agents say what a port may not add, and how to check drivers, generators and speed on long inputs: a passing gate can hide a slow path.
+
+**The gate and the comparison**
+
+- A generator that repeats inputs no longer fails the run at random: it is asked for more, and the run goes on with the distinct ones, says how many and prints the seed. The gate says how many inputs were the generator's own.
+- `--json` has `protected: false` on a pass of `tests` or `assertions` that had nothing to protect, and the text counts them. The MCP `gate` tool takes `jobs`.
+- Inputs on which both programs hit a limit are kept in `.riir/findings`, and the cases not compared show their arguments (`limit_args` in JSON).
+- `diff --jobs` keeps apart cases whose inputs are hard links of the same file (Unix).
+- An output file that cannot be read is reported as such, not as an unstable program.
+- `diff --self-check` points out interpreter warnings that name the original's file, names the case that printed the original's path, and says more exactly what of stderr is compared.
+- With `cwd = "fresh"`, a case with `before` may use `.`; `{root}` works in `[diff.fuzz] generator`; `--case` works with `--old-recorded` when cases were added.
+- `diff --save-old` warns about today's date also where the local date is not the UTC one.
+
+**Other fixes**
+
+- `options` reads usage texts made of calls and wrapped argparse lines, passes no output path to the help command, and never runs a `find` or `rm` command for its help.
+- `plan` and `scan` find the licence under `[gate] original`.
+- A project folder whose name ends in a space no longer stops with "git cannot list".
+
 ## 0.8.0 — 2026-12-24
 
 Semi-automatic migration: the tool says which unit comes next, an agent ports it, and a gate compares it with the original under a contract fixed beforehand. A person answers the questions and reviews.

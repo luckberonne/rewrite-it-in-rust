@@ -3,7 +3,7 @@ name: rewrite-it-in-rust
 description: Migrate any codebase to Rust incrementally and safely ("RIIR"). Use when the user wants to rewrite, port, migrate, convert, transpile or oxidize a program, library, service or module from C, C++, Python, JavaScript, TypeScript, Go, Java, Kotlin, C#, Ruby, PHP, Swift, shell or any other language into Rust, or asks how to plan, sequence or de-risk such a migration. Drives the whole workflow - assess, pick a boundary, port leaf modules first, prove behavioural parity with differential tests, remove unsafe, cut over and delete the old code.
 license: MIT
 metadata:
-  version: "0.8.0"
+  version: "0.8.1"
   repository: "https://github.com/luckberonne/rewrite-it-in-rust"
 ---
 

@@ -35,7 +35,7 @@ $ cargo riir audit --fail-under 75    # "螃蟹纯度"评分
 workflow：scan、带生成输入的一致性检查、status、audit，并把报告作为 artifact 上传。
 
 ```yaml
-- uses: luckberonne/rewrite-it-in-rust@v0.8.0   # 把 cargo-riir 放进 PATH
+- uses: luckberonne/rewrite-it-in-rust@v0.8.1   # 把 cargo-riir 放进 PATH
 - run: cargo riir diff --fuzz 200 --seed 1 --junit riir-junit.xml --markdown >> "$GITHUB_STEP_SUMMARY"
 ```
 
