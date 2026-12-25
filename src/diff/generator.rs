@@ -10,6 +10,7 @@ use super::DiffOptions;
 use super::env;
 use super::exec::{capture, exit, shell};
 use super::files::Place;
+use super::fresh;
 use super::process::kill_tree;
 use crate::fuzz::{MAX_SEED, Rng};
 use anyhow::{Result, bail};
@@ -26,8 +27,13 @@ const ENOUGH: usize = 5;
 
 /// What one run of the generator gave.
 fn once(command: &str, seed: u64, opts: &DiffOptions) -> Result<Vec<u8>, String> {
-    let mut run = shell(command);
-    env::apply(&mut run, &CaseSpec::default(), opts, &Place::default());
+    // `{root}` is the project here as in the other commands.
+    let mut run = shell(&command.replace(fresh::ROOT, fresh::ROOT_VAR));
+    let place = Place {
+        root: Some(fresh::root(opts)),
+        ..Place::default()
+    };
+    env::apply(&mut run, &CaseSpec::default(), opts, &place);
     run.env("RIIR_SEED", seed.to_string());
     if let Some(dir) = &opts.dir {
         run.current_dir(dir);
