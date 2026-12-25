@@ -51,34 +51,48 @@ pub(super) fn guard(ctx: &Context) -> Check {
     .details(lines)
 }
 
-/// How to undo the findings, the file first: the summary cuts a long line.
+/// How to undo the findings, the file first: the summary cuts a long line. A file of the port's
+/// side is not to be undone, and is said apart.
 fn undo(findings: &[guard::Finding]) -> String {
-    let files: Vec<_> = findings.iter().filter_map(|f| f.file.as_ref()).collect();
+    let (kept, files): (Vec<_>, Vec<_>) = findings
+        .iter()
+        .filter_map(|f| f.file.as_ref())
+        .partition(|f| f.1 == Way::Keep);
+    let port = kept.first().map(|(path, _)| {
+        format!(
+            "keep `{}`: it is the port's side of the comparison and was to be complete before the pin, so a person takes the change (commit it and run `gate --base <that commit>`; a unit: `unit reopen`)",
+            path.display()
+        )
+    });
     // What `git status` may settle comes before what has to be put back.
     let first = files.iter().find(|f| f.1 == Way::Refresh).or(files.first());
-    let Some((path, way)) = first else {
-        return "undo them with `git checkout <base> -- riir.toml`; a difference worth keeping needs a person".into();
-    };
-    let path = path.display();
-    let how = match way {
-        Way::Restore => format!("`git checkout <base> -- {path}`"),
-        Way::Remove => format!("remove `{path}`"),
-        Way::Refresh => format!(
-            "`git status`, then gate again (it records an unchanged file); else `git checkout <base> -- {path}`"
-        ),
+    let how = first.map(|(path, way)| {
+        let path = path.display();
+        match way {
+            Way::Remove => format!("remove `{path}`"),
+            Way::Refresh => format!(
+                "`git status`, then gate again (it records an unchanged file); else `git checkout <base> -- {path}`"
+            ),
+            Way::Restore | Way::Keep => format!("`git checkout <base> -- {path}`"),
+        }
+    });
+    let rest = files.len() + kept.len() < findings.len();
+    let Some(how) = how else {
+        return match port {
+            Some(port) if rest => format!("{port}; undo the rest in riir.toml"),
+            Some(port) => port,
+            None => "undo them with `git checkout <base> -- riir.toml`; a difference worth keeping needs a person".into(),
+        };
     };
     let more = if files.len() > 1 {
         ", the same for the other files listed"
     } else {
         ""
     };
-    let contract = if files.len() < findings.len() {
-        "; undo the rest in riir.toml"
-    } else {
-        ""
-    };
+    let contract = if rest { "; undo the rest in riir.toml" } else { "" };
+    let port = port.map_or_else(String::new, |port| format!("; {port}"));
     format!(
-        "{how}{more}{contract}; to keep it, a person commits it and runs `gate --base <that commit>` (a unit: `unit reopen`)"
+        "{how}{more}{contract}; to keep it, a person commits it and runs `gate --base <that commit>` (a unit: `unit reopen`){port}"
     )
 }
 
@@ -115,6 +129,10 @@ pub(super) fn sources(ctx: &Context) -> Check {
                 return Check::not_checked("sources", e).fix(fix);
             }
         }
+    }
+    match super::crates::changes(ctx) {
+        Ok(found) => problems.extend(found),
+        Err(e) => return Check::not_checked("sources", e).fix(UNREAD),
     }
     problems.extend(other_original(ctx));
     problems.extend(newcomers(ctx));

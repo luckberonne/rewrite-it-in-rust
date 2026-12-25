@@ -45,6 +45,8 @@ pub struct Finding {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Way {
     Restore,
+    /// A file of the port's own that judges it too: to be kept, and taken by a person.
+    Keep,
     Remove,
     /// Written since git noted it: it may hold the same.
     Refresh,

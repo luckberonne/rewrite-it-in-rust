@@ -377,7 +377,19 @@ fn pin(dir: &Path, id: &str, typed: &str, whole: Option<&[String]>) -> Result<()
     let weaker = super::repin::weaker(dir, &st, Some(&lead));
     if !weaker.is_empty() {
         println!("Weaker than what passed units were judged by: show this to the person.");
-        for line in weaker {
+        for line in &weaker {
+            println!("  {line}");
+        }
+    }
+    // Once is enough: what was just said against a passed unit is not said again.
+    let mut others = super::repin::weaker_than_newest(dir, &st, &lead);
+    others.retain(|line| {
+        let rule = line.rsplit_once(" (since ").map_or(line.as_str(), |(r, _)| r);
+        !weaker.iter().any(|said| said.starts_with(rule))
+    });
+    if !others.is_empty() {
+        println!("Weaker than at the newest pin of another unit: show this to the person.");
+        for line in others {
             println!("  {line}");
         }
     }
@@ -474,6 +486,7 @@ fn moved_by_hand(dir: &Path, id: &str, entry: &state::Entry, now: &str) -> Optio
         if let Some(was) = old.unit.get(id).and_then(|e| e.pin.as_deref())
             && was != now
             && !entry.reopened.iter().any(|r| r.pin == was)
+            && !held_since(dir, was, now)
         {
             return Some(format!(
                 "the pin of {id} is {}, and {} said {} in the history of {}: was it moved by hand? Read the history of that file",
@@ -485,6 +498,30 @@ fn moved_by_hand(dir: &Path, id: &str, entry: &state::Entry, now: &str) -> Optio
         }
     }
     None
+}
+
+/// Whether `unit pin` would have taken a second pin from `was` to `now`, and had a reason to:
+/// something that judges changed between them (the contract, a case, a test, a driver) and nothing
+/// is weaker. Then nothing was chosen by moving it, whoever did. A pin moved over the state file
+/// and the port's code is another matter.
+fn held_since(dir: &Path, was: &str, now: &str) -> bool {
+    let ahead = git(dir, &["merge-base", "--is-ancestor", was, now]);
+    let new_rules = || {
+        git(dir, &["diff", "--name-only", was, now])
+            .is_some_and(|o| String::from_utf8_lossy(&o.stdout).lines().any(judges))
+    };
+    ahead.is_some_and(|o| o.status.success())
+        && new_rules()
+        && crate::gate::against(dir, was).is_ok_and(|weaker| weaker.is_empty())
+}
+
+/// Not the state, a manifest or the port's code. A `.rs` file under `tests` is a test.
+fn judges(path: &str) -> bool {
+    let path = Path::new(path);
+    let name = path.file_name().and_then(|n| n.to_str()).unwrap_or_default();
+    let code = path.extension().is_some_and(|e| e == "rs")
+        && !path.components().any(|c| c.as_os_str() == "tests");
+    !code && ![state::FILE, "Cargo.toml", "Cargo.lock"].contains(&name)
 }
 
 #[cfg(test)]

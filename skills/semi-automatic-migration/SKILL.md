@@ -95,7 +95,7 @@ things from the contract, or it fails for a reason that is not the port:
   reason before the pin;
 - for a unit that is one module of a program (not its entry point), a small driver that calls only that unit,
   in both languages, kept outside the original's folders: the whole program cannot run on Rust until every unit
-  exists.
+  exists. Write both in full before the pin: `guard` judges the new side's too, so the port cannot change it.
 
 Do not stop to ask: the contract and the count of cases go in the summary of step 8, where the person can say
 the cases are wrong. Then commit them (step 7 says how to write the message) and pin:

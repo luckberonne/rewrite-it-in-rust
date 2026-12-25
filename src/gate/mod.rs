@@ -14,6 +14,7 @@ mod assertions;
 mod audit_check;
 mod caveats;
 mod context;
+mod crates;
 mod default_build;
 mod diff_check;
 mod expected;

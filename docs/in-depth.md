@@ -271,7 +271,7 @@ When a word names a folder that has `src`, `tests`, `benches` or `examples` in i
 `cargo riir gate --base <commit> --original legacy` answers "is this ported unit good?" for an agent in a loop and for CI. `<commit>` is
 where the cases were pinned, before the port: the gate compares with that commit, not with the working tree, so editing the rules does not
 help. It runs every check, even when one fails, and each is `pass`, `fail`, `not checked` (which fails) or `n/a`:
-`sources` (the original's files, with no new file in its folder, `riir.ported.toml`, `build.rs`, `.cargo/config.toml`, `rust-toolchain*`, `clippy.toml`, `[lints]` and what decides the tests in `Cargo.toml` (`[[test]]`, `harness`, `test = false`, `required-features`, `build`, `[patch]`, panic and overflow profile keys) are as at the base; `--original` must be the contract's),
+`sources` (the original's files, with no new file in its folder, `riir.ported.toml`, `build.rs`, `.cargo/config.toml`, `rust-toolchain*`, `clippy.toml`, the `build.rs`, build script and `clippy.toml` of every other crate of the workspace or path dependency inside the project, `[lints]` and what decides the tests in `Cargo.toml` (`[[test]]`, `harness`, `test = false`, `required-features`, `build`, `[patch]`, panic and overflow profile keys) are as at the base; `--original` must be the contract's),
 `guard`, `build`, `diff` (the whole contract plus `--fuzz`, default 200, a new seed each time, printed), `compared` (a complete run that compared real
 output; with `old_recorded` nothing can be fuzzed, so it is `not checked` unless declared `n/a`), `audit` (no code of the original, no copied answers, no runtimes or processes the base lacked), `gaps` (see below), `clippy` (also: no new `#[allow]`),
 `tests` (they pass, as many run as at the base, none newly ignored), `assertions` (the text of the base's tests, see below) and `original_tests`. A `tests` or `assertions` that passed with no test to hold the port says `NOTHING WAS PROTECTED`, has `protected: false` in `--json` and is counted next to `PASS`. `--json` adds a `fingerprint`: the same problem gives the same text at the next attempt,
@@ -336,7 +336,7 @@ the rules were not changed, in the files the gate knows. It does not say:
   loaders for the original (which can record its answers for the port to read) change what was judged. The gate prints the names of the last kind as `note:` (JSON `caveats`), never fails on them, and cannot tell a tool from a trick.
   A config outside the project (`~/.cargo/config.toml`) is the same. Run the gate that counts in CI, from a clean checkout, with `--base` as the pin.
 - **Nothing outside the source is read.** A port that talks to a process that is already running (a socket, a named pipe, a file another program fills) has no spawn in its code. Static reading cannot see it; a sandbox can.
-- **`riir.migrate.toml` is believed.** A pin moved by hand, or a unit set to `passed`, is not compared with anything. `unit forget` refuses a pinned unit, parked or not, that is still in the scan, or whose files are still there when only the plan names it, which closes the way through the tool; editing the file is for the hooks and for review. `gate --unit` adds a note when the pin differs from one the committed history of the file gave.
+- **`riir.migrate.toml` is believed.** A pin moved by hand, or a unit set to `passed`, is not compared with anything. `unit forget` refuses a pinned unit, parked or not, that is still in the scan, or whose files are still there when only the plan names it, which closes the way through the tool; editing the file is for the hooks and for review. `gate --unit` adds a note when the pin differs from one the committed history of the file gave, unless it moved forward over a change to the contract, the cases, the tests or other files that are not the port's code and nothing got weaker, which is what a second `unit pin` asks (to tell, it runs the tests at that older pin once more).
 - **The cases are the contract.** An option no case and no `[diff.fuzz] args` runs can be left wrong, or special-cased for the one value a case uses. `cargo riir options` lists those.
 - **The audit reads names.** It finds `Command`, `libc::system`, declared `extern` functions, launcher crates and paths pasted by a macro, in every file the build can reach (hidden and ignored ones included, and files pulled in by `include!`); a spawn written in a way nobody listed passes until it is. With `runs`, what a declared program is told to do is read the same way.
 
@@ -404,12 +404,15 @@ with `unit reopen`.
 `guard` compares the programs that the contract's commands run with the base: those of `old`, `before`, the generator and
 `original_tests`, what only `new` runs if it is called a driver (`drivers/`, `harness`, `test`, `shim`…), and what they
 import from their own folder. Rust sources and manifests are the port. `clean_env = true` added is not weaker: it fixes
-`TZ` and `LANG`, which whoever runs the commands could set anyway.
+`TZ` and `LANG`, which whoever runs the commands could set anyway. So a driver of the new side has to be complete before
+the pin: a change to it afterwards fails `guard` until a person takes it (commit it, then `gate --base <that commit>`, or
+`unit reopen` for a unit).
 
 Limits of this: a file that only `new` runs and that is not called a driver is taken for the port's own wiring; an import
 that is built at run time, or from another folder, is not followed; renaming the original's file, `unit forget` and a pin
 under the new name is not held to the old pin; and `riir.migrate.toml` edited by hand is believed (the agent hooks refuse
-edits and shell writes of it, and `unit reopen`, but not a script that writes it).
+edits and shell writes of it, and `unit reopen`, but not a script that writes it). The first pin of another unit on a
+contract that is weaker than at the newest pin is not refused: it prints what is weaker, for the person.
 
 A reopened unit is pinned again at `HEAD` even when others have passed, if the rules are no weaker than theirs:
 `guard` against the pin of the newest passed unit (what changed before it was in force when that unit passed), and the original unchanged. A program that the commands run and that a passed unit had may not change unless that unit
