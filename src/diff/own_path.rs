@@ -4,12 +4,15 @@
 //! A port cannot print that path: `audit` fails one that names the original. Said before the pin,
 //! it is one `[[diff.replace]]`; found at the gate, it takes a person to change the contract.
 
-use super::DiffOptions;
 use super::compare::prepare;
 use super::exec::{RunOutput, at};
+use super::fresh::fixture_of;
 use super::mask::Side;
+use super::{CaseSpec, DiffOptions};
+use regex::Regex;
 use std::io::Read;
 use std::path::Path;
+use std::sync::OnceLock;
 
 /// The name of a program without folder, `.exe` and version: `/usr/bin/python3.12` is `python`.
 fn name(word: &str) -> &str {
@@ -92,20 +95,58 @@ pub(super) fn of(command: &str, run: &RunOutput, opts: &DiffOptions) -> Option<S
     if !word.contains(['/', '.']) {
         return None;
     }
-    let mut streams = vec![("stdout", &run.stdout)];
-    if opts.compare_stderr {
-        streams.push(("stderr", &run.stderr));
-    }
-    let shown: Vec<Vec<u8>> = streams
-        .into_iter()
-        .flat_map(|(stream, bytes)| prepare(bytes, stream, Side::Old, opts))
-        .collect();
+    let shown = compared(run, opts);
     let holds = |word: &str| {
         shown
             .iter()
             .any(|line| line.windows(word.len()).any(|w| w == word.as_bytes()))
     };
     holds(word).then(|| word.to_string())
+}
+
+/// A file that a warning of an interpreter names, in an output under comparison: `…/x.py:7:
+/// FutureWarning: …`. The path is where this machine has the original, which no port can print.
+/// The input and the fixture of the case are not the original: a line about them is what the
+/// program is for.
+pub(super) fn warned(run: &RunOutput, case: &CaseSpec, opts: &DiffOptions) -> Option<String> {
+    static RE: OnceLock<Option<Regex>> = OnceLock::new();
+    let re = RE.get_or_init(|| {
+        Regex::new(r"(?m)^(\S*/\S+\.(?:py|pyc|js|mjs|cjs|rb|php)):\d+: \w+Warning\b").ok()
+    });
+    let re = re.as_ref()?;
+    compared(run, opts).iter().find_map(|line| {
+        let line = String::from_utf8_lossy(line);
+        let path = re.captures(&line)?.get(1)?.as_str();
+        let file = at(opts.dir.as_deref(), Path::new(path));
+        (file.is_file() && !of_the_case(Path::new(path), case, opts)).then(|| path.to_string())
+    })
+}
+
+/// Whether `path`, as printed, is the input of the case or a file of its fixture.
+fn of_the_case(path: &Path, case: &CaseSpec, opts: &DiffOptions) -> bool {
+    let dir = opts.dir.as_deref();
+    let real = |p: &Path| std::fs::canonicalize(at(dir, p)).ok();
+    let printed = real(path);
+    let input = case.input.as_deref().and_then(real);
+    let fixture = fixture_of(case, opts);
+    input.is_some() && input == printed
+        || fixture.is_some_and(|fixture| {
+            // Printed from the copy that the run had, or by where the fixture is.
+            (path.is_relative() && at(dir, fixture).join(path).is_file())
+                || real(fixture).is_some_and(|f| printed.is_some_and(|p| p.starts_with(f)))
+        })
+}
+
+/// The lines under comparison, after the rules of the contract.
+fn compared(run: &RunOutput, opts: &DiffOptions) -> Vec<Vec<u8>> {
+    let mut streams = vec![("stdout", &run.stdout)];
+    if opts.compare_stderr {
+        streams.push(("stderr", &run.stderr));
+    }
+    streams
+        .into_iter()
+        .flat_map(|(stream, bytes)| prepare(bytes, stream, Side::Old, opts))
+        .collect()
 }
 
 #[cfg(test)]

@@ -3,6 +3,7 @@
 //! prove nothing and a difference would blame the port for noise. Such a case is neither.
 
 use super::exec::{MAX_OUTPUT, RunOutput};
+use super::show::{clip, visible};
 use super::signature::Ending;
 use super::{CaseResult, DiffReport};
 
@@ -25,6 +26,16 @@ pub(super) fn both(old: &RunOutput, new: &RunOutput) -> Option<String> {
     }
 }
 
+/// How many of the cases that were not compared are named, with what they ran.
+const NAMED: usize = 5;
+
+/// `, arguments `…``, for a case that has them: its name alone does not say what to run again.
+pub(super) fn with(args: Option<&str>) -> String {
+    args.map_or_else(String::new, |a| {
+        format!(", arguments `{}`", clip(&visible(a.as_bytes())))
+    })
+}
+
 impl DiffReport {
     /// Why some cases were not compared, for the reports. `None` when there are none.
     pub fn limited_text(&self) -> Option<String> {
@@ -33,9 +44,19 @@ impl DiffReport {
             .iter()
             .filter_map(|c| c.limit.as_deref())
             .collect();
-        let first = self.cases.iter().find(|c| c.limit.is_some())?;
+        if limits.is_empty() {
+            return None;
+        }
         limits.sort_unstable();
         limits.dedup();
+        let cases = self.cases.iter().filter(|c| c.limit.is_some());
+        let mut named: Vec<String> = cases
+            .take(NAMED)
+            .map(|c| format!("`{}`{}", c.input, with(c.limit_args.as_deref())))
+            .collect();
+        if self.limited > named.len() {
+            named.push(format!("{} more", self.limited - named.len()));
+        }
         let saved = self
             .cases
             .iter()
@@ -45,11 +66,11 @@ impl DiffReport {
                 format!(" Such a generated input is kept at `{path}`.")
             });
         Some(format!(
-            "{} not compared: both programs hit the same limit ({}), e.g. `{}`. That is neither a match \
+            "{} not compared: both programs hit the same limit ({}): {}. That is neither a match \
              nor a difference of the port: raise `timeout`, or give the case an input that ends.{saved}",
             self.limited,
             limits.join(", "),
-            first.input
+            named.join("; ")
         ))
     }
 

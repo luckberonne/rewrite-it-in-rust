@@ -455,3 +455,22 @@ git config --global alias.c \"conv --patch\"
     let then = "Usage:\nconv --one\nconv --two\nSee also:\nother --three\n";
     assert_eq!(names(then), ["--one", "--two"]);
 }
+
+#[test]
+fn a_wrapped_description_line_may_start_with_two_dashes() {
+    let help = "usage: codespell [-h] [-S SKIP]\n\noptions:\n  -h, --help            show this help message and exit\n  -S SKIP, --skip SKIP  comma-separated list of files to skip. It takes globs, as\n                        --skip \"*.eps,*.txt\" does. See also\n                        --check-hidden, which is off.\n  -x, --regex REGEX     a pattern, such as the default\n                        --x\n  -w, --write           write the changes\n";
+    let parsed = parse(help);
+    assert_eq!(parsed.unread, Vec::<String>::new());
+    let names: Vec<_> = parsed.options.iter().flat_map(|o| &o.names).collect();
+    assert_eq!(
+        names,
+        [
+            "-h", "--help", "-S", "--skip", "-x", "--regex", "-w", "--write"
+        ]
+    );
+    assert!(
+        parsed.options[1]
+            .text
+            .contains("--check-hidden, which is off")
+    );
+}

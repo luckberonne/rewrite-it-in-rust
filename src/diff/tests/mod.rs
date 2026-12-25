@@ -677,6 +677,8 @@ fn case(input: &str, ok: bool, accepted: Option<&str>) -> CaseResult {
         fuzz: None,
         crash: None,
         own_path: None,
+        warned: None,
+        limit_args: None,
     }
 }
 
