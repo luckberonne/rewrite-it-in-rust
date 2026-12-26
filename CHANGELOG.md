@@ -1,7 +1,5 @@
 # Changelog
 
-## Unreleased
-
 ## 0.10.0 — 2026-12-26
 
 Hooks for three more agents, and a gate that runs in a container without network.
