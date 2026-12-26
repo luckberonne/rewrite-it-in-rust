@@ -338,6 +338,18 @@ pub(crate) struct AcceptEntry {
     pub(crate) difference: Option<String>,
 }
 
+/// The files or folders of the original, from the folder of the contract: `original` in `[gate]`,
+/// or else `old_sources` in `[diff]`.
+pub fn original(path: &Path) -> Result<Vec<PathBuf>> {
+    let text =
+        std::fs::read_to_string(path).with_context(|| format!("cannot read {}", path.display()))?;
+    let file = raw(&text)?;
+    Ok(match file.gate.original {
+        Some(original) => vec![original],
+        None => file.diff.old_sources,
+    })
+}
+
 /// Read a contract. Commands run, and relative paths start, in the file's directory.
 pub fn load(path: &Path) -> Result<DiffOptions> {
     let text =

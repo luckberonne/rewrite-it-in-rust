@@ -218,7 +218,7 @@ const DRIVERS: [&str; 11] = [
     "wrapper",
 ];
 
-fn is_called_a_driver(rel: &str) -> bool {
+pub(crate) fn is_called_a_driver(rel: &str) -> bool {
     rel.to_ascii_lowercase()
         .split(|c: char| !c.is_ascii_alphanumeric())
         .any(|word| DRIVERS.contains(&word))

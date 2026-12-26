@@ -24,6 +24,7 @@ pub mod audit;
 pub mod card;
 pub mod cli;
 pub mod contract;
+pub mod cover;
 pub mod cratemap;
 pub mod deps;
 pub mod diff;

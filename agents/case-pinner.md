@@ -39,8 +39,9 @@ porter who writes their own cases writes the ones their port passes. Follow the 
    `--self-check` says so), the port must not carry it: it prints its own name, and a `[[diff.replace]]` that maps both
    goes in the contract now, before the pin. Make such a case steady with `clean_env`, `[diff.env]`, `replace` masks or by changing the input; if
    the original is unstable in itself, say so: that is a stop for the person, not a case to drop.
-4. Look at what the cases would miss: run `cargo riir options` when the contract has `help` (the port may not exist yet), and read the
-   coverage lines of a run. Add a case for each option or branch nothing exercises.
+4. Look at what the cases would miss: run `cargo riir options` when the contract has `help` (the port may not exist yet), and
+   `cargo riir coverage`: the files, functions and lines of the original that no case runs (Python and Node.js; for others, `--lcov` with what
+   their coverage tool writes). Add a case for each option, function or branch nothing exercises; report those no case can reach, and why.
 5. Do not commit. Report to the caller:
 
 ```

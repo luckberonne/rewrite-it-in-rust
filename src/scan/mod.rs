@@ -30,7 +30,8 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
 
 pub(crate) use contract_files::{
-    helpers, is_rust_driver, judge_programs, named_files, omissions, runs_rust_driver,
+    helpers, is_called_a_driver, is_rust_driver, judge_programs, named_files, omissions,
+    runs_rust_driver,
 };
 pub use count::count_code;
 pub use left_out::{Skipped, Uncounted, describe as describe_uncounted};

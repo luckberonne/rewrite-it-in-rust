@@ -6,6 +6,7 @@
 - Added `cargo riir driver python`: prints a program that calls a function of a Python module and shows what it gives, with types and exceptions, to compare a library with a port that Python imports. It is the same file for `old` and `new`.
 - Added `cargo riir driver javascript`: the same for a JavaScript module and a port that Node.js loads (napi-rs, or wasm-bindgen for Node.js).
 - Added `cargo riir driver rust`: the other side of those two for a port that the original's language does not load. It writes the values of Rust with the same text.
+- Added `cargo riir coverage`: runs the original on the cases and lists its files, functions and lines that none runs, which a port could leave out and still pass. Python and Node.js need nothing installed; for others, `--lcov` reads what their coverage tool writes.
 - The case kept next to a finding of `diff --fuzz` has the `fixture` and the `before` of the case it comes from.
 
 ## 0.8.1 — 2026-12-25

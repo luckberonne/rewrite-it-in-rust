@@ -369,6 +369,35 @@ pub enum Command {
         #[arg(long, value_name = "RUST_PATH", requires = "record")]
         to: Option<PathBuf>,
     },
+    /// List the functions and lines of the original that no case runs: a port that leaves them out passes.
+    #[command(
+        after_help = "Runs `old` once on every case of riir.toml. Nothing has to be installed for a program in Python (3.8 or later)\nor Node.js. For any other, run its own coverage tool on the cases, and give what it writes: --lcov lcov.info\n(gcovr --lcov, grcov, c8 -r lcovonly, coverage lcov, …).\n\nExit status:\n  0  the report was made (it is not a gate)\n  1  --fail-under, and fewer of the lines run or a file could not be measured\n  2  nothing could be measured"
+    )]
+    Coverage {
+        /// Contract to read, or the directory that has it.
+        #[arg(default_value = "riir.toml")]
+        path: PathBuf,
+        /// Files or folders of the original [default: `original` in [gate], or `old_sources` in [diff]].
+        #[arg(long, num_args = 1.., value_name = "PATH")]
+        original: Vec<PathBuf>,
+        /// Also run N inputs made by mutating the corpus, as `cargo riir diff --fuzz` does.
+        #[arg(long, value_name = "N", default_value_t = 0)]
+        fuzz: usize,
+        /// Seed for --fuzz.
+        #[arg(long, requires = "fuzz")]
+        seed: Option<u64>,
+        /// Read this file, written by another coverage tool, instead of running the original.
+        #[arg(long, value_name = "FILE", conflicts_with = "fuzz")]
+        lcov: Option<PathBuf>,
+        /// How many lines of each list to print.
+        #[arg(long, default_value_t = 10)]
+        top: usize,
+        #[arg(long)]
+        json: bool,
+        /// Exit 1 when fewer than this percentage of the lines run.
+        #[arg(long, value_name = "PERCENT")]
+        fail_under: Option<f64>,
+    },
     /// Read the options both programs document: which the port lacks, and which nothing tests.
     #[command(
         after_help = "Needs `help = \"--help\"` in [diff] (or `help = { old = \"-h\", new = \"--help\" }`). Help text has no standard: lines that\nstart like an option and could not be read are counted and shown.\n\nExit status:\n  0  the report was made (it is not a gate)\n  1  --fail-on-untested-options, and an option of the original is run by no case and no [diff.fuzz] args,\n     or no option could be read from its help\n  2  the help could not be run"
@@ -857,6 +886,44 @@ pub fn run(cmd: Command) -> Result<ExitCode> {
                 json,
                 unit.as_deref(),
             )
+        }
+        Command::Coverage {
+            path,
+            original,
+            fuzz,
+            seed,
+            lcov,
+            top,
+            json,
+            fail_under,
+        } => {
+            let path = if path.is_dir() {
+                path.join(contract::FILE)
+            } else {
+                path
+            };
+            let mut opts = contract::load(&path)?;
+            opts.fuzz = fuzz;
+            opts.seed = seed;
+            let absolute = |p: &PathBuf| std::path::absolute(p).unwrap_or_else(|_| p.clone());
+            let original = if original.is_empty() {
+                contract::original(&path)?
+            } else {
+                original.iter().map(absolute).collect()
+            };
+            let report = match &lcov {
+                Some(file) => crate::cover::read_lcov(file, &opts, &original)?,
+                None => crate::cover::run(&opts, &original)?,
+            };
+            if json {
+                println!("{}", serde_json::to_string_pretty(&report)?);
+            } else {
+                print!("{}", crate::cover::text(&report, top));
+            }
+            let under = fail_under.is_some_and(|least| {
+                report.percent() < least || (least > 0.0 && report.not_measured > 0)
+            });
+            Ok(ExitCode::from(u8::from(under)))
         }
         Command::Options {
             path,
