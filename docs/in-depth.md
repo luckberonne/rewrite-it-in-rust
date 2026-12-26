@@ -351,6 +351,31 @@ PATH is the project's folder, or its `riir.toml` or `Cargo.toml`. It writes noth
 is the `gate` tool, offered only with `--allow-diff`, since it runs the contract's commands and cargo. It keeps the unpacked base in the
 temporary folder only while it runs, and its build of the base in `target/riir-gate-base`.
 
+### A library instead of a program
+
+A library has no command to run. `cargo riir driver python > drivers/riir_call.py` prints a program that imports a module, calls one of its functions with
+the input as text and prints what it gives; the same file runs both sides, for a port that Python imports (PyO3, maturin):
+
+```toml
+[diff]
+old = "python3 drivers/riir_call.py slug"
+new = "python3 drivers/riir_call.py target/release/libfast_slug.so --without slug"   # or the name of an installed module
+
+[[diff.case]]
+name = "slugify"
+stdin = "corpus/a.txt"
+args = "slugify --kwargs '{\"sep\": \"_\"}'"
+```
+
+It prints values with their types (`1` is not `1.0`, a tuple is not a list), exceptions with their message, and arguments that the call changed. An object is
+shown by its class name and its public attributes: private ones, constants of a class that are instances of it, classes written inside it, what Python itself adds to an `AttributeError`, `NameError` or `ImportError` (`name`, `path`, `obj`), the cause of an exception and the kind of an iterator are not compared. `--then str` or
+`--then .to_dict` turns the value into something else first, which an enum made in Rust needs (`--then int`), and `--attributes` accepts an object that also has items or a length. `--bytes`, `--lines` (a call for each line) and
+`--json` (the input is the list of arguments) read the input in another way. A value of a kind it does not know, a module that does not import or, with `--without`, a port whose
+Python side imports, reads or runs the original's files or starts a program (a copy of them, and what Rust reads by itself, are for the gate's audit) stops it with SIGABRT, which `diff` never takes for a match (on Windows there is no such signal: two of these look like two equal failures, and
+`diff` says that only exit codes matched). Tracebacks, warnings and the time of a single call are not compared: starting Python is most of each run. The driver
+is your file once printed: commit it before the pin, and a new version of the tool does not change it. Commit an empty crate with its `Cargo.toml` too: the gate's
+audit fails on a dependency that can run Python, such as `pyo3`, unless the base has it.
+
 ### `cargo riir next`: the next unit, and where the migration stands
 
 For an agent that may lose its context at any moment. `cargo riir next [path] [--json]` picks the unit to port: nothing internal missing

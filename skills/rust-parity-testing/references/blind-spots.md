@@ -43,3 +43,6 @@ A driver per side is a second port that nothing checks: what it prints different
 and what both drivers drop is never compared. Keep each one thin (read the input, call the unit, print the result
 and the error, in one shape on both sides) with no logic of its own, or test the driver itself, error inputs
 included.
+
+For a Python library whose port is imported from Python (PyO3), don't write one: `cargo riir driver python > drivers/riir_call.py`
+prints a tested driver that runs both sides (`docs/in-depth.md`, "A library instead of a program").

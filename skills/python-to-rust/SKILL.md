@@ -76,6 +76,10 @@ Integration patterns:
   `unsafe`, or opt out with `#[pymodule(gil_used = true)]`. `abi3` is ignored on those builds, so they
   need their own wheel (or `abi3t` for 3.15+).
 
+Compare the module with the original function by function: `cargo riir driver python > drivers/riir_call.py` prints the program
+that calls both, for `old` and `new` in `riir.toml`. Give the new side `--without <original>`: it stops if the port imports it. Commit an empty crate with `pyo3` before the pin,
+or the gate's audit fails on that dependency.
+
 ## Route B — whole-program port
 
 | Python | Rust |

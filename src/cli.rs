@@ -289,6 +289,14 @@ pub enum Command {
         #[command(subcommand)]
         action: Option<crate::hooks::Action>,
     },
+    /// Print a program that calls one function of a library, to use as `old` and `new` in riir.toml.
+    #[command(
+        after_help = "For a port that is imported from the original's language, such as a PyO3 module:\n  cargo riir driver python > drivers/riir_call.py\n\nThe same file runs both sides, with the input on stdin. It prints the value with its types, or the\nexception, and any change to the arguments. A value of a kind it does not know stops it with a crash,\nwhich `diff` never takes for a match. Its --help lists how to pass arguments."
+    )]
+    Driver {
+        #[arg(value_enum)]
+        language: crate::driver::Language,
+    },
     /// Move a unit between states: pin its cases, park it, unpark it. Refuses what cannot happen.
     Unit {
         /// Project folder, where riir.migrate.toml lives.
@@ -757,6 +765,10 @@ pub fn run(cmd: Command) -> Result<ExitCode> {
             plan,
             all_dirs,
         } => crate::next::run(&path, plan.as_deref(), all_dirs, json, resume),
+        Command::Driver { language } => {
+            crate::driver::print(language);
+            Ok(ExitCode::SUCCESS)
+        }
         Command::Unit { dir, action } => crate::next::unit(&dir, action),
         Command::Hooks {
             action: Some(crate::hooks::Action::Check { event }),
