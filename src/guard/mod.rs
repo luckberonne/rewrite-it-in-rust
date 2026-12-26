@@ -10,6 +10,7 @@ mod content;
 mod frozen;
 mod git;
 mod hidden;
+mod makers;
 mod rules;
 mod tables;
 #[cfg(test)]

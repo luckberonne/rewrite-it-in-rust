@@ -291,7 +291,7 @@ pub enum Command {
     },
     /// Print a program that calls one function of a library, to use as `old` and `new` in riir.toml.
     #[command(
-        after_help = "For a port that is imported from the original's language, such as a PyO3 module or a Node.js addon:\n  cargo riir driver python > drivers/riir_call.py\n  cargo riir driver javascript > drivers/riir_call.mjs\n\nThe same file runs both sides, with the input on stdin. It prints the value with its types, or the\nexception, and any change to the arguments. A value of a kind it does not know stops it with a crash,\nwhich `diff` never takes for a match. Its --help lists how to pass arguments."
+        after_help = "For a port that is imported from the original's language, such as a PyO3 module or a Node.js addon:\n  cargo riir driver python > drivers/riir_call.py\n  cargo riir driver javascript > drivers/riir_call.mjs\nFor a port that only Rust programs use, one of those for the original, and for the port:\n  cargo riir driver rust > drivers/riir_call.rs\n\nThe first two run both sides, with the input on stdin. It prints the value with its types, or the\nexception, and any change to the arguments. A value of a kind it does not know stops it with a crash,\nwhich `diff` never takes for a match. Its --help lists how to pass arguments."
     )]
     Driver {
         #[arg(value_enum)]

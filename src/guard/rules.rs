@@ -37,6 +37,7 @@ pub(super) fn compare(
     tables::known(source, dir, &base, &cur, out)?;
     // Last, so that a file that another rule names is said once.
     super::hidden::compare(source, dir, out)?;
+    super::makers::compare(source, dir, &base_contract, out)?;
     super::used::programs(source, dir, &base_contract, out)
 }
 
