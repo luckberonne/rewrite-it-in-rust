@@ -148,6 +148,22 @@ recorded originals, CI and the GitHub action) is in [docs/in-depth.md](https://g
 More examples: [C](examples/c-to-rust-jsmn), [JavaScript](examples/js-to-rust-semver) and a
 [ready CI workflow](examples/github-actions/riir.yml).
 
+## Programs ported with it
+
+Four well-known programs, each ported whole and compared with the original by `cargo riir`, on written
+cases and generated inputs. The original stays in each fork, with its history and licence.
+
+| Program | From | What the port is |
+|---|---|---|
+| [diff-so-fancy](https://github.com/luckberonne/diff-so-fancy-rust) | Perl | the command |
+| [marked](https://github.com/luckberonne/marked-rust) | TypeScript | a library and the command |
+| [codespell](https://github.com/luckberonne/codespell-rust) | Python | the command |
+| [sqlparse](https://github.com/luckberonne/sqlparse-rust) | Python | a library and the `sqlformat` command |
+
+They are unofficial and experimental, and each README lists what is missing or different. They also showed where this tool
+was wrong: much of [0.8.1](CHANGELOG.md) comes from them. In two of the four, a passing gate had hidden slow paths
+on long inputs, found by timing both programs apart.
+
 ## ⚖️ The RIIR Tribunal
 
 Since 2016, [ansuz/RIIR](https://github.com/ansuz/RIIR) has collected reports from victims of the "RIIR agenda".
