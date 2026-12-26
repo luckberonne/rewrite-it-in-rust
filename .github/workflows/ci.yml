@@ -161,6 +161,23 @@ jobs:
         working-directory: examples/c-to-rust-jsmn
         run: PATH="$GITHUB_WORKSPACE/target/release:$PATH" parity/run.sh 2000
 
+  container:
+    name: gate in a container
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      # The test runs its own build in the image, which must not need a newer glibc than the image has.
+      - run: rustup target add x86_64-unknown-linux-musl
+      - run: docker build -t riir-gate examples/container
+      - name: A port that asks a process outside fails without it
+        run: cargo test --locked --target x86_64-unknown-linux-musl --test gate_container
+        env:
+          RIIR_TEST_IMAGE: riir-gate
+
   action:
     name: action.yml installs cargo-riir (${{ matrix.os }})
     strategy:

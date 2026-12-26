@@ -371,6 +371,12 @@ pub enum Command {
         /// The Rust file or module of --record.
         #[arg(long, value_name = "RUST_PATH", requires = "record")]
         to: Option<PathBuf>,
+        /// Run all of it in a container of this image, without network and with nothing of this
+        /// machine but a copy of the repository: a port that asks another process for the answers
+        /// fails there. Needs docker or podman, and an image with cargo, clippy, git and what the
+        /// original needs. Default: `container` in `[gate]`.
+        #[arg(long, value_name = "IMAGE")]
+        container: Option<String>,
     },
     /// List the functions and lines of the original that no case runs: a port that leaves them out passes.
     #[command(
@@ -866,12 +872,24 @@ pub fn run(cmd: Command) -> Result<ExitCode> {
             json,
             record,
             to,
+            container,
         } => {
             let path = crate::gate::project_folder(path)?;
+            let image = match (container, contract::container(&path)) {
+                (Some(asked), Some(set)) if asked != set => bail!(
+                    "--container {asked}: `container` in [gate] of riir.toml says {set}, and the contract decides"
+                ),
+                (asked, set) => asked.or(set),
+            };
             let base = match &unit {
                 Some(id) => crate::next::start_gate(&path, id, base.as_deref())?,
                 None => base.unwrap_or_default(),
             };
+            if let Some(image) = image
+                && !crate::gate::container::inside()?
+            {
+                return crate::gate::container::run(&path, &base, &image);
+            }
             let absolute = |p: PathBuf| std::path::absolute(&p).unwrap_or(p);
             crate::gate::run(
                 &crate::gate::Request {

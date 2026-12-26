@@ -17,7 +17,10 @@ pub fn text(r: &Report) -> String {
     let mut out = format!(
         "{}  {}\n\n",
         orange("🦀 cargo riir gate"),
-        dim(&format!("against {}", r.base))
+        dim(&match &r.container {
+            Some(image) => format!("against {}, in {image} without network", r.base),
+            None => format!("against {}", r.base),
+        })
     );
     for c in &r.checks {
         out.push_str(&line(c));
