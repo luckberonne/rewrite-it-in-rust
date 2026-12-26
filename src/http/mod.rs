@@ -17,7 +17,7 @@ use anyhow::{Context, Result, bail};
 use request::{Part, Request};
 use server::Server;
 use std::io::{Read, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 /// How the messages are carried, or who sent them and when: not what was answered.
@@ -45,7 +45,7 @@ pub struct Options {
 /// to compare.
 pub fn run(opts: &Options) -> Result<bool> {
     let mut input = Vec::new();
-    match opts.file.as_deref().filter(|f| *f != "-") {
+    match opts.file.as_deref().filter(|f| *f != Path::new("-")) {
         Some(file) => {
             input =
                 std::fs::read(file).with_context(|| format!("cannot read {}", file.display()))?;
