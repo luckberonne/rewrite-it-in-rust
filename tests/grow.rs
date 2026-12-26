@@ -57,9 +57,12 @@ fn a_port_that_goes_quadratic_is_found() {
         shown.contains("times longer on an input 8 times longer"),
         "{shown}"
     );
-    let kept = std::fs::read(dir.join(".riir/findings/grow-1.txt")).unwrap();
-    assert_eq!(kept.len(), 512 * 1024);
-    assert!(dir.join(".riir/findings/grow-1.txt.case.toml").is_file());
+    let kept = shown
+        .lines()
+        .find_map(|l| l.trim().strip_prefix("kept at "));
+    let kept = dir.join(kept.expect(&shown));
+    assert_eq!(std::fs::read(&kept).unwrap().len(), 512 * 1024);
+    assert!(PathBuf::from(format!("{}.case.toml", kept.display())).is_file());
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -84,7 +87,7 @@ fn the_same_program_shows_nothing_and_no_time_is_not_a_pass() {
     );
     let (code, shown) = grow(&dir, &["600"]);
     assert_eq!(code, Some(0), "{shown}");
-    assert!(shown.contains("nothing in 9 kinds"), "{shown}");
+    assert!(shown.contains("nothing found in 9 kinds"), "{shown}");
     assert!(shown.contains("1 case(s) left out"), "{shown}");
     let (code, shown) = grow(&dir, &["0"]);
     assert_eq!(code, Some(3), "{shown}");
@@ -97,7 +100,10 @@ fn a_case_that_differs_as_it_is_comes_first() {
     let dir = project("already", "k = k + 1", "");
     let (code, shown) = grow(&dir, &[]);
     assert_eq!(code, Some(2), "{shown}");
-    assert!(shown.contains("`corpus/a.txt` differs already"), "{shown}");
+    assert!(
+        shown.contains("`corpus/a.txt` does not match as it is"),
+        "{shown}"
+    );
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -107,5 +113,103 @@ fn without_an_input_there_is_nothing_to_grow() {
     let (code, shown) = grow(&dir, &["--case", "x"]);
     assert_eq!(code, Some(2), "{shown}");
     assert!(shown.contains("no case has any"), "{shown}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The project with other programs: `$1` is the input.
+fn scripts(name: &str, old: &str, new: &str, rules: &str) -> PathBuf {
+    let dir = project(name, "i = 0", rules);
+    std::fs::write(dir.join("old.sh"), old).unwrap();
+    std::fs::write(dir.join("new.sh"), new).unwrap();
+    dir
+}
+
+#[test]
+fn what_fails_once_is_not_forgotten() {
+    let dir = scripts(
+        "once",
+        "wc -c < \"$1\"\n",
+        "n=$(wc -c < \"$1\")\nif [ $n -gt 1000 ] && [ ! -e seen ]; then touch seen; kill -SEGV $$; fi\nwc -c < \"$1\"\n",
+        "",
+    );
+    let (code, shown) = grow(&dir, &["600"]);
+    assert_eq!(code, Some(1), "{shown}");
+    assert!(shown.contains("differed in one of two runs"), "{shown}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_port_that_hangs_is_found_beside_a_slow_original() {
+    let slow =
+        |then: &str| format!("if [ $(wc -c < \"$1\") -gt 1000 ]; then {then}; fi\necho ok\n");
+    let dir = scripts(
+        "hang",
+        &slow("sleep 1.2"),
+        &slow("sleep 1000"),
+        "timeout = 2\n",
+    );
+    let (code, shown) = grow(&dir, &["1"]);
+    assert_eq!(code, Some(1), "{shown}");
+    assert!(shown.contains("goes over the time limit"), "{shown}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn what_the_original_cannot_finish_is_not_a_pass() {
+    let dir = scripts(
+        "slow-original",
+        "if [ $(wc -c < \"$1\") -gt 1000 ]; then sleep 1000; fi\necho ok\n",
+        "if [ $(wc -c < \"$1\") -gt 1000 ]; then echo wrong; exit 7; fi\necho ok\n",
+        "timeout = 0.5\n",
+    );
+    let (code, shown) = grow(&dir, &["1"]);
+    assert_eq!(code, Some(3), "{shown}");
+    assert!(shown.contains("not compared up to the longest"), "{shown}");
+    assert!(!shown.contains('✓'), "{shown}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn two_programs_that_say_nothing_are_not_compared() {
+    let dir = scripts("silent", "exit 2\n", "exit 2\n", "");
+    let (code, shown) = grow(&dir, &["600"]);
+    assert_eq!(code, Some(2), "{shown}");
+    assert!(shown.contains("nothing is compared"), "{shown}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn signs_reach_every_case_and_stdin_grows_too() {
+    // Wrong only with `-x`, on a sign that only the other case's input has.
+    let count = "k=$(tr -dc _ < \"$1\" | wc -c)\n";
+    let dir = scripts(
+        "cross",
+        &format!("{count}echo $((k))\n"),
+        &format!("{count}[ \"$2\" = -x ] && [ $k -gt 5000 ] && k=0\necho $((k))\n"),
+        "[[diff.case]]\nname = 'x'\ninput = 'b.txt'\nargs = '-x'\n",
+    );
+    std::fs::write(dir.join("b.txt"), "b\n").unwrap();
+    let (code, shown) = grow(&dir, &["600"]);
+    assert_eq!(code, Some(1), "{shown}");
+    assert!(shown.contains("arguments `-x`"), "{shown}");
+    let _ = std::fs::remove_dir_all(&dir);
+
+    let count = "k=$(wc -c)\n";
+    let dir = scripts(
+        "both",
+        &format!("{count}echo $((k))\n"),
+        &format!("{count}[ $k -gt 5000 ] && k=0\necho $((k))\n"),
+        "[[diff.case]]\nname = 'x'\ninput = 'corpus/a.txt'\nstdin = 'b.in'\n",
+    );
+    std::fs::write(dir.join("b.in"), "b\n").unwrap();
+    let (code, shown) = grow(&dir, &["600", "--case", "x"]);
+    assert_eq!(code, Some(1), "{shown}");
+    let kept = shown
+        .lines()
+        .find_map(|l| l.trim().strip_prefix("kept at "));
+    let case = std::fs::read_to_string(dir.join(format!("{}.case.toml", kept.expect(&shown))));
+    let case = case.unwrap();
+    assert!(case.contains("input = \"corpus/a.txt\""), "{case}");
+    assert!(case.contains("stdin = \".riir/findings/grow-"), "{case}");
     let _ = std::fs::remove_dir_all(&dir);
 }

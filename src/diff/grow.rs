@@ -25,11 +25,16 @@ const SIZES: [usize; 3] = [8 * 1024, 64 * 1024, 512 * 1024];
 /// What the start of a program takes is measured on this much.
 const TINY: usize = 256;
 const STARTS: usize = 3;
-/// Between linear and quadratic, on a logarithmic scale.
-const FASTER_THAN_THE_INPUT: f64 = 24.0;
+/// Work that grows with the power 4/3 of the input. Linear work with a cache that overflows, or with
+/// a logarithm, stays below.
+const FASTER_THAN_THE_INPUT: f64 = 16.0;
+/// How much more than the original's: two programs with the same algorithm grow alike.
+const MORE_THAN_THE_ORIGINAL: f64 = 1.5;
 /// Below this, starting a process and the rest of the machine weigh more than the work.
 const LEAST_MS: f64 = 100.0;
 const NOISE_MS: f64 = 5.0;
+/// Work of the original from which its own growth is believed.
+const OLD_LEAST_MS: f64 = 20.0;
 /// Of a corpus file, what is repeated or read for signs.
 const SEED: usize = 64 * 1024;
 /// Signs tried, the ones in most inputs first.
@@ -42,10 +47,12 @@ const SAVED: usize = 10;
 pub enum GrowthKind {
     /// The time of the port grows faster than the input, and that of the original does not.
     Grows,
-    /// The port goes over the time limit where the original takes less than half of it.
+    /// The port goes over the time limit and the original does not.
     TimedOut,
     /// The answers differ.
     Differs,
+    /// The answers differed in one of two runs.
+    Unstable,
 }
 
 #[derive(Debug, Serialize)]
@@ -78,8 +85,11 @@ pub struct Growth {
     pub not_tried: usize,
     /// Cases left out: without an input, with steps or with an accepted difference.
     pub cases_left_out: usize,
-    /// Stopped because the original went over the time limit, or both over the same one.
-    pub limited: usize,
+    /// Stopped before the longest input, with nothing compared there: the original went over a
+    /// limit, or what a program wrote could not be read.
+    pub not_compared: usize,
+    /// Both programs refused the input without printing anything, so they agree on little.
+    pub silent: usize,
     /// The port is at least twice as slow, without its time growing faster than the original's.
     pub slower: Vec<String>,
     pub findings: Vec<GrowthFinding>,
@@ -98,9 +108,26 @@ impl Shape {
     }
 }
 
-/// Cases that differ only in their input.
+/// Which file of the case gets longer.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Role {
+    Input,
+    Stdin,
+}
+
+impl Role {
+    fn file(self, case: &CaseSpec) -> Option<&PathBuf> {
+        match self {
+            Role::Input => case.input.as_ref(),
+            Role::Stdin => case.stdin.as_ref(),
+        }
+    }
+}
+
+/// Cases that differ only in the file that gets longer.
 struct Variant<'a> {
     case: &'a CaseSpec,
+    role: Role,
     seeds: Vec<Vec<u8>>,
 }
 
@@ -131,10 +158,11 @@ pub fn grow(opts: &DiffOptions, budget: Duration) -> Result<Growth> {
         },
         out,
     };
-    lab.agree(&variants)?;
+    lab.agree(&specs, opts)?;
     // One kind of input under every case's arguments, then the next: when the time runs out, no
     // case was left without any.
-    let shapes: Vec<Vec<Shape>> = variants.iter().map(|v| shapes(&v.seeds)).collect();
+    let signs = signs(variants.iter().flat_map(|v| &v.seeds));
+    let shapes: Vec<Vec<Shape>> = variants.iter().map(|v| shapes(&v.seeds, &signs)).collect();
     let most = shapes.iter().map(Vec::len).max().unwrap_or(0);
     let start = Instant::now();
     let mut starts: Vec<Option<(f64, f64)>> = vec![None; variants.len()];
@@ -153,13 +181,13 @@ pub fn grow(opts: &DiffOptions, budget: Duration) -> Result<Growth> {
                     // The first start of a program reads it from disk.
                     let mut quickest = (f64::MAX, f64::MAX);
                     for _ in 0..STARTS {
-                        let ran = lab.run(variant.case, &shapes[v][0], TINY)?;
+                        let ran = lab.run(variant, &shapes[v][0], TINY)?.case;
                         quickest = (quickest.0.min(ran.old_ms), quickest.1.min(ran.new_ms));
                     }
                     *starts[v].insert(quickest)
                 }
             };
-            lab.climb(variant.case, shape, base)?;
+            lab.climb(variant, shape, base)?;
             lab.out.tried += 1;
         }
     }
@@ -173,39 +201,46 @@ fn variants<'a>(
 ) -> Result<Vec<Variant<'a>>> {
     let mut all: Vec<Variant<'a>> = Vec::new();
     for case in specs {
-        let path = case.input.as_ref().or(case.stdin.as_ref());
-        let left_out = !case.steps.is_empty() || accept_for(opts, &case.name).is_some();
-        let Some(path) = path.filter(|_| !left_out) else {
+        let roles = [Role::Input, Role::Stdin].map(|role| Some((role, role.file(case)?)));
+        if left_out(opts, case) || roles.iter().all(Option::is_none) {
             out.cases_left_out += 1;
             continue;
-        };
-        let full = at(opts.dir.as_deref(), path);
-        let mut seed =
-            std::fs::read(&full).with_context(|| format!("cannot read {}", full.display()))?;
-        seed.truncate(SEED);
-        match all.iter_mut().find(|v| alike(v.case, case)) {
-            Some(variant) => variant.seeds.push(seed),
-            None => all.push(Variant {
-                case,
-                seeds: vec![seed],
-            }),
+        }
+        for (role, path) in roles.into_iter().flatten() {
+            let full = at(opts.dir.as_deref(), path);
+            let mut seed =
+                std::fs::read(&full).with_context(|| format!("cannot read {}", full.display()))?;
+            seed.truncate(SEED);
+            match all
+                .iter_mut()
+                .find(|v| v.role == role && alike(v.case, case, role))
+            {
+                Some(variant) => variant.seeds.push(seed),
+                None => all.push(Variant {
+                    case,
+                    role,
+                    seeds: vec![seed],
+                }),
+            }
         }
     }
     Ok(all)
 }
 
-/// The same run but for the bytes of the input. The extension counts: programs look at it.
-fn alike(a: &CaseSpec, b: &CaseSpec) -> bool {
-    let ext = |c: &CaseSpec| {
-        let path = c.input.as_ref().or(c.stdin.as_ref());
-        path.and_then(|p| Some(p.extension()?.to_os_string()))
+fn left_out(opts: &DiffOptions, case: &CaseSpec) -> bool {
+    !case.steps.is_empty() || accept_for(opts, &case.name).is_some()
+}
+
+/// The same run but for the bytes of that file. Its extension counts: programs look at it.
+fn alike(a: &CaseSpec, b: &CaseSpec, role: Role) -> bool {
+    let ext = |c: &CaseSpec| Some(role.file(c)?.extension()?.to_os_string());
+    let other = |c: &CaseSpec| match role {
+        Role::Input => c.stdin.clone(),
+        Role::Stdin => c.input.clone(),
     };
-    // With both, the file that stays the same is part of the run.
-    let other = |c: &CaseSpec| c.input.as_ref().and(c.stdin.clone());
     a.args == b.args
         && a.env == b.env
         && a.unset == b.unset
-        && a.input.is_some() == b.input.is_some()
         && other(a) == other(b)
         && ext(a) == ext(b)
         && a.timeout == b.timeout
@@ -213,8 +248,26 @@ fn alike(a: &CaseSpec, b: &CaseSpec) -> bool {
         && a.before == b.before
 }
 
+/// The signs found in any input of the contract, the ones in most inputs first.
+fn signs<'a>(seeds: impl Iterator<Item = &'a Vec<u8>>) -> Vec<u8> {
+    let mut signs: BTreeMap<u8, usize> = BTreeMap::from([(b' ', 0), (b'\n', 0)]);
+    for seed in seeds {
+        let mut here = seed.clone();
+        here.sort_unstable();
+        here.dedup();
+        for b in here {
+            if b.is_ascii_punctuation() || b.is_ascii_whitespace() {
+                *signs.entry(b).or_default() += 1;
+            }
+        }
+    }
+    let mut signs: Vec<(u8, usize)> = signs.into_iter().collect();
+    signs.sort_by_key(|(b, n)| (std::cmp::Reverse(*n), *b));
+    signs.into_iter().map(|(b, _)| b).take(SIGNS).collect()
+}
+
 /// The longest input repeated, the same on one line, and every sign: alone, and between letters.
-fn shapes(seeds: &[Vec<u8>]) -> Vec<Shape> {
+fn shapes(seeds: &[Vec<u8>], signs: &[u8]) -> Vec<Shape> {
     let mut all = Vec::new();
     if let Some(longest) = seeds
         .iter()
@@ -237,24 +290,11 @@ fn shapes(seeds: &[Vec<u8>]) -> Vec<Shape> {
             });
         }
     }
-    let mut signs: BTreeMap<u8, usize> = BTreeMap::from([(b' ', 0), (b'\n', 0)]);
-    for seed in seeds {
-        let mut here = seed.clone();
-        here.sort_unstable();
-        here.dedup();
-        for b in here {
-            if b.is_ascii_punctuation() || b.is_ascii_whitespace() {
-                *signs.entry(b).or_default() += 1;
-            }
-        }
-    }
-    let mut signs: Vec<(u8, usize)> = signs.into_iter().collect();
-    signs.sort_by_key(|(b, n)| (std::cmp::Reverse(*n), *b));
     all.push(Shape {
         name: "`a` repeated".to_string(),
         unit: b"a".to_vec(),
     });
-    for (b, _) in signs.into_iter().take(SIGNS) {
+    for &b in signs {
         for unit in [vec![b], vec![b, b'a']] {
             all.push(Shape {
                 name: format!("`{}` repeated", unit.escape_ascii()),
@@ -270,8 +310,21 @@ fn growth(base: f64, before: f64, now: f64) -> f64 {
     (now - base) / (before - base).max(NOISE_MS)
 }
 
-fn too_fast(base: f64, before: f64, now: f64) -> bool {
-    now - base >= LEAST_MS && growth(base, before, now) >= FASTER_THAN_THE_INPUT
+/// Start of the program, the input before and this one, in milliseconds.
+type Times = (f64, f64, f64);
+
+/// The time of the port grows faster than the input, and more than that of the original.
+fn grows(old: Times, new: Times) -> bool {
+    let work = |t: Times| t.2 - t.0;
+    let (old_growth, new_growth) = (growth(old.0, old.1, old.2), growth(new.0, new.1, new.2));
+    if work(new) < LEAST_MS || new_growth < FASTER_THAN_THE_INPUT {
+        return false;
+    }
+    // The original takes about as long, and too little to know how it grows.
+    if work(old) < LEAST_MS && new.2 < old.2 * 2.0 {
+        return false;
+    }
+    work(old) < OLD_LEAST_MS || new_growth >= old_growth * MORE_THAN_THE_ORIGINAL
 }
 
 fn much_slower(old: f64, new: f64) -> bool {
@@ -286,24 +339,44 @@ struct Lab {
 /// What a longer input showed.
 enum Seen {
     Nothing,
-    /// A limit of the original, so longer inputs say nothing either.
-    Limit,
+    /// Nothing was compared, and longer inputs won't be either.
+    NotCompared,
     Slower,
     Found(GrowthKind),
 }
 
+/// One run of both programs.
+struct Ran {
+    case: CaseResult,
+    /// Both refused the input and printed nothing.
+    silent: bool,
+}
+
+impl Ran {
+    fn quickest(&mut self, other: &Ran) {
+        self.case.old_ms = self.case.old_ms.min(other.case.old_ms);
+        self.case.new_ms = self.case.new_ms.min(other.case.new_ms);
+    }
+}
+
 impl Lab {
     /// What differs on the cases as they are would differ on every longer input too.
-    fn agree(&self, variants: &[Variant]) -> Result<()> {
+    fn agree(&self, specs: &[CaseSpec], accept: &DiffOptions) -> Result<()> {
         let mut opts = self.opts.clone();
-        opts.cases = variants.iter().map(|v| v.case.clone()).collect();
+        opts.cases = specs
+            .iter()
+            .filter(|c| !left_out(accept, c) && (c.input.is_some() || c.stdin.is_some()))
+            .cloned()
+            .collect();
         let report = run(&opts)?;
-        let differs = |c: &&CaseResult| {
-            !c.ok && c.limit.is_none() && c.failure.as_ref().is_none_or(|f| f.of_the_port)
-        };
-        if let Some(case) = report.cases.iter().find(differs) {
+        if report.nothing_compared {
             bail!(
-                "case `{}` differs already ({}): run `cargo riir diff` and correct that first, or choose other cases with --case",
+                "no case prints anything: both programs fail without output, so nothing is compared. See `cargo riir diff`"
+            );
+        }
+        if let Some(case) = report.cases.iter().find(|c| !c.ok) {
+            bail!(
+                "case `{}` does not match as it is ({}): run `cargo riir diff` and correct that first, or choose other cases with --case",
                 case.input,
                 case.problems.first().map_or("", String::as_str)
             );
@@ -312,105 +385,111 @@ impl Lab {
     }
 
     /// Both programs, once, on an input of this shape and size.
-    fn run(&self, case: &CaseSpec, shape: &Shape, size: usize) -> Result<CaseResult> {
+    fn run(&self, variant: &Variant, shape: &Shape, size: usize) -> Result<Ran> {
+        let case = variant.case;
         let scratch = fresh_temp_dir()?;
-        let file = scratch.0.join(file_name(case, "grow"));
+        let file = scratch.0.join(file_name(variant, "grow"));
         std::fs::write(&file, shape.of(size))
             .with_context(|| format!("cannot write {}", file.display()))?;
         let mut opts = self.opts.clone();
-        opts.cases = vec![with_input(case, file)];
+        opts.cases = vec![with_file(variant, file)];
         let report = run(&opts)?;
+        let nothing = report.nothing_compared;
         let Some(ran) = report.cases.into_iter().find(|c| c.input == case.name) else {
             bail!("case `{}` did not run", case.name);
         };
         if ran.failure.as_ref().is_some_and(|f| f.could_not_run) {
             bail!("case `{}`: {}", case.name, ran.problems.join("; "));
         }
-        Ok(ran)
+        let of_the_run = ran.failure.as_ref().is_some_and(|f| !f.of_the_port);
+        Ok(Ran {
+            silent: nothing && of_the_run,
+            case: ran,
+        })
     }
 
     /// From the shortest input to the longest, until something shows.
-    fn climb(&mut self, case: &CaseSpec, shape: &Shape, base: (f64, f64)) -> Result<()> {
-        let mut before: Option<CaseResult> = None;
-        for size in SIZES {
-            let mut ran = self.run(case, shape, size)?;
-            let mut seen = self.look(case, base, before.as_ref(), &ran);
+    fn climb(&mut self, variant: &Variant, shape: &Shape, base: (f64, f64)) -> Result<()> {
+        let mut before: Option<Ran> = None;
+        let mut silent = false;
+        for (n, size) in SIZES.into_iter().enumerate() {
+            let mut ran = self.run(variant, shape, size)?;
+            let mut seen = self.look(variant.case, base, before.as_ref(), &ran);
             if matches!(seen, Seen::Found(_) | Seen::Slower) {
                 // Once is not a measurement: the shorter times of two runs count, those of the
                 // input before too, since a slow one there hides the growth.
-                if let (Some(b), Some(n)) = (&mut before, SIZES.iter().position(|s| *s == size)) {
-                    let again = self.run(case, shape, SIZES[n - 1])?;
-                    b.old_ms = b.old_ms.min(again.old_ms);
-                    b.new_ms = b.new_ms.min(again.new_ms);
+                if let Some(b) = &mut before {
+                    let again = self.run(variant, shape, SIZES[n - 1])?;
+                    b.quickest(&again);
                 }
-                let again = self.run(case, shape, size)?;
-                if ran.ok == again.ok {
-                    ran.old_ms = ran.old_ms.min(again.old_ms);
-                    ran.new_ms = ran.new_ms.min(again.new_ms);
+                let again = self.run(variant, shape, size)?;
+                if ran.case.ok == again.case.ok {
+                    ran.quickest(&again);
+                    seen = self.look(variant.case, base, before.as_ref(), &ran);
                 } else {
-                    ran = again;
+                    // The run that failed says how, and it may never fail again.
+                    if ran.case.ok {
+                        ran = again;
+                    }
+                    seen = Seen::Found(GrowthKind::Unstable);
                 }
-                seen = self.look(case, base, before.as_ref(), &ran);
             }
+            silent = ran.silent;
             match seen {
                 Seen::Nothing => {}
-                Seen::Limit => {
-                    self.out.limited += 1;
+                Seen::NotCompared => {
+                    self.out.not_compared += 1;
                     return Ok(());
                 }
                 // Longer inputs may still show that it is more than a constant.
-                Seen::Slower if size < SIZES[SIZES.len() - 1] => {}
+                Seen::Slower if n + 1 < SIZES.len() => {}
                 Seen::Slower => self.out.slower.push(format!(
                     "{}, {}: {:.0} ms → {:.0} ms",
                     shape.name,
-                    label(case),
-                    ran.old_ms,
-                    ran.new_ms
+                    label(variant.case),
+                    ran.case.old_ms,
+                    ran.case.new_ms
                 )),
                 Seen::Found(kind) => {
                     let growth = before
                         .as_ref()
                         .filter(|_| kind == GrowthKind::Grows)
-                        .map(|b| (8.0, growth(base.1, b.new_ms, ran.new_ms)));
-                    self.found(case, shape, size, (kind, growth), ran);
+                        .map(|b| (8.0, growth(base.1, b.case.new_ms, ran.case.new_ms)));
+                    self.found(variant, shape, size, (kind, growth), ran.case);
                     return Ok(());
                 }
             }
             before = Some(ran);
         }
+        self.out.silent += usize::from(silent);
         Ok(())
     }
 
-    fn look(
-        &self,
-        case: &CaseSpec,
-        base: (f64, f64),
-        before: Option<&CaseResult>,
-        ran: &CaseResult,
-    ) -> Seen {
+    fn look(&self, case: &CaseSpec, base: (f64, f64), before: Option<&Ran>, ran: &Ran) -> Seen {
         let limit = case.timeout.unwrap_or(self.opts.timeout).as_secs_f64() * 1000.0;
-        if ran.limit.is_some() || ran.old_ms >= limit {
-            return Seen::Limit;
+        let (now, silent) = (&ran.case, ran.silent);
+        if now.limit.is_some() || now.old_ms >= limit {
+            return Seen::NotCompared;
         }
-        if ran.new_ms >= limit {
-            return if ran.old_ms * 2.0 < limit {
-                Seen::Found(GrowthKind::TimedOut)
-            } else {
-                Seen::Limit
+        if now.new_ms >= limit {
+            return Seen::Found(GrowthKind::TimedOut);
+        }
+        if !now.ok && !silent {
+            // A file that can't be read is not the port's.
+            return match &now.failure {
+                Some(f) if !f.of_the_port => Seen::NotCompared,
+                _ => Seen::Found(GrowthKind::Differs),
             };
         }
-        // Two programs that refuse an input without a word agree, even if a contract made of
-        // nothing else would prove nothing.
-        if !ran.ok && ran.failure.as_ref().is_none_or(|f| f.of_the_port) {
-            return Seen::Found(GrowthKind::Differs);
-        }
-        let grows = |base: f64, time: fn(&CaseResult) -> f64| {
-            before.is_some_and(|b| too_fast(base, time(b), time(ran)))
-        };
-        if grows(base.1, |c| c.new_ms) && !grows(base.0, |c| c.old_ms) {
+        if let Some(b) = before.map(|b| &b.case)
+            && grows(
+                (base.0, b.old_ms, now.old_ms),
+                (base.1, b.new_ms, now.new_ms),
+            )
+        {
             return Seen::Found(GrowthKind::Grows);
         }
-        if much_slower(ran.old_ms, ran.new_ms) {
+        if much_slower(now.old_ms, now.new_ms) {
             return Seen::Slower;
         }
         Seen::Nothing
@@ -418,14 +497,15 @@ impl Lab {
 
     fn found(
         &mut self,
-        case: &CaseSpec,
+        variant: &Variant,
         shape: &Shape,
         size: usize,
         (kind, growth): (GrowthKind, Option<(f64, f64)>),
         ran: CaseResult,
     ) {
-        let n = self.out.findings.len() + 1;
-        let saved = (n <= SAVED).then(|| self.save(case, n, &shape.of(size)));
+        let case = variant.case;
+        let keep = self.out.findings.len() < SAVED;
+        let saved = keep.then(|| self.save(variant, &shape.of(size)));
         self.out.findings.push(GrowthFinding {
             kind,
             case: case.name.clone(),
@@ -436,7 +516,7 @@ impl Lab {
             new_ms: ran.new_ms,
             growth,
             problems: match kind {
-                GrowthKind::Differs => ran.problems,
+                GrowthKind::Differs | GrowthKind::Unstable => ran.problems,
                 _ => Vec::new(),
             },
             saved: saved.flatten(),
@@ -444,12 +524,27 @@ impl Lab {
     }
 
     /// Keep the input, and next to it the case that runs it again, like the findings of `--fuzz`.
-    fn save(&self, case: &CaseSpec, n: usize, data: &[u8]) -> Option<String> {
-        let rel = Path::new(FINDINGS).join(file_name(case, &format!("grow-{n}")));
+    /// The name comes from what they hold: a later run never writes something else over them.
+    fn save(&self, variant: &Variant, data: &[u8]) -> Option<String> {
+        let case = variant.case;
+        let mut all =
+            format!("{:?}", (&case.args, &case.env, &case.unset, &case.stdin)).into_bytes();
+        all.extend_from_slice(data);
+        let id = &crate::sha256::sha256(&all)[..8];
+        let rel = Path::new(FINDINGS).join(file_name(variant, &format!("grow-{id}")));
         let dir = self.opts.dir.as_deref();
         write_whole(&at(dir, &rel), data)?;
         let path = rel.display().to_string().replace('\\', "/");
-        let text = case_toml(case, &format!("grow:{n}"), &path, &case.args, &case.env);
+        let mut spec = case.clone();
+        // With both, `case_toml` writes the other file as it is.
+        let main = match (variant.role, &case.input) {
+            (Role::Stdin, Some(input)) => {
+                spec.stdin = Some(PathBuf::from(&path));
+                input.display().to_string().replace('\\', "/")
+            }
+            _ => path.clone(),
+        };
+        let text = case_toml(&spec, &format!("grow:{id}"), &main, &case.args, &case.env);
         write_whole(&at(dir, &replay_path(&rel)), text.as_bytes())?;
         Some(path)
     }
@@ -464,22 +559,28 @@ fn label(case: &CaseSpec) -> String {
     }
 }
 
-fn file_name(case: &CaseSpec, stem: &str) -> String {
-    let source = case.input.as_deref().or(case.stdin.as_deref());
-    match source.and_then(Path::extension) {
+fn file_name(variant: &Variant, stem: &str) -> String {
+    let source = variant.role.file(variant.case);
+    match source.and_then(|p| p.extension()) {
         Some(ext) => format!("{stem}.{}", ext.to_string_lossy()),
         None => stem.to_string(),
     }
 }
 
-fn with_input(case: &CaseSpec, file: PathBuf) -> CaseSpec {
-    let mut case = case.clone();
-    if case.input.is_some() {
-        case.input = Some(file);
-    } else {
-        case.stdin = Some(file);
+fn with_file(variant: &Variant, file: PathBuf) -> CaseSpec {
+    let mut case = variant.case.clone();
+    match variant.role {
+        Role::Input => case.input = Some(file),
+        Role::Stdin => case.stdin = Some(file),
     }
     case
+}
+
+impl Growth {
+    /// Something was left without comparing: finding nothing is no pass.
+    pub fn incomplete(&self) -> bool {
+        self.not_tried > 0 || self.not_compared > 0 || self.silent == self.tried
+    }
 }
 
 impl GrowthFinding {
@@ -490,11 +591,15 @@ impl GrowthFinding {
         };
         let what = match (self.kind, self.growth) {
             (GrowthKind::Grows, Some((input, time))) => format!(
-                "the port takes {time:.0} times longer on an input {input:.0} times longer ({:.0} ms; the original {:.0} ms, and it does not grow like that)",
+                "the port takes {time:.0} times longer on an input {input:.0} times longer ({:.0} ms; the original takes {:.0} ms, and grows less)",
                 self.new_ms, self.old_ms
             ),
             (GrowthKind::Differs, _) => format!(
                 "the answers differ: {}",
+                self.problems.first().map_or("", String::as_str)
+            ),
+            (GrowthKind::Unstable, _) => format!(
+                "the answers differed in one of two runs: {}",
                 self.problems.first().map_or("", String::as_str)
             ),
             _ => format!(
@@ -511,20 +616,27 @@ mod tests {
     use super::*;
 
     #[test]
-    fn quadratic_is_told_from_linear() {
-        // Quadratic, and linear with a slow start.
-        assert!(too_fast(30.0, 64.0, 2_200.0));
-        assert!(!too_fast(30.0, 130.0, 830.0));
-        // n log n.
-        assert!(!too_fast(0.0, 100.0, 960.0));
+    fn growth_is_compared_with_the_original() {
+        let flat = (4.0, 4.0, 5.0);
+        // Quadratic, and the power 1.5.
+        assert!(grows(flat, (30.0, 64.0, 2_200.0)));
+        assert!(grows(flat, (2.0, 91.0, 2_005.0)));
+        // Linear with a slow start, and n log n.
+        assert!(!grows(flat, (30.0, 130.0, 830.0)));
+        assert!(!grows(flat, (0.0, 100.0, 960.0)));
         // Too quick to say.
-        assert!(!too_fast(2.0, 2.0, 90.0));
-        assert!(!too_fast(2.0, 2.1, 110.0));
+        assert!(!grows(flat, (2.0, 2.0, 90.0)));
+        // The same algorithm, also when the original stays under what is judged.
+        assert!(!grows((5.0, 40.0, 2_200.0), (5.0, 60.0, 3_600.0)));
+        assert!(!grows((4.0, 5.0, 85.0), (4.0, 6.0, 130.0)));
+        // Faster than a slow original, but not for long.
+        assert!(grows((50.0, 300.0, 2_050.0), (2.0, 10.0, 600.0)));
     }
 
     #[test]
     fn shapes_come_from_the_inputs() {
-        let all = shapes(&[b"x_y\nz\n".to_vec(), b"_".to_vec()]);
+        let seeds = [b"x_y\nz\n".to_vec(), b"_".to_vec()];
+        let all = shapes(&seeds, &signs(seeds.iter()));
         let names: Vec<&str> = all.iter().map(|s| s.name.as_str()).collect();
         assert_eq!(
             names,
@@ -542,6 +654,6 @@ mod tests {
         );
         assert_eq!(all[1].of(8), b"x_y z x_");
         // Nothing but empty inputs still has the letters and the blanks.
-        assert_eq!(shapes(&[Vec::new()]).len(), 5);
+        assert_eq!(shapes(&[Vec::new()], &signs([].iter())).len(), 5);
     }
 }

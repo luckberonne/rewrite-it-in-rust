@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Added `cargo riir diff --grow [SECONDS]`: runs both programs on inputs that get longer, up to 512 KiB, and fails when the port's time grows faster than the input and the original's does not, or when the answers differ.
+- Added `cargo riir diff --grow [SECONDS]`: runs both programs on inputs that get longer, up to 512 KiB, and fails when the port's time grows faster than the input and than the original's, or when an answer differs.
 
 ## 0.8.1 — 2026-12-25
 

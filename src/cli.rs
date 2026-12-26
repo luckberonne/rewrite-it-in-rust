@@ -127,11 +127,12 @@ pub enum Command {
         #[arg(long,
               conflicts_with_all = ["new", "save_old", "old_recorded", "cases", "failed", "fail_fast", "markdown", "record", "junit", "known", "update_known"])]
         self_check: bool,
-        /// Run both programs on inputs that get longer, up to 512 KiB: those of the cases repeated, with
-        /// and without line ends, and the signs found in them, under the arguments of every case. For
-        /// SECONDS at most, more or less [default: 120]. Exit 1 when the time of the port grows faster
-        /// than the input and that of the original does not, or when the answers differ; 3 when the time
-        /// ran out before the end. Use a release build, and an idle machine.
+        /// Run both programs on inputs that get longer, up to 512 KiB: under the arguments of every case,
+        /// the longest input it has, repeated, with and without line ends, and the signs found in all
+        /// inputs. For SECONDS at most, more or less, after running every case once [default: 120].
+        /// Exit 1 when the time of the port grows clearly faster than the input and than that of the
+        /// original, when only the port goes over the time limit, or when the answers differ; 3 when
+        /// something was not compared or the time ran out. Use a release build, and an idle machine.
         #[arg(long, value_name = "SECONDS", num_args = 0..=1, default_missing_value = diff::GROW_BUDGET,
               conflicts_with_all = ["save_old", "self_check", "old_recorded", "failed", "fail_fast", "runs", "jobs", "markdown", "record", "fuzz", "junit", "known", "update_known"])]
         grow: Option<u64>,
@@ -681,7 +682,7 @@ pub fn run(cmd: Command) -> Result<ExitCode> {
                 }
                 return Ok(if !found.findings.is_empty() {
                     ExitCode::from(1)
-                } else if found.not_tried > 0 {
+                } else if found.incomplete() {
                     ExitCode::from(PARTIAL)
                 } else {
                     ExitCode::SUCCESS
@@ -1557,8 +1558,12 @@ fn print_growth(found: &diff::Growth, show: usize) {
     }
     if found.findings.is_empty() {
         println!(
-            "  {} nothing in {} kinds of long input (each kind under the arguments of a case counts once)",
-            green("✓"),
+            "  {} nothing found in {} kinds of long input (each kind under the arguments of a case counts once)",
+            if found.incomplete() {
+                yellow("!")
+            } else {
+                green("✓")
+            },
             thousands(found.tried)
         );
     }
@@ -1569,11 +1574,18 @@ fn print_growth(found: &diff::Growth, show: usize) {
             found.slower.len()
         );
     }
-    if found.limited > 0 {
+    if found.not_compared > 0 {
         println!(
-            "  {} {} stopped early: the original goes over the time limit there, or both programs hit the same one",
+            "  {} {} not compared up to the longest input: the original goes over a limit there, or a file could not be read. Raise --timeout",
             yellow("!"),
-            found.limited
+            found.not_compared
+        );
+    }
+    if found.silent > 0 {
+        println!(
+            "  {} in {} both programs fail without printing anything, which says little",
+            yellow("!"),
+            found.silent
         );
     }
     if found.cases_left_out > 0 {
