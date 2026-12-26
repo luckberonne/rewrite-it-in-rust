@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.10.0 — 2026-12-26
+
+Hooks for three more agents, and a gate that runs in a container without network.
 
 - `cargo riir hooks --for codex`, `gemini-cli` or `opencode`: the hooks that keep the rules of a migration, for those agents. OpenCode's only refuses changes; the other two also run the gate when the agent stops and say where the work stands in a new context.
 - Added `cargo riir gate --container IMAGE` and `[gate] container`: the whole gate in a container without network or anything of the machine, where a port that asks another process for the answers no longer passes. `examples/container` has an image to start from.
