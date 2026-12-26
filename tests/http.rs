@@ -34,6 +34,10 @@ class Handler(BaseHTTPRequestHandler):
             self.answer(200, str(self.headers.get("Cookie")))
         elif self.path == "/end":
             os._exit(3)
+        elif self.path == "/cut":
+            self.wfile.write(b"HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\nhalf")
+            self.wfile.flush()
+            os._exit(3)
         elif self.path == "/slow":
             time.sleep(60)
         else:
@@ -136,6 +140,23 @@ fn a_server_that_cannot_be_compared_is_never_an_answer() {
     assert_eq!(ended.code, Some(126));
     assert!(ended.err.contains("ended before it listened") && ended.err.contains("nothing.py"));
 
+    let silent = http(&dir, &[], "GET /end\n###\nGET /items\n");
+    assert_eq!((silent.code, &silent.out[..]), (Some(126), ""));
+    assert!(silent.err.contains("gave no answer to any request"));
+    // It works, and does not take what it was sent.
+    let refused = http(&dir, &[], "POST /items\n\n{\n");
+    assert_eq!(refused.code, Some(0), "{}", refused.err);
+    assert!(refused.out.contains("no answer"));
+    let cut = http(&dir, &[], "GET /me\n###\nGET /cut\n");
+    assert_eq!((cut.code, &cut.out[..]), (Some(126), ""));
+    assert!(
+        cut.err
+            .contains("in the middle of the answer to `GET /cut`")
+    );
+    let unknown = http(&dir, &[], "GET /{{id}}\n");
+    assert_eq!((unknown.code, &unknown.out[..]), (Some(1), ""));
+    assert!(unknown.err.contains("no variable `id`"));
+
     // The same on both sides: no match.
     let both = "[diff]\nold = 'cargo-riir http -- python3 nothing.py'\nnew = 'cargo-riir http -- python3 nothing.py'\ninputs = ['requests']\n"
         .replace("cargo-riir", env!("CARGO_BIN_EXE_cargo-riir"));
@@ -153,11 +174,11 @@ fn a_server_that_cannot_be_compared_is_never_an_answer() {
 #[test]
 fn a_server_that_ends_is_told_and_leaves_nothing_behind() {
     let dir = project("ends");
-    let ran = http(&dir, &[], "GET /end\n###\nGET /items\n");
+    let ran = http(&dir, &[], "GET /me\n###\nGET /end\n###\nGET /items\n");
     assert_eq!(ran.code, Some(0), "{}", ran.err);
     assert_eq!(
         ran.out,
-        "### GET /end\nno answer: the server closed the connection\n\n### GET /items\nthe server has ended\n\n"
+        "### GET /me\n200\n\nNone\n\n### GET /end\nno answer: the server closed the connection\n\n### GET /items\nthe server has ended\n\n"
     );
     let command = [
         "http",

@@ -15,12 +15,15 @@ const LOG: usize = 64 << 10;
 /// Below those that systems give to connections (from 32768 on Linux and from 49152 on the others).
 /// One of those can be taken at any moment, even by the connection that looks whether the server
 /// listens: it then finds itself, and reads its own request as the answer.
-const PORTS: std::ops::Range<u16> = 20_000..32_000;
+const PORTS: std::ops::Range<u16> = 20_000..26_000;
+
+/// From the port of a server to the one that its run holds.
+const HELD: u16 = 6_000;
 
 /// A port that no other run has, until this one ends. Between looking for a free port and the
 /// server that takes it there is a moment, and with two runs at the same time one could talk to the
 /// server of the other: the port would answer as the original because it is the original. So each run
-/// holds the UDP port of the same number, which the system gives to one only and takes back however
+/// holds a UDP port that goes with it, which the system gives to one only and takes back however
 /// the run ends.
 struct Port {
     number: u16,
@@ -32,7 +35,7 @@ impl Port {
         let mut rng = Rng::new(crate::fuzz::fresh_seed());
         for _ in 0..1000 {
             let number = PORTS.start + rng.below(PORTS.len()) as u16;
-            let Ok(held) = UdpSocket::bind((Ipv4Addr::LOCALHOST, number)) else {
+            let Ok(held) = UdpSocket::bind((Ipv4Addr::LOCALHOST, number + HELD)) else {
                 continue;
             };
             // One that somebody else listens on, at any address of this machine, is of no use.
@@ -146,7 +149,7 @@ impl Server {
             // First this: whoever listens when it has ended is not it.
             if let Some(status) = self.child.try_wait()? {
                 bail!(
-                    "the server ended before it listened ({status}); it has to stay in the foreground"
+                    "the server ended before it listened ({status}); it has to stay in the foreground, and if it went to the background it still runs"
                 );
             }
             self.first = connect(self.port.number);

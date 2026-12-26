@@ -24,6 +24,8 @@ pub(super) struct Request {
     pub(super) body: Vec<u8>,
     /// Lines among the headers that are none, or that say how the message is sent.
     pub(super) not_sent: Vec<Vec<u8>>,
+    /// Why it cannot be sent as it was meant.
+    pub(super) refused: Option<String>,
 }
 
 /// What we write ourselves, or what would change how the connection works.
@@ -68,6 +70,67 @@ fn method(word: &[u8]) -> Option<Vec<u8>> {
     known.map(|m| m.as_bytes().to_vec())
 }
 
+/// `@name = value`, for `{{name}}` from there on.
+#[derive(Default)]
+struct Variables(Vec<(Vec<u8>, Vec<u8>)>);
+
+impl Variables {
+    /// Whether the line is one that gives a variable its value.
+    fn define(&mut self, line: &[u8]) -> bool {
+        let Some((name, value)) = line.strip_prefix(b"@").and_then(|l| l.cut(b'=')) else {
+            return false;
+        };
+        let name = name.trim_ascii().to_vec();
+        let value = self.fill(value.trim_ascii(), &mut None);
+        self.0.retain(|(n, _)| *n != name);
+        self.0.push((name, value));
+        true
+    }
+
+    /// The line without a `{{host}}` that nothing defines: the server is ours.
+    fn host(&self, line: &[u8]) -> Vec<u8> {
+        let after_method = line.cut(b' ').filter(|(word, _)| method(word).is_some());
+        let (before, target) = after_method.map_or((&b""[..], line), |(m, rest)| (m, rest));
+        let inner = target.trim_ascii().strip_prefix(b"{{");
+        let end = inner.and_then(|t| t.windows(2).position(|w| w == b"}}"));
+        match (inner, end) {
+            (Some(inner), Some(end)) if self.value(&inner[..end]).is_none() => {
+                [before, &b" "[..], &inner[end + 2..]].concat()
+            }
+            _ => line.to_vec(),
+        }
+    }
+
+    fn value(&self, name: &[u8]) -> Option<&[u8]> {
+        let name = name.trim_ascii();
+        let found = self.0.iter().find(|(n, _)| n == name)?;
+        Some(&found.1)
+    }
+
+    /// `unknown` is the first name that has no value, which stays as it is.
+    fn fill(&self, text: &[u8], unknown: &mut Option<String>) -> Vec<u8> {
+        let mut out = Vec::with_capacity(text.len());
+        let mut rest = text;
+        while let Some(at) = rest.windows(2).position(|w| w == b"{{") {
+            let inner = &rest[at + 2..];
+            let Some(end) = inner.windows(2).position(|w| w == b"}}") else {
+                break;
+            };
+            out.extend(&rest[..at]);
+            if let Some(value) = self.value(&inner[..end]) {
+                out.extend(value);
+            } else {
+                out.extend(&rest[at..at + end + 4]);
+                let name = String::from_utf8_lossy(inner[..end].trim_ascii());
+                unknown.get_or_insert_with(|| name.into_owned());
+            }
+            rest = &inner[end + 2..];
+        }
+        out.extend(rest);
+        out
+    }
+}
+
 fn is_token(name: &[u8]) -> bool {
     !name.is_empty()
         && name
@@ -107,20 +170,25 @@ impl Request {
         out
     }
 
-    fn read(lines: &[&[u8]]) -> Option<Request> {
-        let mut lines = lines.iter().enumerate().skip_while(|(_, l)| {
+    fn read(lines: &[&[u8]], variables: &mut Variables) -> Option<Request> {
+        let start = lines.iter().position(|l| {
             let l = l.trim_ascii();
-            l.is_empty() || l.starts_with(b"#") || l.starts_with(b"//")
-        });
-        let (_, first) = lines.next()?;
-        let (method, target) = first_line(first);
+            let comment = l.is_empty() || l.starts_with(b"#") || l.starts_with(b"//");
+            !(comment || variables.define(l))
+        })?;
+        let mut lines = lines[start..].iter();
+        let mut unknown = None;
+        let first = lines.next()?;
+        let script = first.trim_ascii().starts_with(b"< {%");
+        let first = variables.host(first.trim_ascii());
+        let (method, target) = first_line(&variables.fill(&first, &mut unknown));
         let mut request = Request {
             method,
             target,
             ..Request::default()
         };
-        for (_, line) in lines.by_ref() {
-            let line = line.trim_ascii();
+        for line in lines.by_ref() {
+            let line = &variables.fill(line.trim_ascii(), &mut unknown)[..];
             if line.is_empty() {
                 break;
             }
@@ -140,13 +208,24 @@ impl Request {
                 _ => request.not_sent.push(line.to_vec()),
             }
         }
-        let body: Vec<_> = lines.map(|(_, l)| *l).collect();
-        let body = body.concat();
+        let body: Vec<_> = lines.copied().collect();
+        // They name a file or a program of the editor, and sent as they are would be another request.
+        let theirs = |l: &&[u8]| l.starts_with(b"> {%") || l.starts_with(b"< {%");
+        let file = body.iter().find(|l| !l.trim_ascii().is_empty());
+        let file = file.is_some_and(|l| l.starts_with(b"< ") || l.starts_with(b"<@ "));
+        let editor = script || file || body.iter().any(theirs);
+        // Only the variables that there are: a body may be a template.
+        let body = variables.fill(&body.concat(), &mut None);
         let end = body
             .iter()
             .rposition(|b| !matches!(b, b'\r' | b'\n'))
             .map_or(0, |i| i + 1);
         request.body = body[..end].to_vec();
+        request.refused = if editor {
+            Some("files (`<`) and scripts (`{% %}`) of the editors are not read".to_string())
+        } else {
+            unknown.map(|name| format!("no variable `{name}` (`@{name} = value`)"))
+        };
         Some(request)
     }
 }
@@ -163,14 +242,12 @@ fn first_line(line: &[u8]) -> (Vec<u8>, Vec<u8>) {
     for version in [&b" HTTP/1.1"[..], b" HTTP/1.0", b" HTTP/2"] {
         target = target.strip_suffix(version).unwrap_or(target);
     }
-    // `http://localhost:3000/a` and `{{host}}/a`.
+    // `http://localhost:3000/a`.
     let after = |t: &[u8], mark: &[u8]| t.windows(mark.len()).position(|w| w == mark);
     if target.starts_with(b"http://") || target.starts_with(b"https://") {
         let host = after(target, b"//").map_or(0, |i| i + 2);
         let path = target[host..].iter().position(|b| b"/?".contains(b));
         target = path.map_or(&b"/"[..], |i| &target[host + i..]);
-    } else if target.starts_with(b"{{") {
-        target = after(target, b"}}").map_or(target, |i| &target[i + 2..]);
     }
     let mut path = Vec::new();
     if !target.starts_with(b"/") && target != b"*" {
@@ -188,9 +265,10 @@ fn first_line(line: &[u8]) -> (Vec<u8>, Vec<u8>) {
 
 pub(super) fn parse(input: &[u8]) -> Vec<Request> {
     let lines: Vec<&[u8]> = input.split_inclusive(|b| *b == b'\n').collect();
+    let mut variables = Variables::default();
     lines
         .split(|l| l.starts_with(b"###"))
-        .filter_map(Request::read)
+        .filter_map(|block| Request::read(block, &mut variables))
         .collect()
 }
 
@@ -207,7 +285,7 @@ mod tests {
     #[test]
     fn reads_the_files_of_the_editors() {
         let text = "# The list\n@host = x\n";
-        assert_eq!(parse(text.as_bytes()).len(), 1);
+        assert_eq!(parse(text.as_bytes()), []);
         let text = "### Create\r\nPOST http://localhost:3000/a?b=c HTTP/1.1\r\nContent-Type: text/plain\r\nContent-Length: 90\r\n\r\none\r\n\r\ntwo\r\n\r\n### List\n\n# all\n{{host}}/a b/ñ\nHost: a.test\n###\n";
         let all = parse(text.as_bytes());
         assert_eq!(all.len(), 2);
@@ -220,6 +298,28 @@ mod tests {
             String::from_utf8(all[1].message(Some(b"s=1".to_vec()))).unwrap(),
             "GET /a%20b/%C3%B1 HTTP/1.1\r\nHost: a.test\r\nCookie: s=1\r\nConnection: close\r\n\r\n"
         );
+    }
+
+    #[test]
+    fn variables_have_the_value_of_the_file() {
+        let text = "@host = http://localhost:3000\n@token = s3\n@all = Bearer {{token}}\n\nPOST {{host}}/a/{{ token }}\nAuthorization: {{all}}\n\n{{token}} {{name}}\n";
+        assert_eq!(parse(text.as_bytes())[0].refused, None);
+        assert_eq!(
+            message(text),
+            "POST /a/s3 HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer s3\r\nContent-Length: 11\r\nConnection: close\r\n\r\ns3 {{name}}"
+        );
+        for refused in [
+            "GET /{{id}}",
+            "GET /\nA: {{$guid}}",
+            "POST /\n\n< ./a.json",
+            "GET /\n\n> {%\n x\n%}",
+            "< {%\n x\n%}\nGET /",
+        ] {
+            assert!(parse(refused.as_bytes())[0].refused.is_some(), "{refused}");
+        }
+        for sent in ["GET {{host}}/a", "{{host}}", "POST /\n\n<a> {{b}}</a>"] {
+            assert_eq!(parse(sent.as_bytes())[0].refused, None, "{sent}");
+        }
     }
 
     #[test]

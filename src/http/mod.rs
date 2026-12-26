@@ -55,8 +55,11 @@ pub fn run(opts: &Options) -> Result<bool> {
         }
     }
     let requests = request::parse(&input);
-    if requests.is_empty() {
-        eprintln!("the input has no request, such as `GET /`");
+    if requests.iter().all(|r| r.refused.is_some()) {
+        eprintln!("the input has no request to send, such as `GET /`");
+        for why in requests.iter().filter_map(|r| r.refused.as_ref()) {
+            eprintln!("not sent: {why}");
+        }
         return Ok(false);
     }
     let mut server = match Server::start(&opts.command, opts.timeout) {
@@ -106,6 +109,7 @@ fn send_all(
     shown: &mut Vec<u8>,
 ) -> Result<()> {
     let mut jar = Jar::default();
+    let mut answered = false;
     for request in requests {
         shown.extend(b"### ");
         shown.extend(request.line());
@@ -115,6 +119,10 @@ fn send_all(
             shown.extend(line);
             shown.extend(b")\n");
         }
+        if let Some(why) = &request.refused {
+            shown.extend(format!("(not sent: {why})\n\n").into_bytes());
+            continue;
+        }
         let Some(connection) = server.connect()? else {
             shown.extend(b"the server has ended\n\n");
             continue;
@@ -123,6 +131,7 @@ fn send_all(
         let answer = answer::ask(connection, request, cookies, opts.timeout);
         match answer {
             Ok(answer) => {
+                answered = true;
                 if opts.cookies {
                     jar.keep(&answer);
                 }
@@ -131,6 +140,10 @@ fn send_all(
             Err(NoAnswer::Closed) => {
                 shown.extend(b"no answer: the server closed the connection\n\n");
             }
+            Err(NoAnswer::Cut) => bail!(
+                "the server closed the connection in the middle of the answer to `{}`",
+                String::from_utf8_lossy(&request.line())
+            ),
             Err(NoAnswer::Late) => bail!(
                 "no whole answer to `{}` in {} s",
                 String::from_utf8_lossy(&request.line()),
@@ -142,7 +155,21 @@ fn send_all(
             ),
         }
     }
+    // Some listen before they load the program, and end when it does not load. One that works can
+    // also close the connection at a request that it does not understand, and it answers another.
+    if !answered && !works(server, opts.timeout)? {
+        bail!("the server listened and gave no answer to any request");
+    }
     Ok(())
+}
+
+fn works(server: &mut Server, timeout: Duration) -> Result<bool> {
+    let any = request::parse(b"GET /");
+    let Some(connection) = server.connect()? else {
+        return Ok(false);
+    };
+    let answer = answer::ask(connection, &any[0], None, timeout);
+    Ok(!matches!(answer, Err(NoAnswer::Closed)))
 }
 
 fn show(request: &Request, answer: &Answer, port: u16, opts: &Options, shown: &mut Vec<u8>) {

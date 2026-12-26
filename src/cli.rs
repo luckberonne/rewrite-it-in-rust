@@ -302,7 +302,7 @@ pub enum Command {
     },
     /// Start a web server, send it the requests of a file and print its answers, for `old` and `new`.
     #[command(
-        after_help = "In riir.toml, the same requests for both servers:\n  [diff]\n  old = \"cargo-riir http -- python3 server.py {port}\"\n  new = \"cargo-riir http -- target/release/server {port}\"\n  inputs = [\"requests\"]\n\nThe port is a free one of this machine, in `{port}` and in the variable PORT; nothing else is contacted.\nThe requests are as in the .http files of the editors:\n  POST /items?all=1\n  Content-Type: application/json\n\n  {\"a\": 1}\n  ###\n  GET /items\n\nThe server lives for one file, so each starts from the same state. Status, headers and body are\nprinted, without Date, Server and the headers that say how the message is sent. A server that does not\nstart, or gives no answer in time, ends it with exit status 126, which `diff` never takes for a match."
+        after_help = "In riir.toml, the same requests for both servers:\n  [diff]\n  old = \"cargo-riir http -- python3 server.py {port}\"\n  new = \"cargo-riir http -- target/release/server {port}\"\n  inputs = [\"requests\"]\n\nThe port is a free one of this machine, in `{port}` and in the variable PORT; nothing else is contacted.\nThe requests are as in the .http files of the editors:\n  POST /items?all=1\n  Content-Type: application/json\n\n  {\"a\": 1}\n  ###\n  GET /items\n\nThe server lives for one file, so each starts from the same state. Status, headers and body are\nprinted, without Date, Server and the headers that say how the message is sent. A server that does not\nstart, answers nothing, cuts an answer or is late ends it with exit status 126, which `diff` never takes for a match."
     )]
     Http {
         /// The requests [default: stdin].
@@ -845,7 +845,9 @@ pub fn run(cmd: Command) -> Result<ExitCode> {
         } => {
             let sent = crate::http::run(&crate::http::Options {
                 file,
-                timeout: crate::contract::positive_seconds(timeout)?,
+                // A day is as good as for ever, and a clock has an end.
+                timeout: crate::contract::positive_seconds(timeout)?
+                    .min(std::time::Duration::from_secs(86_400)),
                 cookies,
                 without,
                 json,

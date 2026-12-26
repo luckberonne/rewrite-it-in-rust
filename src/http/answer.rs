@@ -31,8 +31,10 @@ impl Answer {
 
 #[derive(Debug, PartialEq)]
 pub(super) enum NoAnswer {
-    /// Closed before the end of the answer.
+    /// Closed before the first byte.
     Closed,
+    /// Closed before the end. How much of it arrived is a matter of time.
+    Cut,
     Late,
     Wrong(String),
 }
@@ -41,7 +43,7 @@ impl From<std::io::Error> for NoAnswer {
     fn from(e: std::io::Error) -> Self {
         match e.kind() {
             ErrorKind::WouldBlock | ErrorKind::TimedOut => NoAnswer::Late,
-            _ => NoAnswer::Closed,
+            _ => NoAnswer::Cut,
         }
     }
 }
@@ -83,7 +85,7 @@ fn line(from: &mut impl BufRead) -> Result<Vec<u8>, NoAnswer> {
         return Err(if line.len() as u64 >= MAX_LINE - 1 {
             NoAnswer::Wrong("a line is too long".to_string())
         } else {
-            NoAnswer::Closed
+            NoAnswer::Cut
         });
     }
     if line.last() == Some(&b'\r') {
@@ -98,7 +100,7 @@ fn exactly(from: &mut impl BufRead, n: u64, to: &mut Vec<u8>) -> Result<(), NoAn
     }
     match from.take(n).read_to_end(to)? as u64 {
         read if read == n => Ok(()),
-        _ => Err(NoAnswer::Closed),
+        _ => Err(NoAnswer::Cut),
     }
 }
 
@@ -107,6 +109,11 @@ fn too_long() -> NoAnswer {
 }
 
 fn read(from: &mut impl BufRead, method: &[u8]) -> Result<Answer, NoAnswer> {
+    match from.fill_buf().map_err(NoAnswer::from) {
+        Ok([]) | Err(NoAnswer::Cut) => return Err(NoAnswer::Closed),
+        Err(e) => return Err(e),
+        Ok(_) => {}
+    }
     let (status, headers) = loop {
         let first = line(from)?;
         let status = first
@@ -220,14 +227,15 @@ mod tests {
 
     #[test]
     fn a_cut_answer_is_none() {
+        assert_eq!(get(""), Err(NoAnswer::Closed));
         for text in [
-            "",
+            "HTTP",
             "HTTP/1.1 200 OK\r\nA: b\r\n",
             "HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nabc",
             "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nabc",
             "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nabc\r\n",
         ] {
-            assert_eq!(get(text), Err(NoAnswer::Closed), "{text}");
+            assert_eq!(get(text), Err(NoAnswer::Cut), "{text}");
         }
         for text in [
             "hello\n",
