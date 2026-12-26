@@ -1554,13 +1554,13 @@ note = ""
 
 [[entry]]
 from = "ruby"
-names = ["rspec", "minitest", "test-unit"]
+names = ["rspec", "rspec-core", "rspec-expectations", "rspec-rails", "minitest", "test-unit", "shoulda-matchers"]
 crates = ["built-in #[test]", "rstest"]
 note = ""
 
 [[entry]]
 from = "ruby"
-names = ["sidekiq", "resque", "good_job", "delayed_job"]
+names = ["sidekiq", "resque", "good_job", "delayed_job", "solid_queue"]
 crates = ["apalis"]
 note = ""
 
@@ -1572,7 +1572,7 @@ note = ""
 
 [[entry]]
 from = "ruby"
-names = ["faraday", "httparty", "rest-client", "typhoeus"]
+names = ["faraday", "httparty", "rest-client", "typhoeus", "http", "excon", "net-http"]
 crates = ["reqwest"]
 note = ""
 
@@ -1584,7 +1584,7 @@ note = ""
 
 [[entry]]
 from = "ruby"
-names = ["redis"]
+names = ["redis", "redis-client", "hiredis", "hiredis-client"]
 crates = ["redis"]
 note = ""
 
@@ -1596,7 +1596,7 @@ note = "not needed: the Rust server is the binary"
 
 [[entry]]
 from = "ruby"
-names = ["rubocop"]
+names = ["rubocop", "rubocop-ast", "rubocop-performance", "rubocop-rails", "rubocop-rspec", "rubocop-minitest", "standard"]
 crates = []
 note = "use cargo clippy for lints and cargo fmt for formatting"
 
@@ -1611,6 +1611,522 @@ from = "ruby"
 names = ["bundler"]
 crates = []
 note = "Cargo manages dependencies and the lockfile"
+
+[[entry]]
+from = "ruby"
+names = ["activesupport"]
+crates = ["jiff", "heck", "itertools"]
+note = "mostly std; the core extensions have no single equivalent"
+
+[[entry]]
+from = "ruby"
+names = ["json", "oj", "multi_json", "yajl-ruby"]
+crates = ["serde_json"]
+note = ""
+
+[[entry]]
+from = "ruby"
+names = ["active_model_serializers", "jbuilder", "blueprinter", "alba"]
+crates = ["serde", "serde_json"]
+note = "derive Serialize on a response struct"
+
+[[entry]]
+from = "ruby"
+names = ["json_schemer", "json-schema"]
+crates = ["jsonschema"]
+note = ""
+
+[[entry]]
+from = "ruby"
+names = ["csv"]
+crates = ["csv"]
+note = ""
+
+[[entry]]
+from = "ruby"
+names = ["psych"]
+crates = ["serde_norway", "serde_yaml_ng"]
+note = "serde_yaml is archived; YAML with Ruby objects has no equivalent"
+
+[[entry]]
+from = "ruby"
+names = ["rexml", "ox", "libxml-ruby"]
+crates = ["quick-xml", "roxmltree"]
+note = "roxmltree is a read-only tree; quick-xml reads and writes as a stream"
+
+[[entry]]
+from = "ruby"
+names = ["msgpack"]
+crates = ["rmp-serde"]
+note = ""
+
+[[entry]]
+from = "ruby"
+names = ["google-protobuf", "grpc"]
+crates = ["prost", "tonic"]
+note = ""
+
+[[entry]]
+from = "ruby"
+names = ["plist"]
+crates = ["plist"]
+note = ""
+
+[[entry]]
+from = "ruby"
+names = ["redcarpet", "kramdown", "commonmarker"]
+crates = ["pulldown-cmark", "comrak"]
+note = "kramdown and redcarpet have their own extensions: compare the HTML"
+
+[[entry]]
+from = "ruby"
+names = ["haml", "slim", "erubi"]
+crates = ["askama", "maud", "minijinja"]
+note = "askama and maud check templates at compile time"
+
+[[entry]]
+from = "ruby"
+names = ["liquid"]
+crates = ["liquid"]
+note = ""
+
+[[entry]]
+from = "ruby"
+names = ["mustache"]
+crates = ["handlebars"]
+note = "Handlebars extends Mustache; check whitespace and lambdas"
+
+[[entry]]
+from = "ruby"
+names = ["loofah", "sanitize", "rails-html-sanitizer"]
+crates = ["ammonia"]
+note = ""
+
+[[entry]]
+from = "ruby"
+names = ["rouge", "coderay"]
+crates = ["syntect"]
+note = ""
+
+[[entry]]
+from = "ruby"
+names = ["sassc", "sassc-embedded", "dartsass-rails"]
+crates = ["grass"]
+note = ""
+
+[[entry]]
+from = "ruby"
+names = ["devise", "warden", "sorcery", "authlogic"]
+crates = ["axum-login", "tower-sessions", "password-auth"]
+note = "no 1:1 equivalent: routes, views and mails are yours to write"
+
+[[entry]]
+from = "ruby"
+names = ["bcrypt", "argon2"]
+crates = ["bcrypt", "argon2"]
+note = "use bcrypt to verify existing bcrypt hashes; argon2 only as a deliberate migration"
+
+[[entry]]
+from = "ruby"
+names = ["jwt"]
+crates = ["jsonwebtoken"]
+note = ""
+
+[[entry]]
+from = "ruby"
+names = ["omniauth", "omniauth-oauth2", "omniauth_openid_connect", "oauth2"]
+crates = ["oauth2", "openidconnect"]
+note = ""
+
+[[entry]]
+from = "ruby"
+names = ["rotp"]
+crates = ["totp-rs"]
+note = ""
+
+[[entry]]
+from = "ruby"
+names = ["webauthn"]
+crates = ["webauthn-rs"]
+note = ""
+
+[[entry]]
+from = "ruby"
+names = ["pundit", "cancancan"]
+crates = ["casbin"]
+note = "often a plain function per action is enough"
+
+[[entry]]
+from = "ruby"
+names = ["rack-cors"]
+crates = ["tower-http"]
+note = "the cors feature"
+
+[[entry]]
+from = "ruby"
+names = ["rack-attack"]
+crates = ["tower_governor", "governor"]
+note = ""
+
+[[entry]]
+from = "ruby"
+names = ["dry-validation", "dry-schema"]
+crates = ["garde", "validator"]
+note = ""
+
+[[entry]]
+from = "ruby"
+names = ["aasm", "state_machines"]
+crates = ["statig"]
+note = "an enum and a match is often enough"
+
+[[entry]]
+from = "ruby"
+names = ["kaminari", "will_paginate", "pagy"]
+crates = []
+note = "LIMIT/OFFSET or keyset queries with your database crate"
+
+[[entry]]
+from = "ruby"
+names = ["graphql"]
+crates = ["async-graphql", "juniper"]
+note = ""
+
+[[entry]]
+from = "ruby"
+names = ["elasticsearch"]
+crates = ["elasticsearch"]
+note = ""
+
+[[entry]]
+from = "ruby"
+names = ["dalli"]
+crates = ["memcache"]
+note = ""
+
+[[entry]]
+from = "ruby"
+names = ["lru_redux"]
+crates = ["moka", "lru"]
+note = ""
+
+[[entry]]
+from = "ruby"
+names = ["connection_pool"]
+crates = ["deadpool", "bb8"]
+note = "sqlx has its own pool"
+
+[[entry]]
+from = "ruby"
+names = ["concurrent-ruby", "parallel"]
+crates = ["rayon", "tokio", "crossbeam"]
+note = "rayon for CPU work, tokio for I/O"
+
+[[entry]]
+from = "ruby"
+names = ["bunny", "sneakers"]
+crates = ["lapin"]
+note = ""
+
+[[entry]]
+from = "ruby"
+names = ["rdkafka", "ruby-kafka", "karafka"]
+crates = ["rdkafka"]
+note = ""
+
+[[entry]]
+from = "ruby"
+names = ["whenever", "rufus-scheduler", "clockwork", "sidekiq-scheduler"]
+crates = ["tokio-cron-scheduler", "apalis"]
+note = ""
+
+[[entry]]
+from = "ruby"
+names = ["websocket-driver", "faye-websocket", "actioncable"]
+crates = ["tokio-tungstenite", "axum"]
+note = ""
+
+[[entry]]
+from = "ruby"
+names = ["web-push", "webpush"]
+crates = ["web-push"]
+note = ""
+
+[[entry]]
+from = "ruby"
+names = ["mail", "actionmailer", "pony"]
+crates = ["lettre", "mail-parser"]
+note = "lettre builds and sends; mail-parser reads"
+
+[[entry]]
+from = "ruby"
+names = ["carrierwave", "shrine", "paperclip", "kt-paperclip", "activestorage"]
+crates = ["object_store", "aws-sdk-s3"]
+note = ""
+
+[[entry]]
+from = "ruby"
+names = ["aws-sdk-s3"]
+crates = ["aws-sdk-s3", "object_store"]
+note = ""
+
+[[entry]]
+from = "ruby"
+names = ["mini_magick", "rmagick", "image_processing", "ruby-vips"]
+crates = ["image", "fast_image_resize"]
+note = "resized pixels will not match ImageMagick or libvips"
+
+[[entry]]
+from = "ruby"
+names = ["prawn"]
+crates = ["krilla", "printpdf", "typst"]
+note = ""
+
+[[entry]]
+from = "ruby"
+names = ["pdf-reader"]
+crates = ["lopdf", "pdf-extract"]
+note = ""
+
+[[entry]]
+from = "ruby"
+names = ["rubyzip"]
+crates = ["zip"]
+note = ""
+
+[[entry]]
+from = "ruby"
+names = ["roo"]
+crates = ["calamine"]
+note = ""
+
+[[entry]]
+from = "ruby"
+names = ["caxlsx", "axlsx"]
+crates = ["rust_xlsxwriter"]
+note = ""
+
+[[entry]]
+from = "ruby"
+names = ["rqrcode"]
+crates = ["qrcode"]
+note = ""
+
+[[entry]]
+from = "ruby"
+names = ["tzinfo", "tzinfo-data"]
+crates = ["jiff"]
+note = ""
+
+[[entry]]
+from = "ruby"
+names = ["i18n", "rails-i18n"]
+crates = ["fluent", "rust-i18n"]
+note = ""
+
+[[entry]]
+from = "ruby"
+names = ["money"]
+crates = ["rusty-money", "rust_decimal"]
+note = "keep the rounding mode of the original"
+
+[[entry]]
+from = "ruby"
+names = ["bigdecimal"]
+crates = ["bigdecimal", "rust_decimal"]
+note = "rust_decimal has at most 28-29 digits"
+
+[[entry]]
+from = "ruby"
+names = ["addressable"]
+crates = ["url"]
+note = "url follows the WHATWG rules, Addressable RFC 3986: some URLs normalise differently"
+
+[[entry]]
+from = "ruby"
+names = ["public_suffix"]
+crates = ["psl"]
+note = ""
+
+[[entry]]
+from = "ruby"
+names = ["mime-types", "mini_mime", "marcel"]
+crates = ["mime_guess"]
+note = "marcel also looks at the content"
+
+[[entry]]
+from = "ruby"
+names = ["maxminddb"]
+crates = ["maxminddb"]
+note = ""
+
+[[entry]]
+from = "ruby"
+names = ["dotenv", "dotenv-rails"]
+crates = ["dotenvy"]
+note = ""
+
+[[entry]]
+from = "ruby"
+names = ["logger", "lograge", "semantic_logger"]
+crates = ["tracing", "tracing-subscriber"]
+note = ""
+
+[[entry]]
+from = "ruby"
+names = ["opentelemetry-api", "opentelemetry-sdk"]
+crates = ["opentelemetry"]
+note = ""
+
+[[entry]]
+from = "ruby"
+names = ["sentry-ruby", "sentry-rails"]
+crates = ["sentry"]
+note = ""
+
+[[entry]]
+from = "ruby"
+names = ["prometheus-client", "prometheus_exporter"]
+crates = ["prometheus", "metrics"]
+note = ""
+
+[[entry]]
+from = "ruby"
+names = ["pastel", "colorize", "rainbow", "colored2"]
+crates = ["owo-colors"]
+note = ""
+
+[[entry]]
+from = "ruby"
+names = ["tty-prompt", "highline"]
+crates = ["inquire", "dialoguer"]
+note = ""
+
+[[entry]]
+from = "ruby"
+names = ["ruby-progressbar", "tty-progressbar"]
+crates = ["indicatif"]
+note = ""
+
+[[entry]]
+from = "ruby"
+names = ["terminal-table", "tty-table"]
+crates = ["comfy-table", "tabled"]
+note = ""
+
+[[entry]]
+from = "ruby"
+names = ["diffy", "diff-lcs"]
+crates = ["similar"]
+note = ""
+
+[[entry]]
+from = "ruby"
+names = ["listen"]
+crates = ["notify"]
+note = ""
+
+[[entry]]
+from = "ruby"
+names = ["guard"]
+crates = ["bacon", "watchexec-cli"]
+note = "command-line tools, not dependencies"
+
+[[entry]]
+from = "ruby"
+names = ["octokit"]
+crates = ["octocrab"]
+note = ""
+
+[[entry]]
+from = "ruby"
+names = ["rugged", "git"]
+crates = ["gix", "git2"]
+note = ""
+
+[[entry]]
+from = "ruby"
+names = ["stripe"]
+crates = ["async-stripe"]
+note = ""
+
+[[entry]]
+from = "ruby"
+names = ["ruby-macho"]
+crates = ["object", "goblin"]
+note = ""
+
+[[entry]]
+from = "ruby"
+names = ["webmock", "vcr"]
+crates = ["wiremock", "mockito"]
+note = "these start a local server: the base URL has to be configurable"
+
+[[entry]]
+from = "ruby"
+names = ["faker", "factory_bot", "factory_bot_rails", "fabrication"]
+crates = ["fake"]
+note = ""
+
+[[entry]]
+from = "ruby"
+names = ["capybara", "selenium-webdriver"]
+crates = ["thirtyfour", "fantoccini"]
+note = ""
+
+[[entry]]
+from = "ruby"
+names = ["simplecov"]
+crates = ["cargo-llvm-cov"]
+note = "a command-line tool, not a dependency"
+
+[[entry]]
+from = "ruby"
+names = ["benchmark-ips"]
+crates = ["criterion", "divan"]
+note = ""
+
+[[entry]]
+from = "ruby"
+names = ["stackprof", "ruby-prof", "vernier"]
+crates = ["samply", "pprof"]
+note = ""
+
+[[entry]]
+from = "ruby"
+names = ["memory_profiler"]
+crates = ["dhat"]
+note = ""
+
+[[entry]]
+from = "ruby"
+names = ["brakeman", "bundler-audit"]
+crates = ["cargo-audit", "cargo-deny"]
+note = "they check dependencies; brakeman's analysis of your code has no equivalent"
+
+[[entry]]
+from = "ruby"
+names = ["sorbet", "sorbet-runtime", "sorbet-static-and-runtime", "tapioca"]
+crates = []
+note = "the compiler checks the types"
+
+[[entry]]
+from = "ruby"
+names = ["yard", "rdoc", "sdoc"]
+crates = []
+note = "cargo doc"
+
+[[entry]]
+from = "ruby"
+names = ["bootsnap", "zeitwerk", "spring"]
+crates = []
+note = "nothing to load at run time"
+
+[[entry]]
+from = "ruby"
+names = ["pry", "byebug", "debug"]
+crates = []
+note = "rust-gdb or rust-lldb, or dbg!"
 
 [[entry]]
 from = "ruby"
