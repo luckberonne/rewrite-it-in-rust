@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- `cargo riir hooks --for codex`, `gemini-cli` or `opencode`: the hooks that keep the rules of a migration, for those agents. OpenCode's only refuses changes; the other two also run the gate when the agent stops and say where the work stands in a new context.
+- Added `examples/lints`: clippy settings, ready to copy, for the mistakes a port makes.
+
 ## 0.9.0 — 2026-12-26
 
 Compare libraries and not only programs, find the inputs that make a port slow, and see what the cases leave out.

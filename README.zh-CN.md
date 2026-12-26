@@ -166,7 +166,7 @@ $ cargo riir diff --new './target/release/wordfreq-naive {}'
 
 忠实的移植追求的是行为一致，而不是易读。`/riir:polish`（或同一技能中的 "Polish" 一节）是单元通过之后的整理轮次：小步修改，每一步只有在 `cargo riir gate` 通过后才提交，并且不改变行为。
 
-`cargo riir hooks` 只打印、不写入 Claude Code 配置：拒绝修改 `riir.toml`、已固定的用例、`riir-known.toml`、`riir.migrate.toml`、`riir.ported.toml` 和原代码，拒绝 `git stash`、`reset --hard`、`clean`、`push` 和 `--no-verify`；在 Agent 停下前运行 `gate --unit`，压缩上下文后打印 `next --resume`。插件自带这些 hooks（`hooks/hooks.json`），在有单元被固定或正在移植时生效；其他时候，在有迁移的项目里只拒绝属于人的步骤（`unit reopen`、`unit answer`、`unit forget --restart`、`diff --accept`）以及对只由本工具写入的 `riir.migrate.toml` 和 `riir.ported.toml` 的修改（`cargo riir hooks` 一并打印的 `permissions.deny` 规则始终生效：只放进被迁移的项目）。它们是围栏，不是裁判：`--bare` 和其他 Agent 不会运行它们，脚本也能写入 hook 看不到的文件。无论 hooks 是否运行，`gate` 都会与固定的提交比较。Codex、Cursor、Gemini CLI 和 aider 没有本工具提供的 hooks：用技能加 gate。详见英文文档 [docs/in-depth.md](docs/in-depth.md)。
+`cargo riir hooks` 只打印、不写入 Claude Code 配置（加 `--for codex`、`gemini-cli` 或 `opencode` 则为相应 Agent 的配置）：拒绝修改 `riir.toml`、已固定的用例、`riir-known.toml`、`riir.migrate.toml`、`riir.ported.toml` 和原代码，拒绝 `git stash`、`reset --hard`、`clean`、`push` 和 `--no-verify`；在 Agent 停下前运行 `gate --unit`，压缩上下文后打印 `next --resume`。插件自带这些 hooks（`hooks/hooks.json`），在有单元被固定或正在移植时生效；其他时候，在有迁移的项目里只拒绝属于人的步骤（`unit reopen`、`unit answer`、`unit forget --restart`、`diff --accept`）以及对只由本工具写入的 `riir.migrate.toml` 和 `riir.ported.toml` 的修改（`cargo riir hooks` 一并打印的 `permissions.deny` 规则始终生效：只放进被迁移的项目）。它们是围栏，不是裁判：`--bare` 和其他 Agent 不会运行它们，脚本也能写入 hook 看不到的文件。无论 hooks 是否运行，`gate` 都会与固定的提交比较。OpenCode 的只拒绝修改；Cursor、Copilot 和 aider 没有本工具提供的 hooks：用技能加 gate。[examples/lints](examples/lints) 提供可直接复制的 clippy 配置。详见英文文档 [docs/in-depth.md](docs/in-depth.md)。
 
 ## 规则
 

@@ -1,6 +1,6 @@
-//! `cargo riir hooks`: the rules of a migration, as Claude Code settings, and the checks they run.
+//! `cargo riir hooks`: the rules of a migration, as settings of the agent, and the checks they run.
 //!
-//! `hooks` only prints. The hooks it prints call `hooks check <event>`, which reads what Claude Code
+//! `hooks` only prints. The hooks it prints call `hooks check <event>`, which reads what the agent
 //! sends on stdin and answers in JSON with exit 0. Every failure of the check itself (an old binary
 //! that does not know the subcommand, a damaged state file) must let the work go on, because exit 2
 //! blocks a tool call: so a deliberate block is a JSON answer, never an exit code, and the printed
@@ -11,6 +11,7 @@
 //!
 //! These are a fence, not a judge. The gate compares with the pinned commit and decides.
 
+mod dialect;
 mod guarded;
 mod plain;
 mod print;
@@ -22,11 +23,12 @@ mod stop;
 mod tests;
 pub(crate) mod words;
 
+pub use dialect::Agent;
 pub use print::print;
 
 use anyhow::Result;
 use clap::{Subcommand, ValueEnum};
-use serde_json::{Value, json};
+use serde_json::Value;
 use std::collections::BTreeSet;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -44,8 +46,13 @@ pub enum Event {
 
 #[derive(Debug, Subcommand)]
 pub enum Action {
-    /// What Claude Code runs. Reads the hook's JSON on stdin; prints its answer; always exits 0.
-    Check { event: Event },
+    /// What the agent runs. Reads the hook's JSON on stdin; prints its answer; always exits 0.
+    Check {
+        event: Event,
+        /// The agent that sends it.
+        #[arg(long, value_enum, default_value_t)]
+        from: Agent,
+    },
 }
 
 /// The folder with `riir.migrate.toml`, looking up from `start`.
@@ -61,26 +68,18 @@ fn active_units(root: &Path) -> Vec<String> {
     crate::next::in_flight(root)
 }
 
-fn deny(reason: &str) -> Value {
-    json!({"hookSpecificOutput": {
-        "hookEventName": "PreToolUse",
-        "permissionDecision": "deny",
-        "permissionDecisionReason": reason,
-    }})
-}
-
-pub fn check(event: Event) -> ExitCode {
+pub fn check(event: Event, from: Agent) -> ExitCode {
     let mut raw = String::new();
     let _ = std::io::stdin().read_to_string(&mut raw);
-    match answer(event, &raw) {
-        Ok(Some(v)) => println!("{v}"),
+    match answer(event, from, &raw) {
+        Ok(Some(text)) => println!("{text}"),
         Ok(None) => {}
         Err(e) => eprintln!("riir hooks: {e:#}; not blocking"),
     }
     ExitCode::SUCCESS
 }
 
-fn answer(event: Event, raw: &str) -> Result<Option<Value>> {
+fn answer(event: Event, from: Agent, raw: &str) -> Result<Option<String>> {
     let input: Value = serde_json::from_str(raw).unwrap_or(Value::Null);
     let cwd = input["cwd"]
         .as_str()
@@ -88,7 +87,11 @@ fn answer(event: Event, raw: &str) -> Result<Option<Value>> {
         .or_else(|| std::env::current_dir().ok())
         .unwrap_or_default();
     if matches!(event, Event::PreToolUse) {
-        return Ok(pre_tool_use(&input, &cwd).map(|r| deny(&r)));
+        let calls = from.calls(&input, &cwd);
+        let no = calls
+            .iter()
+            .find_map(|(input, cwd)| pre_tool_use(input, cwd));
+        return Ok(no.map(|reason| from.deny(&reason).to_string()));
     }
     let Some(root) = project_of(&cwd) else {
         return Ok(None);
@@ -99,11 +102,11 @@ fn answer(event: Event, raw: &str) -> Result<Option<Value>> {
     }
     match event {
         Event::PreToolUse => Ok(None),
-        Event::Stop => stop::stop(&input, &root, &units),
+        Event::Stop => Ok(stop::stop(&input, &root, &units)?.map(|v| v.to_string())),
         Event::SessionStart => {
-            // The resume text is the answer: Claude Code adds what a SessionStart hook prints to the context.
-            let _ = crate::next::run(&root, None, false, false, true);
-            Ok(None)
+            // The agent adds what this hook prints to the context.
+            let text = crate::next::resume_text(&root).ok();
+            Ok(text.map(|t| from.context(t.trim_end().to_string())))
         }
     }
 }

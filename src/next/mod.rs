@@ -369,6 +369,11 @@ pub fn unused_in(dir: &Path, plan: Option<&str>) -> Vec<NotInUse> {
 }
 
 /// `cargo riir next`.
+/// What `next --resume` prints.
+pub(crate) fn resume_text(root: &Path) -> Result<String> {
+    Ok(resume::text(&answer(root, None, false, true)?))
+}
+
 pub fn run(
     path: &Path,
     plan: Option<&Path>,
