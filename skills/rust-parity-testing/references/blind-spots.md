@@ -45,4 +45,4 @@ and the error, in one shape on both sides) with no logic of its own, or test the
 included.
 
 For a Python library whose port is imported from Python (PyO3), don't write one: `cargo riir driver python > drivers/riir_call.py`
-prints a tested driver that runs both sides (`docs/in-depth.md`, "A library instead of a program").
+prints a tested driver that runs both sides, and `cargo riir driver javascript > drivers/riir_call.mjs` one for a port that Node.js loads (`docs/in-depth.md`, "A library instead of a program").

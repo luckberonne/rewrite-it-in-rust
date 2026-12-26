@@ -10,12 +10,27 @@ use clap::ValueEnum;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 pub enum Language {
     Python,
+    #[value(
+        name = "javascript",
+        alias = "js",
+        alias = "typescript",
+        alias = "node"
+    )]
+    JavaScript,
 }
 
 impl Language {
     pub fn source(self) -> &'static str {
         match self {
             Language::Python => include_str!("riir_call.py"),
+            Language::JavaScript => include_str!("riir_call.mjs"),
+        }
+    }
+
+    fn file(self) -> &'static str {
+        match self {
+            Language::Python => "riir_call.py",
+            Language::JavaScript => "riir_call.mjs",
         }
     }
 }
@@ -24,6 +39,7 @@ impl Language {
 pub fn print(language: Language) {
     print!("{}", language.source());
     eprintln!(
-        "Save it in the project, such as drivers/riir_call.py, and commit it before pinning a unit: the top of the file shows the riir.toml."
+        "Save it in the project, such as drivers/{}, and commit it before pinning a unit: the top of the file shows the riir.toml.",
+        language.file()
     );
 }

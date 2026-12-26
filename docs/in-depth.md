@@ -376,6 +376,25 @@ Python side imports, reads or runs the original's files or starts a program (a c
 is your file once printed: commit it before the pin, and a new version of the tool does not change it. Commit an empty crate with its `Cargo.toml` too: the gate's
 audit fails on a dependency that can run Python, such as `pyo3`, unless the base has it.
 
+`cargo riir driver javascript > drivers/riir_call.mjs` is the same for a port that Node.js loads (napi-rs, or wasm-bindgen for Node.js):
+
+```toml
+[diff]
+old = "node drivers/riir_call.mjs ./slug.js"
+new = "node drivers/riir_call.mjs target/release/libfast_slug.so --without ./slug.js"   # or the name of an installed package
+
+[[diff.case]]
+name = "slugify"
+stdin = "corpus/a.txt"
+args = "slugify --args '[{\"sep\": \"_\"}]'"
+```
+
+A promise is awaited and shown as one, and one that never settles stops the driver. In `args`, write an empty object as `{ }`, since `{}` is the file of the case. The order of the keys of a plain object, of a `Map` and of a `Set` counts, and so do `-0`, `undefined`,
+holes, hidden properties and symbols. An object of a class is its name and its public properties, those of the class included, in the order of the alphabet: not those that start with `_` or `#`,
+nor if they are hidden. The stack of an error is not compared, nor the `code` that napi-rs puts in every error (`GenericFailure`). A function, a `Proxy`, a promise inside another value and an object of the runtime (`Blob`, `WeakMap`)
+stop it; `--then` takes `String`, `Number`, `Array`, `JSON` or a `.method`. `--without` takes a package, a file or a folder (give the folder when the original has several files: a file is only itself), needs Node.js 22.15 or later, and stops at an import, a read with `node:fs`,
+a program or a worker. Node.js has no audit hook, so code written to get around it can: read the port, as the gate's audit does with the Rust side.
+
 ### `cargo riir next`: the next unit, and where the migration stands
 
 For an agent that may lose its context at any moment. `cargo riir next [path] [--json]` picks the unit to port: nothing internal missing

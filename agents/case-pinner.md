@@ -20,7 +20,8 @@ porter who writes their own cases writes the ones their port passes. Follow the 
    arguments, stdin, stdout, stderr, exit code, files written; for a library, the functions in `exports`.
    For a unit that is not a program (a library module), say how it is exercised: the original's own tests
    run against the Rust, or a small driver program that calls it, and put that in `riir.toml`. For a Python
-   module whose port is imported from Python, `cargo riir driver python` prints that program.
+   module whose port is imported from Python, `cargo riir driver python` prints that program,
+   and `cargo riir driver javascript` does for one loaded by Node.js.
 2. Write the cases. Every branch of the original, each error path, and the edges: empty, one byte, huge,
    unicode, invalid encoding, CRLF, negative and overflowing numbers, ties, duplicates, a missing file, no
    arguments. Take real inputs from the repository's own tests and data first. A case is a file in the
