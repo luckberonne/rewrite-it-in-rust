@@ -52,6 +52,17 @@ fn failed_tests(text: &str) -> Vec<String> {
         .collect()
 }
 
+/// Did cargo stop before it built a thing, for a crate that it could not get?
+fn lacks_crates(text: &str) -> bool {
+    let signs = [
+        "--offline",
+        "failed to download",
+        "network failure",
+        "failed to select a version",
+    ];
+    signs.iter().any(|s| text.contains(s))
+}
+
 /// What the tests of the base ran, for each build of [`features::builds`]. `None`: the base has no
 /// such build (the port added the feature). A base with no project ran none.
 fn baseline(ctx: &Context, every: &[&str]) -> Result<Vec<Option<Counts>>, String> {
@@ -71,6 +82,10 @@ fn baseline(ctx: &Context, every: &[&str]) -> Result<Vec<Option<Counts>>, String
         let out = cargo(&tree, &args, Some(&ctx.base_target()));
         if let Some(e) = out.error {
             return Err(e);
+        }
+        // Without its crates nobody knows how many tests it has, and none is not the answer.
+        if !out.ok && lacks_crates(&out.text) {
+            return Err("cargo could not get the crates it needs".into());
         }
         // A base that did not compile ran nothing: that is the baseline, and the note says so.
         let ran = count(&out.text);
@@ -230,4 +245,17 @@ pub(super) fn compare(before: &Counts, after: &Counts) -> Check {
             before.run()
         ),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_base_without_its_crates_is_not_one_without_tests() {
+        assert!(lacks_crates(
+            "failed to select a version for `itoa` which could resolve this conflict"
+        ));
+        assert!(!lacks_crates("error[E0425]: cannot find value `x`"));
+    }
 }

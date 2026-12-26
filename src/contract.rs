@@ -110,6 +110,8 @@ pub(crate) struct GateKeys {
     pub(crate) runs: Vec<String>,
     /// When the ports are connected to the program. The person says it, once for the project.
     pub(crate) connect: Option<Connect>,
+    /// The image where every `gate` runs, without network (`gate --container`).
+    pub(crate) container: Option<String>,
     /// Cargo features that `gate` builds, lints and tests with, besides the default ones.
     #[serde(default)]
     pub(crate) features: Vec<String>,
@@ -121,6 +123,12 @@ pub(crate) struct GateKeys {
 pub enum Connect {
     Each,
     End,
+}
+
+/// `[gate] container` of the contract in `dir`, if there is one that can be read.
+pub fn container(dir: &Path) -> Option<String> {
+    let text = std::fs::read_to_string(dir.join(FILE)).ok()?;
+    raw(&text).ok()?.gate.container
 }
 
 /// `[gate] connect` of the contract in `dir`, if there is one that can be read.

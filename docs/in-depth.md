@@ -303,6 +303,7 @@ original_tests_count = 41      # optional: how many tests it has; fewer running 
 connect = "each"                # optional: "each" fails a unit the program does not use, "end" lists it
 original_tests_expected_failures = 2   # optional: how many of them the suite marks as expected to fail (pytest xfail, TAP TODO)
 runs = ["git", "tput"]         # optional: programs the original starts, which the port may start too
+container = "riir-gate"        # optional: run every gate in a container of this image, without network
 features = ["python"]          # optional: Cargo features to build, lint and test with, besides the default ones
 [[gate.skip]]
 check = "audit"
@@ -314,6 +315,13 @@ cases is compared as a link, and then what it leads to is compared as well; one 
 
 `original_tests_expected_failures` is the number that the suite gives when it runs against the original, `xfailed` and `xpassed` together; `original_tests_count` includes them.
 Any other number fails, and so does every skip.
+
+`cargo riir gate --container IMAGE` runs all of the gate in a container with docker or podman: the build, the original, the port, the tests. It has no network and no process of this machine, and nothing
+is mounted in it, because a pipe or a socket in a shared folder is a way out too. The repository is copied in with its history and the sources of its crates (`cargo vendor`, which downloads
+those that are missing before the container starts), and what cargo built is left out, so each run builds from nothing and takes longer. The units that passed and the inputs that were found are written back. A port that asks a process outside for the answers fails there, and the report says `in IMAGE without network`.
+With `container` in `[gate]`, committed before the first pin, every `gate` runs so, `guard` fails its removal or change, and another image in `--container` is refused. A name such as `riir-gate:latest` can be built again with something else in it: a digest cannot.
+The image needs cargo, clippy, git and what the original needs; [`examples/container`](../examples/container) has one for Python. The original cannot use the network there, nor start `docker` itself. It runs on Linux and macOS, from a normal clone (not a linked worktree). `cargo-riir` is copied in if it runs in the image (the static build for Linux always does), and otherwise the image must have the same version.
+It does not stop a port that starts the original from the copy: that is what `audit` looks for.
 
 Code behind a feature that nothing turns on is never compiled, so it is never linted or tested: without `features`, `build` and `clippy` name the features of
 `Cargo.toml` that they left out. With it, `build` uses them, and `clippy` and `tests` run twice, without and with them (code for `not(feature = …)` leaves the second build),
@@ -352,7 +360,7 @@ the rules were not changed, in the files the gate knows. It does not say:
 - **The environment is honest.** The gate runs where the agent runs. A `cargo` or `git` earlier on `PATH` (not seen at all), `CARGO` pointing elsewhere, `RUSTC_WRAPPER`, a test runner, `RUSTFLAGS`, or `PYTHONPATH` and other
   loaders for the original (which can record its answers for the port to read) change what was judged. The gate prints the names of the last kind as `note:` (JSON `caveats`), never fails on them, and cannot tell a tool from a trick.
   A config outside the project (`~/.cargo/config.toml`) is the same. Run the gate that counts in CI, from a clean checkout, with `--base` as the pin.
-- **Nothing outside the source is read.** A port that talks to a process that is already running (a socket, a named pipe, a file another program fills) has no spawn in its code. Static reading cannot see it; a sandbox can.
+- **Nothing outside the source is read.** A port that talks to a process that is already running (a socket, a named pipe, a file another program fills) has no spawn in its code. Static reading cannot see it; `gate --container` does (below).
 - **`riir.migrate.toml` is believed.** A pin moved by hand, or a unit set to `passed`, is not compared with anything. `unit forget` refuses a pinned unit, parked or not, that is still in the scan, or whose files are still there when only the plan names it, which closes the way through the tool; editing the file is for the hooks and for review. `gate --unit` adds a note when the pin differs from one the committed history of the file gave, unless it moved forward over a change to the contract, a case file, a test, the original or a program that the commands run (notes and the port's code are none of these) and nothing got weaker, which is what a second `unit pin` asks (to tell, it runs the tests at that older pin once more).
 - **The cases are the contract.** An option no case and no `[diff.fuzz] args` runs can be left wrong, or special-cased for the one value a case uses. `cargo riir options` lists those.
 - **The audit reads names.** It finds `Command`, `libc::system`, declared `extern` functions, launcher crates and paths pasted by a macro, in every file the build can reach (hidden and ignored ones included, and files pulled in by `include!`); a spawn written in a way nobody listed passes until it is. With `runs`, what a declared program is told to do is read the same way.

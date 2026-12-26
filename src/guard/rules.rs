@@ -61,8 +61,20 @@ fn gate(base: &GateKeys, cur: &GateKeys, out: &mut Verdict) {
         original_tests_expected_failures,
         runs,
         connect,
+        container,
         features,
     } = cur;
+    match (&base.container, container) {
+        (Some(was), None) => out.loosened(
+            KEY,
+            format!("`container` is gone, it was \"{was}\": the port can ask other processes"),
+        ),
+        (Some(was), Some(now)) if was != now => out.loosened(
+            KEY,
+            format!("`container` is \"{now}\", it was \"{was}\": the original could answer something else there"),
+        ),
+        _ => {}
+    }
     if base.connect == Some(Connect::Each) && *connect != Some(Connect::Each) {
         out.loosened(
             KEY,

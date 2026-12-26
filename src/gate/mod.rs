@@ -13,6 +13,7 @@
 mod assertions;
 mod audit_check;
 mod caveats;
+pub mod container;
 mod context;
 mod crates;
 mod default_build;
@@ -189,6 +190,9 @@ pub struct Report {
     /// What the pass does not cover, said next to it: the environment that changes what was judged.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub caveats: Vec<String>,
+    /// The image of the container without network where it ran.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub container: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub recorded: Option<String>,
     /// With `--unit`: the program was not seen to reach the port, or nothing could tell.
@@ -232,6 +236,7 @@ fn judge_for(req: &Request, unit: Option<&str>) -> Result<Report> {
         look_first: look_first(&checks),
         replay: ctx.replay(seed),
         caveats: caveats::of(&ctx),
+        container: container::image(),
         seed,
         checks,
         recorded: None,
