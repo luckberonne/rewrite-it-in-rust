@@ -173,8 +173,8 @@ fn what_the_original_cannot_finish_is_not_a_pass() {
 fn two_programs_that_say_nothing_are_not_compared() {
     let dir = scripts("silent", "exit 2\n", "exit 2\n", "");
     let (code, shown) = grow(&dir, &["600"]);
-    assert_eq!(code, Some(2), "{shown}");
-    assert!(shown.contains("nothing is compared"), "{shown}");
+    assert_eq!(code, Some(3), "{shown}");
+    assert!(shown.contains("in 9 both programs fail without"), "{shown}");
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -211,5 +211,57 @@ fn signs_reach_every_case_and_stdin_grows_too() {
     let case = case.unwrap();
     assert!(case.contains("input = \"corpus/a.txt\""), "{case}");
     assert!(case.contains("stdin = \".riir/findings/grow-"), "{case}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_failure_of_the_shorter_input_run_again_counts() {
+    // Slower by a constant, so the shorter input runs again, and the port dies on it then.
+    let dir = scripts(
+        "drop",
+        "wc -c < \"$1\"\n",
+        "n=$(($(wc -c < \"$1\")))\n[ $n -gt 60000 ] && sleep 0.3\nif [ $n = 8192 ]; then echo x >> \"$0.runs\"; [ $(($(wc -l < \"$0.runs\") % 2)) = 0 ] && kill -SEGV $$; fi\nwc -c < \"$1\"\n",
+        "",
+    );
+    let (code, shown) = grow(&dir, &["600"]);
+    assert_eq!(code, Some(1), "{shown}");
+    assert!(shown.contains("differed in one of two runs"), "{shown}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_kept_case_fails_again_and_two_cases_are_two_files() {
+    // Wrong with the fixture, on a long stdin.
+    let read = "k=$(($(wc -c)))\n";
+    let dir = scripts(
+        "replay",
+        &format!("{read}echo $k\n"),
+        &format!("{read}[ -e mark ] && [ $k -gt 5000 ] && k=0\necho $k\n"),
+        "cwd = 'fresh'\n[[diff.case]]\nname = 'x'\ninput = 'x.cfg'\nstdin = 'b.in'\nfixture = 'fx'\n[[diff.case]]\nname = 'y'\ninput = 'y.cfg'\nstdin = 'b.in'\nfixture = 'fx'\n",
+    );
+    std::fs::create_dir(dir.join("fx")).unwrap();
+    for file in ["b.in", "x.cfg", "y.cfg", "fx/mark"] {
+        std::fs::write(dir.join(file), "b\n").unwrap();
+    }
+    let contract = std::fs::read_to_string(dir.join("riir.toml")).unwrap();
+    let contract = contract.replace("sh old.sh", "sh {root}/old.sh");
+    let contract = contract.replace("sh new.sh", "sh {root}/new.sh");
+    std::fs::write(dir.join("riir.toml"), &contract).unwrap();
+    let (code, shown) = grow(&dir, &["600", "--case", "x", "--case", "y", "--show", "99"]);
+    assert_eq!(code, Some(1), "{shown}");
+    let kept: Vec<&str> = shown
+        .lines()
+        .filter_map(|l| l.trim().strip_prefix("kept at "))
+        .collect();
+    let different: std::collections::HashSet<_> = kept.iter().collect();
+    assert_eq!(kept.len(), different.len(), "{shown}");
+    let case = std::fs::read_to_string(dir.join(format!("{}.case.toml", kept[0]))).unwrap();
+    std::fs::write(dir.join("riir.toml"), format!("{contract}\n{case}")).unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_cargo-riir"))
+        .args(["riir", "diff", "--case", "grow:*"])
+        .current_dir(&dir)
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(1), "{case}");
     let _ = std::fs::remove_dir_all(&dir);
 }

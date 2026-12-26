@@ -395,6 +395,13 @@ pub(super) fn case_toml(
         let names: Vec<String> = spec.unset.iter().map(|n| toml_string(n)).collect();
         let _ = writeln!(out, "unset = [{}]", names.join(", "));
     }
+    if let Some(fixture) = &spec.fixture {
+        let shown = fixture.display().to_string().replace('\\', "/");
+        let _ = writeln!(out, "fixture = {}", toml_string(&shown));
+    }
+    if let Some(before) = &spec.before {
+        let _ = writeln!(out, "before = {}", toml_string(before));
+    }
     out
 }
 

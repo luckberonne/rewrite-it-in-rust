@@ -321,7 +321,7 @@ fn grows(old: Times, new: Times) -> bool {
         return false;
     }
     // The original takes about as long, and too little to know how it grows.
-    if work(old) < LEAST_MS && new.2 < old.2 * 2.0 {
+    if work(old) < LEAST_MS && work(new) < work(old) * 2.0 {
         return false;
     }
     work(old) < OLD_LEAST_MS || new_growth >= old_growth * MORE_THAN_THE_ORIGINAL
@@ -369,10 +369,9 @@ impl Lab {
             .cloned()
             .collect();
         let report = run(&opts)?;
+        // Inputs that both refuse without a word: what the longer ones give says it at the end.
         if report.nothing_compared {
-            bail!(
-                "no case prints anything: both programs fail without output, so nothing is compared. See `cargo riir diff`"
-            );
+            return Ok(());
         }
         if let Some(case) = report.cases.iter().find(|c| !c.ok) {
             bail!(
@@ -420,6 +419,16 @@ impl Lab {
                 // input before too, since a slow one there hides the growth.
                 if let Some(b) = &mut before {
                     let again = self.run(variant, shape, SIZES[n - 1])?;
+                    if again.case.ok != b.case.ok {
+                        let ran = if again.case.ok {
+                            b.case.clone()
+                        } else {
+                            again.case
+                        };
+                        let kind = (GrowthKind::Unstable, None);
+                        self.found(variant, shape, SIZES[n - 1], kind, ran);
+                        return Ok(());
+                    }
                     b.quickest(&again);
                 }
                 let again = self.run(variant, shape, size)?;
@@ -527,8 +536,14 @@ impl Lab {
     /// The name comes from what they hold: a later run never writes something else over them.
     fn save(&self, variant: &Variant, data: &[u8]) -> Option<String> {
         let case = variant.case;
-        let mut all =
-            format!("{:?}", (&case.args, &case.env, &case.unset, &case.stdin)).into_bytes();
+        let mut all = format!(
+            "{:?}",
+            (
+                (&case.args, &case.env, &case.unset, case.timeout),
+                (&case.input, &case.stdin, &case.fixture, &case.before),
+            )
+        )
+        .into_bytes();
         all.extend_from_slice(data);
         let id = &crate::sha256::sha256(&all)[..8];
         let rel = Path::new(FINDINGS).join(file_name(variant, &format!("grow-{id}")));
@@ -629,6 +644,8 @@ mod tests {
         // The same algorithm, also when the original stays under what is judged.
         assert!(!grows((5.0, 40.0, 2_200.0), (5.0, 60.0, 3_600.0)));
         assert!(!grows((4.0, 5.0, 85.0), (4.0, 6.0, 130.0)));
+        // A slow start of the original is not work.
+        assert!(grows((504.0, 515.0, 594.0), (4.0, 18.0, 904.0)));
         // Faster than a slow original, but not for long.
         assert!(grows((50.0, 300.0, 2_050.0), (2.0, 10.0, 600.0)));
     }
