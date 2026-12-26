@@ -836,6 +836,9 @@ fn gate_tool(a: GateArgs) -> Result<Output> {
     if a.jobs == Some(0) {
         bail!("jobs: give 1 or more");
     }
+    if let Some(image) = contract::container(Path::new(".")) {
+        return gate_in_container(&a, &image);
+    }
     let report = crate::gate::judge(&crate::gate::Request {
         dir: PathBuf::from("."),
         base: a.base,
@@ -847,6 +850,35 @@ fn gate_tool(a: GateArgs) -> Result<Output> {
         record: None,
     })?;
     Ok(Output::Json(serde_json::to_value(&report)?))
+}
+
+/// The contract says where the gate runs: there, and the same report.
+fn gate_in_container(a: &GateArgs, image: &str) -> Result<Output> {
+    let mut args: Vec<std::ffi::OsString> = vec!["gate".into(), "--json".into()];
+    let mut add = |name: &str, value: Option<String>| {
+        if let Some(value) = value {
+            args.push(format!("--{name}={value}").into());
+        }
+    };
+    add("base", Some(a.base.clone()));
+    let fuzz = a.fuzz.filter(|n| *n > 0);
+    add("fuzz", fuzz.map(|n| n.to_string()));
+    add("seed", a.seed.map(|n| n.to_string()));
+    add("jobs", a.jobs.map(|n| n.to_string()));
+    add(
+        "original",
+        a.original.as_ref().map(|p| p.display().to_string()),
+    );
+    let pipe = std::process::Stdio::piped();
+    let (code, said) =
+        crate::gate::container::run_with(Path::new("."), &a.base, image, args, pipe)?;
+    if code == 2 {
+        bail!(
+            "the gate could not judge in {image}: `cargo riir gate --base {}` says why",
+            a.base
+        );
+    }
+    Ok(Output::Json(serde_json::from_slice(&said)?))
 }
 
 fn diff_tool(a: DiffArgs) -> Result<Output> {

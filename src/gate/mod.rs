@@ -211,6 +211,13 @@ pub fn judge(req: &Request) -> Result<Report> {
 
 /// `judge`, for a unit when `unit`: the run that passes it must not be one a port can be fitted to.
 fn judge_for(req: &Request, unit: Option<&str>) -> Result<Report> {
+    if let Some(image) = crate::contract::container(&req.dir)
+        && !container::inside()?
+    {
+        anyhow::bail!(
+            "`container` in [gate] of riir.toml says that the gate runs in {image}, and this is not it"
+        );
+    }
     let ctx = Context::open(req)?;
     let mut checks: Vec<Check> = CHECKS
         .iter()

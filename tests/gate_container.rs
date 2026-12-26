@@ -155,6 +155,26 @@ fn a_port_that_asks_a_process_outside_only_passes_outside() {
         text.contains(&format!("in {image} without network")),
         "{text}"
     );
+    // The same through the MCP server.
+    let ask = format!(
+        "{{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{{\"name\":\"gate\",\"arguments\":{{\"base\":\"{base}\",\"fuzz\":8}}}}}}\n"
+    );
+    let mut server = Command::new(env!("CARGO_BIN_EXE_cargo-riir"))
+        .args(["mcp", "--allow-diff"])
+        .current_dir(&dir)
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut to = server.stdin.take().unwrap();
+    to.write_all(ask.as_bytes()).unwrap();
+    drop(to);
+    let said = server.wait_with_output().unwrap().stdout;
+    let v: serde_json::Value = serde_json::from_slice(&said).unwrap();
+    let report = v["result"]["content"][0]["text"].as_str().unwrap();
+    let report: serde_json::Value = serde_json::from_str(report).expect(report);
+    assert_eq!(report["container"], image.as_str(), "{report:#}");
+    assert_eq!(report["passed"], false, "{report:#}");
     let toml = std::fs::read_to_string(dir.join("riir.toml")).unwrap();
     std::fs::write(dir.join("riir.toml"), toml.replace(&key, "")).unwrap();
     let (code, text) = gate(&dir, &base, &[]);

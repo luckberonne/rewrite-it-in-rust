@@ -9,7 +9,7 @@
 use anyhow::{Context as _, Result, bail};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
-use std::process::{Command, ExitCode, Stdio};
+use std::process::{Child, Command, ExitCode, Output, Stdio};
 
 /// Set in the container, to the image.
 const NOTE_ENV: &str = "RIIR_GATE_CONTAINER";
@@ -38,49 +38,107 @@ pub fn inside() -> Result<bool> {
 
 /// Runs this same command in a container of `image`, and gives its answer.
 pub fn run(dir: &Path, base: &str, image: &str) -> Result<ExitCode> {
+    let args: Vec<OsString> = std::env::args_os().skip(1).collect();
+    let code = run_with(dir, base, image, args, Stdio::inherit())?.0;
+    Ok(ExitCode::from(code))
+}
+
+/// `args` is what `cargo-riir` is given there. The exit status, and what it printed if `out` is a pipe.
+pub(crate) fn run_with(
+    dir: &Path,
+    base: &str,
+    image: &str,
+    args: Vec<OsString>,
+    out: Stdio,
+) -> Result<(u8, Vec<u8>)> {
     if cfg!(windows) {
         bail!("--container needs Linux or macOS: on Windows, run it in WSL");
     }
     if image.is_empty() || image.starts_with('-') {
         bail!("{image:?} is not the name of an image");
     }
-    let engine = engine()?;
     let dir = dir
         .canonicalize()
         .with_context(|| format!("there is no {}", dir.display()))?;
     let top = top_of(&dir)?;
-    let scratch = crate::diff::fresh_temp_dir()?;
+    let cwd = std::env::current_dir()?;
+    let cwd = cwd.canonicalize().unwrap_or(cwd);
+    let args = same_arguments(args, &cwd, &top)?;
+    stays_inside(&dir, &top)?;
+    let engine = engine()?;
+    let scratch = Scratch::new()?;
     let stage = scratch.0.join("root");
     let ours = stage.join(OURS);
     std::fs::create_dir_all(ours.join("cargo"))?;
     std::fs::create_dir_all(ours.join("home"))?;
+    std::fs::create_dir_all(inside_of(&stage, &cwd))?;
 
     eprintln!("copying {} for {image}, without network…", top.display());
-    let copied = stage.join(top.strip_prefix("/").unwrap_or(&top));
+    let copied = inside_of(&stage, &top);
     std::fs::create_dir_all(&copied)?;
-    copy(&top, &copied).with_context(|| format!("cannot copy {}", top.display()))?;
+    let mut links = Vec::new();
+    copy(&top, &copied, &mut links).with_context(|| format!("cannot copy {}", top.display()))?;
+    lead_out(&links, &top)?;
     let place = dir.strip_prefix(&top)?;
     let old = scratch.0.join("base");
     let old = check_out(&copied, base, &old).then(|| old.join(place));
     vendor(&copied.join(place), old.as_deref(), &ours)?;
     let exe = std::env::current_exe().context("cannot find cargo-riir")?;
     std::fs::copy(exe, ours.join("cargo-riir")).context("cannot copy cargo-riir")?;
-
-    let cwd = std::env::current_dir()?;
-    let cwd = cwd.canonicalize().unwrap_or(cwd);
-    let container = Container::create(engine, image, &cwd, &owner(&stage)?)?;
-    container.put(&stage)?;
-    let status = Command::new(engine)
-        .args(["start", "--attach", &container.id])
-        .stdin(Stdio::null())
-        .status()
-        .with_context(|| format!("cannot run {engine}"))?;
-    let code = status.code().unwrap_or(2);
-    if !(0..=2).contains(&code) {
-        bail!("the container of {image} ended with {code}, and no verdict");
+    // What it had when it was copied, to know later what the gate wrote.
+    let before = scratch.0.join("before");
+    std::fs::create_dir(&before)?;
+    for name in LEFT {
+        let from = copied.join(place).join(name);
+        if from.exists() {
+            keep(&from, &before.join(name))?;
+        }
     }
-    bring_back(&container, &dir, &scratch.0.join("back"))?;
-    Ok(ExitCode::from(u8::try_from(code).unwrap_or(2)))
+
+    let user = owner(&stage)?;
+    let container = Container::start(engine, image, &user, &scratch.0.join("said"))?;
+    container.put(&stage)?;
+    std::fs::remove_dir_all(&stage)?;
+    let _ = std::fs::remove_dir_all(scratch.0.join("base"));
+    let done = container.gate(&cwd, &args, out)?;
+    let code = done.status.code().unwrap_or(-1);
+    let Some(code) = u8::try_from(code).ok().filter(|c| *c <= 2) else {
+        bail!("the container of {image} ended with {code}, and no verdict");
+    };
+    bring_back(&container, &dir, &before, &scratch.0.join("back"))?;
+    Ok((code, done.stdout))
+}
+
+/// Where an absolute path is in the copy of the root.
+fn inside_of(stage: &Path, path: &Path) -> PathBuf {
+    stage.join(path.strip_prefix("/").unwrap_or(path))
+}
+
+/// A folder that a later gate removes if this one is cut short.
+struct Scratch(PathBuf);
+
+impl Scratch {
+    fn new() -> Result<Self> {
+        let home = std::env::temp_dir().canonicalize()?;
+        let path = home.join(format!("riir-gate-box-{}", unique()));
+        std::fs::create_dir(&path).with_context(|| format!("cannot create {}", path.display()))?;
+        Ok(Self(path))
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn unique() -> String {
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+    format!(
+        "{}-{}",
+        std::process::id(),
+        now.map_or(0, |d| d.subsec_nanos())
+    )
 }
 
 /// Who runs this, as `docker --user` takes it.
@@ -96,12 +154,13 @@ fn owner(_: &Path) -> Result<String> {
     bail!("--container needs Linux or macOS")
 }
 
-/// The arguments of this run, without `--container`.
-fn same_arguments(all: impl Iterator<Item = OsString>) -> Vec<OsString> {
+/// The arguments, without `--container`, and with every absolute path as it is in the copy. One that
+/// names something out of the repository is refused: it is not there.
+fn same_arguments(all: Vec<OsString>, cwd: &Path, top: &Path) -> Result<Vec<OsString>> {
     let mut kept = Vec::new();
     let mut value = false;
     for one in all {
-        let text = one.to_string_lossy();
+        let text = one.to_string_lossy().into_owned();
         if std::mem::take(&mut value) || text.starts_with("--container=") {
             continue;
         }
@@ -109,9 +168,91 @@ fn same_arguments(all: impl Iterator<Item = OsString>) -> Vec<OsString> {
             value = true;
             continue;
         }
-        kept.push(one);
+        let (name, path) = match text.split_once('=') {
+            Some((name, path)) if name.starts_with("--") => (format!("{name}="), path),
+            _ => (String::new(), text.as_str()),
+        };
+        if let Some(out) = outside(path, cwd, top) {
+            bail!(
+                "{} is not in the repository, so it would not be in the container",
+                out.display()
+            );
+        }
+        match Path::new(path).canonicalize() {
+            Ok(real) if path.starts_with('/') => {
+                kept.push(format!("{name}{}", real.display()).into());
+            }
+            _ => kept.push(one),
+        }
     }
-    kept
+    Ok(kept)
+}
+
+/// Folders of the system, which an image has too, with its own files.
+const SYSTEM: [&str; 9] = [
+    "/bin", "/dev", "/etc", "/lib", "/lib64", "/proc", "/sbin", "/sys", "/usr",
+];
+
+fn of_the_system(path: &Path) -> bool {
+    SYSTEM.iter().any(|s| path.starts_with(s))
+}
+
+/// The real place of `text`, if it is a path to something that exists, and out of the repository.
+fn outside(text: &str, cwd: &Path, top: &Path) -> Option<PathBuf> {
+    if !text.starts_with('/') && !text.split('/').any(|part| part == "..") {
+        return None;
+    }
+    let real = cwd.join(text).canonicalize().ok()?;
+    (!real.starts_with(top) && !top.starts_with(&real) && !of_the_system(&real)).then_some(real)
+}
+
+/// A case that reads a file out of the repository: neither program would find it in the container,
+/// and both would give the same error, which is a match.
+fn stays_inside(dir: &Path, top: &Path) -> Result<()> {
+    let contract = dir.join(crate::contract::FILE);
+    let text = std::fs::read_to_string(&contract)
+        .with_context(|| format!("cannot read {}", contract.display()))?;
+    let ends = |c: char| c.is_whitespace() || "\"'`=,;:()[]{}<>|&".contains(c);
+    for line in text.lines().filter(|l| !l.trim_start().starts_with('#')) {
+        for word in line.split(ends) {
+            if let Some(out) = outside(word, dir, top) {
+                bail!(
+                    "riir.toml names {}, which is not in the repository: it would not be in the container, and two programs that do not find a file look the same",
+                    out.display()
+                );
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The same for a link of the project. Those that git ignores, such as the interpreter of a virtual
+/// environment, are only said.
+fn lead_out(links: &[PathBuf], top: &Path) -> Result<()> {
+    for link in links {
+        let Ok(real) = link.canonicalize() else {
+            continue;
+        };
+        if real.starts_with(top) || of_the_system(&real) {
+            continue;
+        }
+        let ignored = Command::new("git")
+            .args(["check-ignore", "--quiet"])
+            .arg(link)
+            .current_dir(top)
+            .status()
+            .is_ok_and(|s| s.success());
+        let said = format!(
+            "{} leads to {}, which is not in the repository",
+            link.display(),
+            real.display()
+        );
+        if !ignored {
+            bail!("{said}: it would lead nowhere in the container");
+        }
+        eprintln!("note: {said}, nor in the container");
+    }
+    Ok(())
 }
 
 fn engine() -> Result<&'static str> {
@@ -145,8 +286,8 @@ fn top_of(dir: &Path) -> Result<PathBuf> {
     Ok(top)
 }
 
-/// Files, folders and links. Not a pipe or a socket, nor what cargo built.
-fn copy(from: &Path, to: &Path) -> std::io::Result<()> {
+/// Files, folders and links, which are also listed. Not a pipe or a socket, nor what cargo built.
+fn copy(from: &Path, to: &Path, links: &mut Vec<PathBuf>) -> std::io::Result<()> {
     for entry in std::fs::read_dir(from)? {
         let entry = entry?;
         let (source, target) = (entry.path(), to.join(entry.file_name()));
@@ -156,11 +297,12 @@ fn copy(from: &Path, to: &Path) -> std::io::Result<()> {
                 continue;
             }
             std::fs::create_dir_all(&target)?;
-            copy(&source, &target)?;
+            copy(&source, &target, links)?;
             std::fs::set_permissions(&target, meta.permissions())?;
         } else if meta.is_symlink() {
             #[cfg(unix)]
             std::os::unix::fs::symlink(std::fs::read_link(&source)?, &target)?;
+            links.push(source);
         } else if meta.is_file() {
             std::fs::copy(&source, &target)?;
             if let Ok(time) = meta.modified() {
@@ -236,21 +378,73 @@ fn vendor(project: &Path, base: Option<&Path>, ours: &Path) -> Result<()> {
     Ok(())
 }
 
+/// It lives while its first process has something to read, which is this end of a pipe: however
+/// this program ends, the container ends too, and is removed.
 struct Container {
     engine: &'static str,
-    id: String,
+    name: String,
+    image: String,
+    first: Child,
 }
 
 impl Drop for Container {
     fn drop(&mut self) {
         let _ = Command::new(self.engine)
-            .args(["rm", "--force", &self.id])
+            .args(["rm", "--force", &self.name])
             .output();
+        let _ = self.first.kill();
+        let _ = self.first.wait();
     }
 }
 
 impl Container {
-    fn create(engine: &'static str, image: &str, cwd: &Path, user: &str) -> Result<Self> {
+    fn start(engine: &'static str, image: &str, user: &str, said: &Path) -> Result<Self> {
+        let name = format!("riir-gate-{}", unique());
+        let first = Command::new(engine)
+            .args(["run", "--rm", "--interactive", "--init", "--name", &name])
+            .args(["--network", "none", "--cap-drop", "ALL"])
+            .args(["--security-opt", "no-new-privileges"])
+            // The copy keeps its owner, and git reads only a repository of who runs it.
+            .args(["--user", user, "--label", "cargo-riir"])
+            .args(["--env", &format!("CARGO_HOME=/{OURS}/cargo")])
+            .args(["--env", "CARGO_NET_OFFLINE=true", "--env"])
+            .arg(format!("HOME=/{OURS}/home"))
+            .args(["--env", &format!("{NOTE_ENV}={image}")])
+            .args(["--entrypoint", "cat", image])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(std::fs::File::create(said)?)
+            .spawn()
+            .with_context(|| format!("cannot run {engine}"))?;
+        let mut it = Self {
+            engine,
+            name,
+            image: image.to_string(),
+            first,
+        };
+        // It can be downloading the image.
+        while !it.is_running() {
+            if it.first.try_wait()?.is_some() {
+                let why = std::fs::read(said).unwrap_or_default();
+                bail!(
+                    "{engine} cannot make a container of {image}: {}",
+                    String::from_utf8_lossy(&why).trim_end()
+                );
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        Ok(it)
+    }
+
+    fn is_running(&self) -> bool {
+        Command::new(self.engine)
+            .args(["container", "inspect", "--format", "{{.State.Running}}"])
+            .arg(&self.name)
+            .output()
+            .is_ok_and(|o| String::from_utf8_lossy(&o.stdout).trim() == "true")
+    }
+
+    fn gate(&self, cwd: &Path, args: &[OsString], out: Stdio) -> Result<Output> {
         // The one that made the copy, or the one of the image when it is for another system.
         let script = format!(
             "r=/{OURS}/cargo-riir; \"$r\" --version >/dev/null 2>&1 || r=$(command -v cargo-riir) || {{ \
@@ -258,39 +452,26 @@ impl Container {
              [ \"$(\"$r\" --version)\" = \"$0\" ] || {{ echo \"the image has $(\"$r\" --version), and this is $0\" >&2; exit 2; }}; \
              exec \"$r\" \"$@\""
         );
-        let mut command = Command::new(engine);
-        command
-            .args(["create", "--network", "none", "--init"])
-            .args(["--cap-drop", "ALL", "--security-opt", "no-new-privileges"])
-            // The copy keeps its owner, and git reads only a repository of who runs it.
-            .args(["--user", user, "--label", "cargo-riir"])
-            .args(["--env", &format!("CARGO_HOME=/{OURS}/cargo")])
-            .args(["--env", "CARGO_NET_OFFLINE=true", "--env"])
-            .arg(format!("HOME=/{OURS}/home"))
-            .args(["--env", &format!("{NOTE_ENV}={image}")]);
+        let mut command = Command::new(self.engine);
+        command.arg("exec");
         if std::env::var_os("NO_COLOR").is_some() {
             command.args(["--env", "NO_COLOR=1"]);
         }
-        let out = command
+        command
             .arg("--workdir")
             .arg(cwd)
-            .args(["--entrypoint", "sh", image, "-c", &script])
+            .args([&self.name, "sh", "-c", &script])
             .arg(concat!("cargo-riir ", env!("CARGO_PKG_VERSION")))
-            .args(same_arguments(std::env::args_os().skip(1)))
-            .output()
-            .with_context(|| format!("cannot run {engine}"))?;
-        if !out.status.success() {
-            bail!(
-                "{engine} cannot make a container of {image}: {}",
-                String::from_utf8_lossy(&out.stderr).trim_end()
-            );
-        }
-        let id = String::from_utf8_lossy(&out.stdout);
-        let id = id.lines().last().unwrap_or_default().trim().to_string();
-        Ok(Self { engine, id })
+            .args(args)
+            .stdin(Stdio::null())
+            .stdout(out)
+            .stderr(Stdio::inherit())
+            .spawn()
+            .and_then(Child::wait_with_output)
+            .with_context(|| format!("cannot run the gate in {}", self.image))
     }
 
-    fn copy(&self, from: &str, to: &str) -> Result<std::process::Output> {
+    fn copy(&self, from: &str, to: &str) -> Result<Output> {
         Command::new(self.engine)
             .args(["cp", from, to])
             .output()
@@ -299,7 +480,7 @@ impl Container {
 
     fn put(&self, stage: &Path) -> Result<()> {
         let from = format!("{}/.", stage.display());
-        let out = self.copy(&from, &format!("{}:/", self.id))?;
+        let out = self.copy(&from, &format!("{}:/", self.name))?;
         if !out.status.success() {
             bail!(
                 "cannot copy the project into the container: {}",
@@ -310,11 +491,13 @@ impl Container {
     }
 }
 
-/// What the gate wrote down: which unit passed, what is ported, the inputs that it found.
-fn bring_back(container: &Container, dir: &Path, back: &Path) -> Result<()> {
-    std::fs::create_dir_all(back)?;
+/// What the gate wrote down: which unit passed, what is ported, the inputs that it found. Only what
+/// it changed, and nothing over what somebody changed here meanwhile.
+fn bring_back(container: &Container, dir: &Path, before: &Path, back: &Path) -> Result<()> {
+    std::fs::create_dir(back)?;
+    let mut lost = Vec::new();
     for name in LEFT {
-        let from = format!("{}:{}", container.id, dir.join(name).display());
+        let from = format!("{}:{}", container.name, dir.join(name).display());
         let to = back.join(name);
         // It is not there when the gate had nothing to write.
         if container
@@ -322,31 +505,63 @@ fn bring_back(container: &Container, dir: &Path, back: &Path) -> Result<()> {
             .status
             .success()
         {
-            replace(&to, &dir.join(name))
+            merge(&to, &before.join(name), &dir.join(name), &mut lost)
                 .with_context(|| format!("cannot write {}", dir.join(name).display()))?;
+        }
+    }
+    if let Some(first) = lost.first() {
+        bail!(
+            "{} changed here while the gate ran, so what the gate wrote in it is lost: run it again",
+            first.display()
+        );
+    }
+    Ok(())
+}
+
+fn merge(new: &Path, old: &Path, to: &Path, lost: &mut Vec<PathBuf>) -> std::io::Result<()> {
+    let meta = std::fs::symlink_metadata(new)?;
+    if meta.is_dir() {
+        if std::fs::symlink_metadata(to).is_ok_and(|m| !m.is_dir()) {
+            lost.push(to.to_path_buf());
+            return Ok(());
+        }
+        for entry in std::fs::read_dir(new)? {
+            let name = entry?.file_name();
+            merge(&new.join(&name), &old.join(&name), &to.join(&name), lost)?;
+        }
+    } else if meta.is_file() {
+        let (now, was) = (std::fs::read(new)?, std::fs::read(old).ok());
+        if was.as_ref() == Some(&now) {
+            return Ok(());
+        }
+        let here = std::fs::symlink_metadata(to);
+        let same = match &here {
+            Ok(m) => m.is_file() && std::fs::read(to).ok() == was,
+            Err(_) => was.is_none(),
+        };
+        if same {
+            if let Some(parent) = to.parent() {
+                std::fs::create_dir_all(parent)?;
+            }
+            std::fs::write(to, now)?;
+        } else if std::fs::read(to).ok().as_ref() != Some(&now) {
+            lost.push(to.to_path_buf());
         }
     }
     Ok(())
 }
 
-/// Only plain files, and never through a link: the port could have left one there.
-fn replace(from: &Path, to: &Path) -> std::io::Result<()> {
+/// A copy of the plain files.
+fn keep(from: &Path, to: &Path) -> std::io::Result<()> {
     let meta = std::fs::symlink_metadata(from)?;
-    let now = std::fs::symlink_metadata(to);
     if meta.is_dir() {
-        if now.is_ok_and(|m| !m.is_dir()) {
-            return Ok(());
-        }
         std::fs::create_dir_all(to)?;
         for entry in std::fs::read_dir(from)? {
             let entry = entry?;
-            replace(&entry.path(), &to.join(entry.file_name()))?;
+            keep(&entry.path(), &to.join(entry.file_name()))?;
         }
-    } else if meta.is_file() && now.map_or(true, |m| m.is_file()) {
-        let text = std::fs::read(from)?;
-        if std::fs::read(to).ok().as_deref() != Some(&text) {
-            std::fs::write(to, text)?;
-        }
+    } else if meta.is_file() {
+        std::fs::copy(from, to)?;
     }
     Ok(())
 }
@@ -355,41 +570,72 @@ fn replace(from: &Path, to: &Path) -> std::io::Result<()> {
 mod tests {
     use super::*;
 
+    #[cfg(unix)]
     #[test]
-    fn the_run_inside_has_the_same_arguments() {
-        let given = [
-            "riir",
-            "gate",
-            "--container",
-            "x",
-            "--unit",
-            "a",
-            "--container=y",
-        ];
-        let kept = same_arguments(given.iter().map(OsString::from));
-        assert_eq!(kept, ["riir", "gate", "--unit", "a"]);
+    fn the_run_inside_has_the_same_arguments_and_nothing_from_outside() {
+        let dir = Scratch::new().unwrap();
+        let top = dir.0.join("top");
+        std::fs::create_dir(&top).unwrap();
+        std::fs::write(dir.0.join("out"), "").unwrap();
+        std::os::unix::fs::symlink(&top, dir.0.join("link")).unwrap();
+        let ask = |args: &[&str]| {
+            let args = args.iter().map(OsString::from).collect();
+            same_arguments(args, &top, &top)
+        };
+        let given = ["gate", "--container", "x", "--unit", "a", "--container=y"];
+        assert_eq!(ask(&given).unwrap(), ["gate", "--unit", "a"]);
+        let link = dir.0.join("link").display().to_string();
+        assert_eq!(ask(&[&link]).unwrap(), [top.as_os_str()]);
+        assert!(ask(&["../out"]).is_err());
+        assert!(ask(&[&format!("--original={}/out", dir.0.display())]).is_err());
+
+        let toml = |text: &str| {
+            std::fs::write(top.join("riir.toml"), text).unwrap();
+            stays_inside(&top, &top)
+        };
+        assert!(toml("args = \"--top 2 ../out\"").is_err());
+        assert!(toml("args = \"../nothing /usr/bin/env a/b\"\n# ../out").is_ok());
+        assert!(lead_out(&[top.join("riir.toml")], &top).is_ok());
     }
 
     #[cfg(unix)]
     #[test]
-    fn neither_a_pipe_nor_a_build_is_copied_and_no_link_is_followed() {
-        use std::os::unix::net::UnixListener;
-        let dir = crate::diff::fresh_temp_dir().unwrap();
+    fn neither_a_pipe_nor_a_build_is_copied() {
+        let dir = Scratch::new().unwrap();
         let (from, to) = (dir.0.join("from"), dir.0.join("to"));
         std::fs::create_dir_all(from.join("target")).unwrap();
         std::fs::create_dir_all(&to).unwrap();
         std::fs::write(from.join("target/CACHEDIR.TAG"), "").unwrap();
         std::fs::write(from.join("a"), "new").unwrap();
-        let _socket = UnixListener::bind(from.join("s")).unwrap();
-        copy(&from, &to).unwrap();
-        let names: Vec<_> = std::fs::read_dir(&to).unwrap().flatten().collect();
-        assert_eq!(names.len(), 1);
+        let _socket = std::os::unix::net::UnixListener::bind(from.join("s")).unwrap();
+        copy(&from, &to, &mut Vec::new()).unwrap();
+        assert_eq!(std::fs::read_dir(&to).unwrap().count(), 1);
+    }
 
-        let other = dir.0.join("other");
-        std::fs::write(&other, "mine").unwrap();
-        std::fs::remove_file(to.join("a")).unwrap();
-        std::os::unix::fs::symlink(&other, to.join("a")).unwrap();
-        replace(&from.join("a"), &to.join("a")).unwrap();
-        assert_eq!(std::fs::read_to_string(&other).unwrap(), "mine");
+    #[test]
+    fn only_what_the_gate_changed_comes_back() {
+        let dir = Scratch::new().unwrap();
+        let [new, old, here] = ["new", "old", "here"].map(|n| dir.0.join(n));
+        for (at, files) in [
+            (
+                &new,
+                [("same", "1"), ("gate", "2"), ("both", "2"), ("added", "2")].as_slice(),
+            ),
+            (&old, &[("same", "1"), ("gate", "1"), ("both", "1")]),
+            (&here, &[("same", "mine"), ("gate", "1"), ("both", "mine")]),
+        ] {
+            std::fs::create_dir(at).unwrap();
+            for (name, text) in files {
+                std::fs::write(at.join(name), text).unwrap();
+            }
+        }
+        let mut lost = Vec::new();
+        merge(&new, &old, &here, &mut lost).unwrap();
+        let has = |name: &str| std::fs::read_to_string(here.join(name)).unwrap();
+        assert_eq!(
+            [has("same"), has("gate"), has("both"), has("added")],
+            ["mine", "2", "mine", "2"]
+        );
+        assert_eq!(lost, [here.join("both")]);
     }
 }

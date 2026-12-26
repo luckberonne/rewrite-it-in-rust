@@ -52,8 +52,16 @@ fn failed_tests(text: &str) -> Vec<String> {
         .collect()
 }
 
-/// Did cargo stop before it built a thing, for a crate that it could not get?
+/// Did cargo stop before it built a thing, for a crate that it could not get? Once it builds, the
+/// words can be of a test.
 fn lacks_crates(text: &str) -> bool {
+    let builds = ["Compiling ", "Finished ", "Running ", "Checking "];
+    if text
+        .lines()
+        .any(|l| builds.iter().any(|b| l.trim_start().starts_with(b)))
+    {
+        return false;
+    }
     let signs = [
         "--offline",
         "failed to download",
@@ -257,5 +265,8 @@ mod tests {
             "failed to select a version for `itoa` which could resolve this conflict"
         ));
         assert!(!lacks_crates("error[E0425]: cannot find value `x`"));
+        assert!(!lacks_crates(
+            "    Finished `test` profile\n     Running a\nusage: port [--offline] FILE"
+        ));
     }
 }
