@@ -290,16 +290,102 @@ Contents: [Python (PyPI)](#python-pypi) · [JavaScript / TypeScript (npm)](#java
 |---|---|---|
 | rails, sinatra, rack, hanami, roda, grape | `axum`, `loco-rs`, `actix-web` | loco is a Rails-inspired framework |
 | activerecord, sequel, pg, mysql2, sqlite3 | `sqlx`, `diesel`, `sea-orm` |  |
-| rspec, minitest, test-unit | `built-in #[test]`, `rstest` |  |
-| sidekiq, resque, good_job, delayed_job | `apalis` |  |
+| rspec, rspec-core, rspec-expectations, rspec-rails, minitest, test-unit, shoulda-matchers | `built-in #[test]`, `rstest` |  |
+| sidekiq, resque, good_job, delayed_job, solid_queue | `apalis` |  |
 | nokogiri | `scraper`, `quick-xml` |  |
-| faraday, httparty, rest-client, typhoeus | `reqwest` |  |
+| faraday, httparty, rest-client, typhoeus, http, excon, net-http | `reqwest` |  |
 | thor, optparse, dry-cli | `clap` |  |
-| redis | `redis` |  |
+| redis, redis-client, hiredis, hiredis-client | `redis` |  |
 | puma, unicorn, falcon | `tokio`, `hyper` | not needed: the Rust server is the binary |
-| rubocop | — | use cargo clippy for lints and cargo fmt for formatting |
+| rubocop, rubocop-ast, rubocop-performance, rubocop-rails, rubocop-rspec, rubocop-minitest, standard | — | use cargo clippy for lints and cargo fmt for formatting |
 | rake | — | use Cargo for standard build tasks; port custom Rake tasks separately |
 | bundler | — | Cargo manages dependencies and the lockfile |
+| activesupport | `jiff`, `heck`, `itertools` | mostly std; the core extensions have no single equivalent |
+| json, oj, multi_json, yajl-ruby | `serde_json` |  |
+| active_model_serializers, jbuilder, blueprinter, alba | `serde`, `serde_json` | derive Serialize on a response struct |
+| json_schemer, json-schema | `jsonschema` |  |
+| csv | `csv` |  |
+| psych | `serde_norway`, `serde_yaml_ng` | serde_yaml is archived; YAML with Ruby objects has no equivalent |
+| rexml, ox, libxml-ruby | `quick-xml`, `roxmltree` | roxmltree is a read-only tree; quick-xml reads and writes as a stream |
+| msgpack | `rmp-serde` |  |
+| google-protobuf, grpc | `prost`, `tonic` |  |
+| plist | `plist` |  |
+| redcarpet, kramdown, commonmarker | `pulldown-cmark`, `comrak` | kramdown and redcarpet have their own extensions: compare the HTML |
+| haml, slim, erubi | `askama`, `maud`, `minijinja` | askama and maud check templates at compile time |
+| liquid | `liquid` |  |
+| mustache | `handlebars` | Handlebars extends Mustache; check whitespace and lambdas |
+| loofah, sanitize, rails-html-sanitizer | `ammonia` |  |
+| rouge, coderay | `syntect` |  |
+| sassc, sassc-embedded, dartsass-rails | `grass` |  |
+| devise, warden, sorcery, authlogic | `axum-login`, `tower-sessions`, `password-auth` | no 1:1 equivalent: routes, views and mails are yours to write |
+| bcrypt, argon2 | `bcrypt`, `argon2` | use bcrypt to verify existing bcrypt hashes; argon2 only as a deliberate migration |
+| jwt | `jsonwebtoken` |  |
+| omniauth, omniauth-oauth2, omniauth_openid_connect, oauth2 | `oauth2`, `openidconnect` |  |
+| rotp | `totp-rs` |  |
+| webauthn | `webauthn-rs` |  |
+| pundit, cancancan | `casbin` | often a plain function per action is enough |
+| rack-cors | `tower-http` | the cors feature |
+| rack-attack | `tower_governor`, `governor` |  |
+| dry-validation, dry-schema | `garde`, `validator` |  |
+| aasm, state_machines | `statig` | an enum and a match is often enough |
+| kaminari, will_paginate, pagy | — | LIMIT/OFFSET or keyset queries with your database crate |
+| graphql | `async-graphql`, `juniper` |  |
+| elasticsearch | `elasticsearch` |  |
+| dalli | `memcache` |  |
+| lru_redux | `moka`, `lru` |  |
+| connection_pool | `deadpool`, `bb8` | sqlx has its own pool |
+| concurrent-ruby, parallel | `rayon`, `tokio`, `crossbeam` | rayon for CPU work, tokio for I/O |
+| bunny, sneakers | `lapin` |  |
+| rdkafka, ruby-kafka, karafka | `rdkafka` |  |
+| whenever, rufus-scheduler, clockwork, sidekiq-scheduler | `tokio-cron-scheduler`, `apalis` |  |
+| websocket-driver, faye-websocket, actioncable | `tokio-tungstenite`, `axum` |  |
+| web-push, webpush | `web-push` |  |
+| mail, actionmailer, pony | `lettre`, `mail-parser` | lettre builds and sends; mail-parser reads |
+| carrierwave, shrine, paperclip, kt-paperclip, activestorage | `object_store`, `aws-sdk-s3` |  |
+| aws-sdk-s3 | `aws-sdk-s3`, `object_store` |  |
+| mini_magick, rmagick, image_processing, ruby-vips | `image`, `fast_image_resize` | resized pixels will not match ImageMagick or libvips |
+| prawn | `krilla`, `printpdf`, `typst` |  |
+| pdf-reader | `lopdf`, `pdf-extract` |  |
+| rubyzip | `zip` |  |
+| roo | `calamine` |  |
+| caxlsx, axlsx | `rust_xlsxwriter` |  |
+| rqrcode | `qrcode` |  |
+| tzinfo, tzinfo-data | `jiff` |  |
+| i18n, rails-i18n | `fluent`, `rust-i18n` |  |
+| money | `rusty-money`, `rust_decimal` | keep the rounding mode of the original |
+| bigdecimal | `bigdecimal`, `rust_decimal` | rust_decimal has at most 28-29 digits |
+| addressable | `url` | url follows the WHATWG rules, Addressable RFC 3986: some URLs normalise differently |
+| public_suffix | `psl` |  |
+| mime-types, mini_mime, marcel | `mime_guess` | marcel also looks at the content |
+| maxminddb | `maxminddb` |  |
+| dotenv, dotenv-rails | `dotenvy` |  |
+| logger, lograge, semantic_logger | `tracing`, `tracing-subscriber` |  |
+| opentelemetry-api, opentelemetry-sdk | `opentelemetry` |  |
+| sentry-ruby, sentry-rails | `sentry` |  |
+| prometheus-client, prometheus_exporter | `prometheus`, `metrics` |  |
+| pastel, colorize, rainbow, colored2 | `owo-colors` |  |
+| tty-prompt, highline | `inquire`, `dialoguer` |  |
+| ruby-progressbar, tty-progressbar | `indicatif` |  |
+| terminal-table, tty-table | `comfy-table`, `tabled` |  |
+| diffy, diff-lcs | `similar` |  |
+| listen | `notify` |  |
+| guard | `bacon`, `watchexec-cli` | command-line tools, not dependencies |
+| octokit | `octocrab` |  |
+| rugged, git | `gix`, `git2` |  |
+| stripe | `async-stripe` |  |
+| ruby-macho | `object`, `goblin` |  |
+| webmock, vcr | `wiremock`, `mockito` | these start a local server: the base URL has to be configurable |
+| faker, factory_bot, factory_bot_rails, fabrication | `fake` |  |
+| capybara, selenium-webdriver | `thirtyfour`, `fantoccini` |  |
+| simplecov | `cargo-llvm-cov` | a command-line tool, not a dependency |
+| benchmark-ips | `criterion`, `divan` |  |
+| stackprof, ruby-prof, vernier | `samply`, `pprof` |  |
+| memory_profiler | `dhat` |  |
+| brakeman, bundler-audit | `cargo-audit`, `cargo-deny` | they check dependencies; brakeman's analysis of your code has no equivalent |
+| sorbet, sorbet-runtime, sorbet-static-and-runtime, tapioca | — | the compiler checks the types |
+| yard, rdoc, sdoc | — | cargo doc |
+| bootsnap, zeitwerk, spring | — | nothing to load at run time |
+| pry, byebug, debug | — | rust-gdb or rust-lldb, or dbg! |
 | rb-sys, ffi, magnus | `magnus`, `rb-sys` | native gems -> magnus; see other-languages-to-rust |
 
 ## PHP (Composer)
