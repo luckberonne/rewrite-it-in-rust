@@ -38,7 +38,7 @@ mod parallel;
 mod process;
 mod progress;
 mod quiet;
-mod reaper;
+pub(crate) mod reaper;
 mod recorded;
 mod report;
 mod result;
@@ -91,6 +91,7 @@ pub(crate) use masked::fully_masked;
 pub use options::{Accept, CaseSpec, DiffOptions};
 pub(crate) use original::run_original;
 pub use parallel::Parallel;
+pub(crate) use process::{group_is_alive, kill_tree, terminate};
 pub use quiet::{ExitCodeOnly, QuietMatch};
 pub(crate) use recorded::same_but_line_endings;
 pub use recorded::{

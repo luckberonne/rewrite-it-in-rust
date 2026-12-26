@@ -37,6 +37,7 @@ pub mod graph;
 pub mod guard;
 pub mod history;
 pub mod hooks;
+pub mod http;
 pub mod lang;
 pub mod mcp;
 pub mod next;

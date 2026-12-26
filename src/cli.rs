@@ -300,6 +300,30 @@ pub enum Command {
         #[arg(value_enum)]
         language: crate::driver::Language,
     },
+    /// Start a web server, send it the requests of a file and print its answers, for `old` and `new`.
+    #[command(
+        after_help = "In riir.toml, the same requests for both servers:\n  [diff]\n  old = \"cargo-riir http -- python3 server.py {port}\"\n  new = \"cargo-riir http -- target/release/server {port}\"\n  inputs = [\"requests\"]\n\nThe port is a free one of this machine, in `{port}` and in the variable PORT; nothing else is contacted.\nThe requests are as in the .http files of the editors:\n  POST /items?all=1\n  Content-Type: application/json\n\n  {\"a\": 1}\n  ###\n  GET /items\n\nThe server lives for one file, so each starts from the same state. Status, headers and body are\nprinted, without Date, Server and the headers that say how the message is sent. A server that does not\nstart, or gives no answer in time, stops it with a crash, which `diff` never takes for a match."
+    )]
+    Http {
+        /// The requests [default: stdin].
+        #[arg(long, value_name = "FILE")]
+        file: Option<PathBuf>,
+        /// Seconds to wait for the server to listen, and for each answer.
+        #[arg(long, default_value_t = 8.0, value_name = "SECONDS")]
+        timeout: f64,
+        /// Send back the cookies that the server sets, as a browser does.
+        #[arg(long)]
+        cookies: bool,
+        /// Leave a header out of what is printed. Can be repeated.
+        #[arg(long, value_name = "HEADER")]
+        without: Vec<String>,
+        /// Print what the server printed, to stderr.
+        #[arg(long)]
+        log: bool,
+        /// The command that starts the server, in the foreground.
+        #[arg(last = true, required = true, value_name = "COMMAND")]
+        command: Vec<String>,
+    },
     /// Move a unit between states: pin its cases, park it, unpark it. Refuses what cannot happen.
     Unit {
         /// Project folder, where riir.migrate.toml lives.
@@ -806,6 +830,24 @@ pub fn run(cmd: Command) -> Result<ExitCode> {
         Command::Driver { language } => {
             crate::driver::print(language);
             Ok(ExitCode::SUCCESS)
+        }
+        Command::Http {
+            file,
+            timeout,
+            cookies,
+            without,
+            log,
+            command,
+        } => {
+            let sent = crate::http::run(&crate::http::Options {
+                file,
+                timeout: crate::contract::positive_seconds(timeout)?,
+                cookies,
+                without,
+                log,
+                command,
+            })?;
+            Ok(ExitCode::from(u8::from(!sent)))
         }
         Command::Unit { dir, action } => crate::next::unit(&dir, action),
         Command::Hooks {

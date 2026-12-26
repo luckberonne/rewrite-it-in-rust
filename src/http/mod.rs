@@ -1,0 +1,256 @@
+//! `cargo riir http`: a web server as a program that reads requests and prints answers.
+//!
+//! It starts the server on a free port of this machine, sends the requests of its input one after
+//! the other, prints each answer and stops the server. In `old` and `new`, everything that works on
+//! programs works on servers: `diff`, `--fuzz`, known failures, `gate`.
+//!
+//! What cannot be compared (a server that does not start, or gives no answer in time) ends it with a
+//! crash, as in the drivers: `diff` never takes one for a match, and two servers that fail to
+//! start would look the same.
+
+mod answer;
+mod request;
+mod server;
+
+use answer::{Answer, NoAnswer};
+use anyhow::{Context, Result, bail};
+use request::{Part, Request};
+use server::Server;
+use std::io::{Read, Write};
+use std::path::PathBuf;
+use std::time::Duration;
+
+/// How the messages are carried, or who sent them and when: not what was answered.
+const NOT_SHOWN: [&str; 6] = [
+    "connection",
+    "content-length",
+    "date",
+    "keep-alive",
+    "server",
+    "transfer-encoding",
+];
+
+pub struct Options {
+    /// `None` or `-`: stdin.
+    pub file: Option<PathBuf>,
+    pub timeout: Duration,
+    pub cookies: bool,
+    pub without: Vec<String>,
+    pub log: bool,
+    pub command: Vec<String>,
+}
+
+/// The exit status is 0 when there was something to send. It does not return when there is nothing
+/// to compare.
+pub fn run(opts: &Options) -> Result<bool> {
+    let mut input = Vec::new();
+    match opts.file.as_deref().filter(|f| *f != "-") {
+        Some(file) => {
+            input =
+                std::fs::read(file).with_context(|| format!("cannot read {}", file.display()))?;
+        }
+        None => {
+            std::io::stdin().read_to_end(&mut input)?;
+        }
+    }
+    let requests = request::parse(&input);
+    if requests.is_empty() {
+        eprintln!("the input has no request, such as `GET /`");
+        return Ok(false);
+    }
+    let mut server = match Server::start(&opts.command, opts.timeout) {
+        Ok(server) => server,
+        Err(e) => stop(&e, None),
+    };
+    let mut shown = Vec::new();
+    let sent = send_all(&requests, &mut server, opts, &mut shown);
+    server.stop();
+    match sent {
+        Ok(()) => {
+            std::io::stdout().write_all(&shown)?;
+            std::io::stdout().flush()?;
+            if opts.log {
+                eprintln!("{}", server.log());
+            }
+            Ok(true)
+        }
+        Err(e) => stop(&e, Some(&server)),
+    }
+}
+
+/// End in the way that no comparison takes for an answer.
+fn stop(error: &anyhow::Error, server: Option<&Server>) -> ! {
+    eprintln!("cargo riir http: {error:#}");
+    if let Some(log) = server.map(Server::log).filter(|l| !l.is_empty()) {
+        eprintln!("the server printed:\n{log}");
+    }
+    std::process::abort()
+}
+
+fn send_all(
+    requests: &[Request],
+    server: &mut Server,
+    opts: &Options,
+    shown: &mut Vec<u8>,
+) -> Result<()> {
+    let mut jar = Jar::default();
+    for request in requests {
+        shown.extend(b"### ");
+        shown.extend(request.line());
+        shown.push(b'\n');
+        for line in &request.not_sent {
+            shown.extend(b"(not sent: ");
+            shown.extend(line);
+            shown.extend(b")\n");
+        }
+        let Some(connection) = server.connect()? else {
+            shown.extend(b"the server has ended\n\n");
+            continue;
+        };
+        let cookies = opts.cookies.then(|| jar.header()).flatten();
+        let answer = answer::ask(connection, request, cookies, opts.timeout);
+        match answer {
+            Ok(answer) => {
+                if opts.cookies {
+                    jar.keep(&answer);
+                }
+                show(request, &answer, server.port(), opts, shown);
+            }
+            Err(NoAnswer::Closed) => {
+                shown.extend(b"no answer: the server closed the connection\n\n");
+            }
+            Err(NoAnswer::Late) => bail!(
+                "no whole answer to `{}` in {} s",
+                String::from_utf8_lossy(&request.line()),
+                opts.timeout.as_secs_f64()
+            ),
+            Err(NoAnswer::Wrong(what)) => bail!(
+                "the answer to `{}` is not HTTP/1.1: {what}",
+                String::from_utf8_lossy(&request.line())
+            ),
+        }
+    }
+    Ok(())
+}
+
+fn show(request: &Request, answer: &Answer, port: u16, opts: &Options, shown: &mut Vec<u8>) {
+    shown.extend(format!("{}\n", answer.status).into_bytes());
+    let mut headers: Vec<_> = answer
+        .headers
+        .iter()
+        .filter(|(name, _)| {
+            // For HEAD, the length is all that there is about the body.
+            let length = name == "content-length" && request.method == b"HEAD";
+            (length || !NOT_SHOWN.contains(&name.as_str()))
+                && !opts.without.iter().any(|w| w.eq_ignore_ascii_case(name))
+        })
+        .collect();
+    // The order of two of the same name is part of the answer, and the rest is not.
+    headers.sort_by(|a, b| a.0.cmp(&b.0));
+    for (name, value) in headers {
+        shown.extend(name.bytes());
+        shown.extend(b": ");
+        shown.extend(without_port(value, port));
+        shown.push(b'\n');
+    }
+    shown.push(b'\n');
+    shown.extend(without_port(&answer.body, port));
+    // Always, so that a body with a line end is not one without it.
+    shown.extend(b"\n\n");
+}
+
+/// The port is another in each run, and a server may write it in a link.
+fn without_port(text: &[u8], port: u16) -> Vec<u8> {
+    let number = format!(":{port}");
+    let mut out = Vec::with_capacity(text.len());
+    let mut i = 0;
+    while i < text.len() {
+        let here = text[i..].starts_with(number.as_bytes())
+            && !text.get(i + number.len()).is_some_and(u8::is_ascii_digit)
+            && [&b"localhost"[..], b"127.0.0.1", b"[::1]", b"0.0.0.0"]
+                .iter()
+                .any(|host| out.ends_with(host));
+        if here {
+            out.extend(b":{port}");
+            i += number.len();
+        } else {
+            out.push(text[i]);
+            i += 1;
+        }
+    }
+    out
+}
+
+/// The cookies of the answers so far. Their path, domain and flags are shown and not followed.
+#[derive(Default)]
+struct Jar(Vec<(Vec<u8>, Vec<u8>)>);
+
+impl Jar {
+    fn keep(&mut self, answer: &Answer) {
+        for (_, value) in answer.headers.iter().filter(|(n, _)| n == "set-cookie") {
+            let mut parts = value.split(|b| *b == b';');
+            let pair = parts.next().unwrap_or_default().trim_ascii();
+            let Some((name, value)) = pair.cut(b'=') else {
+                continue;
+            };
+            let gone = parts.any(|p| {
+                let p = p.trim_ascii().to_ascii_lowercase();
+                let old = p.strip_prefix(b"max-age=");
+                old.is_some_and(|age| age == b"0" || age.starts_with(b"-"))
+                    || p.starts_with(b"expires=") && p.windows(6).any(|w| w == b" 1970 ")
+            });
+            self.0.retain(|(n, _)| n != name);
+            if !gone {
+                self.0.push((name.to_vec(), value.to_vec()));
+            }
+        }
+    }
+
+    fn header(&self) -> Option<Vec<u8>> {
+        let all: Vec<_> = self
+            .0
+            .iter()
+            .map(|(n, v)| [n, &b"="[..], v].concat())
+            .collect();
+        (!all.is_empty()).then(|| all.join(&b"; "[..]))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_port_of_the_server_is_replaced() {
+        let new = |s: &str| String::from_utf8(without_port(s.as_bytes(), 4100)).unwrap();
+        assert_eq!(
+            new("http://localhost:4100/a 127.0.0.1:4100"),
+            "http://localhost:{port}/a 127.0.0.1:{port}"
+        );
+        for same in ["localhost:41001", "a:4100", "4100", "localhost:410"] {
+            assert_eq!(new(same), same);
+        }
+    }
+
+    #[test]
+    fn cookies_go_back_until_they_are_removed() {
+        let answer = |cookies: &[&str]| Answer {
+            status: 200,
+            headers: cookies
+                .iter()
+                .map(|c| ("set-cookie".to_string(), c.as_bytes().to_vec()))
+                .collect(),
+            body: Vec::new(),
+        };
+        let mut jar = Jar::default();
+        assert_eq!(jar.header(), None);
+        jar.keep(&answer(&["a=1; Path=/", "b=x=y; HttpOnly"]));
+        jar.keep(&answer(&["a=2"]));
+        assert_eq!(jar.header().unwrap(), b"b=x=y; a=2");
+        jar.keep(&answer(&[
+            "a=; Max-Age=0",
+            "b=; Expires=Thu, 01 Jan 1970 00:00:00 GMT",
+        ]));
+        assert_eq!(jar.header(), None);
+    }
+}
