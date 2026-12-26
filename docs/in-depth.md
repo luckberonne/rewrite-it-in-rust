@@ -391,9 +391,13 @@ args = "slugify --args '[{\"sep\": \"_\"}]'"
 
 A promise is awaited and shown as one, and one that never settles stops the driver. In `args`, write an empty object as `{ }`, since `{}` is the file of the case. The order of the keys of a plain object, of a `Map` and of a `Set` counts, and so do `-0`, `undefined`,
 holes, hidden properties and symbols. An object of a class is its name and its public properties, those of the class included, in the order of the alphabet: not those that start with `_` or `#`,
-nor if they are hidden. The stack of an error is not compared, nor the `code` that napi-rs puts in every error (`GenericFailure`). A function, a `Proxy`, a promise inside another value and an object of the runtime (`Blob`, `WeakMap`)
+nor if they are hidden. `--new` makes an object of a class. The stack of an error is not compared, nor the `code` that napi-rs puts in every error (`GenericFailure`). A function, a `Proxy`, a promise inside another value and an object of the runtime (`Blob`, `WeakMap`)
 stop it; `--then` takes `String`, `Number`, `Array`, `JSON` or a `.method`. `--without` takes a package, a file or a folder (give the folder when the original has several files: a file is only itself), needs Node.js 22.15 or later, and stops at an import, a read with `node:fs`,
-a program or a worker. Node.js has no audit hook, so code written to get around it can: read the port, as the gate's audit does with the Rust side.
+or a program or a worker that JavaScript starts; what Rust reads or starts by itself is for the gate's audit. Node.js has no audit hook, so code written to get around it can: read the JavaScript
+of the port. TypeScript works as far as Node.js itself loads it (types that can be left out, not `enum`); build it otherwise.
+
+Neither driver, for Python or JavaScript, shows whether two places hold the same object or two equal ones (`[row, row]`), whether a function gives back its own argument or a copy, or whether an object is frozen; the one for JavaScript
+shows a getter of a plain object as its value.
 
 ### `cargo riir next`: the next unit, and where the migration stands
 

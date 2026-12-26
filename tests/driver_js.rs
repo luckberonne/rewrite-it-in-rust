@@ -208,3 +208,84 @@ fn a_port_that_uses_the_original_is_stopped() {
     let (code, shown) = compare("typo", old, old, "--without slugg");
     assert_eq!(code, Some(1), "{shown}");
 }
+
+#[test]
+fn a_function_is_called_as_a_caller_would() {
+    if no_node() {
+        return;
+    }
+    // `this` is what the module exports.
+    let old =
+        "exports.sep = '-';\nexports.f = function (t) { return t.split(' ').join(this.sep); };\n";
+    let wrong = "exports.f = (t) => t.split(' ').join(',');\n";
+    let right = "exports.f = (t) => t.split(' ').join('-');\n";
+    let (code, shown) = compare("this", old, wrong, "");
+    assert_eq!(code, Some(1), "{shown}");
+    let (code, shown) = compare("this-right", old, right, "");
+    assert_eq!(code, Some(0), "{shown}");
+    // A class that is called throws the same whatever it does.
+    let one = "exports.f = class { constructor(t) { this.v = t; } };\n";
+    let two = "exports.f = class { constructor() { this.v = 'other'; } };\n";
+    let (code, shown) = compare("class", one, one, "");
+    assert_eq!(code, Some(1), "{shown}");
+    let (code, shown) = compare("new", one, two, "--new");
+    assert_eq!(code, Some(1), "{shown}");
+    assert!(!shown.contains("signal 6"), "{shown}");
+    let (code, shown) = compare("new-same", one, one, "--new");
+    assert_eq!(code, Some(0), "{shown}");
+}
+
+#[test]
+fn packages_are_found_and_kept_out() {
+    if no_node() {
+        return;
+    }
+    let dir = project("packages", "", "", "");
+    let write = |file: &str, content: &str| {
+        let file = dir.join(file);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, content).unwrap();
+    };
+    let ran = |args: &[&str]| {
+        let out = Command::new("node")
+            .arg("drivers/riir_call.mjs")
+            .args(args)
+            .arg("--no-input")
+            .current_dir(&dir)
+            .output()
+            .unwrap();
+        (
+            out.status.code(),
+            String::from_utf8_lossy(&out.stdout).into_owned(),
+        )
+    };
+    write("node_modules/orig/index.js", "exports.f = () => 1;");
+    write("port/node_modules/orig/index.js", "exports.f = () => 1;");
+    write("port/index.js", "exports.f = () => require('orig').f();");
+    write("both/index.js", "exports.f = () => 1;");
+    write("node_modules/both/index.js", "exports.f = () => 2;");
+    write(
+        "ts/index.js",
+        "exports.__esModule = true; exports.default = () => 3;",
+    );
+    write(
+        "only/package.json",
+        r#"{"type": "module", "exports": "./m.js"}"#,
+    );
+    write("only/m.js", "export const f = () => 4;");
+    write(
+        "node_modules/old/package.json",
+        r#"{"exports": {"require": "./m.js"}}"#,
+    );
+    write("node_modules/old/m.js", "exports.f = () => 5;");
+    assert_eq!(ran(&["orig", "f"]), (Some(0), "returns 1\n".into()));
+    // Its own copy of the original.
+    assert_eq!(ran(&["./port", "f", "--without", "orig"]).0, None);
+    assert_eq!(ran(&["both", "f"]).0, None);
+    assert_eq!(ran(&["./both", "f"]), (Some(0), "returns 1\n".into()));
+    assert_eq!(ran(&["./ts", "default"]), (Some(0), "returns 3\n".into()));
+    assert_eq!(ran(&["./only", "f"]), (Some(0), "returns 4\n".into()));
+    assert_eq!(ran(&["old", "f"]), (Some(0), "returns 5\n".into()));
+    assert_eq!(ran(&["--help"]).0, Some(0));
+    let _ = std::fs::remove_dir_all(&dir);
+}

@@ -34,6 +34,7 @@ Call a function of a module with the input on stdin.
                   (target/release/libfast_slug.so)
   FUNCTION        its name in the module; "Class.method" works, "default" is the default export and
                   "." the module itself (module.exports = function)
+  --new           FUNCTION is a class: make an object of it, and show it or use --then
   --bytes         the input is a Buffer, not text
   --lines         one call for each line of the input
   --json          the input is JSON: a list of arguments, or {"args": []}
@@ -446,19 +447,27 @@ async function call(target, args, o) {
   return after === before ? shown : `${shown}\nand changed its arguments to ${after}`;
 }
 
-/** The files and folders of a package, a file or a folder. */
-function placesOf(what) {
-  const places = [];
-  if (fs.existsSync(what)) places.push(fs.realpathSync(what));
-  if (!/^[./]/.test(what)) {
-    for (const start of [process.cwd(), import.meta.dirname ?? path.dirname(fileURLToPath(import.meta.url))]) {
-      for (let folder = start; ; folder = path.dirname(folder)) {
-        const found = path.join(folder, "node_modules", what);
-        if (fs.existsSync(found)) places.push(fs.realpathSync(found));
-        if (folder === path.dirname(folder)) break;
-      }
+/** Where a package is installed for this project. */
+function installed(name) {
+  const found = [];
+  if (/^[./]/.test(name) || path.isAbsolute(name)) return found;
+  for (const start of [process.cwd(), path.dirname(fileURLToPath(import.meta.url))]) {
+    for (let folder = start; ; folder = path.dirname(folder)) {
+      const place = path.join(folder, "node_modules", name);
+      if (fs.existsSync(place)) found.push(fs.realpathSync(place));
+      if (folder === path.dirname(folder)) break;
     }
   }
+  if (found.length && fs.existsSync(name)) {
+    throw new Wrong(`\`${name}\` is an installed package and also a file or a folder here: write ./${name} for the second`);
+  }
+  return found;
+}
+
+/** The files and folders of a package, a file or a folder. */
+function placesOf(what) {
+  const places = installed(what);
+  if (!places.length && fs.existsSync(what)) places.push(fs.realpathSync(what));
   if (!places.length) {
     throw new Wrong(`--without ${what}: there is no such package, file or folder here, so nothing can be kept out`);
   }
@@ -473,6 +482,8 @@ function keepOut(what, module) {
     throw new Wrong(`--without needs Node.js 22.15 or later, and this is ${process.version}`);
   }
   const places = what.flatMap(placesOf);
+  // Another copy of the package, such as the one that the port has among its own.
+  const copies = what.filter((w) => installed(w).length).map((w) => path.join(path.sep, "node_modules", w));
   const { realpathSync } = fs;
   const real = realpathSync.native;
   const kept = (file) => {
@@ -490,7 +501,8 @@ function keepOut(what, module) {
     } catch {
       file = path.resolve(file);
     }
-    return places.some((p) => file === p || file.startsWith(p + path.sep));
+    return places.some((p) => file === p || file.startsWith(p + path.sep))
+      || copies.some((c) => file.endsWith(c) || file.includes(c + path.sep));
   };
   if (kept(module)) {
     throw new Wrong(`--without: \`${module}\` is in what has to be kept out, so the port cannot be told apart`);
@@ -507,11 +519,20 @@ function keepOut(what, module) {
     for (const n of names) {
       const real = holder[n];
       if (typeof real !== "function") continue;
-      const watched = function (...args) {
+      const look = (args) => {
         if (args.slice(0, 2).some(kept)) stop(`\`${args[0]}\` was read: this side runs the original`);
-        return new.target ? new real(...args) : real.apply(this, args);
       };
-      holder[n] = Object.assign(watched, real);
+      // The rest of the function stays as it was: some libraries extend these.
+      holder[n] = new Proxy(real, {
+        apply(target, self, args) {
+          look(args);
+          return Reflect.apply(target, self, args);
+        },
+        construct(target, args, made) {
+          look(args);
+          return Reflect.construct(target, args, made);
+        },
+      });
     }
   };
   const reads = ["open", "readFile", "copyFile", "cp", "link", "symlink", "rename"];
@@ -534,37 +555,65 @@ async function load(module) {
     process.dlopen(made, path.resolve(module));
     return { default: made.exports };
   }
-  let name = module;
-  if (fs.existsSync(module) || /^\.{0,2}\//.test(module)) {
-    let file = path.resolve(module);
-    // A folder has the entry point that its package.json or index.js gives.
-    if (fs.statSync(file, { throwIfNoEntry: false })?.isDirectory()) {
-      file = nodeModule.createRequire(import.meta.url).resolve(file);
+  if (installed(module).length || nodeModule.isBuiltin(module)) {
+    try {
+      return await import(module);
+    } catch (e) {
+      if (e.code !== "ERR_PACKAGE_PATH_NOT_EXPORTED") throw e;
+      // Only for `require`.
+      return import(pathToFileURL(nodeModule.createRequire(import.meta.url).resolve(module)).href);
     }
-    name = pathToFileURL(file).href;
   }
-  return import(name);
+  let file = path.resolve(module);
+  if (fs.statSync(file, { throwIfNoEntry: false })?.isDirectory()) file = entryOf(file);
+  return import(pathToFileURL(file).href);
 }
 
-async function find(module, name) {
+/** The entry point of a folder, which its package.json or index.js gives. */
+function entryOf(folder) {
+  const about = path.join(folder, "package.json");
+  if (fs.existsSync(about)) {
+    const { name, exports } = JSON.parse(fs.readFileSync(about, "utf8"));
+    // A package can import itself by its name, and then its `exports` count.
+    if (name && exports) return nodeModule.createRequire(about).resolve(name);
+    let main = exports?.["."] ?? exports;
+    if (typeof main === "object") main = main?.import ?? main?.default;
+    if (typeof main === "string") return path.join(folder, main);
+  }
+  return nodeModule.createRequire(import.meta.url).resolve(folder);
+}
+
+async function find(module, name, make) {
   let all;
   try {
     all = await load(module);
   } catch (e) {
     throw new Wrong(`cannot import \`${module}\`: ${e}`);
   }
-  const main = all.default;
-  if (name === ".") {
-    if (typeof main !== "function") throw new Wrong(`\`${module}\` is not a function`);
-    return { call: (...args) => main(...args) };
-  }
+  // What a CommonJS module exports is its default here, and TypeScript puts another one inside.
+  let main = all.default;
+  const inner = main?.__esModule && main.default !== undefined;
   const steps = name.split(".");
-  // What a CommonJS module exports is its default here.
-  let holder = has(all, steps[0]) ? all : main;
-  const last = steps.pop();
-  for (const step of steps) holder = holder?.[step];
-  const found = holder?.[last];
+  let holder;
+  let last;
+  if (name === "." || name === "default") {
+    holder = undefined;
+    main = inner ? main.default : main;
+  } else {
+    // With its own `this`, which the names that Node.js finds in a CommonJS module lose.
+    if (inner && steps[0] === "default") main = main.default;
+    if (steps[0] === "default") steps.shift(), (holder = main);
+    else holder = has(all, steps[0]) && main?.[steps[0]] !== all[steps[0]] ? all : main;
+    last = steps.pop();
+    for (const step of steps) holder = holder?.[step];
+  }
+  const found = last === undefined ? main : holder?.[last];
   if (typeof found !== "function") throw new Wrong(`\`${name}\` of \`${module}\` is not a function, or is not there`);
+  if (make) return { call: (...args) => Reflect.construct(found, args) };
+  // Called as a function it only throws, whatever the input.
+  if (/^class\b/.test(Function.prototype.toString.call(found))) {
+    throw new Wrong(`\`${name}\` of \`${module}\` is a class: add --new to make an object of it`);
+  }
   return { call: (...args) => (holder === all ? found(...args) : found.apply(holder, args)) };
 }
 
@@ -608,12 +657,13 @@ function options() {
     const { values, positionals } = parseArgs({
       allowPositionals: true,
       options: {
-        bytes: flag, lines: flag, json: flag, "no-input": flag, attributes: flag, help: flag,
+        bytes: flag, lines: flag, json: flag, "no-input": flag, new: flag, attributes: flag, help: flag,
         args: { type: "string", default: "[]" }, then: many, without: many,
       },
     });
     if (values.help) {
       write(1, `${HELP}\n`);
+      finished = true;
       exit.call(process, 0);
     }
     if (positionals.length !== 2) throw new Error("it takes a module and a function");
@@ -635,7 +685,7 @@ try {
   const o = options();
   const all = calls(o);
   keepOut(o.without, o.module);
-  const target = await find(o.module, o.function);
+  const target = await find(o.module, o.function, o.new);
   for (const args of all) write(1, `${await call(target, args, o)}\n`);
   finished = true;
 } catch (e) {
