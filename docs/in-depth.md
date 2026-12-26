@@ -371,10 +371,33 @@ It prints values with their types (`1` is not `1.0`, a tuple is not a list), exc
 shown by its class name and its public attributes: private ones, constants of a class that are instances of it, classes written inside it, what Python itself adds to an `AttributeError`, `NameError` or `ImportError` (`name`, `path`, `obj`), the cause of an exception and the kind of an iterator are not compared. `--then str` or
 `--then .to_dict` turns the value into something else first, which an enum made in Rust needs (`--then int`), and `--attributes` accepts an object that also has items or a length. `--bytes`, `--lines` (a call for each line) and
 `--json` (the input is the list of arguments) read the input in another way. A value of a kind it does not know, a module that does not import or, with `--without`, a port whose
-Python side imports, reads or runs the original's files or starts a program (a copy of them, and what Rust reads by itself, are for the gate's audit) stops it with SIGABRT, which `diff` never takes for a match (on Windows there is no such signal: two of these look like two equal failures, and
+Python side imports, reads or runs the original's files or starts a program (a copy of them, and what Rust reads when it runs, are not seen; what Rust starts is for the gate's audit) stops it with SIGABRT, which `diff` never takes for a match (on Windows there is no such signal: two of these look like two equal failures, and
 `diff` says that only exit codes matched). Tracebacks, warnings and the time of a single call are not compared: starting Python is most of each run. The driver
 is your file once printed: commit it before the pin, and a new version of the tool does not change it. Commit an empty crate with its `Cargo.toml` too: the gate's
 audit fails on a dependency that can run Python, such as `pyo3`, unless the base has it.
+
+`cargo riir driver javascript > drivers/riir_call.mjs` is the same for a port that Node.js loads (napi-rs, or wasm-bindgen for Node.js):
+
+```toml
+[diff]
+old = "node drivers/riir_call.mjs ./slug.js"
+new = "node drivers/riir_call.mjs target/release/libfast_slug.so --without ./slug.js"   # or the name of an installed package
+
+[[diff.case]]
+name = "slugify"
+stdin = "corpus/a.txt"
+args = "slugify --args '[{\"sep\": \"_\"}]'"
+```
+
+A promise is awaited and shown as one, and one that never settles stops the driver. In `args`, write an empty object as `{ }`, since `{}` is the file of the case. The order of the keys of a plain object, of a `Map` and of a `Set` counts, and so do `-0`, `undefined`,
+holes, hidden properties and symbols. An object of a class is its name and its public properties, those of the class included, in the order of the alphabet: not those that start with `_` or `#`,
+nor if they are hidden. `--new` makes an object of a class: without it, a function that only fills `this` and has no methods gives `undefined` for every input. The stack of an error is not compared, nor the `code` that napi-rs puts in every error (`GenericFailure`). A function, a `Proxy`, a promise inside another value and an object of the runtime (`Blob`, `WeakMap`)
+stop it; `--then` takes `String`, `Number`, `Array`, `JSON` or a `.method`. `--without` takes a package, a file or a folder (give the folder when the original has several files: a file is only itself), needs Node.js 22.15 or later, and stops at an import, a read with `node:fs`,
+or a program or a worker that JavaScript starts; what Rust starts is for the gate's audit, and what it reads when it runs is not checked. Node.js has no audit hook, so code written to get around it can: read the JavaScript
+of the port. TypeScript works as far as Node.js itself loads it (types that can be left out, not `enum`); build it otherwise.
+
+Neither driver, for Python or JavaScript, shows whether two places hold the same object or two equal ones (`[row, row]`), whether a function gives back its own argument or a copy, or whether an object is frozen; the one for JavaScript
+shows a getter of a plain object as its value.
 
 ### `cargo riir next`: the next unit, and where the migration stands
 

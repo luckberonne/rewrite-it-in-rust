@@ -59,6 +59,9 @@ pub fn checksum(data: Buffer) -> u32 {
   `Cargo.toml`: the scaffold leaves it out, and the build fails without it).
 - Callbacks from other threads into JS: `ThreadsafeFunction`.
 - Classes: `#[napi]` on a struct + `#[napi] impl` with `#[napi(constructor)]`.
+- Compare the addon with the original function by function: `cargo riir driver javascript > drivers/riir_call.mjs` prints
+  the program that calls both, for `old` and `new` in `riir.toml`. Give the new side `--without <original>`: it stops if
+  the port imports it. Commit an empty crate with `napi` before the pin, or the gate's audit fails on that dependency.
 - Ship prebuilt binaries as per-platform optional dependencies (the scaffold's CI does this), so users
   never need a Rust toolchain.
 - Keep the JS facade: `module.exports = require('./native')` behind the same API, with a JS fallback
