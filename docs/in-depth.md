@@ -368,9 +368,10 @@ args = "slugify --kwargs '{\"sep\": \"_\"}'"
 ```
 
 It prints values with their types (`1` is not `1.0`, a tuple is not a list), exceptions with their message, and arguments that the call changed. An object is
-shown by its public attributes; `--then str` or `--then .to_dict` turns the value into something else first. `--bytes`, `--lines` (a call for each line) and
-`--json` (the input is the list of arguments) read the input in another way. What cannot be shown in full, a module that does not import or, with `--without`, a port that
-imports or reads the original or starts a program from Python (what its Rust code reads by itself is for the gate's audit) stops it with SIGABRT, which `diff` never takes for a match (on Windows there is no such signal: two of these look like two equal failures, and
+shown by its class name and its public attributes: private ones, the cause of an exception and the kind of an iterator are not compared. `--then str` or
+`--then .to_dict` turns the value into something else first, which an enum made in Rust needs (`--then int`), and `--attributes` accepts an object that also has items or a length. `--bytes`, `--lines` (a call for each line) and
+`--json` (the input is the list of arguments) read the input in another way. A value of a kind it does not know, a module that does not import or, with `--without`, a port whose
+Python side imports, reads or runs the original's files or starts a program (a copy of them, and what Rust reads by itself, are for the gate's audit) stops it with SIGABRT, which `diff` never takes for a match (on Windows there is no such signal: two of these look like two equal failures, and
 `diff` says that only exit codes matched). Tracebacks, warnings and the time of a single call are not compared: starting Python is most of each run. The driver
 is your file once printed: commit it before the pin, and a new version of the tool does not change it. Commit an empty crate with its `Cargo.toml` too: the gate's
 audit fails on a dependency that can run Python, such as `pyo3`, unless the base has it.
