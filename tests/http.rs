@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 const SERVER: &str = r#"
-import json, os, signal, subprocess, sys, time
+import json, os, socketserver, subprocess, sys, time
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 items = []
@@ -50,9 +50,15 @@ class Handler(BaseHTTPRequestHandler):
         here = "http://127.0.0.1:%d/items" % self.server.server_port
         self.answer(201, "", ("Location", here), ("Set-Cookie", "n=%d; Path=/" % len(items)))
 
+class Server(HTTPServer):
+    def server_bind(self):
+        # Without asking for the name of the machine, which takes many seconds on some.
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address
+
 if "--child" in sys.argv:
     print("child", subprocess.Popen(["sleep", "300"]).pid, flush=True)
-HTTPServer(("127.0.0.1", int(sys.argv[1])), Handler).serve_forever()
+Server(("127.0.0.1", int(sys.argv[1])), Handler).serve_forever()
 "#;
 
 const REQUESTS: &str = "POST /items\n\n{\"b\": 1.50, \"a\": [true]}\n\n### then\nGET /items\nnot a header\n\n###\nHEAD /nothing\n\n###\nGET /me\n";
@@ -119,7 +125,12 @@ fn prints_the_answers_without_what_changes_in_each_run() {
         &["--file", "requests/a.http", "--without", "Location"],
         "",
     );
-    assert!(plain.out.contains("[{\"b\": 1.5, \"a\": [true]}]"));
+    assert!(
+        plain.out.contains("[{\"b\": 1.5, \"a\": [true]}]"),
+        "{}{}",
+        plain.out,
+        plain.err
+    );
     assert!(plain.out.contains("\nNone\n") && !plain.out.contains("location"));
 }
 
@@ -128,21 +139,29 @@ fn a_server_that_cannot_be_compared_is_never_an_answer() {
     let dir = project("fails");
     let slow = http(&dir, &["--timeout", "1"], "GET /slow\n");
     assert_eq!((slow.code, &slow.out[..]), (Some(126), ""));
-    assert!(slow.err.contains("no whole answer to `GET /slow` in 1 s"));
+    assert!(
+        slow.err.contains("no whole answer to `GET /slow` in 1 s"),
+        "{}",
+        slow.err
+    );
     let deaf = riir(
         &dir,
         &["http", "--timeout", "0.5", "--", "sleep", "60"],
         "GET /\n",
     );
     assert_eq!(deaf.code, Some(126));
-    assert!(deaf.err.contains("nothing listens on port"));
+    assert!(deaf.err.contains("nothing listens on port"), "{}", deaf.err);
     let ended = riir(&dir, &["http", "--", "python3", "nothing.py"], "GET /\n");
     assert_eq!(ended.code, Some(126));
     assert!(ended.err.contains("ended before it listened") && ended.err.contains("nothing.py"));
 
     let silent = http(&dir, &[], "GET /end\n###\nGET /items\n");
     assert_eq!((silent.code, &silent.out[..]), (Some(126), ""));
-    assert!(silent.err.contains("gave no answer to any request"));
+    assert!(
+        silent.err.contains("gave no answer to any request"),
+        "{}",
+        silent.err
+    );
     // It works, and does not take what it was sent.
     let refused = http(&dir, &[], "POST /items\n\n{\n");
     assert_eq!(refused.code, Some(0), "{}", refused.err);
@@ -155,7 +174,7 @@ fn a_server_that_cannot_be_compared_is_never_an_answer() {
     );
     let unknown = http(&dir, &[], "GET /{{id}}\n");
     assert_eq!((unknown.code, &unknown.out[..]), (Some(1), ""));
-    assert!(unknown.err.contains("no variable `id`"));
+    assert!(unknown.err.contains("no variable `id`"), "{}", unknown.err);
 
     // The same on both sides: no match.
     let both = "[diff]\nold = 'cargo-riir http -- python3 nothing.py'\nnew = 'cargo-riir http -- python3 nothing.py'\ninputs = ['requests']\n"
@@ -196,7 +215,7 @@ fn a_server_that_ends_is_told_and_leaves_nothing_behind() {
         .status()
         .unwrap();
     assert!(!alive.success(), "{}", ran.err);
-    assert!(ran.err.contains("asked /me"));
+    assert!(ran.err.contains("asked /me"), "{}", ran.err);
 }
 
 #[test]

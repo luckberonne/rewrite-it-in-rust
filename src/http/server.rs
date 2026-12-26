@@ -159,7 +159,7 @@ impl Server {
             let waited = start.elapsed();
             if waited > self.timeout {
                 bail!(
-                    "nothing listens on port {} after {} s: the command has to take the port from `{{port}}` or from the variable PORT",
+                    "nothing listens on port {} after {} s: the command has to take the port from `{{port}}` or from the variable PORT, or it needs a longer `--timeout`",
                     self.port.number,
                     self.timeout.as_secs_f64()
                 );
