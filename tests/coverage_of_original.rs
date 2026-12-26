@@ -73,6 +73,10 @@ fn riir(dir: &Path, args: &[&str]) -> Output {
         .unwrap()
 }
 
+fn out(o: &Output) -> String {
+    String::from_utf8_lossy(&o.stdout).into_owned()
+}
+
 fn json(dir: &Path, args: &[&str]) -> Value {
     let mut all = vec!["--json"];
     all.extend(args);
@@ -305,8 +309,50 @@ fn a_translation_is_not_measured_as_the_file() {
         "{r:#}"
     );
     assert!(stretches(&r).is_empty() && names(&r).is_empty(), "{r:#}");
+    let gate = riir(&dir, &["--fail-under", "50"]);
+    assert_eq!(gate.status.code(), Some(1));
+    assert!(!out(&gate).contains("every line"), "{}", out(&gate));
     let only = riir(&dir, &["--original", "old/a.ts"]);
     assert_eq!(only.status.code(), Some(2));
+}
+
+#[test]
+fn types_that_node_takes_away_are_measured() {
+    let strips = Command::new("node")
+        .args(["--experimental-strip-types", "-e", "1"])
+        .output();
+    if !strips.is_ok_and(|o| o.status.success()) {
+        return;
+    }
+    let files = [
+        (
+            "old/t.ts",
+            "import { u } from './u.ts';\nconst x: number = 1;\nif (x > 1) {\n  console.log('no');\n}\nu(x);\n",
+        ),
+        (
+            "old/u.ts",
+            "export function u(x: number): number {\n  if (x > 5) {\n    return 0;\n  }\n  return x;\n}\n",
+        ),
+    ];
+    let old = "node --experimental-strip-types old/t.ts";
+    let contract = contract(old, "old_sources = [\"old\"]", &["q"]);
+    let r = json(&project("strip", &contract, &files), &[]);
+    assert_eq!(stretches(&r), ["old/t.ts:4-4", "old/u.ts:3-3"], "{r:#}");
+}
+
+#[test]
+fn a_small_function_in_a_line_that_ran_does_not_take_it_away() {
+    if !has("node") {
+        return;
+    }
+    let main = "const p = Promise.resolve(1);\np.catch(() => {});\np.then((x) => x, (e) => e);\n";
+    let contract = contract("node old/main.js", "old_sources = [\"old\"]", &["q"]);
+    let r = json(&project("small", &contract, &[("old/main.js", main)]), &[]);
+    assert_eq!(
+        (&r["lines"], &r["lines_run"]),
+        (&3.into(), &3.into()),
+        "{r:#}"
+    );
 }
 
 #[test]

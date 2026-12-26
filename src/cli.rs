@@ -371,7 +371,7 @@ pub enum Command {
     },
     /// List the functions and lines of the original that no case runs: a port that leaves them out passes.
     #[command(
-        after_help = "Runs `old` once on every case of riir.toml. Nothing has to be installed for a program in Python (3.8 or later)\nor Node.js. For any other, run its own coverage tool on the cases, and give what it writes: --lcov lcov.info\n(gcovr --lcov, grcov, c8 -r lcovonly, coverage lcov, …).\n\nExit status:\n  0  the report was made (it is not a gate)\n  1  --fail-under, and fewer of the lines run\n  2  nothing could be measured"
+        after_help = "Runs `old` once on every case of riir.toml. Nothing has to be installed for a program in Python (3.8 or later)\nor Node.js. For any other, run its own coverage tool on the cases, and give what it writes: --lcov lcov.info\n(gcovr --lcov, grcov, c8 -r lcovonly, coverage lcov, …).\n\nExit status:\n  0  the report was made (it is not a gate)\n  1  --fail-under, and fewer of the lines run or a file could not be measured\n  2  nothing could be measured"
     )]
     Coverage {
         /// Contract to read, or the directory that has it.
@@ -920,7 +920,9 @@ pub fn run(cmd: Command) -> Result<ExitCode> {
             } else {
                 print!("{}", crate::cover::text(&report, top));
             }
-            let under = fail_under.is_some_and(|least| report.percent() < least);
+            let under = fail_under.is_some_and(|least| {
+                report.percent() < least || (least > 0.0 && report.not_measured > 0)
+            });
             Ok(ExitCode::from(u8::from(under)))
         }
         Command::Options {

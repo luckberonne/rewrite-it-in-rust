@@ -71,7 +71,7 @@ pub fn text(r: &Report, top: usize) -> String {
     for note in &r.notes {
         out.push_str(&format!("  {} {note}\n", yellow("!")));
     }
-    if r.lines_run == r.lines && r.not_called.is_empty() {
+    if r.lines_run == r.lines && r.not_called.is_empty() && r.not_measured == 0 {
         out.push_str(&format!(
             "  {} every line of the original that was looked at runs in some case\n",
             green("✓")

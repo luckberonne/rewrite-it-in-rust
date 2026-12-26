@@ -36,6 +36,10 @@ struct Range {
 
 /// `file:///a%20b.js` as a path.
 fn path_of(url: &str) -> Option<PathBuf> {
+    // The first script, when Node.js takes its types away, comes as a path.
+    if Path::new(url).is_absolute() {
+        return Some(url.into());
+    }
     let rest = url.strip_prefix("file://")?;
     let mut bytes = Vec::with_capacity(rest.len());
     // `import("./a.mjs?x=1")`: in the name of a file they are written with %.
@@ -61,6 +65,12 @@ fn path_of(url: &str) -> Option<PathBuf> {
     // `/C:/x` on Windows.
     let drive = path.as_bytes().get(2) == Some(&b':') && cfg!(windows);
     Some(PathBuf::from(if drive { &path[1..] } else { &path }))
+}
+
+/// Where Node.js itself takes the types away it leaves blanks, so the places are the same, and adds
+/// this at the end.
+fn signature(url: &str) -> usize {
+    "\n\n//# sourceURL=".len() + url.encode_utf16().count()
 }
 
 /// The source by lines: where each starts, and which can run.
@@ -154,7 +164,8 @@ pub(super) fn add(
         any = true;
         // The places are of what V8 was given. A loader such as tsx gives it a translation.
         let whole = script.functions.iter().flat_map(|f| &f.ranges);
-        if whole.map(|r| r.end_offset).max() != Some(source.blank.len()) {
+        let end = whole.map(|r| r.end_offset).max().unwrap_or(0);
+        if end != source.blank.len() && end != source.blank.len() + signature(&script.url) {
             file.problem = Some(
                 "Node.js ran a translation of it, not the file: build it first and run what is built"
                     .to_string(),
@@ -197,7 +208,7 @@ pub(super) fn add(
                 source.line_of(whole.end_offset.saturating_sub(1)),
             );
             let name = match f.function_name.as_str() {
-                "" => "(a function without a name)",
+                "" => super::NAMELESS,
                 name => name,
             };
             let lines: Vec<u32> = (line..=last).filter(|l| file.lines.contains(l)).collect();

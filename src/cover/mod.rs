@@ -25,6 +25,8 @@ use std::path::{Path, PathBuf};
 const HOOK: &str = include_str!("sitecustomize.py");
 /// What says which lines of a file can run, apart from the program.
 const DESCRIBE: &str = include_str!("describe.py");
+/// The name of a function that has none.
+const NAMELESS: &str = "(a function without a name)";
 /// A program that is watched is slower.
 const SLOWER: u32 = 10;
 /// The extensions of the sources of each language that can be watched.
@@ -88,6 +90,8 @@ pub struct Report {
     pub functions: usize,
     pub functions_run: usize,
     pub files: Vec<File>,
+    /// Files that ran and could not be measured. The lines above are not of them.
+    pub not_measured: usize,
     /// Functions that no case calls, the longest first.
     pub not_called: Vec<NotCalled>,
     /// Lines that no case runs, in functions that one does, the longest stretch first.
@@ -619,6 +623,7 @@ fn put_together(files: &BTreeMap<PathBuf, FileCover>, place: &Place) -> Report {
         functions: 0,
         functions_run: 0,
         files: Vec::new(),
+        not_measured: 0,
         not_called: Vec::new(),
         not_run: Vec::new(),
         notes: Vec::new(),
@@ -627,11 +632,12 @@ fn put_together(files: &BTreeMap<PathBuf, FileCover>, place: &Place) -> Report {
     for (path, file) in files {
         let shown = place.shown(path);
         // All of a function in the line that makes it: that line ran, and what it has did not.
+        // One without a name is a small part of its line, such as `x => x` in a call.
         let short = file
             .functions
-            .values()
-            .filter(|f| !f.ran && f.lines.len() == 1);
-        let short: BTreeSet<u32> = short.flat_map(|f| f.lines.iter().copied()).collect();
+            .iter()
+            .filter(|((_, name, _), f)| !f.ran && f.lines.len() == 1 && name != NAMELESS);
+        let short: BTreeSet<u32> = short.flat_map(|(_, f)| f.lines.iter().copied()).collect();
         let ran = file.ran.difference(&short).count();
         if let Some(problem) = file.problem.as_ref().filter(|_| file.loaded) {
             unread.push(format!("{shown} ({problem})"));
@@ -672,10 +678,12 @@ fn put_together(files: &BTreeMap<PathBuf, FileCover>, place: &Place) -> Report {
         .not_called
         .sort_by_key(|f| std::cmp::Reverse(f.lines));
     report.not_run.sort_by_key(|s| std::cmp::Reverse(s.lines));
+    report.not_measured = unread.len();
     if !unread.is_empty() {
-        report
-            .notes
-            .push(format!("could not be read: {}", unread.join(", ")));
+        report.notes.push(format!(
+            "ran and could not be measured, so they are not in the percentage: {}",
+            unread.join(", ")
+        ));
     }
     report
 }
