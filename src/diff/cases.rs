@@ -388,7 +388,7 @@ pub(super) fn replay_path(finding: &Path) -> PathBuf {
 
 /// Write a file in one step: it is replaced while an input shrinks, and the user can interrupt
 /// that at any time.
-fn write_whole(full: &Path, data: &[u8]) -> Option<()> {
+pub(super) fn write_whole(full: &Path, data: &[u8]) -> Option<()> {
     std::fs::create_dir_all(full.parent()?).ok()?;
     let part = full.with_file_name(format!(".{}.part", full.file_name()?.to_string_lossy()));
     std::fs::write(&part, data).ok()?;
@@ -410,7 +410,8 @@ pub(super) fn save_finding(
     let dir = opts.dir.as_deref();
     write_whole(&at(dir, &rel), data)?;
     let (args, env) = replay;
-    if !args.is_empty() || !env.is_empty() || !spec.unset.is_empty() {
+    let prepared = spec.fixture.is_some() || spec.before.is_some();
+    if !args.is_empty() || !env.is_empty() || !spec.unset.is_empty() || prepared {
         let path = rel.display().to_string().replace('\\', "/");
         let text = fuzz_args::case_toml(spec, &spec.name, &path, args, env);
         write_whole(&at(dir, &replay_path(&rel)), text.as_bytes())?;

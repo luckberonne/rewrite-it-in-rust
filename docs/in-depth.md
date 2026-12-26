@@ -215,6 +215,13 @@ on options that write or delete. Help text has no standard, so it counts the lin
 not be read, and says so when it found none. It is a report; `--fail-on-untested-options` makes it a gate.
 Set `LC_ALL=C` in `[diff.env]` first if the original translates its help. A command whose program is `find` or `rm` is not run for its help.
 
+A port can agree on every case and still take minutes, or fail, on one very long line. `cargo riir diff --grow` runs every case once and then both programs on inputs of 8, 64 and 512 KiB: under the
+arguments of every case, the longest input it has, repeated, with and without line ends, and each sign found in any input, alone and between letters. A case with an input and a stdin
+grows one at a time. It fails (exit 1) when the port takes 16 times longer or more on an input 8 times longer and the original's time grows clearly less, when only the port goes over the
+time limit, or when an answer differs, even in one of two runs. Being slower by a constant is only mentioned, and less than 100 ms of work is not judged. It exits 3 when something was not
+compared, such as inputs that take the original over its limit, or when its 120 seconds ran out (`--grow 600`: 600). The inputs it finds are kept in `.riir/findings`, each with its case.
+Use a release build on an idle machine. It needs the original, not a recording, and a pass speaks only of these kinds of input.
+
 Before you fix the cases, `cargo riir diff --self-check` runs the original against itself: every case at least twice, more than a second apart, then 200
 generated inputs (`--fuzz N`). Whatever differs there is the original or the driver that calls it, and no port could match it. The port does not have to exist.
 

@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Added `cargo riir diff --grow [SECONDS]`: runs both programs on inputs that get longer, up to 512 KiB, and fails when the port's time grows faster than the input and than the original's, or when an answer differs.
+- The case kept next to a finding of `diff --fuzz` has the `fixture` and the `before` of the case it comes from.
+
 ## 0.8.1 — 2026-12-25
 
 What porting four real programs whole showed (diff-so-fancy, marked, codespell and sqlparse), and a hole in `unit pin`.
