@@ -56,7 +56,12 @@ fn view(manifest: &Table) -> Vec<(String, Value)> {
         // A new binary is what a port adds: only the keys that switch tests off count.
         let judged: Vec<Value> = bins
             .iter()
-            .map(|b| pick(Some(b), &[&["name"], TARGET].concat()))
+            .map(|b| {
+                // What `cargo riir driver rust` prints judges the port: not another file instead.
+                let driver = b.get("name").and_then(Value::as_str) == Some("riir_call");
+                let path: &[&str] = if driver { &["path"] } else { &[] };
+                pick(Some(b), &[&["name"], TARGET, path].concat())
+            })
             .filter(|t| t.len() > 1)
             .map(Value::Table)
             .collect();

@@ -124,7 +124,7 @@ pub(crate) fn helpers(dir: &Path, all: &[String]) -> Vec<String> {
 /// The files that the commands of a contract judge the port with: what `old`, `before`, the
 /// generator and the original's tests run, what only `new` runs if it is called a driver (else it
 /// is the port's own wiring), and what those import from their own folder. Rust sources and
-/// manifests are the port. `read` gives the text of a file. Each comes with whether only the new
+/// manifests are the port, but not the source of a driver that `new` runs built. `read` gives the text of a file. Each comes with whether only the new
 /// side runs it: then it is a file of the port's, which nobody should be told to throw away.
 pub(crate) fn judge_programs(
     file: &File,
@@ -150,7 +150,34 @@ pub(crate) fn judge_programs(
         .map(|f| (f, true))
         .collect();
     found.extend(imported(old, known, read).into_iter().map(|f| (f, false)));
+    let built = d.new.as_deref().map(|c| built_drivers(c, known));
+    found.extend(built.into_iter().flatten().map(|f| (f, true)));
     found
+}
+
+/// The sources of the drivers written in Rust that a command runs once built: with
+/// `target/release/riir_call` or `cargo run --bin riir_call`, `drivers/riir_call.rs`. One in `src/`
+/// is the port, whatever its name, but for what `cargo riir driver rust` prints.
+fn built_drivers(command: &str, known: &HashSet<&str>) -> Vec<String> {
+    let programs: HashSet<String> = shell_words(command)
+        .iter()
+        .map(|w| w.rsplit(['/', '\\', '=']).next().unwrap_or(w))
+        .map(|w| w.strip_suffix(".exe").unwrap_or(w).replace('-', "_"))
+        .collect();
+    let is_one = |rel: &&&str| {
+        let Some(path) = rel.strip_suffix(".rs") else {
+            return false;
+        };
+        let path = path.strip_suffix("/main").unwrap_or(path);
+        let name = path.rsplit('/').next().unwrap_or(path).replace('-', "_");
+        let in_src = path.split('/').any(|folder| folder == "src");
+        programs.contains(&name) && (name == "riir_call" || (!in_src && is_called_a_driver(rel)))
+    };
+    known
+        .iter()
+        .filter(is_one)
+        .map(|f| (*f).to_string())
+        .collect()
 }
 
 /// `left` and what they import from their own folder, without what is Rust's.
@@ -500,6 +527,30 @@ mod tests {
         }
         assert!(is_called_a_driver("tools/drive_old.py"));
         assert!(!is_called_a_driver("app/latest.py"));
+    }
+
+    #[test]
+    fn a_driver_in_rust_is_no_part_of_the_port() {
+        let known = HashSet::from([
+            "drivers/riir_call.rs",
+            "drivers/other.rs",
+            "tests/harness/main.rs",
+            "src/bin/driver.rs",
+            "src/riir_call.py",
+        ]);
+        for (command, found) in [
+            ("target/release/riir_call", "drivers/riir_call.rs"),
+            (
+                "target/release/riir_call.exe slugify",
+                "drivers/riir_call.rs",
+            ),
+            ("cargo run -q --bin=riir_call --", "drivers/riir_call.rs"),
+            ("target/debug/harness {}", "tests/harness/main.rs"),
+            ("target/release/driver {}", ""),
+            ("target/release/tool {}", ""),
+        ] {
+            assert_eq!(built_drivers(command, &known).join(" "), found, "{command}");
+        }
     }
 
     #[test]

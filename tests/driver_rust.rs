@@ -126,7 +126,7 @@ fn echo(args: &mut Args) -> Vec<Json> {
 #[test]
 fn a_value_looks_as_in_python() {
     let functions = r#"
-        "numbers" => { let _ = input; Answer::returns(echo(args)) }
+        "numbers" => Answer::returns(echo(args)),
         "text" => Answer::returns(input.text()),
         "raw" => Answer::returns(Value::Bytes(input.bytes())),
         "many" => {
@@ -141,7 +141,7 @@ fn a_value_looks_as_in_python() {
                 Value::Iterator(vec![1.value()]), Vec::<u8>::new().value(),
             ])
         }
-        "fails" => Answer::from_result(Err::<(), _>(Raised::new("SlugError", "ValueError", input.text()).with([("line", 1.value())]))),
+        "fails" => Answer::from_result(Err::<(), _>(Raised::new("SlugError", "ValueError", input.text()).with([("line", 1.value()), ("none", Value::None)]))),
         "key" => Answer::from_result(Err::<(), _>(Raised::new("KeyError", "KeyError", "'k'").with([("args", ("k",).value())]))),
         "changes" => {
             let list = args.next().map_or(Vec::new(), Json::list);
@@ -168,7 +168,7 @@ def many(t, sep="-"):
     return [None, True, "x", sep, [(1, 2.0)], None, "a", [(1, "b")], {"a": 2, "b": 1}, {9, 10},
             {1: 2, (1, 2): 3, None: 4}, Color.RED, Stats(), iter([1]), []]
 def fails(t):
-    e = SlugError(t); e.line = 1; raise e
+    e = SlugError(t); e.line = 1; e.none = None; raise e
 def key(t): raise KeyError("k")
 def changes(t, l): l.append(1)
 class Said:
@@ -220,7 +220,7 @@ fn a_value_looks_as_in_javascript() {
         return;
     }
     let functions = r#"
-        "numbers" => { let _ = input; Answer::returns(echo(args)) }
+        "numbers" => Answer::returns(echo(args)),
         "text" => Answer::returns(input.text()),
         "raw" => Answer::returns(Value::Bytes(input.bytes())),
         "many" => {
@@ -272,5 +272,76 @@ exports.never = async () => { throw new TypeError("m"); };
         run(&["numbers", "--json"], json);
     }
     run(&["numbers", "--json"], b"{}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// It judges the port, so the port may not change it: not its text, and not the file that Cargo
+/// builds under its name.
+#[test]
+fn a_change_after_the_pin_is_told() {
+    let dir = std::env::temp_dir().join(format!("riir-driver-rs-pin-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("drivers")).unwrap();
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    let write = |file: &str, text: &str| std::fs::write(dir.join(file), text).unwrap();
+    let manifest = "[package]\nname = \"p\"\nversion = \"0.1.0\"\nedition = \"2021\"\n[[bin]]\nname = \"riir_call\"\npath = \"drivers/riir_call.rs\"\n";
+    write("Cargo.toml", manifest);
+    write("src/lib.rs", "");
+    write("slug.py", "def f(t): return t\n");
+    write(
+        "a.txt",
+        "a text that is long enough for the audit to look for it\n",
+    );
+    write("drivers/riir_call.rs", &driver("rust"));
+    write("drivers/riir_call.py", &driver("python"));
+    write(
+        "riir.toml",
+        "[diff]\nold = 'python3 drivers/riir_call.py slug'\nnew = 'target/debug/riir_call'\n[[diff.case]]\nname = 'f'\nstdin = 'a.txt'\nargs = 'example'\n[gate]\noriginal = 'slug.py'\n",
+    );
+    let git = |args: &[&str]| {
+        let config = [
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@t",
+            "-c",
+            "commit.gpgsign=false",
+        ];
+        let out = Command::new("git")
+            .args(config)
+            .args(args)
+            .current_dir(&dir)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{args:?}");
+    };
+    git(&["init", "-q"]);
+    git(&["add", "-A"]);
+    git(&["commit", "-qm", "base"]);
+    let riir = |args: &[&str]| {
+        let out = Command::new(env!("CARGO_BIN_EXE_cargo-riir"))
+            .arg("riir")
+            .args(args)
+            .current_dir(&dir)
+            .env("NO_COLOR", "1")
+            .output()
+            .unwrap();
+        String::from_utf8_lossy(&[out.stdout, out.stderr].concat()).into_owned()
+    };
+    let guard = || riir(&["guard", "--base", "HEAD"]);
+    let said = guard();
+    assert!(!said.contains("riir_call.rs"), "{said}");
+    write("drivers/riir_call.rs", &(driver("rust") + "// more\n"));
+    let said = guard();
+    assert!(said.contains("riir_call.rs was edited"), "{said}");
+    write("drivers/riir_call.rs", &driver("rust"));
+    write("drivers/other.rs", &(driver("rust") + "// more\n"));
+    write(
+        "Cargo.toml",
+        &manifest.replace("drivers/riir_call", "drivers/other"),
+    );
+    let said = riir(&["gate", "--base", "HEAD", "--original", "slug.py"]);
+    let sources = said.lines().find(|l| l.contains(" sources "));
+    assert!(sources.is_some_and(|l| l.contains("FAIL")), "{said}");
     let _ = std::fs::remove_dir_all(&dir);
 }

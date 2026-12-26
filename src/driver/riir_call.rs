@@ -21,7 +21,8 @@
 //! ```
 //!
 //! Only `STYLE`, `call` and the `impl`s next to it are yours. Keep them free of logic: what they
-//! correct or leave out is a difference that nobody sees. An argument that `call` does not read stops
+//! correct or leave out, the input that they ignore too, is a difference that nobody sees. `cargo riir
+//! guard` tells of any change to this file after the pin. An argument that `call` does not read stops
 //! the program with SIGABRT, and so does a function that is not there: a crash never is a match.
 #![allow(dead_code)]
 
@@ -33,7 +34,7 @@ const STYLE: Style = Style::Python;
 
 /// One arm for each function of the contract. With `--then WHAT`, the name is `function --then WHAT`.
 fn call(name: &str, input: Input, args: &mut Args) -> Option<Answer> {
-    let _ = &args;
+    let _ = (&input, &args);
     Some(match name {
         "example" => Answer::returns(input.text()),
         // "slugify" => {
@@ -349,6 +350,13 @@ impl Printer {
         self.line(depth, end);
     }
 
+    /// The attributes of an exception. The driver of Python leaves out those that are `None`.
+    fn extra(&mut self, fields: &[(String, Value)]) {
+        let none = |v: &Value| STYLE == Style::Python && matches!(v, Value::None);
+        let kept: Vec<_> = fields.iter().filter(|f| !none(&f.1)).cloned().collect();
+        self.fields(&kept, 1);
+    }
+
     fn fields(&mut self, fields: &[(String, Value)], depth: usize) {
         let mut fields: Vec<_> = fields.iter().collect();
         fields.sort_by(|a, b| a.0.cmp(&b.0));
@@ -460,8 +468,8 @@ impl Printer {
             "name"
         };
         let (first, rest): (Vec<_>, Vec<_>) = e.fields.iter().cloned().partition(|f| f.0 == first);
-        self.fields(&first, 1);
-        self.fields(&rest, 1);
+        self.extra(&first);
+        self.extra(&rest);
     }
 }
 
@@ -484,7 +492,9 @@ fn atom(v: &Value) -> Option<String> {
         Value::Bool(b) if python => if *b { "True" } else { "False" }.to_owned(),
         Value::Bool(b) => b.to_string(),
         // A large one is written as a number of JavaScript, if it is one.
-        Value::Int(n) if !python && (*n as f64) as i128 == *n => float(*n as f64),
+        Value::Int(n) if !python && *n != i128::MAX && (*n as f64) as i128 == *n => {
+            float(*n as f64)
+        }
         Value::Int(n) => n.to_string(),
         Value::BigInt(n) if !python => format!("{n}n"),
         Value::Float(n) => float(*n),
@@ -974,7 +984,7 @@ fn main() {
             "--args" => list = value(),
             "--kwargs" => named = value(),
             "--then" => then += &format!(" --then {}", value()),
-            // About how the original is shown.
+            // About how the driver of the original shows a value or calls a class.
             "--attributes" | "--new" => {}
             _ if word.starts_with('-') || name.is_some() => {
                 stop(&format!("unknown argument {word}"))

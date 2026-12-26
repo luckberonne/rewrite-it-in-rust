@@ -416,8 +416,11 @@ new = "target/release/riir_call"
 
 You write the top of it: `STYLE` (`Python` or `JavaScript`), one arm of `call` for each function of the contract, an `impl From<Error> for Raised` that gives each error the name that it has in the
 original, and an `impl Show` for each class. This part is a claim that `diff` cannot judge (a name or a field that it makes up looks right), so keep logic out of it and read it in review. An argument that
-`call` does not read, a function that is not there and half a surrogate pair in JSON stop it with SIGABRT. `HashMap` and `HashSet` do not compile there: their order changes at each run. Commit it before the pin, with the
-functions as `todo!()`, since it does not build without them.
+`call` does not read, a function that is not there and half a surrogate pair in JSON stop it with SIGABRT; an arm that ignores the input does not. `--attributes` and `--new` are taken and do nothing, since they are about how the original is shown. `HashMap` and `HashSet` do not compile there: their order changes at each run. Commit it before the pin, with the
+functions as `todo!()`, since it does not build without them: `guard` then tells of any change to it, as it does with the other drivers, when `new` runs a program of the same name.
+
+It has no way to write an exception inside another value, an iterator that fails halfway, something thrown in JavaScript that is not an `Error`, or a `Uint8Array`: turn the value of the original into something else with `--then`.
+With `--json`, only UTF-8 without a mark at the start is read as Python does.
 
 ### `cargo riir next`: the next unit, and where the migration stands
 
@@ -478,7 +481,7 @@ with `unit reopen`.
 
 `guard` compares the programs that the contract's commands run with the base: those of `old`, `before`, the generator and
 `original_tests`, what only `new` runs if it is called a driver (`drivers/`, `harness`, `test`, `shim`…), and what they
-import from their own folder. Rust sources and manifests are the port. `clean_env = true` added is not weaker: it fixes
+import from their own folder. Rust sources and manifests are the port, but not the source of a driver in Rust that `new` runs built (`drivers/riir_call.rs` for `target/release/riir_call`). `clean_env = true` added is not weaker: it fixes
 `TZ` and `LANG`, which whoever runs the commands could set anyway. So a driver of the new side has to be complete before
 the pin: a change to it afterwards fails `guard` until a person takes it (commit it, then `gate --base <that commit>`, or
 `unit reopen` for a unit).
