@@ -4,9 +4,9 @@
 //! the other, prints each answer and stops the server. In `old` and `new`, everything that works on
 //! programs works on servers: `diff`, `--fuzz`, known failures, `gate`.
 //!
-//! What cannot be compared (a server that does not start, or gives no answer in time) ends it with a
-//! crash, as in the drivers: `diff` never takes one for a match, and two servers that fail to
-//! start would look the same.
+//! What cannot be compared (a server that does not start, or gives no answer in time) ends it with
+//! the status of a shell that cannot run a command: `diff` never takes that for a match, and two
+//! servers that fail to start would look the same.
 
 mod answer;
 mod request;
@@ -36,6 +36,7 @@ pub struct Options {
     pub timeout: Duration,
     pub cookies: bool,
     pub without: Vec<String>,
+    pub json: bool,
     pub log: bool,
     pub command: Vec<String>,
 }
@@ -78,13 +79,24 @@ pub fn run(opts: &Options) -> Result<bool> {
     }
 }
 
+/// What a shell gives for a command that it finds and cannot run.
+const NOTHING: i32 = 126;
+const SAID_BY_US: &str = "cargo riir http: ";
+
+/// For `diff`: why a run of this gave nothing to compare.
+pub(crate) fn why_nothing(code: Option<i32>, stderr: &[u8]) -> Option<String> {
+    let first = stderr.split(|b| *b == b'\n').next()?;
+    let why = first.strip_prefix(SAID_BY_US.as_bytes())?;
+    (code == Some(NOTHING)).then(|| String::from_utf8_lossy(why).into_owned())
+}
+
 /// End in the way that no comparison takes for an answer.
 fn stop(error: &anyhow::Error, server: Option<&Server>) -> ! {
-    eprintln!("cargo riir http: {error:#}");
+    eprintln!("{SAID_BY_US}{error:#}");
     if let Some(log) = server.map(Server::log).filter(|l| !l.is_empty()) {
         eprintln!("the server printed:\n{log}");
     }
-    std::process::abort()
+    std::process::exit(NOTHING)
 }
 
 fn send_all(
@@ -135,12 +147,13 @@ fn send_all(
 
 fn show(request: &Request, answer: &Answer, port: u16, opts: &Options, shown: &mut Vec<u8>) {
     shown.extend(format!("{}\n", answer.status).into_bytes());
+    let is_json = opts.json && answer.is_json();
     let mut headers: Vec<_> = answer
         .headers
         .iter()
         .filter(|(name, _)| {
             // For HEAD, the length is all that there is about the body.
-            let length = name == "content-length" && request.method == b"HEAD";
+            let length = name == "content-length" && request.method == b"HEAD" && !is_json;
             (length || !NOT_SHOWN.contains(&name.as_str()))
                 && !opts.without.iter().any(|w| w.eq_ignore_ascii_case(name))
         })
@@ -150,11 +163,24 @@ fn show(request: &Request, answer: &Answer, port: u16, opts: &Options, shown: &m
     for (name, value) in headers {
         shown.extend(name.bytes());
         shown.extend(b": ");
-        shown.extend(without_port(value, port));
+        if name == "allow" {
+            // A set, which some servers write in another order each time.
+            let mut methods: Vec<_> = value
+                .split(|b| *b == b',')
+                .map(<[u8]>::trim_ascii)
+                .collect();
+            methods.sort_unstable();
+            shown.extend(methods.join(&b", "[..]));
+        } else {
+            shown.extend(without_port(value, port));
+        }
         shown.push(b'\n');
     }
     shown.push(b'\n');
-    shown.extend(without_port(&answer.body, port));
+    let form = is_json
+        .then(|| crate::diff::one_form(&answer.body))
+        .flatten();
+    shown.extend(without_port(form.as_deref().unwrap_or(&answer.body), port));
     // Always, so that a body with a line end is not one without it.
     shown.extend(b"\n\n");
 }

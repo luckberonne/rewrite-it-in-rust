@@ -346,6 +346,8 @@ pub(super) fn broken(who: &str, r: &RunOutput) -> Option<String> {
         Some(format!(
             "{who} left a process running {limit} after it started, so its files may not be final"
         ))
+    } else if let Some(why) = crate::http::why_nothing(r.code, &r.stderr) {
+        Some(format!("{who} gave nothing to compare: {why}"))
     } else if matches!(r.code, Some(126 | 127 | 9009)) {
         Some(format!(
             "{who} command not found or not executable (exit {})",

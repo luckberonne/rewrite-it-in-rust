@@ -18,6 +18,17 @@ pub(super) struct Answer {
     pub(super) body: Vec<u8>,
 }
 
+impl Answer {
+    /// `application/json`, and types such as `application/problem+json`.
+    pub(super) fn is_json(&self) -> bool {
+        self.headers.iter().any(|(name, value)| {
+            let kind = value.split(|b| *b == b';').next().unwrap_or_default();
+            let kind = kind.trim_ascii().to_ascii_lowercase();
+            name == "content-type" && (kind.ends_with(b"/json") || kind.ends_with(b"+json"))
+        })
+    }
+}
+
 #[derive(Debug, PartialEq)]
 pub(super) enum NoAnswer {
     /// Closed before the end of the answer.

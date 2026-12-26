@@ -37,6 +37,37 @@ const OURS: [&str; 7] = [
     "upgrade",
 ];
 
+/// What servers know. Another word is taken for a part of the path: some libraries refuse the message
+/// and others look for the page, and neither is the program's doing.
+const METHODS: [&str; 19] = [
+    "GET",
+    "HEAD",
+    "POST",
+    "PUT",
+    "PATCH",
+    "DELETE",
+    "OPTIONS",
+    "TRACE",
+    "QUERY",
+    "PROPFIND",
+    "PROPPATCH",
+    "MKCOL",
+    "COPY",
+    "MOVE",
+    "LOCK",
+    "UNLOCK",
+    "REPORT",
+    "SEARCH",
+    "PURGE",
+];
+
+fn method(word: &[u8]) -> Option<Vec<u8>> {
+    let known = METHODS
+        .iter()
+        .find(|m| m.as_bytes().eq_ignore_ascii_case(word));
+    known.map(|m| m.as_bytes().to_vec())
+}
+
 fn is_token(name: &[u8]) -> bool {
     !name.is_empty()
         && name
@@ -123,14 +154,10 @@ impl Request {
 /// The method and what is asked for. Only a path: the server is ours, whatever the file says.
 fn first_line(line: &[u8]) -> (Vec<u8>, Vec<u8>) {
     let line = line.trim_ascii();
-    let (method, target) = match line.cut(b' ') {
-        Some((word, rest)) if word.iter().all(u8::is_ascii_alphabetic) && !word.is_empty() => {
-            (word.to_vec(), rest.trim_ascii())
-        }
-        _ if !line.is_empty() && line.iter().all(u8::is_ascii_uppercase) => {
-            (line.to_vec(), &b"/"[..])
-        }
-        _ => (b"GET".to_vec(), line),
+    let (word, rest) = line.cut(b' ').unwrap_or((line, b""));
+    let (method, target) = match method(word) {
+        Some(method) => (method, rest.trim_ascii()),
+        None => (b"GET".to_vec(), line),
     };
     let mut target = target;
     for version in [&b" HTTP/1.1"[..], b" HTTP/1.0", b" HTTP/2"] {
@@ -204,6 +231,8 @@ mod tests {
             ("GET http://a.test", "GET / "),
             ("GET https://a.test?q=1", "GET /?q=1 "),
             ("OPTIONS *", "OPTIONS * "),
+            ("post /a", "POST /a "),
+            ("a b", "GET /a%20b "),
             ("GET /\u{7f}\u{0}a HTTP/1.1", "GET /%7F%00a "),
         ] {
             assert!(

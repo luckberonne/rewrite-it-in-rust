@@ -120,6 +120,7 @@ use anyhow::{Result, bail};
 use cases::{build_cases, fuzz_cases};
 use compare::{leaves_nothing, silent_failure};
 use compare_as::Notes;
+pub(crate) use compare_as::one_form;
 use exec::{CaseRun, quoted_placeholder, run_case};
 use files::Files;
 use findings::Failures;

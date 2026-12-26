@@ -38,7 +38,7 @@ It's a meme on the outside and a migration playbook on the inside.
   skills say how, language by language.
 - **Green means "on what was run".** Same exit code and stdout on those inputs is evidence, not a proof, and the
   report lists what it did not compare. Read [When not to use this](#when-not-to-use-this).
-- **Offline.** No network, no telemetry; it reads files and prints text.
+- **Offline.** No network, no telemetry; it reads files and prints text. `cargo riir http` talks to the server that it starts, on this machine.
 
 ## The meme vs. the method
 
@@ -259,7 +259,7 @@ The rules the skills enforce:
 - **You need proof for every input.** `cargo riir diff` compares exit codes, stdout and (if asked)
   stderr on the inputs it runs: the corpus, the contract's cases and the generated ones. That is
   evidence, not a proof. Formal equivalence and replaying production traffic are out of scope.
-- **What matters isn't in the output.** HTTP calls, database writes and GUIs are not compared, nor
+- **What matters isn't in the output.** The HTTP calls it makes, database writes and GUIs are not compared, nor
   files written outside the places your contract names. Make the side effect show up in the output
   (dump the table, log the request) or test it another way.
 - **It's slow because of the algorithm or the I/O.** Profile first. A Rust port of a quadratic loop

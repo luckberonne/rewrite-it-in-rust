@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Added `cargo riir http -- COMMAND`: starts a web server on a free port of this machine, sends it the requests of a file (as in the `.http` files of the editors) and prints its answers. In `old` and `new`, it compares two servers with all that works on programs: `diff`, `--fuzz`, known failures and `gate`.
+
 ## 0.10.0 — 2026-12-26
 
 Hooks for three more agents, and a gate that runs in a container without network.

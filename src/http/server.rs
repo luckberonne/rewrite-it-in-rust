@@ -1,6 +1,7 @@
 //! The server of one run: its port, its process and what it prints.
 
 use crate::diff::{group_is_alive, kill_tree, reaper, terminate};
+use crate::fuzz::Rng;
 use anyhow::{Context, Result, bail};
 use std::io::Read;
 use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr, TcpListener, TcpStream, UdpSocket};
@@ -10,6 +11,11 @@ use std::time::{Duration, Instant};
 
 /// Kept of what the server prints: the end, where the error is.
 const LOG: usize = 64 << 10;
+
+/// Below those that systems give to connections (from 32768 on Linux and from 49152 on the others).
+/// One of those can be taken at any moment, even by the connection that looks whether the server
+/// listens: it then finds itself, and reads its own request as the answer.
+const PORTS: std::ops::Range<u16> = 20_000..32_000;
 
 /// A port that no other run has, until this one ends. Between looking for a free port and the
 /// server that takes it there is a moment, and with two runs at the same time one could talk to the
@@ -23,9 +29,12 @@ struct Port {
 
 impl Port {
     fn free() -> Result<Port> {
-        for _ in 0..100 {
-            let held = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0))?;
-            let number = held.local_addr()?.port();
+        let mut rng = Rng::new(crate::fuzz::fresh_seed());
+        for _ in 0..1000 {
+            let number = PORTS.start + rng.below(PORTS.len()) as u16;
+            let Ok(held) = UdpSocket::bind((Ipv4Addr::LOCALHOST, number)) else {
+                continue;
+            };
             // One that somebody else listens on, at any address of this machine, is of no use.
             if TcpListener::bind((Ipv4Addr::UNSPECIFIED, number)).is_ok()
                 && connect(number).is_none()
@@ -48,7 +57,9 @@ fn connect(port: u16) -> Option<TcpStream> {
     ];
     addresses
         .iter()
-        .find_map(|a| TcpStream::connect_timeout(a, Duration::from_secs(1)).ok())
+        .filter_map(|a| TcpStream::connect_timeout(a, Duration::from_secs(1)).ok())
+        // With itself, where the system gives those ports too.
+        .find(|c| !matches!((c.local_addr(), c.peer_addr()), (Ok(a), Ok(b)) if a == b))
 }
 
 pub(super) struct Server {
@@ -142,14 +153,17 @@ impl Server {
             if self.first.is_some() {
                 return Ok(());
             }
-            if start.elapsed() > self.timeout {
+            let waited = start.elapsed();
+            if waited > self.timeout {
                 bail!(
                     "nothing listens on port {} after {} s: the command has to take the port from `{{port}}` or from the variable PORT",
                     self.port.number,
                     self.timeout.as_secs_f64()
                 );
             }
-            std::thread::sleep(Duration::from_millis(5));
+            // Each try is a connection for the system. A tenth of the time so far is not noticed.
+            let pause = (waited / 10).clamp(Duration::from_millis(5), Duration::from_millis(100));
+            std::thread::sleep(pause);
         }
     }
 

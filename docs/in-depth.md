@@ -369,6 +369,41 @@ PATH is the project's folder, or its `riir.toml` or `Cargo.toml`. It writes noth
 is the `gate` tool, offered only with `--allow-diff`, since it runs the contract's commands and cargo. It keeps the unpacked base in the
 temporary folder only while it runs, and its build of the base in `target/riir-gate-base`.
 
+### A web server instead of a program
+
+`cargo riir http -- COMMAND` starts a server, sends it the requests of a file, prints the answers and stops it. With it in `old` and `new`, a server is compared as any other program:
+
+```toml
+[diff]
+old = "cargo-riir http --json -- python3 -m flask run --port {port}"
+new = "cargo-riir http --json -- target/release/server"   # reads the variable PORT
+inputs = ["requests"]
+```
+
+A file of `requests` is written as the `.http` files of the editors:
+
+```http
+POST /items
+Content-Type: application/json
+
+{"name": "one"}
+
+### what it kept
+GET /items
+```
+
+The server takes its port from `{port}` or from the variable `PORT`, on `127.0.0.1` or `localhost`, and stays in the foreground. It lives for one file, so what the requests of a file leave behind
+is seen by the next ones of that file only; what it writes to disk needs `cwd = "fresh"`. The status, the headers in the order of the alphabet and the body are printed. `Date`, `Server` and the headers that say how the
+message is sent (`Connection`, `Keep-Alive`, `Transfer-Encoding`, and `Content-Length` except for `HEAD`) are not, `Allow` is sorted, and the port is written `{port}` in the links to this machine. `--without NAME` leaves another header out, such as `ETag`.
+`--json` prints JSON bodies in one layout, with their keys in order, because no two libraries write the same blanks: numbers keep their value and `1` is not `1.0`. `--cookies` sends back the cookies that the server sets, for a session; their path and dates are printed
+and not followed. Redirects are printed and not followed.
+
+A server that does not start, ends before it listens or gives no whole answer in `--timeout` seconds (8) fails the case, also when both do the same; one that closes the connection without an answer is compared as such. What the server prints is shown when it fails, and always with `--log`.
+
+`--fuzz` changes the requests and always sends a message that is well formed: a line that is no header is shown as `(not sent: …)`. It asks for pages that are not there, so the port needs the same answer for them, or a mask. Start one worker: with several, each has its own memory, and the original disagrees with itself.
+What is not compared: requests at the same time, WebSockets, HTTP/2 and TLS, how an answer is split while it is sent, and a value that an answer gives and the next request needs, other than a cookie. Two runs at the same time (`--jobs`) have different ports, but a port written to look for the original's server could find it: `gate`
+does not see that, so read what it connects to.
+
 ### A library instead of a program
 
 A library has no command to run. `cargo riir driver python > drivers/riir_call.py` prints a program that imports a module, calls one of its functions with

@@ -302,7 +302,7 @@ pub enum Command {
     },
     /// Start a web server, send it the requests of a file and print its answers, for `old` and `new`.
     #[command(
-        after_help = "In riir.toml, the same requests for both servers:\n  [diff]\n  old = \"cargo-riir http -- python3 server.py {port}\"\n  new = \"cargo-riir http -- target/release/server {port}\"\n  inputs = [\"requests\"]\n\nThe port is a free one of this machine, in `{port}` and in the variable PORT; nothing else is contacted.\nThe requests are as in the .http files of the editors:\n  POST /items?all=1\n  Content-Type: application/json\n\n  {\"a\": 1}\n  ###\n  GET /items\n\nThe server lives for one file, so each starts from the same state. Status, headers and body are\nprinted, without Date, Server and the headers that say how the message is sent. A server that does not\nstart, or gives no answer in time, stops it with a crash, which `diff` never takes for a match."
+        after_help = "In riir.toml, the same requests for both servers:\n  [diff]\n  old = \"cargo-riir http -- python3 server.py {port}\"\n  new = \"cargo-riir http -- target/release/server {port}\"\n  inputs = [\"requests\"]\n\nThe port is a free one of this machine, in `{port}` and in the variable PORT; nothing else is contacted.\nThe requests are as in the .http files of the editors:\n  POST /items?all=1\n  Content-Type: application/json\n\n  {\"a\": 1}\n  ###\n  GET /items\n\nThe server lives for one file, so each starts from the same state. Status, headers and body are\nprinted, without Date, Server and the headers that say how the message is sent. A server that does not\nstart, or gives no answer in time, ends it with exit status 126, which `diff` never takes for a match."
     )]
     Http {
         /// The requests [default: stdin].
@@ -317,6 +317,9 @@ pub enum Command {
         /// Leave a header out of what is printed. Can be repeated.
         #[arg(long, value_name = "HEADER")]
         without: Vec<String>,
+        /// Print JSON bodies in one layout: keys in order, a line for each value, and `1.50` as `1.5`.
+        #[arg(long)]
+        json: bool,
         /// Print what the server printed, to stderr.
         #[arg(long)]
         log: bool,
@@ -836,6 +839,7 @@ pub fn run(cmd: Command) -> Result<ExitCode> {
             timeout,
             cookies,
             without,
+            json,
             log,
             command,
         } => {
@@ -844,6 +848,7 @@ pub fn run(cmd: Command) -> Result<ExitCode> {
                 timeout: crate::contract::positive_seconds(timeout)?,
                 cookies,
                 without,
+                json,
                 log,
                 command,
             })?;
