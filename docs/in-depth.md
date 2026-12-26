@@ -351,6 +351,30 @@ PATH is the project's folder, or its `riir.toml` or `Cargo.toml`. It writes noth
 is the `gate` tool, offered only with `--allow-diff`, since it runs the contract's commands and cargo. It keeps the unpacked base in the
 temporary folder only while it runs, and its build of the base in `target/riir-gate-base`.
 
+### A library instead of a program
+
+A library has no command to run. `cargo riir driver python > drivers/riir_call.py` prints a program that imports a module, calls one of its functions with
+the input as text and prints what it gives; the same file runs both sides, for a port that Python imports (PyO3, maturin):
+
+```toml
+[diff]
+old = "python3 drivers/riir_call.py slug"
+new = "python3 drivers/riir_call.py target/release/libfast_slug.so --without slug"   # or the name of an installed module
+
+[[diff.case]]
+name = "slugify"
+stdin = "corpus/a.txt"
+args = "slugify --kwargs '{\"sep\": \"_\"}'"
+```
+
+It prints values with their types (`1` is not `1.0`, a tuple is not a list), exceptions with their message, and arguments that the call changed. An object is
+shown by its public attributes; `--then str` or `--then .to_dict` turns the value into something else first. `--bytes`, `--lines` (a call for each line) and
+`--json` (the input is the list of arguments) read the input in another way. What cannot be shown in full, a module that does not import or, with `--without`, a port that
+imports or reads the original or starts a program from Python (what its Rust code reads by itself is for the gate's audit) stops it with SIGABRT, which `diff` never takes for a match (on Windows there is no such signal: two of these look like two equal failures, and
+`diff` says that only exit codes matched). Tracebacks, warnings and the time of a single call are not compared: starting Python is most of each run. The driver
+is your file once printed: commit it before the pin, and a new version of the tool does not change it. Commit an empty crate with its `Cargo.toml` too: the gate's
+audit fails on a dependency that can run Python, such as `pyo3`, unless the base has it.
+
 ### `cargo riir next`: the next unit, and where the migration stands
 
 For an agent that may lose its context at any moment. `cargo riir next [path] [--json]` picks the unit to port: nothing internal missing

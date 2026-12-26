@@ -27,6 +27,7 @@ pub mod contract;
 pub mod cratemap;
 pub mod deps;
 pub mod diff;
+pub mod driver;
 pub mod evidence;
 pub mod fuzz;
 pub mod gaps;
