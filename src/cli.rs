@@ -127,6 +127,14 @@ pub enum Command {
         #[arg(long,
               conflicts_with_all = ["new", "save_old", "old_recorded", "cases", "failed", "fail_fast", "markdown", "record", "junit", "known", "update_known"])]
         self_check: bool,
+        /// Run both programs on inputs that get longer, up to 512 KiB: those of the cases repeated, with
+        /// and without line ends, and the signs found in them, under the arguments of every case. For
+        /// SECONDS at most, more or less [default: 120]. Exit 1 when the time of the port grows faster
+        /// than the input and that of the original does not, or when the answers differ; 3 when the time
+        /// ran out before the end. Use a release build, and an idle machine.
+        #[arg(long, value_name = "SECONDS", num_args = 0..=1, default_missing_value = diff::GROW_BUDGET,
+              conflicts_with_all = ["save_old", "self_check", "old_recorded", "failed", "fail_fast", "runs", "jobs", "markdown", "record", "fuzz", "junit", "known", "update_known"])]
+        grow: Option<u64>,
         /// Compare with the answers in FILE, made by --save-old, instead of running the original.
         /// Also `old_recorded` in the contract.
         #[arg(long, value_name = "FILE")]
@@ -212,7 +220,7 @@ pub enum Command {
         /// Run CASE, and add a `[[diff.accept]]` entry for how it differs to the contract. Needs
         /// --reason. Writes only to the end of the file.
         #[arg(long, value_name = "CASE", requires = "reason",
-              conflicts_with_all = ["old", "new", "save_old", "self_check", "old_recorded", "run_old", "inputs", "compare_stderr", "ignore_trailing_whitespace", "ignore_crlf", "timeout", "runs", "cases", "failed", "fail_fast", "json", "markdown", "record", "fuzz", "seed", "no_shrink", "known", "update_known", "junit"])]
+              conflicts_with_all = ["old", "new", "save_old", "self_check", "old_recorded", "run_old", "inputs", "compare_stderr", "ignore_trailing_whitespace", "ignore_crlf", "timeout", "runs", "cases", "failed", "fail_fast", "json", "markdown", "record", "fuzz", "seed", "no_shrink", "known", "update_known", "junit", "grow"])]
         accept: Option<String>,
         /// Why the difference of --accept is fine. It goes in the contract, and is shown with the case.
         #[arg(long, value_name = "TEXT", requires = "accept")]
@@ -585,6 +593,7 @@ pub fn run(cmd: Command) -> Result<ExitCode> {
             new,
             save_old,
             self_check,
+            grow,
             old_recorded,
             run_old,
             inputs,
@@ -662,6 +671,21 @@ pub fn run(cmd: Command) -> Result<ExitCode> {
                     print_self_check(&check, show);
                 }
                 return Ok(ExitCode::from(u8::from(!check.steady)));
+            }
+            if let Some(seconds) = grow {
+                let found = diff::grow(&opts, std::time::Duration::from_secs(seconds))?;
+                if json {
+                    println!("{}", serde_json::to_string_pretty(&found)?);
+                } else {
+                    print_growth(&found, show);
+                }
+                return Ok(if !found.findings.is_empty() {
+                    ExitCode::from(1)
+                } else if found.not_tried > 0 {
+                    ExitCode::from(PARTIAL)
+                } else {
+                    ExitCode::SUCCESS
+                });
             }
             if record {
                 status::check_recordable(&opts)?;
@@ -1513,6 +1537,60 @@ fn print_self_check(check: &diff::SelfCheck, show: usize) {
             "Correct the driver, the case or the contract, and run this again: nothing is pinned yet."
         }
     );
+}
+
+fn print_growth(found: &diff::Growth, show: usize) {
+    println!(
+        "{} {}",
+        orange("🦀 cargo riir diff"),
+        dim("— inputs that get longer")
+    );
+    println!();
+    for finding in found.findings.iter().take(show) {
+        println!("  {} {}", red("✗"), finding.text());
+        if let Some(saved) = &finding.saved {
+            println!("      {}", dim(&format!("kept at {saved}")));
+        }
+    }
+    if found.findings.len() > show {
+        println!("    and {} more", found.findings.len() - show);
+    }
+    if found.findings.is_empty() {
+        println!(
+            "  {} nothing in {} kinds of long input (each kind under the arguments of a case counts once)",
+            green("✓"),
+            thousands(found.tried)
+        );
+    }
+    if let Some(first) = found.slower.first() {
+        println!(
+            "  {} the port is at least twice as slow in {} of them, such as {first}",
+            yellow("!"),
+            found.slower.len()
+        );
+    }
+    if found.limited > 0 {
+        println!(
+            "  {} {} stopped early: the original goes over the time limit there, or both programs hit the same one",
+            yellow("!"),
+            found.limited
+        );
+    }
+    if found.cases_left_out > 0 {
+        println!(
+            "  {} {} case(s) left out: no input, steps, or an accepted difference",
+            yellow("!"),
+            found.cases_left_out
+        );
+    }
+    if found.not_tried > 0 {
+        println!(
+            "  {} the time ran out: {} kinds not tried. Give it more seconds (`--grow 600`), or choose cases with --case",
+            yellow("!"),
+            thousands(found.not_tried)
+        );
+    }
+    println!();
 }
 
 fn print_drift(drift: &diff::Drift) {

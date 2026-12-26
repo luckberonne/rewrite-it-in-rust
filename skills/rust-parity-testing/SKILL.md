@@ -490,8 +490,8 @@ neither.
 ## Performance parity
 
 - `hyperfine --warmup 3 'old < input' 'new < input'` (programs), `criterion` or `divan` (functions); release only.
-- Grow inputs to about 1 MB, one very long line as well as many lines, with each option that changes how a line is
-  read. Compare time, output and exit status: a quadratic path, or an error only the port gives, is a finding.
+- `cargo riir diff --grow` (release build, idle machine) repeats the cases' inputs and their signs up to 512 KiB. A time that
+  grows faster than the original's, or another answer, is exit 1; 3: no time to finish (`--grow 600`: 600 s). Then go to 1 MB by hand.
 - Record numbers in the PR. Don't claim "blazingly fast" without them; if the port is slower,
   profile (`cargo flamegraph`, `perf`) before shipping.
 

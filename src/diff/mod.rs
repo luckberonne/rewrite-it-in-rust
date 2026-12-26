@@ -22,6 +22,7 @@ mod fuzz_args;
 mod gaps;
 mod generator;
 mod groups;
+mod grow;
 mod help;
 mod input;
 mod known;
@@ -79,6 +80,7 @@ pub use fuzz_args::check_options;
 pub use gaps::unverified;
 pub use generator::FuzzGenerator;
 pub use groups::{Failure, FailureGroup};
+pub use grow::{BUDGET as GROW_BUDGET, Growth, grow};
 pub use help::{Help, NotThere, Side, run_help};
 pub use known::{
     Known, KnownAs, KnownFailures, KnownList, Update, save_known, verdict as known_verdict,

@@ -388,7 +388,7 @@ pub(super) fn replay_path(finding: &Path) -> PathBuf {
 
 /// Write a file in one step: it is replaced while an input shrinks, and the user can interrupt
 /// that at any time.
-fn write_whole(full: &Path, data: &[u8]) -> Option<()> {
+pub(super) fn write_whole(full: &Path, data: &[u8]) -> Option<()> {
     std::fs::create_dir_all(full.parent()?).ok()?;
     let part = full.with_file_name(format!(".{}.part", full.file_name()?.to_string_lossy()));
     std::fs::write(&part, data).ok()?;
