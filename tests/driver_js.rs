@@ -279,6 +279,24 @@ fn packages_are_found_and_kept_out() {
     );
     write("node_modules/old/m.js", "exports.f = () => 5;");
     assert_eq!(ran(&["orig", "f"]), (Some(0), "returns 1\n".into()));
+    write(
+        "node_modules/sp/package.json",
+        r#"{"exports": {"./sub": "./lib/s.js"}}"#,
+    );
+    write("node_modules/sp/lib/s.js", "exports.f = () => 6;");
+    assert_eq!(ran(&["sp/sub", "f"]), (Some(0), "returns 6\n".into()));
+    write(
+        "esm/package.json",
+        r#"{"name": "esm", "type": "module", "exports": {".": {"types": "./m.d.ts", "import": "./m.js"}}}"#,
+    );
+    write("esm/m.js", "export const f = () => 7;");
+    assert_eq!(ran(&["./esm", "f"]), (Some(0), "returns 7\n".into()));
+    write(
+        "es5.js",
+        "function S() { this.v = 1; }\nS.prototype.m = () => 1;\nexports.S = S;",
+    );
+    assert_eq!(ran(&["es5.js", "S"]).0, None);
+    assert_eq!(ran(&["es5.js", "S", "--new"]).0, Some(0));
     // Its own copy of the original.
     assert_eq!(ran(&["./port", "f", "--without", "orig"]).0, None);
     assert_eq!(ran(&["both", "f"]).0, None);

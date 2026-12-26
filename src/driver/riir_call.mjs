@@ -437,6 +437,7 @@ async function call(target, args, o) {
     failed = true;
     value = e;
   }
+  if (target.old?.(failed, value)) throw new Wrong(`\`${target.name}\` is a class: add --new to make an object of it`);
   if (failed) {
     shown = written((p) => p.show(value, 0, promise ? "a promise that throws " : "throws "));
   } else {
@@ -555,7 +556,9 @@ async function load(module) {
     process.dlopen(made, path.resolve(module));
     return { default: made.exports };
   }
-  if (installed(module).length || nodeModule.isBuiltin(module)) {
+  // Also a part of a package (`slug/lib`), or the project by its own name.
+  const bare = !/^[./]/.test(module) && !path.isAbsolute(module);
+  if (installed(module).length || nodeModule.isBuiltin(module) || (bare && !fs.existsSync(module))) {
     try {
       return await import(module);
     } catch (e) {
@@ -569,16 +572,26 @@ async function load(module) {
   return import(pathToFileURL(file).href);
 }
 
+/** What `import` takes of the `exports` of a package.json. */
+function imported(exports) {
+  if (exports === null || typeof exports !== "object") return exports;
+  for (const [when, what] of Object.entries(exports)) {
+    if (["node-addons", "node", "import", "module-sync", "default"].includes(when)) {
+      const found = imported(what);
+      if (typeof found === "string") return found;
+    }
+  }
+}
+
 /** The entry point of a folder, which its package.json or index.js gives. */
 function entryOf(folder) {
   const about = path.join(folder, "package.json");
   if (fs.existsSync(about)) {
     const { name, exports } = JSON.parse(fs.readFileSync(about, "utf8"));
-    // A package can import itself by its name, and then its `exports` count.
-    if (name && exports) return nodeModule.createRequire(about).resolve(name);
-    let main = exports?.["."] ?? exports;
-    if (typeof main === "object") main = main?.import ?? main?.default;
+    const main = imported(exports?.["."] ?? exports);
     if (typeof main === "string") return path.join(folder, main);
+    // Only for `require`: a package finds itself by its name.
+    if (name && exports) return nodeModule.createRequire(about).resolve(name);
   }
   return nodeModule.createRequire(import.meta.url).resolve(folder);
 }
@@ -614,7 +627,10 @@ async function find(module, name, make) {
   if (/^class\b/.test(Function.prototype.toString.call(found))) {
     throw new Wrong(`\`${name}\` of \`${module}\` is a class: add --new to make an object of it`);
   }
-  return { call: (...args) => (holder === all ? found(...args) : found.apply(holder, args)) };
+  // One written before `class`, or compiled to that: the same whatever the input.
+  const methods = Reflect.ownKeys(found.prototype ?? {}).length > 1;
+  const old = (failed, value) => (failed ? /^Cannot call a class as a function/.test(value?.message) : methods && value === undefined);
+  return { old, name, call: (...args) => (holder === all ? found(...args) : found.apply(holder, args)) };
 }
 
 function calls(o) {
