@@ -241,7 +241,8 @@ your agent reports, and only then ask for several. A wave is the sum of its unit
 
 Claude Code, with the plugin, also runs `cargo riir hooks` for you: they refuse edits to the frozen files and the
 dangerous git commands, run the gate before the agent stops, and bring back `next --resume` after a
-compaction. Other agents (Codex, Cursor, Gemini CLI, aider) have no such hooks printed by this tool: the gate is
-the only fence, and it is enough to catch a changed contract, a copied answer or a weaker test, after the fact.
+compaction. `cargo riir hooks --for codex` and `--for gemini-cli` print the same for those two, and `--for opencode`
+the part that refuses edits and commands. With any other agent the gate is the only fence, and it is enough to catch a
+changed contract, a copied answer or a weaker test, after the fact.
 Run an external loop with a fresh context per unit: for each unit, start the agent with this skill and the single
 instruction "run one round", and stop the loop when the exit state is not `passed`.

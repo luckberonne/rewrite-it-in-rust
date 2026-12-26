@@ -1,0 +1,36 @@
+# Copy into the Cargo.toml of the port, before the first `unit pin`. In a workspace, name the tables
+# [workspace.lints.rust] and [workspace.lints.clippy], and put `lints.workspace = true` in each crate.
+
+[lints.rust]
+unsafe_code = "deny"                    # take it out for a port that needs FFI
+
+[lints.clippy]
+# Numbers: `as` cuts, wraps or changes the sign without a word, and `/` between integers drops the rest.
+cast_possible_truncation = "warn"
+cast_possible_wrap = "warn"
+cast_sign_loss = "warn"
+integer_division = "warn"
+# Output that changes from one run to the next: a HashMap has no order.
+iter_over_hash_type = "warn"
+# An input that the original answers with an error, and the port with a panic.
+string_slice = "warn"                   # also in the middle of a character
+unwrap_used = "warn"
+panic = "warn"
+todo = "warn"
+unimplemented = "warn"
+# Errors that nobody sees.
+let_underscore_must_use = "warn"
+map_err_ignore = "warn"
+unused_result_ok = "warn"
+# What was silenced, and why.
+allow_attributes_without_reason = "warn"
+undocumented_unsafe_blocks = "warn"
+dbg_macro = "warn"
+# Stricter, and noisy in code with many indexes and sums. For the last one there is often no other way to write it:
+# arithmetic_side_effects = "warn"
+# indexing_slicing = "warn"
+# cast_precision_loss = "warn"
+
+# Without this, a sum that overflows wraps in the release build, the one that `riir.toml` compares.
+[profile.release]
+overflow-checks = true

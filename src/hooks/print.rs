@@ -1,6 +1,7 @@
 //! The settings that `cargo riir hooks` prints.
 
-use anyhow::Result;
+use super::Agent;
+use anyhow::{Result, bail};
 use serde_json::{Value, json};
 use std::process::ExitCode;
 
@@ -74,6 +75,52 @@ pub fn deny() -> Value {
     json!(rules)
 }
 
+/// `hooks` of Codex, which has the shape of Claude Code's.
+fn codex() -> Value {
+    let run = |event: &str, timeout: u32| {
+        json!([{
+            "type": "command",
+            "command": command(&format!("{event} --from codex")),
+            "timeout": timeout,
+        }])
+    };
+    json!({"hooks": {
+        "PreToolUse": [{"matcher": "Bash|apply_patch", "hooks": run("pre-tool-use", 10)}],
+        "Stop": [{"hooks": run("stop", 900)}],
+        "SessionStart": [{"hooks": run("session-start", 30)}],
+    }})
+}
+
+/// Its times are in milliseconds.
+fn gemini() -> Value {
+    let run = |event: &str, timeout: u32| {
+        json!([{
+            "type": "command",
+            "name": format!("cargo riir {event}"),
+            "command": command(&format!("{event} --from gemini-cli")),
+            "timeout": timeout,
+        }])
+    };
+    json!({"hooks": {
+        "BeforeTool": [{
+            "matcher": "run_shell_command|write_file|replace",
+            "hooks": run("pre-tool-use", 10_000),
+        }],
+        "AfterAgent": [{"hooks": run("stop", 900_000)}],
+        "SessionStart": [{"hooks": run("session-start", 30_000)}],
+    }})
+}
+
+const OPENCODE: &str = include_str!("opencode.js");
+
+const OTHERS: &str = "\
+What these cannot stop (the gate is the judge, they are a fence):
+  - a shell command that builds the path at run time, a script file that writes a frozen file, `xargs rm`, `git apply` or `patch`;
+  - what is typed into a shell that is already open, a tool of an MCP server, or a mode of the agent that runs no hooks;
+  - a person editing the files by hand, which is allowed: the rules freeze for the agent, not for you.
+They act where there is a riir.migrate.toml, and need `cargo-riir` on the PATH: without it nothing is refused.
+`cargo riir gate --unit` compares with the pinned commit whether they ran or not.";
+
 const LIMITS: &str = "\
 What these cannot stop (the gate is the judge, they are a fence):
   - a shell command that builds the path at run time, a script file that writes a frozen file, `xargs rm`, `git apply` or `patch`;
@@ -83,7 +130,31 @@ The hooks act while riir.migrate.toml has a unit that is pinned or being ported.
 The `permissions.deny` rules (printed without --plugin) hold in every session that reads these settings, migrating or not: put them in the settings of the project being migrated, and take them out when it is done.\nThey match a command as it is usually written; the hooks also read what a shell is given with `-c`.
 `cargo riir gate --unit` compares with the pinned commit whether they ran or not.";
 
-pub fn print(plugin: bool) -> Result<ExitCode> {
+pub fn print(plugin: bool, agent: Agent) -> Result<ExitCode> {
+    if plugin && agent != Agent::ClaudeCode {
+        bail!("--plugin is for Claude Code: the other agents have no plugin of this repository");
+    }
+    let (text, place) = match agent {
+        Agent::ClaudeCode => return claude_code(plugin),
+        Agent::Codex => (
+            serde_json::to_string_pretty(&codex())?,
+            "Put it in .codex/hooks.json of the project, and accept it once with /hooks: until then Codex skips it.",
+        ),
+        Agent::GeminiCli => (
+            serde_json::to_string_pretty(&gemini())?,
+            "Put it in .gemini/settings.json of the project, next to what is there. The folder must be trusted, and the agent started in it: from a subfolder it does not read them.",
+        ),
+        Agent::Opencode => (
+            OPENCODE.trim_end().to_string(),
+            "Put it in .opencode/plugins/riir.js of the project (OpenCode 1). It refuses changes: it does not run the gate when the agent stops, nor print `next --resume`.",
+        ),
+    };
+    println!("{text}");
+    eprintln!("{place}\n{OTHERS}");
+    Ok(ExitCode::SUCCESS)
+}
+
+fn claude_code(plugin: bool) -> Result<ExitCode> {
     let doc = if plugin {
         json!({"description": "Keep the rules of a cargo-riir migration while a unit is pinned", "hooks": hooks()})
     } else {

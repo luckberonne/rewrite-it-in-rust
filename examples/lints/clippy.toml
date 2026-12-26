@@ -1,0 +1,9 @@
+# Next to the Cargo.toml of the port. It goes with the `[lints]` of Cargo.lints.toml.
+disallowed-methods = [
+    { path = "f64::round", reason = "it rounds .5 away from zero: Python's round() goes to the even one (round_ties_even), JavaScript's Math.round() goes up" },
+    { path = "f32::round", reason = "it rounds .5 away from zero: Python's round() goes to the even one (round_ties_even), JavaScript's Math.round() goes up" },
+]
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+allow-panic-in-tests = true
+allow-dbg-in-tests = true

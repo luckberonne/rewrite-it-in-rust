@@ -106,6 +106,8 @@ needless_pass_by_value = "warn"
 redundant_clone = "warn"
 ```
 
+Before the port starts, `examples/lints` of this repository has a set that looks for the mistakes of a port, ready to copy.
+
 `#![forbid(unsafe_code)]` on the core crate once it's clean is the best badge there is.
 
 ## Performance (only after parity + safety)
