@@ -35,7 +35,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - uses: luckberonne/rewrite-it-in-rust@v0.10.0   # puts cargo-riir on the PATH
+      - uses: luckberonne/rewrite-it-in-rust@v0.11.0   # puts cargo-riir on the PATH
       - run: |
           base="origin/${{ github.base_ref }}"
           if git cat-file -e "$base:riir.toml" 2>/dev/null; then
