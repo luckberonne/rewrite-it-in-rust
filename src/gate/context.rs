@@ -63,7 +63,7 @@ pub(super) struct Context {
 const STALE: std::time::Duration = std::time::Duration::from_secs(24 * 3600);
 
 /// Remove what earlier runs of the gate left in the temporary folder when they were interrupted.
-fn sweep() {
+pub(super) fn sweep() {
     let Ok(entries) = std::fs::read_dir(std::env::temp_dir()) else {
         return;
     };
@@ -72,7 +72,8 @@ fn sweep() {
             .metadata()
             .and_then(|m| m.modified())
             .is_ok_and(|t| t.elapsed().is_ok_and(|age| age > STALE));
-        if old && e.file_name().to_string_lossy().starts_with("riir-gate-") {
+        let name = e.file_name().to_string_lossy().into_owned();
+        if (old && name.starts_with("riir-gate-")) || super::container::abandoned(&name) {
             let _ = std::fs::remove_dir_all(e.path()).or_else(|_| std::fs::remove_file(e.path()));
         }
     }

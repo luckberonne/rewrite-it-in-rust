@@ -78,6 +78,8 @@ pub(crate) fn run_with(
     std::fs::create_dir_all(&copied)?;
     let mut links = Vec::new();
     copy(&top, &copied, &mut links).with_context(|| format!("cannot copy {}", top.display()))?;
+    // Those of git, such as its hooks, are of no program that is compared.
+    links.retain(|l| !l.starts_with(top.join(".git")));
     lead_out(&links, &top)?;
     let place = dir.strip_prefix(&top)?;
     let old = scratch.0.join("base");
@@ -114,13 +116,24 @@ fn inside_of(stage: &Path, path: &Path) -> PathBuf {
     stage.join(path.strip_prefix("/").unwrap_or(path))
 }
 
+/// What the name of the folder starts with. Then comes the process that made it.
+const BOX: &str = "riir-gate-box-";
+
+/// Did the gate that made this folder end without removing it?
+pub(super) fn abandoned(name: &str) -> bool {
+    let process = name.strip_prefix(BOX).and_then(|n| n.split('-').next());
+    process
+        .is_some_and(|p| Path::new("/proc/self").exists() && !Path::new("/proc").join(p).exists())
+}
+
 /// A folder that a later gate removes if this one is cut short.
 struct Scratch(PathBuf);
 
 impl Scratch {
     fn new() -> Result<Self> {
+        super::context::sweep();
         let home = std::env::temp_dir().canonicalize()?;
-        let path = home.join(format!("riir-gate-box-{}", unique()));
+        let path = home.join(format!("{BOX}{}", unique()));
         std::fs::create_dir(&path).with_context(|| format!("cannot create {}", path.display()))?;
         Ok(Self(path))
     }
@@ -193,8 +206,11 @@ const SYSTEM: [&str; 9] = [
     "/bin", "/dev", "/etc", "/lib", "/lib64", "/proc", "/sbin", "/sys", "/usr",
 ];
 
+/// The folder for temporary files, not what is in it.
+const TEMPORARY: [&str; 4] = ["/tmp", "/var/tmp", "/private/tmp", "/private/var/tmp"];
+
 fn of_the_system(path: &Path) -> bool {
-    SYSTEM.iter().any(|s| path.starts_with(s))
+    TEMPORARY.iter().any(|t| path == Path::new(t)) || SYSTEM.iter().any(|s| path.starts_with(s))
 }
 
 /// The real place of `text`, if it is a path to something that exists, and out of the repository.
@@ -212,18 +228,59 @@ fn stays_inside(dir: &Path, top: &Path) -> Result<()> {
     let contract = dir.join(crate::contract::FILE);
     let text = std::fs::read_to_string(&contract)
         .with_context(|| format!("cannot read {}", contract.display()))?;
-    let ends = |c: char| c.is_whitespace() || "\"'`=,;:()[]{}<>|&".contains(c);
-    for line in text.lines().filter(|l| !l.trim_start().starts_with('#')) {
-        for word in line.split(ends) {
-            if let Some(out) = outside(word, dir, top) {
-                bail!(
-                    "riir.toml names {}, which is not in the repository: it would not be in the container, and two programs that do not find a file look the same",
-                    out.display()
-                );
-            }
+    // One that cannot be read is for the gate to say.
+    let Ok(contract) = text.parse::<toml::Table>() else {
+        return Ok(());
+    };
+    let mut texts = Vec::new();
+    strings(&toml::Value::Table(contract), &mut texts);
+    for name in texts.iter().flat_map(|t| names(t)) {
+        if let Some(out) = outside(&name, dir, top) {
+            bail!(
+                "riir.toml names {}, which is not in the repository: it would not be in the container, and two programs that do not find a file look the same",
+                out.display()
+            );
         }
     }
     Ok(())
+}
+
+fn strings(value: &toml::Value, found: &mut Vec<String>) {
+    match value {
+        toml::Value::String(s) => found.push(s.clone()),
+        toml::Value::Array(all) => all.iter().for_each(|v| strings(v, found)),
+        toml::Value::Table(all) => all.values().for_each(|v| strings(v, found)),
+        _ => {}
+    }
+}
+
+/// What can be a path in a value or a command: all of it, each word as a shell reads it, and the
+/// parts of `--file=a` and `a:b`. A word that had quotes can be a command too, as in `sh -c`.
+fn names(text: &str) -> Vec<String> {
+    let mut found = vec![text.to_string()];
+    let (mut word, mut quote, mut any) = (String::new(), None, false);
+    let mut words = Vec::new();
+    let mut left = text.chars().peekable();
+    while let Some(c) = left.next() {
+        match (quote, c) {
+            (Some(q), _) if c == q => quote = None,
+            (None, '"' | '\'') => (quote, any) = (Some(c), true),
+            (None | Some('"'), '\\') if left.peek().is_some() => word.extend(left.next()),
+            (None, _) if c.is_whitespace() || ";|&<>()".contains(c) => {
+                words.push(std::mem::take(&mut word));
+            }
+            _ => word.push(c),
+        }
+    }
+    words.push(word);
+    let split = any || words.len() > 1;
+    for word in words.into_iter().filter(|w| !w.is_empty()) {
+        found.extend(word.split(['=', ':', ',']).map(str::to_string));
+        if split && word != text {
+            found.extend(names(&word));
+        }
+    }
+    found
 }
 
 /// The same for a link of the project. Those that git ignores, such as the interpreter of a virtual
@@ -478,6 +535,22 @@ impl Container {
             .with_context(|| format!("cannot run {}", self.engine))
     }
 
+    fn has(&self, path: &Path) -> Result<bool> {
+        let script = "if [ -e \"$0\" ]; then echo yes; else echo no; fi";
+        let out = Command::new(self.engine)
+            .args(["exec", &self.name, "sh", "-c", script])
+            .arg(path)
+            .output()?;
+        match String::from_utf8_lossy(&out.stdout).trim() {
+            "yes" => Ok(true),
+            "no" => Ok(false),
+            _ => bail!(
+                "the container does not answer, so what the gate wrote is lost: {}",
+                String::from_utf8_lossy(&out.stderr).trim_end()
+            ),
+        }
+    }
+
     fn put(&self, stage: &Path) -> Result<()> {
         let from = format!("{}/.", stage.display());
         let out = self.copy(&from, &format!("{}:/", self.name))?;
@@ -499,12 +572,16 @@ fn bring_back(container: &Container, dir: &Path, before: &Path, back: &Path) -> 
     for name in LEFT {
         let from = format!("{}:{}", container.name, dir.join(name).display());
         let to = back.join(name);
-        // It is not there when the gate had nothing to write.
-        if container
-            .copy(&from, &to.to_string_lossy())?
-            .status
-            .success()
-        {
+        // It is not there when the gate had nothing to write. An engine that does not answer is
+        // another thing.
+        if container.has(&dir.join(name))? {
+            let out = container.copy(&from, &to.to_string_lossy())?;
+            if !out.status.success() {
+                bail!(
+                    "cannot bring {name} back from the container, so what the gate wrote in it is lost: {}",
+                    String::from_utf8_lossy(&out.stderr).trim_end()
+                );
+            }
             merge(&to, &before.join(name), &dir.join(name), &mut lost)
                 .with_context(|| format!("cannot write {}", dir.join(name).display()))?;
         }
@@ -594,7 +671,22 @@ mod tests {
             stays_inside(&top, &top)
         };
         assert!(toml("args = \"--top 2 ../out\"").is_err());
-        assert!(toml("args = \"../nothing /usr/bin/env a/b\"\n# ../out").is_ok());
+        std::fs::create_dir(dir.0.join("a b")).unwrap();
+        for bad in [
+            r#"args = "'../a b'""#,
+            r#"args = '../a\ b'"#,
+            r#"stdin = "../a b""#,
+            r#"old = "sh -c 'cat \"../a b\"'""#,
+            r#"old = "x --file=../out""#,
+        ] {
+            assert!(toml(bad).is_err(), "{bad}");
+        }
+        for good in [
+            "args = \"../nothing /usr/bin/env a/b\" # ../out",
+            "old = \"env TMPDIR=/tmp python3 a\"",
+        ] {
+            assert!(toml(good).is_ok(), "{good}");
+        }
         assert!(lead_out(&[top.join("riir.toml")], &top).is_ok());
     }
 
