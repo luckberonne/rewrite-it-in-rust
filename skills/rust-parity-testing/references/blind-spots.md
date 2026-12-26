@@ -45,4 +45,5 @@ and the error, in one shape on both sides) with no logic of its own, or test the
 included.
 
 For a Python library whose port is imported from Python (PyO3), don't write one: `cargo riir driver python > drivers/riir_call.py`
-prints a tested driver that runs both sides, and `cargo riir driver javascript > drivers/riir_call.mjs` one for a port that Node.js loads (`docs/in-depth.md`, "A library instead of a program").
+prints a tested driver that runs both sides, and `cargo riir driver javascript > drivers/riir_call.mjs` one for a port that Node.js loads (`docs/in-depth.md`, "A library instead of a program"). When that language does not load the port, `cargo riir driver rust` prints the Rust side of
+either: you only write which function to call and the names of its errors and classes.

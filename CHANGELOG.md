@@ -5,6 +5,7 @@
 - Added `cargo riir diff --grow [SECONDS]`: runs both programs on inputs that get longer, up to 512 KiB, and fails when the port's time grows faster than the input and than the original's, or when an answer differs.
 - Added `cargo riir driver python`: prints a program that calls a function of a Python module and shows what it gives, with types and exceptions, to compare a library with a port that Python imports. It is the same file for `old` and `new`.
 - Added `cargo riir driver javascript`: the same for a JavaScript module and a port that Node.js loads (napi-rs, or wasm-bindgen for Node.js).
+- Added `cargo riir driver rust`: the other side of those two for a port that the original's language does not load. It writes the values of Rust with the same text.
 - The case kept next to a finding of `diff --fuzz` has the `fixture` and the `before` of the case it comes from.
 
 ## 0.8.1 — 2026-12-25

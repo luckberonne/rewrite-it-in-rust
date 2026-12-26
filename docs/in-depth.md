@@ -399,6 +399,26 @@ of the port. TypeScript works as far as Node.js itself loads it (types that can 
 Neither driver, for Python or JavaScript, shows whether two places hold the same object or two equal ones (`[row, row]`), whether a function gives back its own argument or a copy, or whether an object is frozen; the one for JavaScript
 shows a getter of a plain object as its value.
 
+When the original's language does not load the port (a crate for Rust programs), `cargo riir driver rust > drivers/riir_call.rs` prints the other side: a program with no
+dependencies that writes a value of Rust with the same text as the driver of the original.
+
+```toml
+# Cargo.toml
+[[bin]]
+name = "riir_call"
+path = "drivers/riir_call.rs"
+
+# riir.toml
+[diff]
+old = "python3 drivers/riir_call.py slug"
+new = "target/release/riir_call"
+```
+
+You write the top of it: `STYLE` (`Python` or `JavaScript`), one arm of `call` for each function of the contract, an `impl From<Error> for Raised` that gives each error the name that it has in the
+original, and an `impl Show` for each class. This part is a claim that `diff` cannot judge (a name or a field that it makes up looks right), so keep logic out of it and read it in review. An argument that
+`call` does not read, a function that is not there and half a surrogate pair in JSON stop it with SIGABRT. `HashMap` and `HashSet` do not compile there: their order changes at each run. Commit it before the pin, with the
+functions as `todo!()`, since it does not build without them.
+
 ### `cargo riir next`: the next unit, and where the migration stands
 
 For an agent that may lose its context at any moment. `cargo riir next [path] [--json]` picks the unit to port: nothing internal missing

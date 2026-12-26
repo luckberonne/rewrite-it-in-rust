@@ -1,9 +1,10 @@
 //! `cargo riir driver`: a program that calls one function of a library, for `old` and `new`.
 //!
 //! A library has no command to run, and a driver written by hand for each side is a second port that
-//! nobody checks. This one is the same file on both sides, so what it drops, it drops in public: a
-//! value that it cannot show in full stops it. With it, `diff`, `--fuzz`, `--grow` and `gate` work
-//! on functions as they do on programs.
+//! nobody checks. Those of Python and JavaScript are the same file on both sides, so what they drop,
+//! they drop in public: a value that they cannot show in full stops them. The one of Rust writes the
+//! same text, for a port that the original's language does not load. With them, `diff`, `--fuzz`,
+//! `--grow` and `gate` work on functions as they do on programs.
 
 use clap::ValueEnum;
 
@@ -17,6 +18,8 @@ pub enum Language {
         alias = "node"
     )]
     JavaScript,
+    /// For a port that the original's language does not load, next to the driver of the original.
+    Rust,
 }
 
 impl Language {
@@ -24,6 +27,7 @@ impl Language {
         match self {
             Language::Python => include_str!("riir_call.py"),
             Language::JavaScript => include_str!("riir_call.mjs"),
+            Language::Rust => include_str!("riir_call.rs"),
         }
     }
 
@@ -31,6 +35,7 @@ impl Language {
         match self {
             Language::Python => "riir_call.py",
             Language::JavaScript => "riir_call.mjs",
+            Language::Rust => "riir_call.rs",
         }
     }
 }
