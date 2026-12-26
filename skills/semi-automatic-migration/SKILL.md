@@ -3,7 +3,7 @@ name: semi-automatic-migration
 description: Migrate a codebase to Rust one unit at a time with a coding agent, and let `cargo riir gate` decide when each unit is done. Use for "migrate this module by module", "port the next unit", "keep going", "resume the migration", or when /riir:migrate is not available (Codex, Cursor, Gemini CLI, a plain loop). One round per unit - next, pin the cases, port, gate, fix, independent check, commit, pause.
 license: MIT
 metadata:
-  version: "0.8.1"
+  version: "0.9.0"
   repository: "https://github.com/luckberonne/rewrite-it-in-rust"
 ---
 

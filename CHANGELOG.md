@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.9.0 — 2026-12-26
+
+Compare libraries and not only programs, find the inputs that make a port slow, and see what the cases leave out.
 
 - Added `cargo riir diff --grow [SECONDS]`: runs both programs on inputs that get longer, up to 512 KiB, and fails when the port's time grows faster than the input and than the original's, or when an answer differs.
 - Added `cargo riir driver python`: prints a program that calls a function of a Python module and shows what it gives, with types and exceptions, to compare a library with a port that Python imports. It is the same file for `old` and `new`.
@@ -8,6 +10,7 @@
 - Added `cargo riir driver rust`: the other side of those two for a port that the original's language does not load. It writes the values of Rust with the same text.
 - Added `cargo riir coverage`: runs the original on the cases and lists its files, functions and lines that none runs, which a port could leave out and still pass. Python and Node.js need nothing installed; for others, `--lcov` reads what their coverage tool writes.
 - The case kept next to a finding of `diff --fuzz` has the `fixture` and the `before` of the case it comes from.
+- `guard` and `unit pin` watch a driver in Rust that the contract runs as `riir_call`, and what the `Cargo.toml` files say to build it from.
 
 ## 0.8.1 — 2026-12-25
 
