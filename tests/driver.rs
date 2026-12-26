@@ -114,6 +114,26 @@ fn what_looks_alike_is_told_apart() {
             "class I:\n    n = 2\n    def __iter__(s): return s\n    def __next__(s): raise StopIteration\ndef f(t): return I()\n",
         ),
         (
+            "obj",
+            "def f(t):\n    e = ValueError('m')\n    e.obj = 1\n    raise e\n",
+            "def f(t):\n    e = ValueError('m')\n    e.obj = 2\n    raise e\n",
+        ),
+        (
+            "type",
+            "class A:\n    n = 1\n    dtype = int\ndef f(t): return A()\n",
+            "class A:\n    n = 1\n    dtype = float\ndef f(t): return A()\n",
+        ),
+        (
+            "label",
+            "import enum\nclass E(enum.Enum):\n    A = 1\n    @property\n    def label(s): return 'x'\ndef f(t): return E.A\n",
+            "import enum\nclass E(enum.Enum):\n    A = 1\n    @property\n    def label(s): return 'y'\ndef f(t): return E.A\n",
+        ),
+        (
+            "note",
+            "def f(t):\n    e = ValueError('m')\n    e.__notes__ = ['a']\n    raise e\n",
+            "def f(t):\n    e = ValueError('m')\n    e.__notes__ = ['b']\n    raise e\n",
+        ),
+        (
             "array",
             "import array\ndef f(t): return array.array('i', [1])\n",
             "import array\ndef f(t): return array.array('i', [2])\n",
@@ -247,6 +267,19 @@ fn values_that_a_library_gives_are_shown() {
     let old = "import functools\nclass C:\n    @functools.cached_property\n    def n(s): return 3\ndef f(t): return C()\n";
     let new = "class C:\n    @property\n    def n(s): return 3\ndef f(t): return C()\n";
     let (code, shown) = compare("getter", old, new, "");
+    assert_eq!(code, Some(0), "{shown}");
+}
+
+#[test]
+fn a_path_and_an_exception_made_in_rust_match() {
+    let path =
+        "import pathlib, types\ndef f(t): return [pathlib.Path('a'), types.SimpleNamespace(a=1)]\n";
+    let (code, shown) = compare("path", path, path, "");
+    assert_eq!(code, Some(0), "{shown}");
+    // What a class made in Rust gives as its module.
+    let old = "class E(ValueError): pass\ndef f(t): raise E('m')\n";
+    let new = "class E(ValueError): pass\nE.__module__ = 'builtins'\ndef f(t): raise E('m')\n";
+    let (code, shown) = compare("module", old, new, "");
     assert_eq!(code, Some(0), "{shown}");
 }
 

@@ -21,6 +21,7 @@ it with SIGABRT, so that it never passes for a match.
 
 import argparse
 import array
+import builtins
 import collections
 import collections.abc
 import datetime
@@ -36,6 +37,7 @@ import json
 import os
 import pathlib
 import sys
+import types
 import uuid
 
 # Do not leave __pycache__ next to the original: the gate watches its files.
@@ -46,7 +48,7 @@ HEAP_TYPE = 1 << 9
 # Their repr says all there is.
 ATOMS = (bool, int, float, complex, bytes, bytearray, range, slice, decimal.Decimal, fractions.Fraction,
          datetime.datetime, datetime.date, datetime.time, datetime.timedelta, datetime.timezone,
-         uuid.UUID, pathlib.PurePosixPath, pathlib.PureWindowsPath)
+         uuid.UUID, pathlib.PurePosixPath, pathlib.PureWindowsPath, pathlib.PosixPath, pathlib.WindowsPath)
 METHODS = (functools.partialmethod, functools.singledispatchmethod)
 PLAIN = {str, list, tuple, dict, set, frozenset, BaseException, Exception, enum.Enum, *ATOMS}
 LIBRARIES = (".so", ".dylib", ".dll", ".pyd")
@@ -93,7 +95,7 @@ def attributes(v, kind, skip=()):
     where one in Python has a __dict__, a property or a constant."""
     names = {n for n in getattr(v, "__dict__", {}) if not n.startswith("_")}
     for cls in kind.__mro__:
-        if cls is object or cls in PLAIN:
+        if cls is object or cls in PLAIN or cls.__module__ == "enum":
             continue
         for n, member in vars(cls).items():
             if n.startswith("_") or isinstance(member, (staticmethod, classmethod)):
@@ -102,8 +104,12 @@ def attributes(v, kind, skip=()):
             if callable(member) and hasattr(member, "__get__") or isinstance(member, METHODS):
                 continue
             # The members of an enum made in Rust are constants of its class.
-            if not isinstance(member, (type, kind)):
-                names.add(n)
+            if isinstance(member, kind):
+                continue
+            # A class written inside this one, and not one that it names (`dtype = int`).
+            if isinstance(member, type) and member.__qualname__ == f"{cls.__qualname__}.{n}":
+                continue
+            names.add(n)
     return sorted(names - set(skip))
 
 
@@ -145,7 +151,8 @@ class Printer:
         if isinstance(v, BaseException):
             return self.exception(v, depth, before + "exception ", after)
         if isinstance(v, enum.Enum):
-            return self.show(v.value, depth, f"{before}{kind.__name__}.{v.name} = ", after)
+            self.show(v.value, depth, f"{before}{kind.__name__}.{v.name} = ", after)
+            return self.each(v, attributes(v, kind, {"name", "value", *kind.__members__}), depth + 1)
         fields = getattr(kind, "_fields", ()) if isinstance(v, tuple) else ()
         if isinstance(v, collections.abc.Iterator):
             return self.iterator(v, depth, before, after)
@@ -218,17 +225,19 @@ class Printer:
         except Exception:
             said = "<no message: str() fails>"
         # What `except` catches it by.
-        base = next(c for c in kind.__mro__ if c.__module__ == "builtins")
+        base = next(c for c in kind.__mro__ if getattr(builtins, c.__name__, None) is c)
         caught = "" if base is kind else f" (a {base.__name__})"
         self.line(depth, before, kind.__name__, caught, ": ", said, after)
         if e.args not in ((), (str(e),)) or len(e.args) == 1 and type(e.args[0]) is not str:
             self.show(e.args, depth + 1, "args = ", ",")
         # The interpreter fills these in for its own errors.
-        skip = {"args", "characters_written", "obj", "add_note", "with_traceback"}
+        skip = {"args"}
         if isinstance(e, (AttributeError, NameError, ImportError)):
-            skip |= {"name", "path", "msg", "name_from"}
+            skip |= {"name", "path", "msg", "name_from", "obj"}
         names = [n for n in attributes(e, kind, skip) if getattr(e, n, None) is not None]
         self.each(e, names, depth + 1)
+        if getattr(e, "__notes__", None):
+            self.show(e.__notes__, depth + 1, "notes = ", ",")
 
     def iterator(self, v, depth, before, after):
         # Every kind of iterator is one here: a generator cannot come out of Rust.
@@ -253,7 +262,7 @@ class Printer:
             raise Wrong(f"it gives a `{kind.__name__}`, which has no public attribute to compare: "
                         "turn it into something plain with --then (str, int, list, .method)")
         holds = [m for m in ("__iter__", "__len__", "__getitem__") if hasattr(kind, m)]
-        if (holds or not kind.__flags__ & HEAP_TYPE) and not self.partial:
+        if (holds or not kind.__flags__ & HEAP_TYPE) and kind is not types.SimpleNamespace and not self.partial:
             raise Wrong(f"it gives a `{kind.__name__}`, which may hold more than its attributes "
                         f"({', '.join(names[:5])}): add --then (list, .method), or --attributes if they say it all")
         self.line(depth, before, kind.__name__, " {")
