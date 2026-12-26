@@ -215,6 +215,15 @@ on options that write or delete. Help text has no standard, so it counts the lin
 not be read, and says so when it found none. It is a report; `--fail-on-untested-options` makes it a gate.
 Set `LC_ALL=C` in `[diff.env]` first if the original translates its help. A command whose program is `find` or `rm` is not run for its help.
 
+Which code does no case run? `cargo riir coverage` runs the original once on every case (`--fuzz N` adds generated inputs) and lists the files that no case loads, the functions that
+none calls, the longest first, and the lines that none runs inside the others. A port can leave all of that out and pass, so write a case for each, or know why there is none. For a
+program in Python (3.8 or later) or Node.js nothing has to be installed, and the original is not changed: it only runs slower, so the time limit is ten times longer. For any other
+language, run its own coverage tool on the cases and give what it writes: `--lcov lcov.info` (gcovr, grcov, c8 and coverage.py write that format). The original is `original` in `[gate]`,
+or `old_sources`, or `--original PATH`; when none is set, it is all that ran in the project, and files never loaded cannot be listed. Python is counted by statements and JavaScript by
+lines. It cannot watch a program inside a container that the contract starts, or under `python3 -I`, `-E` or `-S`, and exits 2 when nothing could be measured. It is a report:
+`--fail-under PERCENT` makes it exit 1. A line that runs is not one that is checked, since the case may print nothing of what it did, so a high number proves little; what it lists is
+what is certainly not tested.
+
 A port can agree on every case and still take minutes, or fail, on one very long line. `cargo riir diff --grow` runs every case once and then both programs on inputs of 8, 64 and 512 KiB: under the
 arguments of every case, the longest input it has, repeated, with and without line ends, and each sign found in any input, alone and between letters. A case with an input and a stdin
 grows one at a time. It fails (exit 1) when the port takes 16 times longer or more on an input 8 times longer and the original's time grows clearly less, when only the port goes over the

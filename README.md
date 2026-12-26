@@ -143,7 +143,7 @@ word. That is the whole point of this repo. Add `--fuzz 200` and it also tries i
 grades the port's `unsafe`, `unwrap` and `clone` (from `🦀 CERTIFIED CRAB` to `☢️ C WITH EXTRA STEPS`; this repo
 gets 95/100 and zero `unsafe`).
 
-Everything else (`plan --history`, `--profile`, the `riir.toml` contract, fuzzing, `options`, `status`, `guard`,
+Everything else (`plan --history`, `--profile`, the `riir.toml` contract, fuzzing, `options`, `coverage`, `status`, `guard`,
 recorded originals, CI and the GitHub action) is in [docs/in-depth.md](https://github.com/luckberonne/rewrite-it-in-rust/blob/main/docs/in-depth.md).
 More examples: [C](examples/c-to-rust-jsmn), [JavaScript](examples/js-to-rust-semver) and a
 [ready CI workflow](examples/github-actions/riir.yml).

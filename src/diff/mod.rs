@@ -31,6 +31,7 @@ mod mask;
 mod masked;
 mod notes;
 mod options;
+mod original;
 mod own_path;
 mod panics;
 mod parallel;
@@ -88,6 +89,7 @@ pub use known::{
 pub use mask::Mask;
 pub(crate) use masked::fully_masked;
 pub use options::{Accept, CaseSpec, DiffOptions};
+pub(crate) use original::run_original;
 pub use parallel::Parallel;
 pub use quiet::{ExitCodeOnly, QuietMatch};
 pub(crate) use recorded::same_but_line_endings;
