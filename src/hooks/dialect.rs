@@ -34,7 +34,7 @@ impl Agent {
         };
         let patch = |key: &str| {
             let all = patched(text(key).unwrap_or_default());
-            all.map(|c| (c, cwd.to_path_buf())).collect()
+            all.into_iter().map(|c| (c, cwd.to_path_buf())).collect()
         };
         match (self, tool) {
             // The folder of the session is already the one of the command.
@@ -44,7 +44,10 @@ impl Agent {
             (Self::Codex, "apply_patch") => patch("command"),
             (Self::GeminiCli, "run_shell_command") => shell("dir_path"),
             (Self::GeminiCli, "write_file") => file("Write", "file_path"),
-            (Self::GeminiCli, "replace") => file("Edit", "file_path"),
+            (Self::GeminiCli, "replace") => meant(cwd, text("file_path").unwrap_or_default())
+                .into_iter()
+                .map(|p| (call("Edit", json!({"file_path": p})), cwd.to_path_buf()))
+                .collect(),
             (Self::Opencode, "bash") => shell("workdir"),
             (Self::Opencode, "write") => file("Write", "filePath"),
             (Self::Opencode, "edit") => file("Edit", "filePath"),
@@ -82,8 +85,17 @@ fn call(tool: &str, args: Value) -> Value {
 }
 
 /// The files that a patch in the format of `apply_patch` writes. One it moves is written in both places.
-fn patched(patch: &str) -> impl Iterator<Item = Value> + '_ {
-    patch.lines().filter_map(|line| {
+fn patched(patch: &str) -> Vec<Value> {
+    let mut found = Vec::new();
+    // In the changes of an update, a line that starts with a space is one of the file.
+    let (mut updates, mut changes) = (false, false);
+    for line in patch.lines() {
+        if updates && !line.starts_with("***") {
+            changes |= line.starts_with(['@', '+', '-']);
+            if changes || !line.trim_start().starts_with("*** Move to:") {
+                continue;
+            }
+        }
         let line = line.trim();
         let kinds = [
             ("*** Add File:", "Write"),
@@ -91,9 +103,34 @@ fn patched(patch: &str) -> impl Iterator<Item = Value> + '_ {
             ("*** Update File:", "Edit"),
             ("*** Delete File:", "Edit"),
         ];
-        kinds.iter().find_map(|(start, tool)| {
-            let path = line.strip_prefix(start)?.trim();
-            Some(call(tool, json!({"file_path": path})))
-        })
-    })
+        for (start, tool) in kinds {
+            if let Some(path) = line.strip_prefix(start) {
+                found.push(call(tool, json!({"file_path": path.trim()})));
+                updates = matches!(start, "*** Update File:" | "*** Move to:");
+                changes = false;
+            }
+        }
+    }
+    found
+}
+
+/// The files that a name can mean for an agent that looks for it when it is not where it says:
+/// `show.py` for `legacy/show.py`.
+fn meant(cwd: &Path, name: &str) -> Vec<PathBuf> {
+    if cwd.join(name).exists() {
+        return vec![cwd.join(name)];
+    }
+    let mut walk = ignore::WalkBuilder::new(cwd);
+    walk.standard_filters(false).filter_entry(|e| {
+        !["target", "node_modules", ".git"]
+            .iter()
+            .any(|n| e.file_name() == *n)
+    });
+    let name = Path::new(name);
+    let last = name.strip_prefix("./").unwrap_or(name);
+    walk.build()
+        .filter_map(Result::ok)
+        .map(ignore::DirEntry::into_path)
+        .filter(|p| p.ends_with(last) && p.is_file())
+        .collect()
 }

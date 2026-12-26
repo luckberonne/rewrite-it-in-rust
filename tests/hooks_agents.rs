@@ -82,6 +82,8 @@ fn a_patch_is_judged_by_each_file_it_writes() {
             "*** Add File: src/new.rs\n+x\n*** Delete File: legacy/show.py",
             "*** Update File: src/main.rs\n*** Move to: corpus/a.txt",
             "*** Add File: corpus/a.txt\n+x",
+            "*** Update File: notes.md\n@@\n x\n+y\n*** Delete File: legacy/show.py",
+            "*** Add File: n.txt\n+x\n  *** Delete File: legacy/show.py",
         ] {
             assert!(ask(&dir, body).is_some(), "{agent}: {body}");
         }
@@ -89,6 +91,7 @@ fn a_patch_is_judged_by_each_file_it_writes() {
         for body in [
             "*** Update File: src/main.rs\n@@\n+// riir.toml",
             "*** Add File: corpus/b.txt\n+x",
+            "*** Update File: notes.md\n@@\n *** Delete File: legacy/show.py\n+x",
         ] {
             assert_eq!(ask(&dir, body), None, "{agent}: {body}");
         }
@@ -136,6 +139,16 @@ fn the_file_tools_of_each_are_known() {
         assert!(asked(agent, &dir, tool, &whole).is_some(), "{tool}");
         assert_eq!(asked(agent, &dir, tool, &json!({key: "src/main.rs"})), None);
     }
+    // It looks for a file that is not where the name says.
+    for name in ["show.py", "a.txt", "./a.txt"] {
+        let input = json!({"file_path": name, "old_string": "a", "new_string": "b"});
+        assert!(
+            asked("gemini-cli", &dir, "replace", &input).is_some(),
+            "{name}"
+        );
+    }
+    let input = json!({"file_path": "main.rs"});
+    assert_eq!(asked("gemini-cli", &dir, "replace", &input), None);
     // A tool that reads, or one that is not known.
     assert_eq!(
         asked(

@@ -142,7 +142,7 @@ pub fn print(plugin: bool, agent: Agent) -> Result<ExitCode> {
         ),
         Agent::GeminiCli => (
             serde_json::to_string_pretty(&gemini())?,
-            "Put it in .gemini/settings.json of the project, next to what is there. The folder must be trusted.",
+            "Put it in .gemini/settings.json of the project, next to what is there. The folder must be trusted, and the agent started in it: from a subfolder it does not read them.",
         ),
         Agent::Opencode => (
             OPENCODE.trim_end().to_string(),

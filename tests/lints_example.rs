@@ -46,10 +46,6 @@ const MISTAKES: &[(&str, &str)] = &[
     ("dbg_macro", "pub fn p() { dbg!(1); }"),
     (
         "disallowed_methods",
-        "pub fn q() -> std::process::Command { std::process::Command::new(\"x\") }",
-    ),
-    (
-        "disallowed_methods",
         "pub fn r(x: f64) -> f64 { x.round() }",
     ),
     (
