@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.11.0 — 2026-12-26
+
+Compare web servers, with the same requests for both.
 
 - Added `cargo riir http -- COMMAND`: starts a web server on a free port of this machine, sends it the requests of a file (as in the `.http` files of the editors) and prints its answers. In `old` and `new`, it compares two servers with all that works on programs: `diff`, `--fuzz`, known failures and `gate`.
 
