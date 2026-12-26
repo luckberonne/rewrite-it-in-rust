@@ -134,6 +134,19 @@ El port ingenuo asumió ASCII. Pasó una prueba manual rápida en inglés y fall
 
 Todo lo demás (`plan --history`, `--profile`, el contrato `riir.toml`, fuzzing, `options`, `status`, `guard`, originales grabados, CI y la action de GitHub) está en [docs/in-depth.md](https://github.com/luckberonne/rewrite-it-in-rust/blob/main/docs/in-depth.md); la explicación en español que había hasta ahora, en [docs/in-depth.es.md](https://github.com/luckberonne/rewrite-it-in-rust/blob/main/docs/in-depth.es.md). Más ejemplos: [C](examples/c-to-rust-jsmn), [JavaScript](examples/js-to-rust-semver) y un [workflow de CI listo](examples/github-actions/riir.yml).
 
+## Programas portados con esto
+
+Cuatro programas conocidos, cada uno portado entero y comparado con el original con `cargo riir`, en casos escritos y entradas generadas. El original sigue en cada fork, con su historial y su licencia.
+
+| Programa | Desde | Qué es el port |
+|---|---|---|
+| [diff-so-fancy](https://github.com/luckberonne/diff-so-fancy-rust) | Perl | el comando |
+| [marked](https://github.com/luckberonne/marked-rust) | TypeScript | una biblioteca y el comando |
+| [codespell](https://github.com/luckberonne/codespell-rust) | Python | el comando |
+| [sqlparse](https://github.com/luckberonne/sqlparse-rust) | Python | una biblioteca y el comando `sqlformat` |
+
+No son oficiales, son experimentales, y cada README dice qué falta o qué cambia. También mostraron dónde fallaba esta herramienta: buena parte de la [0.8.1](CHANGELOG.md) sale de ahí. En dos de los cuatro, un gate en verde había escondido partes lentas con entradas largas, que aparecieron al medir los dos programas aparte.
+
 ## ⚖️ El tribunal del RIIR
 
 Desde 2016, [ansuz/RIIR](https://github.com/ansuz/RIIR) junta denuncias de víctimas de la "agenda RIIR". Llevamos a 20 acusados a juicio: un `cargo riir scan` cada uno, sin apelación. coreutils y xz sacan 🦀🦀🦀 (89), Git y Neovim 🦀 HOT PATHS ONLY, Kubernetes 🛑 PLEASE DON'T, y Bun, fish y pnpm ya habían confesado (✅ ALREADY RUST). La tabla: [docs/tribunal.es.md](https://github.com/luckberonne/rewrite-it-in-rust/blob/main/docs/tribunal.es.md) (en inglés, con los hallazgos: [docs/tribunal.md](https://github.com/luckberonne/rewrite-it-in-rust/blob/main/docs/tribunal.md)).

@@ -132,6 +132,19 @@ $ cargo riir diff --new './target/release/wordfreq-naive {}'
 
 其余内容（`plan --history`、`--profile`、`riir.toml` 契约、模糊测试、`options`、`status`、`guard`、录制的原始输出、CI 和 GitHub Action）见 [docs/in-depth.md](https://github.com/luckberonne/rewrite-it-in-rust/blob/main/docs/in-depth.md)；此前的中文说明在 [docs/in-depth.zh-CN.md](https://github.com/luckberonne/rewrite-it-in-rust/blob/main/docs/in-depth.zh-CN.md)。更多示例：[C](examples/c-to-rust-jsmn)、[JavaScript](examples/js-to-rust-semver) 和一个[现成的 CI workflow](examples/github-actions/riir.yml)。
 
+## 用它移植的程序
+
+四个知名程序，每个都整体移植，并用 `cargo riir` 在手写用例和生成的输入上与原程序比较。每个 fork 都保留了原程序及其历史和许可证。
+
+| 程序 | 原语言 | 移植结果 |
+|---|---|---|
+| [diff-so-fancy](https://github.com/luckberonne/diff-so-fancy-rust) | Perl | 命令行程序 |
+| [marked](https://github.com/luckberonne/marked-rust) | TypeScript | 库和命令行程序 |
+| [codespell](https://github.com/luckberonne/codespell-rust) | Python | 命令行程序 |
+| [sqlparse](https://github.com/luckberonne/sqlparse-rust) | Python | 库和 `sqlformat` 命令 |
+
+它们是非官方的实验性移植，各自的 README 列出了缺少或不同的部分。它们也暴露了本工具的问题：[0.8.1](CHANGELOG.md) 的许多改动都来自这里。四个之中有两个，通过的 gate 掩盖了长输入上的慢路径，是另外对两个程序计时才发现的。
+
 ## ⚖️ RIIR 法庭
 
 从 2016 年起，[ansuz/RIIR](https://github.com/ansuz/RIIR) 一直在收集"RIIR 运动受害者"的举报。我们把 20 位被告带上了法庭：各运行一次 `cargo riir scan`，不得上诉。coreutils 和 xz 得 🦀🦀🦀（89），Git 和 Neovim 是 🦀 HOT PATHS ONLY，Kubernetes 是 🛑 PLEASE DON'T，Bun、fish 和 pnpm 早已招供（✅ ALREADY RUST）。表格见 [docs/tribunal.zh-CN.md](https://github.com/luckberonne/rewrite-it-in-rust/blob/main/docs/tribunal.zh-CN.md)（含结论的英文版：[docs/tribunal.md](https://github.com/luckberonne/rewrite-it-in-rust/blob/main/docs/tribunal.md)）。
