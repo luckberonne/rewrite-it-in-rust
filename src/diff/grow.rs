@@ -541,6 +541,7 @@ impl Lab {
             (
                 (&case.args, &case.env, &case.unset, case.timeout),
                 (&case.input, &case.stdin, &case.fixture, &case.before),
+                variant.role == Role::Stdin,
             )
         )
         .into_bytes();

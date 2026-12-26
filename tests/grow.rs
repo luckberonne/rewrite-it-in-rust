@@ -265,3 +265,26 @@ fn a_kept_case_fails_again_and_two_cases_are_two_files() {
     assert_eq!(out.status.code(), Some(1), "{case}");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn an_input_and_a_stdin_that_fail_are_two_files() {
+    let program =
+        |wrong: &str| format!("a=$(($(wc -c)))\nb=$(($(wc -c < \"$1\")))\n{wrong}\necho $a $b\n");
+    let dir = scripts(
+        "roles",
+        &program(""),
+        &program("[ $a -gt 5000 ] && a=0\n[ $b -gt 5000 ] && b=0"),
+        "[[diff.case]]\nname = 'x'\ninput = 'corpus/a.txt'\nstdin = 'b.txt'\n",
+    );
+    std::fs::write(dir.join("b.txt"), "a_b\n").unwrap();
+    let (code, shown) = grow(&dir, &["600", "--case", "x", "--show", "99"]);
+    assert_eq!(code, Some(1), "{shown}");
+    let kept: Vec<&str> = shown
+        .lines()
+        .filter_map(|l| l.trim().strip_prefix("kept at "))
+        .collect();
+    let different: std::collections::HashSet<_> = kept.iter().collect();
+    assert_eq!(kept.len(), 10, "{shown}");
+    assert_eq!(different.len(), 10, "{shown}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
