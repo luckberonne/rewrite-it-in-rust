@@ -258,6 +258,76 @@ fn nothing_measured_is_not_a_pass() {
 }
 
 #[test]
+fn the_program_is_not_disturbed() {
+    // It closes what it did not open, has a module named as one of Python's, and warns twice.
+    let main = "import os, warnings\nos.closerange(3, 256)\nlog = open('out.log', 'w')\nlog.write('hello\\n')\nx = 1\nlog.write('world\\n')\nlog.close()\nimport ast, late\nassert ast.mine\n";
+    let dir = project(
+        "calm",
+        &contract("python3 old/main.py", "", &["q"]),
+        &[
+            ("old/main.py", main),
+            ("old/ast.py", "mine = True\nprint('once')\n"),
+            ("old/late.py", "def f(): return 1\n"),
+        ],
+    );
+    let r = json(&dir, &[]);
+    assert!(stretches(&r).is_empty(), "{r:#}");
+    assert_eq!(names(&r), ["old/late.py:1 f"], "{r:#}");
+    let left = std::fs::read_to_string(dir.join("out.log")).unwrap();
+    assert_eq!(left, "hello\nworld\n");
+    // The line of a function that is all in it does not count as run.
+    let (lines, ran) = (r["lines"].as_u64(), r["lines_run"].as_u64());
+    assert_eq!(lines, ran.map(|n| n + 1), "{r:#}");
+}
+
+#[test]
+fn a_translation_is_not_measured_as_the_file() {
+    if !has("node") {
+        return;
+    }
+    let hook = "const fs = require('fs');\nrequire.extensions['.ts'] = (m, f) => m._compile(fs.readFileSync(f, 'utf8').replace(/^\\/\\/.*\\n/gm, ''), f);\nrequire('./a.ts');\n";
+    let files = [
+        ("old/main.js", hook),
+        (
+            "old/a.ts",
+            "// one\n// two\nconst used = () => 1;\nused();\n",
+        ),
+    ];
+    let dir = project(
+        "ts",
+        &contract("node old/main.js", "old_sources = [\"old\"]", &["q"]),
+        &files,
+    );
+    let r = json(&dir, &[]);
+    let note = r["notes"].to_string();
+    assert!(
+        note.contains("old/a.ts (Node.js ran a translation"),
+        "{r:#}"
+    );
+    assert!(stretches(&r).is_empty() && names(&r).is_empty(), "{r:#}");
+    let only = riir(&dir, &["--original", "old/a.ts"]);
+    assert_eq!(only.status.code(), Some(2));
+}
+
+#[test]
+fn a_module_with_a_query_is_the_file() {
+    if !has("node") {
+        return;
+    }
+    let files = [
+        ("old/main.mjs", "await import('./q.mjs?x=1');\n"),
+        (
+            "old/q.mjs",
+            "\u{feff}export const x = 'ñ🦀';\nif (x === 1) {\n  console.log(x);\n}\n",
+        ),
+    ];
+    let contract = contract("node old/main.mjs", "old_sources = [\"old\"]", &["q"]);
+    let r = json(&project("query", &contract, &files), &[]);
+    assert!(not_loaded(&r).is_empty(), "{r:#}");
+    assert_eq!(stretches(&r), ["old/q.mjs:3-3"], "{r:#}");
+}
+
+#[test]
 fn fail_under_is_a_gate() {
     let dir = python("under", "old_sources = [\"old\"]", &["q"]);
     assert_eq!(riir(&dir, &["--fail-under", "10"]).status.code(), Some(0));
@@ -276,7 +346,7 @@ fn a_report_of_another_tool_is_read() {
             ),
             (
                 "l.info",
-                "SF:src/a.c\nFN:1,f\nFN:4,main\nFNDA:0,f\nFNDA:1,main\nDA:1,0\nDA:2,0\nDA:4,1\nDA:5,1\nend_of_record\n",
+                "SF:src/a.c\nFN:1,f\nFN:4,main\nFNDA:0,f\nFNDA:1,main\nDA:0,0\nDA:1,0\nDA:2,0\nDA:4,1\nDA:5,1\nend_of_record\n",
             ),
         ],
     );

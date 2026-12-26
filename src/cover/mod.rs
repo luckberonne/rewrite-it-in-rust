@@ -23,6 +23,8 @@ use std::path::{Path, PathBuf};
 
 /// The module that Python imports by itself before a program.
 const HOOK: &str = include_str!("sitecustomize.py");
+/// What says which lines of a file can run, apart from the program.
+const DESCRIBE: &str = include_str!("describe.py");
 /// A program that is watched is slower.
 const SLOWER: u32 = 10;
 /// The extensions of the sources of each language that can be watched.
@@ -176,6 +178,9 @@ impl Place {
 
     fn shown(&self, path: &Path) -> String {
         let shown = path.strip_prefix(&self.dir).unwrap_or(path);
+        if shown.as_os_str().is_empty() {
+            return "the folder of riir.toml".to_string();
+        }
         shown.to_string_lossy().replace('\\', "/")
     }
 
@@ -251,7 +256,6 @@ pub fn run(opts: &DiffOptions, original: &[PathBuf]) -> Result<Report> {
     };
     write(hook.join("sitecustomize.py"), HOOK.to_string())?;
     write(python.join("roots"), list(place.roots()))?;
-    write(python.join("files"), list(&place.sources(PYTHON)))?;
 
     let watched = watched(opts, &hook, &python, &node);
     let mut silent = Vec::new();
@@ -265,11 +269,8 @@ pub fn run(opts: &DiffOptions, original: &[PathBuf]) -> Result<Report> {
     })?;
 
     let mut files = BTreeMap::new();
-    let python_ran = read_python(&python, &place, &mut files)?;
-    if !python_ran {
-        // Described, and of another program.
-        files.clear();
-    }
+    let mut more = Vec::new();
+    let python_ran = read_python(&python, &place, &opts.env, &mut files, &mut more)?;
     let node_ran = read_node(&node, &place, &mut files)?;
     if !python_ran && !node_ran {
         bail!(nothing(&place, &ran.broken));
@@ -284,6 +285,13 @@ pub fn run(opts: &DiffOptions, original: &[PathBuf]) -> Result<Report> {
         }
     }
     let mut report = put_together(&files, &place);
+    if report.lines == 0 {
+        bail!(
+            "the original ran, and none of its lines could be measured: {}",
+            report.notes.join("; ")
+        );
+    }
+    report.notes.extend(more);
     report.from.clone_from(&opts.old);
     report.cases = ran.cases;
     report.generated = ran.generated;
@@ -393,18 +401,115 @@ fn entries(dir: &Path, start: &str) -> Vec<PathBuf> {
 fn read_python(
     dir: &Path,
     place: &Place,
+    env: &[(String, String)],
     files: &mut BTreeMap<PathBuf, FileCover>,
+    notes: &mut Vec<String>,
 ) -> Result<bool> {
-    for path in entries(dir, "about-") {
-        // One that was being written when its program was killed.
-        let Ok(about) = serde_json::from_slice::<About>(&std::fs::read(&path)?) else {
+    let mut ran: Vec<(bool, u32, PathBuf)> = Vec::new();
+    // The files that each interpreter ran: what a line has depends on its version.
+    let mut by: BTreeMap<String, BTreeSet<PathBuf>> = BTreeMap::new();
+    let mut seen = BTreeSet::new();
+    let mut left = 0;
+    for path in entries(dir, "py-") {
+        let bytes = std::fs::read(&path)?;
+        let mut python = String::new();
+        for line in String::from_utf8_lossy(&bytes).lines() {
+            let mut parts = line.splitn(3, '\t');
+            let (Some(what), Some(number), Some(rest)) = (parts.next(), parts.next(), parts.next())
+            else {
+                continue;
+            };
+            match what {
+                "E" => python = rest.to_string(),
+                "T" => left += 1,
+                _ => {
+                    let path = PathBuf::from(rest);
+                    if !place.wants(&path) {
+                        continue;
+                    }
+                    let Ok(number) = number.parse::<u32>() else {
+                        continue;
+                    };
+                    if seen.insert(path.clone()) {
+                        by.entry(python.clone()).or_default().insert(path.clone());
+                    }
+                    ran.push((what == "F", number, path));
+                }
+            }
+        }
+    }
+    if left > 0 {
+        notes.push(format!(
+            "{left} process(es) took away what watches the lines (`sys.settrace`), so more may have run than what is here: Python 3.12 or later does not have this problem"
+        ));
+    }
+    let Some(first) = by.values_mut().next() else {
+        return Ok(false);
+    };
+    first.extend(
+        place
+            .sources(PYTHON)
+            .into_iter()
+            .filter(|p| !seen.contains(p)),
+    );
+    for (python, paths) in &by {
+        describe(python, paths, dir, env, files)?;
+    }
+    for (function, number, path) in ran {
+        let file = files.entry(path).or_default();
+        file.loaded = true;
+        if function {
+            let same = file
+                .functions
+                .iter_mut()
+                .filter(|((l, _, _), _)| *l == number);
+            same.for_each(|(_, f)| f.ran = true);
+        } else {
+            let number = file.first.get(&number).copied().unwrap_or(number);
+            if file.lines.contains(&number) {
+                file.ran.insert(number);
+            }
+        }
+    }
+    Ok(true)
+}
+
+/// Asks an interpreter which lines of these files can run.
+fn describe(
+    python: &str,
+    paths: &BTreeSet<PathBuf>,
+    dir: &Path,
+    env: &[(String, String)],
+    files: &mut BTreeMap<PathBuf, FileCover>,
+) -> Result<()> {
+    let (script, list) = (dir.join("describe.py"), dir.join("list"));
+    std::fs::write(&script, DESCRIBE)?;
+    let all: Vec<_> = paths.iter().map(|p| p.to_string_lossy()).collect();
+    std::fs::write(&list, all.join("\n"))?;
+    // Neither the folder of the program nor its variables: it could have an `ast.py` of its own.
+    let out = std::process::Command::new(python)
+        .args(["-I", "-S", "-B"])
+        .args([&script, &list])
+        .current_dir(dir)
+        .envs(env.iter().map(|(k, v)| (k, v)))
+        .stdin(std::process::Stdio::null())
+        .output();
+    let (text, problem) = match out {
+        Ok(out) => {
+            let said = String::from_utf8_lossy(&out.stderr);
+            let last = said.lines().last().unwrap_or_default().to_string();
+            (out.stdout, format!("{python} did not read it: {last}"))
+        }
+        Err(e) => (Vec::new(), format!("cannot run {python:?} to read it: {e}")),
+    };
+    for path in paths {
+        files.entry(path.clone()).or_default().problem = Some(problem.clone());
+    }
+    for line in text.split(|b| *b == b'\n') {
+        let Ok(about) = serde_json::from_slice::<About>(line) else {
             continue;
         };
-        let path = PathBuf::from(&about.path);
-        if !place.wants(&path) {
-            continue;
-        }
-        let file = files.entry(path).or_default();
+        let file = files.entry(PathBuf::from(&about.path)).or_default();
         file.lines = about.lines;
         file.problem = about.problem;
         file.first = about.first;
@@ -416,38 +521,7 @@ fn read_python(
             file.functions.insert((f.line, f.name, 0), own);
         }
     }
-    let mut any = false;
-    for path in entries(dir, "py-") {
-        let bytes = std::fs::read(&path)?;
-        for line in String::from_utf8_lossy(&bytes).lines() {
-            let mut parts = line.splitn(3, '\t');
-            let (Some(what), Some(number), Some(path)) = (parts.next(), parts.next(), parts.next())
-            else {
-                continue;
-            };
-            let Ok(number) = number.parse::<u32>() else {
-                continue;
-            };
-            let Some(file) = files.get_mut(Path::new(path)) else {
-                continue;
-            };
-            any = true;
-            file.loaded = true;
-            if what == "L" {
-                let number = file.first.get(&number).copied().unwrap_or(number);
-                if file.lines.contains(&number) {
-                    file.ran.insert(number);
-                }
-            } else {
-                let same = file
-                    .functions
-                    .iter_mut()
-                    .filter(|((l, _, _), _)| *l == number);
-                same.for_each(|(_, f)| f.ran = true);
-            }
-        }
-    }
-    Ok(any)
+    Ok(())
 }
 
 fn read_node(dir: &Path, place: &Place, files: &mut BTreeMap<PathBuf, FileCover>) -> Result<bool> {
@@ -478,7 +552,7 @@ fn nothing(place: &Place, broken: &[(String, String)]) -> String {
         )
     };
     text.push_str(&format!(
-        "\n  - Only programs in Python 3.8 or later and Node.js can be watched, and not inside a container or with `python3 -I`, `-E` or `-S`. For any other, give what its coverage tool writes: --lcov lcov.info\n  - The original is looked for {where_}"
+        "\n  - Only programs in Python 3.8 or later and Node.js can be watched, and not inside a container, with `python3 -I`, `-E` or `-S`, or when `old` itself sets PYTHONPATH or NODE_V8_COVERAGE (put it in [diff.env]). For any other, give what its coverage tool writes: --lcov lcov.info\n  - The original is looked for {where_}"
     ));
     text
 }
@@ -552,6 +626,13 @@ fn put_together(files: &BTreeMap<PathBuf, FileCover>, place: &Place) -> Report {
     let mut unread = Vec::new();
     for (path, file) in files {
         let shown = place.shown(path);
+        // All of a function in the line that makes it: that line ran, and what it has did not.
+        let short = file
+            .functions
+            .values()
+            .filter(|f| !f.ran && f.lines.len() == 1);
+        let short: BTreeSet<u32> = short.flat_map(|f| f.lines.iter().copied()).collect();
+        let ran = file.ran.difference(&short).count();
         if let Some(problem) = file.problem.as_ref().filter(|_| file.loaded) {
             unread.push(format!("{shown} ({problem})"));
         }
@@ -560,7 +641,7 @@ fn put_together(files: &BTreeMap<PathBuf, FileCover>, place: &Place) -> Report {
             continue;
         }
         report.lines += file.lines.len();
-        report.lines_run += file.ran.len();
+        report.lines_run += ran;
         if file.loaded {
             report.functions += file.functions.len();
             report.functions_run += file.functions.values().filter(|f| f.ran).count();
@@ -583,7 +664,7 @@ fn put_together(files: &BTreeMap<PathBuf, FileCover>, place: &Place) -> Report {
         report.files.push(File {
             path: shown,
             lines: file.lines.len(),
-            lines_run: file.ran.len(),
+            lines_run: ran,
             loaded: file.loaded,
         });
     }

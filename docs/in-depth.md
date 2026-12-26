@@ -217,10 +217,11 @@ Set `LC_ALL=C` in `[diff.env]` first if the original translates its help. A comm
 
 Which code does no case run? `cargo riir coverage` runs the original once on every case (`--fuzz N` adds generated inputs) and lists the files that no case loads, the functions that
 none calls, the longest first, and the lines that none runs inside the others. A port can leave all of that out and pass, so write a case for each, or know why there is none. For a
-program in Python (3.8 or later) or Node.js nothing has to be installed, and the original is not changed: it only runs slower, so the time limit is ten times longer. For any other
+program in Python (3.8 or later) or Node.js nothing has to be installed, and the files of the original are not touched: it runs slower, so the time limit is ten times longer. For any other
 language, run its own coverage tool on the cases and give what it writes: `--lcov lcov.info` (gcovr, grcov, c8 and coverage.py write that format). The original is `original` in `[gate]`,
 or `old_sources`, or `--original PATH`; when none is set, it is all that ran in the project, and files never loaded cannot be listed. Python is counted by statements and JavaScript by
-lines. It cannot watch a program inside a container that the contract starts, or under `python3 -I`, `-E` or `-S`, and exits 2 when nothing could be measured. It is a report:
+lines. It cannot watch a program inside a container that the contract starts, under `python3 -I`, `-E` or `-S`, or when `old` itself sets `PYTHONPATH`, nor TypeScript that a loader such as tsx translates
+on the way (build it and give the built files), and exits 2 when nothing could be measured. It is a report:
 `--fail-under PERCENT` makes it exit 1. A line that runs is not one that is checked, since the case may print nothing of what it did, so a high number proves little; what it lists is
 what is certainly not tested.
 

@@ -38,6 +38,8 @@ struct Range {
 fn path_of(url: &str) -> Option<PathBuf> {
     let rest = url.strip_prefix("file://")?;
     let mut bytes = Vec::with_capacity(rest.len());
+    // `import("./a.mjs?x=1")`: in the name of a file they are written with %.
+    let rest = rest.split(['?', '#']).next()?;
     let mut left = rest.as_bytes();
     while let Some((&b, after)) = left.split_first() {
         let hex = after
@@ -144,10 +146,27 @@ pub(super) fn add(
         let Ok(bytes) = std::fs::read(&path) else {
             continue;
         };
-        let source = Source::new(&String::from_utf8_lossy(&bytes));
+        // Node.js takes the mark at the start away.
+        let text = String::from_utf8_lossy(&bytes);
+        let source = Source::new(text.trim_start_matches('\u{feff}'));
         let file = found.entry(path).or_default();
         file.loaded = true;
         any = true;
+        // The places are of what V8 was given. A loader such as tsx gives it a translation.
+        let whole = script.functions.iter().flat_map(|f| &f.ranges);
+        if whole.map(|r| r.end_offset).max() != Some(source.blank.len()) {
+            file.problem = Some(
+                "Node.js ran a translation of it, not the file: build it first and run what is built"
+                    .to_string(),
+            );
+            file.lines.clear();
+            file.ran.clear();
+            file.functions.clear();
+            continue;
+        }
+        if file.problem.is_some() {
+            continue;
+        }
         // The outer ones come first, so what is inside is written over them.
         let mut ran = vec![false; source.blank.len()];
         for range in script.functions.iter().flat_map(|f| &f.ranges) {

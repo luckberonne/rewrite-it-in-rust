@@ -33,6 +33,10 @@ pub(super) fn read(text: &str, dir: &Path) -> Result<BTreeMap<PathBuf, FileCover
                 let Ok(number) = line.parse() else {
                     bail!("a line of the lcov file could not be read: {key}:{rest}");
                 };
+                // Lines start at 1, and some tools use 0 for what is in none.
+                if number == 0 {
+                    continue;
+                }
                 file.lines.insert(number);
                 // Some tools write a count as `1e3` or `-1`.
                 if count.parse::<f64>().is_ok_and(|n| n > 0.0) {
