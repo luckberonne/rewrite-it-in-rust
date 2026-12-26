@@ -102,6 +102,8 @@ wasm-pack build --target web      # or --target bundler / nodejs
 | `jest` / `vitest` | `#[test]`, `insta`, `proptest` |
 | `chalk` / `ora` / `inquirer` | `owo-colors`/`anstyle`, `indicatif`, `inquire`/`dialoguer` |
 
+For a server: `cargo riir http -- <command of the server>`, in `old` and `new` of `riir.toml`, starts each server, sends it the same requests (files as the `.http` ones of the editors) and compares the answers. Add `--json` for JSON bodies.
+
 `cargo riir crates <package>` covers many more; `@types/*` packages need no equivalent.
 
 TypeScript maps well: interfaces/type aliases → structs/enums; discriminated unions → `enum` with

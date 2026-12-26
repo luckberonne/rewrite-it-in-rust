@@ -34,7 +34,7 @@ Es un meme por fuera y un manual de migración por dentro.
 - **Verifica cada paso.** `cargo riir diff` corre el programa viejo y el nuevo con las mismas entradas, más otras generadas, y los compara.
 - **No traduce código.** Eso lo hacen tu agente, [c2rust](https://github.com/immunant/c2rust) o vos. Las 14 skills explican cómo, lenguaje por lenguaje.
 - **Verde significa "con lo que se corrió".** Mismo código de salida y stdout con esas entradas es evidencia, no una prueba, y el reporte lista lo que no comparó. Leé [Cuándo no usar esto](#cuándo-no-usar-esto).
-- **Sin conexión.** Sin red ni telemetría: lee archivos e imprime texto.
+- **Sin conexión.** Sin red ni telemetría: lee archivos e imprime texto. `cargo riir http` habla con el servidor que él mismo arranca, en esta máquina.
 
 
 ## El meme vs. el método

@@ -12,7 +12,18 @@ fn signal_group(signal: &str, group: u32) -> Command {
     command
 }
 
-pub(super) fn kill_tree(child: &mut Child) {
+/// Ask a group to end. Windows has no way to ask that a program without a window listens to.
+pub(crate) fn terminate(group: u32) {
+    if cfg!(unix) {
+        let _ = signal_group("-TERM", group)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+    }
+}
+
+pub(crate) fn kill_tree(child: &mut Child) {
     let pid = child.id();
     let mut killer = if cfg!(windows) {
         let mut c = Command::new("taskkill");
@@ -31,7 +42,7 @@ pub(super) fn kill_tree(child: &mut Child) {
 
 /// Whether a command left processes behind. They are in the group it started.
 #[cfg(unix)]
-pub(super) fn group_is_alive(pid: u32) -> bool {
+pub(crate) fn group_is_alive(pid: u32) -> bool {
     let signalled = signal_group("-0", pid)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -43,7 +54,7 @@ pub(super) fn group_is_alive(pid: u32) -> bool {
 /// Windows has no process groups. A process that still writes keeps its files open, and moving
 /// them fails.
 #[cfg(not(unix))]
-pub(super) fn group_is_alive(_: u32) -> bool {
+pub(crate) fn group_is_alive(_: u32) -> bool {
     false
 }
 

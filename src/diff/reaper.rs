@@ -51,10 +51,10 @@ fn shared() -> std::sync::MutexGuard<'static, Option<Guard>> {
 }
 
 /// Holds the shell open while a run lasts.
-pub(super) struct Session(());
+pub(crate) struct Session(());
 
 impl Session {
-    pub(super) fn start() -> Session {
+    pub(crate) fn start() -> Session {
         let mut shared = shared();
         let guard = shared.get_or_insert_with(|| Guard {
             users: 0,
@@ -129,7 +129,7 @@ impl Shell {
 }
 
 /// An entry of the shell's list, taken out when this goes away.
-pub(super) struct Entry {
+pub(crate) struct Entry {
     #[cfg(unix)]
     files: Vec<std::path::PathBuf>,
 }
@@ -169,7 +169,7 @@ fn list(parts: &[(&str, &[u8])]) -> Option<Entry> {
 
 /// A program was started in the group `pid`: end it if we are gone before it ends.
 #[cfg(unix)]
-pub(super) fn group(pid: u32) -> Option<Entry> {
+pub(crate) fn group(pid: u32) -> Option<Entry> {
     list(&[("group", pid.to_string().as_bytes())])
 }
 
@@ -187,7 +187,7 @@ pub(super) fn input(path: &std::path::Path, data: &[u8]) -> Option<Entry> {
 }
 
 #[cfg(not(unix))]
-pub(super) fn group(_: u32) -> Option<Entry> {
+pub(crate) fn group(_: u32) -> Option<Entry> {
     None
 }
 

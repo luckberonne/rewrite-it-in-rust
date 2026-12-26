@@ -23,6 +23,11 @@ run `should-i-rewrite-it-in-rust` first.
 | **cgo + Rust staticlib** | One CPU-heavy library inside a Go program | Rust `staticlib` + cbindgen header, called via cgo; batch calls (each crossing costs far more than a Go call) |
 | **Library-first** | Go modules used by other teams | Port packages bottom-up (`cargo riir plan` orders `dir/*.go` units by imports) |
 
+### HTTP parity
+
+`cargo riir http -- <command of the server>`, in `old` and `new` of `riir.toml`, starts each server, sends it the same requests (files as the `.http` ones of the editors) and compares the answers.
+Add `--json` when the bodies are JSON, and compare endpoint by endpoint: a file of requests for each.
+
 ### gRPC parity
 
 ```rust

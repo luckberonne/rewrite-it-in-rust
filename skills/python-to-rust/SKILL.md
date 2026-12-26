@@ -107,6 +107,8 @@ or the gate's audit fails on that dependency.
 | `None` | `Option<T>` |
 | generators / itertools | `Iterator` adapters, `itertools` |
 
+For a server: `cargo riir http -- <command of the server>`, in `old` and `new` of `riir.toml`, starts each server, sends it the same requests (files as the `.http` ones of the editors) and compares the answers. Add `--json` for JSON bodies.
+
 `cargo riir crates <package>` covers 300+ PyPI names.
 
 ## Behaviour traps (mark kept quirks with `// PARITY:`)

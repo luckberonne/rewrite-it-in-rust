@@ -8,6 +8,7 @@ mod lines;
 mod matching;
 mod notes;
 mod number;
+mod one_form;
 mod parse;
 mod path;
 #[cfg(test)]
@@ -17,6 +18,7 @@ mod walk;
 pub(crate) use evidence::{compare_rules, hides_all, json_rules, spots};
 pub use notes::CompareNotes;
 pub(super) use notes::Notes;
+pub(crate) use one_form::one_form;
 pub use path::JsonPath;
 pub(crate) use walk::Forgiven;
 

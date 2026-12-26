@@ -61,6 +61,34 @@ impl Decimal {
     }
 }
 
+/// A number that is no integer, in one spelling: `1.5`, `100.0`, `1.2e30`.
+pub(super) fn one_spelling(raw: &[u8]) -> Vec<u8> {
+    let Some(n) = Decimal::of(raw).filter(|n| !n.integer) else {
+        return raw.to_vec();
+    };
+    let digits = String::from_utf8_lossy(&n.digits);
+    let sign = if n.negative { "-" } else { "" };
+    let length = i64::try_from(digits.len()).unwrap_or(i64::MAX);
+    // How many digits are before the point.
+    let whole = length.saturating_add(n.exponent);
+    let zeros = |n: i64| "0".repeat(usize::try_from(n).unwrap_or(0));
+    let text = if digits.is_empty() {
+        "0.0".to_string()
+    } else if !(-5..=20).contains(&whole) {
+        let (first, rest) = digits.split_at(1);
+        let point = if rest.is_empty() { "" } else { "." };
+        format!("{first}{point}{rest}e{}", whole - 1)
+    } else if whole <= 0 {
+        format!("0.{}{digits}", zeros(-whole))
+    } else if whole >= length {
+        format!("{digits}{}.0", zeros(whole - length))
+    } else {
+        let (before, after) = digits.split_at(usize::try_from(whole).unwrap_or(0));
+        format!("{before}.{after}")
+    };
+    format!("{sign}{text}").into_bytes()
+}
+
 /// The same number, whatever its spelling.
 pub(super) fn same(a: &[u8], b: &[u8]) -> bool {
     a == b
@@ -76,6 +104,29 @@ mod tests {
 
     fn equal(a: &str, b: &str) -> bool {
         same(a.as_bytes(), b.as_bytes())
+    }
+
+    #[test]
+    fn one_spelling_is_of_the_same_number() {
+        for (raw, one) in [
+            ("1", "1"),
+            ("-0.0", "-0.0"),
+            ("0e5", "0.0"),
+            ("1.50", "1.5"),
+            ("12.5e1", "125.0"),
+            ("1e-05", "0.00001"),
+            ("0.0000001", "1e-7"),
+            ("1.25E+30", "1.25e30"),
+            ("-1e16", "-10000000000000000.0"),
+            ("9007199254740993", "9007199254740993"),
+            ("9007199254740993.5", "9007199254740993.5"),
+        ] {
+            assert_eq!(
+                String::from_utf8(one_spelling(raw.as_bytes())).unwrap(),
+                one
+            );
+            assert!(equal(raw, one), "{raw}");
+        }
     }
 
     #[test]
