@@ -340,8 +340,15 @@ fn a_change_after_the_pin_is_told() {
         "Cargo.toml",
         &manifest.replace("drivers/riir_call", "drivers/other"),
     );
-    let said = riir(&["gate", "--base", "HEAD", "--original", "slug.py"]);
-    let sources = said.lines().find(|l| l.contains(" sources "));
-    assert!(sources.is_some_and(|l| l.contains("FAIL")), "{said}");
+    let said = guard();
+    assert!(said.contains("drivers/other.rs in Cargo.toml"), "{said}");
+    // Another crate with a program of that name.
+    write("Cargo.toml", manifest);
+    std::fs::create_dir_all(dir.join("more")).unwrap();
+    write("more/Cargo.toml", "[package]\nname = \"riir_call\"\n");
+    let said = guard();
+    assert!(said.contains("the package of more/Cargo.toml"), "{said}");
+    write("more/Cargo.toml", "[package]\nname = \"more\"\n");
+    assert!(!guard().contains("riir_call"));
     let _ = std::fs::remove_dir_all(&dir);
 }

@@ -155,29 +155,35 @@ pub(crate) fn judge_programs(
     found
 }
 
-/// The sources of the drivers written in Rust that a command runs once built: with
-/// `target/release/riir_call` or `cargo run --bin riir_call`, `drivers/riir_call.rs`. One in `src/`
-/// is the port, whatever its name, but for what `cargo riir driver rust` prints.
+/// The source of what `cargo riir driver rust` prints, when the command runs it built:
+/// `drivers/riir_call.rs` with `target/release/riir_call` or `cargo run --bin riir_call`. Only under
+/// that name: any other program in Rust is the port, or a test of it.
 fn built_drivers(command: &str, known: &HashSet<&str>) -> Vec<String> {
-    let programs: HashSet<String> = shell_words(command)
-        .iter()
-        .map(|w| w.rsplit(['/', '\\', '=']).next().unwrap_or(w))
-        .map(|w| w.strip_suffix(".exe").unwrap_or(w).replace('-', "_"))
-        .collect();
+    if !runs_rust_driver(command) {
+        return Vec::new();
+    }
     let is_one = |rel: &&&str| {
-        let Some(path) = rel.strip_suffix(".rs") else {
-            return false;
-        };
+        let path = rel.strip_suffix(".rs").unwrap_or_default();
         let path = path.strip_suffix("/main").unwrap_or(path);
-        let name = path.rsplit('/').next().unwrap_or(path).replace('-', "_");
-        let in_src = path.split('/').any(|folder| folder == "src");
-        programs.contains(&name) && (name == "riir_call" || (!in_src && is_called_a_driver(rel)))
+        is_rust_driver(path.rsplit('/').next().unwrap_or(path))
     };
     known
         .iter()
         .filter(is_one)
         .map(|f| (*f).to_string())
         .collect()
+}
+
+/// Is it the name of the program that `cargo riir driver rust` is for?
+pub(crate) fn is_rust_driver(name: &str) -> bool {
+    matches!(name, "riir_call" | "riir-call")
+}
+
+pub(crate) fn runs_rust_driver(command: &str) -> bool {
+    shell_words(command).iter().any(|w| {
+        let name = w.rsplit(['/', '\\', '=']).next().unwrap_or(w);
+        is_rust_driver(name.strip_suffix(".exe").unwrap_or(name))
+    })
 }
 
 /// `left` and what they import from their own folder, without what is Rust's.
@@ -545,7 +551,7 @@ mod tests {
                 "drivers/riir_call.rs",
             ),
             ("cargo run -q --bin=riir_call --", "drivers/riir_call.rs"),
-            ("target/debug/harness {}", "tests/harness/main.rs"),
+            ("target/debug/harness {}", ""),
             ("target/release/driver {}", ""),
             ("target/release/tool {}", ""),
         ] {
