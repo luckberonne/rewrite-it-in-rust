@@ -60,3 +60,6 @@ The agent gets `scan`, `plan`, `crates`, `status` and `audit` as tools: JSON for
 and opens no socket. `diff` always runs `./riir.toml`, so it is off unless you start the server
 with `cargo-riir mcp --allow-diff`; even then the agent cannot pass commands, inputs or another
 contract, only comparison flags.
+
+It speaks the MCP revisions from 2024-11-05 to 2026-07-28: clients that open with `initialize` and
+those of the newer revision, which has no handshake.

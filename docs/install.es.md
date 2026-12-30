@@ -58,3 +58,6 @@ archivos y no abre ningún socket. `diff` siempre ejecuta `./riir.toml`, así qu
 que arranques el servidor con `cargo-riir mcp --allow-diff`; aun así el agente no puede pasar
 comandos, inputs ni otro contrato, solo flags de comparación.
 
+Habla las revisiones de MCP desde 2024-11-05 hasta 2026-07-28: clientes que empiezan con
+`initialize` y los de la revisión nueva, que no tiene saludo inicial.
+

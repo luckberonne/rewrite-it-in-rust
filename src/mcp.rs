@@ -7,6 +7,9 @@
 //!
 //! Long results come in pages: past `--max-output` bytes the text ends with a note giving the
 //! `offset` to ask for next.
+//!
+//! Both eras of the protocol are served: clients that open with `initialize`, and those of revision
+//! 2026-07-28, which has no handshake and names its version in the `_meta` of every request.
 
 use crate::contract::{self, Overrides};
 use crate::cratemap::{self, ECOSYSTEMS};
@@ -21,7 +24,10 @@ use std::collections::VecDeque;
 use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};
 
-/// Protocol revisions this server speaks, newest first.
+/// The revision without a handshake: every request says which version it speaks.
+pub const STATELESS_VERSION: &str = "2026-07-28";
+
+/// Protocol revisions this server speaks after `initialize`, newest first.
 pub const PROTOCOL_VERSIONS: [&str; 4] = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 
 /// Default cap on the text of one tool result, in bytes (about 12k tokens).
@@ -37,6 +43,10 @@ const PARSE_ERROR: i64 = -32700;
 const INVALID_REQUEST: i64 = -32600;
 const METHOD_NOT_FOUND: i64 = -32601;
 const INVALID_PARAMS: i64 = -32602;
+const UNSUPPORTED_VERSION: i64 = -32022;
+
+const META_VERSION: &str = "io.modelcontextprotocol/protocolVersion";
+const META_CAPABILITIES: &str = "io.modelcontextprotocol/clientCapabilities";
 
 const INSTRUCTIONS: &str = "cargo riir helps decide whether and how to migrate a codebase to Rust. \
 Start with `scan` (verdict, languages, dependencies, leaf-first targets), then `plan` for the \
@@ -187,10 +197,58 @@ impl Server {
             return Some(error(id, INVALID_REQUEST, "jsonrpc must be \"2.0\""));
         }
         let params = obj.get("params").cloned().unwrap_or(Value::Null);
-        Some(match self.dispatch(method, params) {
+        let meta = params.get("_meta");
+        let reply = match meta.and_then(|m| m.get(META_VERSION)) {
+            // A version of the handshake era in `_meta` changes nothing: it is served as before.
+            Some(v) if !PROTOCOL_VERSIONS.iter().any(|p| v == p) => {
+                if v != STATELESS_VERSION {
+                    return Some(unsupported_version(id, v));
+                }
+                if !meta.is_some_and(|m| m[META_CAPABILITIES].is_object()) {
+                    return Some(error(
+                        id,
+                        INVALID_PARAMS,
+                        &format!("_meta needs the object {META_CAPABILITIES}"),
+                    ));
+                }
+                self.stateless(method, params)
+            }
+            _ if method == "server/discover" => Err(RpcError::new(
+                INVALID_PARAMS,
+                format!("server/discover needs _meta with {META_VERSION} and {META_CAPABILITIES}"),
+            )),
+            _ => self.dispatch(method, params),
+        };
+        Some(match reply {
             Ok(result) => json!({ "jsonrpc": "2.0", "id": id, "result": result }),
             Err(e) => error(id, e.code, &e.message),
         })
+    }
+
+    /// A request of the revision without a handshake. It neither needs nor changes what an
+    /// `initialize` negotiated.
+    fn stateless(&mut self, method: &str, params: Value) -> Result<Value, RpcError> {
+        let negotiated = std::mem::replace(&mut self.protocol, STATELESS_VERSION);
+        let result = match method {
+            "server/discover" => Ok(json!({
+                "supportedVersions": supported_versions(),
+                "capabilities": { "tools": {} },
+                "instructions": INSTRUCTIONS,
+            })),
+            "tools/list" | "tools/call" => self.dispatch(method, params),
+            // `initialize` and `ping` are gone in this revision.
+            _ => Err(method_not_found(method)),
+        };
+        self.protocol = negotiated;
+        let mut result = result?;
+        result["resultType"] = json!("complete");
+        result["_meta"] = json!({ "io.modelcontextprotocol/serverInfo": server_info() });
+        if method != "tools/call" {
+            // The next start of the server may offer other tools, so nothing is promised.
+            result["ttlMs"] = json!(0);
+            result["cacheScope"] = json!("private");
+        }
+        Ok(result)
     }
 
     fn dispatch(&mut self, method: &str, params: Value) -> Result<Value, RpcError> {
@@ -199,10 +257,7 @@ impl Server {
             "ping" => Ok(json!({})),
             "tools/list" => Ok(json!({ "tools": self.tools() })),
             "tools/call" => self.call(params),
-            _ => Err(RpcError::new(
-                METHOD_NOT_FOUND,
-                format!("method not found: {method}"),
-            )),
+            _ => Err(method_not_found(method)),
         }
     }
 
@@ -216,11 +271,7 @@ impl Server {
         json!({
             "protocolVersion": self.protocol,
             "capabilities": { "tools": { "listChanged": false } },
-            "serverInfo": {
-                "name": "cargo-riir",
-                "title": "cargo riir",
-                "version": env!("CARGO_PKG_VERSION"),
-            },
+            "serverInfo": server_info(),
             "instructions": INSTRUCTIONS,
         })
     }
@@ -258,8 +309,8 @@ impl Server {
                     "all_dirs": all_dirs,
                     "top": { "type": "integer", "minimum": 0, "default": 8,
                              "description": "How many first targets (unit ids, plan order) to list." },
-                    "max_units": { "type": "integer", "minimum": 0, "default": 100,
-                                   "description": "Units to include, in plan order (0 = all). The rest are counted in units_omitted." },
+                    "max_units": { "type": "integer", "minimum": 0,
+                                   "description": "Units to include, in plan order (0 = all). The default is 100, or fewer when the report would not fit one result. The rest are counted in units_omitted." },
                 }),
                 &[],
             ),
@@ -422,7 +473,7 @@ impl Server {
             });
         }
         let out = match call.name.as_str() {
-            "scan" => parse(args.clone()).and_then(scan_tool),
+            "scan" => parse(args.clone()).and_then(|a| scan_tool(a, self.max_output())),
             "plan" => parse(args.clone()).and_then(plan_tool),
             "crates" => parse(args.clone()).and_then(crates_tool),
             "status" => parse(args.clone()).and_then(status_tool),
@@ -452,6 +503,10 @@ impl Server {
         })
     }
 
+    fn max_output(&self) -> usize {
+        self.opts.max_output.max(MIN_MAX_OUTPUT)
+    }
+
     fn cached(&self, name: &str, args: &Value) -> Option<&Output> {
         self.cache
             .iter()
@@ -461,7 +516,7 @@ impl Server {
     }
 
     fn remember(&mut self, name: &str, args: Value, out: &Output) {
-        let max = self.opts.max_output.max(MIN_MAX_OUTPUT);
+        let max = self.max_output();
         let len = match out {
             Output::Json(v) => v.to_string().len(),
             Output::Text(t) => t.len(),
@@ -485,7 +540,7 @@ impl Server {
             Output::Json(v) => (v.to_string(), Some(v)),
             Output::Text(t) => (t.clone(), None),
         };
-        let max = self.opts.max_output.max(MIN_MAX_OUTPUT);
+        let max = self.max_output();
         if offset == 0 && text.len() <= max {
             let mut r = json!({ "content": [{ "type": "text", "text": text }], "isError": false });
             if let Some(v) = structured.filter(|v| v.is_object() && self.structured()) {
@@ -516,6 +571,27 @@ impl Server {
         }
         json!({ "content": [{ "type": "text", "text": page }], "isError": false })
     }
+}
+
+fn method_not_found(method: &str) -> RpcError {
+    RpcError::new(METHOD_NOT_FOUND, format!("method not found: {method}"))
+}
+
+fn server_info() -> Value {
+    json!({ "name": "cargo-riir", "title": "cargo riir", "version": env!("CARGO_PKG_VERSION") })
+}
+
+fn supported_versions() -> Vec<&'static str> {
+    [STATELESS_VERSION]
+        .into_iter()
+        .chain(PROTOCOL_VERSIONS)
+        .collect()
+}
+
+fn unsupported_version(id: Value, requested: &Value) -> Value {
+    let mut e = error(id, UNSUPPORTED_VERSION, "Unsupported protocol version");
+    e["error"]["data"] = json!({ "supported": supported_versions(), "requested": requested });
+    e
 }
 
 fn tool(name: &str, title: &str, description: &str, properties: Value, required: &[&str]) -> Value {
@@ -576,8 +652,7 @@ struct ScanArgs {
     all_dirs: bool,
     #[serde(default = "ScanArgs::top")]
     top: usize,
-    #[serde(default = "ScanArgs::max_units")]
-    max_units: usize,
+    max_units: Option<usize>,
     profile: Option<PathBuf>,
 }
 
@@ -585,12 +660,12 @@ impl ScanArgs {
     fn top() -> usize {
         8
     }
-    fn max_units() -> usize {
-        100
-    }
 }
 
-fn scan_tool(a: ScanArgs) -> Result<Output> {
+/// Units `scan` lists when the call does not say how many.
+const MAX_UNITS: usize = 100;
+
+fn scan_tool(a: ScanArgs, max_output: usize) -> Result<Output> {
     let mut report = scan::scan(
         &a.path,
         &ScanOptions {
@@ -607,14 +682,51 @@ fn scan_tool(a: ScanArgs) -> Result<Output> {
         .collect();
     let mut v = serde_json::to_value(&report)?;
     v["first_targets"] = json!(first);
-    let total = report.units.len();
-    if a.max_units > 0 && total > a.max_units {
-        if let Some(units) = v["units"].as_array_mut() {
-            units.truncate(a.max_units);
-        }
-        v["units_omitted"] = json!(total - a.max_units);
+    let max_units = a.max_units.unwrap_or(MAX_UNITS);
+    if max_units > 0 {
+        keep_units(&mut v, max_units);
+    }
+    if a.max_units.is_none() {
+        fit_units(&mut v, max_output);
     }
     Ok(Output::Json(v))
+}
+
+/// Keep the first `keep` units of a report and count the others in `units_omitted`.
+fn keep_units(report: &mut Value, keep: usize) {
+    let omitted = report["units_omitted"].as_u64().unwrap_or(0);
+    let Some(units) = report["units"].as_array_mut() else {
+        return;
+    };
+    if units.len() > keep {
+        let cut = (units.len() - keep) as u64;
+        units.truncate(keep);
+        report["units_omitted"] = json!(omitted + cut);
+    }
+}
+
+/// A report cut into pages is broken JSON and has no `structuredContent`: list fewer units instead,
+/// if that is enough to make it fit.
+fn fit_units(report: &mut Value, max: usize) {
+    let len = report.to_string().len();
+    if len <= max {
+        return;
+    }
+    let sizes: Vec<usize> = match report["units"].as_array() {
+        // With the comma before the next one.
+        Some(units) => units.iter().map(|u| u.to_string().len() + 1).collect(),
+        None => return,
+    };
+    // The count of omitted units takes room too.
+    let mut size = len + r#","units_omitted":"#.len() + 20;
+    let mut keep = sizes.len();
+    while keep > 0 && size > max {
+        keep -= 1;
+        size -= sizes[keep];
+    }
+    if size <= max {
+        keep_units(report, keep);
+    }
 }
 
 #[derive(Deserialize)]
@@ -1200,6 +1312,64 @@ mod tests {
         assert_eq!(r["isError"], true);
         let r = call(&mut s, "crates", json!({ "all": true, "offset": -1 }));
         assert_eq!(r["isError"], true);
+    }
+
+    #[test]
+    fn requests_without_a_handshake() {
+        let mut s = server(false);
+        let meta = |version: &str| json!({ META_VERSION: version, META_CAPABILITIES: {} });
+        let request = |method: &str, meta: Value| json!({ "jsonrpc": "2.0", "id": 1, "method": method, "params": { "_meta": meta } });
+        let r = ask(&mut s, request("server/discover", meta(STATELESS_VERSION)));
+        let result = &r["result"];
+        assert_eq!(result["supportedVersions"][0], STATELESS_VERSION);
+        assert_eq!(result["resultType"], "complete");
+        assert_eq!(
+            (&result["ttlMs"], &result["cacheScope"]),
+            (&json!(0), &json!("private"))
+        );
+        assert_eq!(
+            result["_meta"]["io.modelcontextprotocol/serverInfo"]["name"],
+            "cargo-riir"
+        );
+
+        let r = ask(&mut s, request("tools/list", meta(STATELESS_VERSION)));
+        assert_eq!(r["result"]["resultType"], "complete");
+        assert_eq!(r["result"]["ttlMs"], 0);
+
+        // An older handshake does not take `structuredContent` away from these requests.
+        ask(
+            &mut s,
+            json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize",
+                    "params": { "protocolVersion": "2025-03-26" } }),
+        );
+        let r = ask(
+            &mut s,
+            json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/call",
+                    "params": { "name": "crates", "arguments": { "names": ["requests"] },
+                                "_meta": meta(STATELESS_VERSION) } }),
+        );
+        assert_eq!(r["result"]["resultType"], "complete");
+        assert!(r["result"]["structuredContent"].is_object(), "{r}");
+        assert!(r["result"].get("ttlMs").is_none());
+        let r = call(&mut s, "crates", json!({ "names": ["requests"] }));
+        assert!(r.get("structuredContent").is_none() && r.get("resultType").is_none());
+
+        let r = ask(&mut s, request("tools/list", meta("1900-01-01")));
+        assert_eq!(r["error"]["code"], UNSUPPORTED_VERSION);
+        assert_eq!(r["error"]["data"]["requested"], "1900-01-01");
+        assert_eq!(r["error"]["data"]["supported"][0], STATELESS_VERSION);
+
+        let r = ask(
+            &mut s,
+            request("tools/list", json!({ META_VERSION: STATELESS_VERSION })),
+        );
+        assert_eq!(r["error"]["code"], INVALID_PARAMS);
+        let r = ask(&mut s, request("server/discover", json!({})));
+        assert_eq!(r["error"]["code"], INVALID_PARAMS);
+        for gone in ["initialize", "ping"] {
+            let r = ask(&mut s, request(gone, meta(STATELESS_VERSION)));
+            assert_eq!(r["error"]["code"], METHOD_NOT_FOUND, "{gone}");
+        }
     }
 
     #[test]

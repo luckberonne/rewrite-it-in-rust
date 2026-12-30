@@ -39,3 +39,6 @@ Agent 会得到 `scan`、`plan`、`crates`、`status` 和 `audit` 这几个工�
 `diff` 始终执行 `./riir.toml`，因此默认关闭；即使启用 `--allow-diff`，Agent 也不能传入命令、输入
 或其他契约，只能调整比较参数。
 
+服务器支持 2024-11-05 至 2026-07-28 的 MCP 版本：既支持先发送 `initialize` 的客户端，也支持新版本中
+不做握手的客户端。
+
