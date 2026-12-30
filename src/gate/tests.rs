@@ -104,6 +104,38 @@ fn the_report_stays_short_when_details_are_long() {
     assert!(text(&r).lines().all(|l| l.chars().count() < 200));
 }
 
+#[test]
+fn a_difference_far_into_a_line_stays_in_view() {
+    let line = |at: usize, c: char| format!("{}{c}{}", "a".repeat(at), "b".repeat(300));
+    for at in [0, 79, 80, 145, 1000] {
+        let example = Example {
+            case: "corpus/long.txt".into(),
+            args: Some("-x".repeat(300)),
+            problems: vec!["stdout differs at line 1".into()],
+            first_diff: Some(crate::diff::FirstDiff {
+                stream: "stdout".into(),
+                line: 1,
+                offset: None,
+                path: None,
+                why: None,
+                old: line(at, 'O'),
+                new: line(at, 'N'),
+            }),
+            ..Example::default()
+        };
+        let mut report = failing(None);
+        report.checks = vec![
+            Check::fail("diff", "1 of 1 cases differ")
+                .details(["stdout: text".to_string()])
+                .examples([example]),
+        ];
+        let shown = text(&report);
+        let side = |who: &str, c: char| shown.lines().any(|l| l.contains(who) && l.contains(c));
+        assert!(side("old: ", 'O') && side("new: ", 'N'), "{at}: {shown}");
+        assert!(shown.lines().all(|l| l.chars().count() < 200), "{shown}");
+    }
+}
+
 fn failing(unit: Option<crate::next::Note>) -> Report {
     Report {
         passed: false,

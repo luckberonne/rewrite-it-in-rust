@@ -305,6 +305,11 @@ help. It runs every check, even when one fails, and each is `pass`, `fail`, `not
 output; with `old_recorded` nothing can be fuzzed, so it is `not checked` unless declared `n/a`), `audit` (no code of the original, no copied answers, no runtimes or processes the base lacked), `gaps` (see below), `clippy` (also: no new `#[allow]`),
 `tests` (they pass, as many run as at the base, none newly ignored), `assertions` (the text of the base's tests, see below) and `original_tests`. A `tests` or `assertions` that passed with no test to hold the port says `NOTHING WAS PROTECTED`, has `protected: false` in `--json` and is counted next to `PASS`. `--json` adds a `fingerprint`: the same problem gives the same text at the next attempt,
 so a loop can tell it is stuck. `--jobs N` runs N cases of `diff` at a time, as `diff --jobs` does (same default of one, same warnings, listed under `diff`); the verdict is the same. With `--unit` there is one more check, `inputs`: a run that passes a unit has no `--seed` and at least 100 `--fuzz`, because inputs known before the port can be fitted by it. Exit 0 pass, 1 fail, 2 could not judge (no such base, not in the history of `HEAD`, no contract).
+
+When `diff` fails, the report shows the shortest case of each of the four most common ways: the input after shrinking and the file that keeps it,
+what differs, and the first line as each program prints it (`examples` of the check in `--json`, one for each of `details`). When it passes, it
+names the cases that were not compared because both programs hit the same limit. Those do not fail the gate, while `cargo riir diff` alone exits 3
+for them: read that line, and raise `timeout` or give the case an input that ends.
 A check that does not apply is declared in `riir.toml` with a reason, and `guard` fails a declaration that the base did not have:
 
 ```toml

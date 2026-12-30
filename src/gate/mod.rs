@@ -42,6 +42,7 @@ pub use context::{Request, project_folder};
 pub use record::Unit;
 pub use render::text;
 
+use crate::diff::FirstDiff;
 use anyhow::Result;
 use serde::Serialize;
 use std::path::Path;
@@ -71,6 +72,26 @@ impl Status {
     }
 }
 
+/// The shortest case of one way in which `diff` fails: what it takes to see it without a second run.
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct Example {
+    /// A corpus file, a case of the contract or a generated input.
+    pub case: String,
+    /// Where a generated input that fails like this is kept.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub saved: Option<String>,
+    /// The arguments of a generated case.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub args: Option<String>,
+    /// The input after shrinking, escaped, when it is short.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub input: Option<String>,
+    pub problems: Vec<String>,
+    /// The first line that differs, when an output does.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub first_diff: Option<FirstDiff>,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct Check {
     pub id: &'static str,
@@ -83,6 +104,9 @@ pub struct Check {
     /// A few examples, worst first.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub details: Vec<String>,
+    /// On a failing `diff`: `examples[i]` is the shortest case of `details[i]`.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub examples: Vec<Example>,
     /// Everything the check found that a person should read, with file and line. `details` has
     /// the first few; this has all of them, and the text report shows more of it than of `details`.
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -118,6 +142,7 @@ impl Check {
             reason: reason.into(),
             fix: None,
             details: Vec::new(),
+            examples: Vec::new(),
             listed: Vec::new(),
             protected: None,
             facts: Vec::new(),
@@ -132,6 +157,12 @@ impl Check {
     /// Examples to show. Only the first few are kept.
     pub fn details(mut self, lines: impl IntoIterator<Item = String>) -> Self {
         self.details = lines.into_iter().take(DETAILS).collect();
+        self
+    }
+
+    /// The case behind each of the `details`, in the same order.
+    pub fn examples(mut self, cases: impl IntoIterator<Item = Example>) -> Self {
+        self.examples = cases.into_iter().take(DETAILS).collect();
         self
     }
 

@@ -739,3 +739,127 @@ fn the_fix_for_a_file_a_case_uses_names_it() {
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// The text of the report, as a person or an agent reads it.
+fn gate_text(dir: &Path, base: &str) -> (i32, String) {
+    let out = Command::new(env!("CARGO_BIN_EXE_cargo-riir"))
+        .args(["gate", "--fuzz", "10", "--seed", "1", "--base", base])
+        .args(["--original", "legacy"])
+        .current_dir(dir)
+        .env("NO_COLOR", "1")
+        .env_remove("CARGO_TARGET_DIR")
+        .output()
+        .unwrap();
+    let text = String::from_utf8_lossy(&out.stdout).into_owned();
+    (out.status.code().unwrap(), text)
+}
+
+fn check<'a>(report: &'a serde_json::Value, id: &str) -> &'a serde_json::Value {
+    let checks = report["checks"].as_array().expect("a report with checks");
+    checks.iter().find(|c| c["id"] == id).expect("the check")
+}
+
+#[test]
+fn a_failing_diff_shows_the_smallest_input_and_the_line_that_differs() {
+    let (dir, base) = pinned("example");
+    let shouting = "use std::io::Write;\n\nfn main() {\n    let path = std::env::args().nth(1).unwrap_or_default();\n    let bytes = std::fs::read(path).unwrap_or_default();\n    std::io::stdout().write_all(&bytes.to_ascii_uppercase()).unwrap();\n}\n";
+    port(&dir, shouting);
+    let (code, r) = gate(&dir, &base, &[]);
+    assert_eq!(code, 1, "{r:#}");
+    let diff = check(&r, "diff");
+    let examples = diff["examples"].as_array().expect("examples");
+    assert_eq!(examples.len(), diff["details"].as_array().unwrap().len());
+    let first = &examples[0];
+    let case = first["case"].as_str().unwrap();
+    assert!(
+        diff["details"][0].as_str().unwrap().contains(case),
+        "{diff:#}"
+    );
+    let saved = first["saved"].as_str().expect("a saved input");
+    assert!(dir.join(saved).is_file(), "{diff:#}");
+    assert!(first["input"].is_string(), "shrunk and short: {diff:#}");
+    let old = first["first_diff"]["old"].as_str().unwrap();
+    let new = first["first_diff"]["new"].as_str().unwrap();
+    assert_eq!(old.to_ascii_uppercase(), new, "{diff:#}");
+    assert_ne!(old, new, "{diff:#}");
+    let (code, text) = gate_text(&dir, &base);
+    assert_eq!(code, 1, "{text}");
+    for said in [
+        "saved in .riir/findings/",
+        "input: \"",
+        "stdout differs at line 1",
+        "  old: ",
+        "  new: ",
+    ] {
+        assert!(text.contains(said), "no `{said}`:\n{text}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Two programs that are not there say the same, and that is no match.
+#[test]
+fn a_program_that_is_missing_is_never_a_match() {
+    let gone = "./target/debug/gone {}";
+    let port_command = "./target/debug/port {}";
+    for (name, old, new) in [
+        ("no-old", gone, port_command),
+        ("no-new", "cat {}", gone),
+        ("no-both", gone, gone),
+    ] {
+        let contract = CONTRACT
+            .replace("cat {}", "OLD")
+            .replace(port_command, new)
+            .replace("OLD", old);
+        let (dir, base) = pinned_with(name, &contract);
+        port(&dir, RIGHT);
+        let (code, r) = gate(&dir, &base, &[]);
+        assert_eq!(code, 1, "{name}: {r:#}");
+        assert_eq!(status(&r, "diff"), "fail", "{name}: {r:#}");
+        let problems = check(&r, "diff")["examples"][0]["problems"].to_string();
+        assert!(problems.contains("command not found"), "{name}: {r:#}");
+
+        let out = run(
+            &dir,
+            env!("CARGO_BIN_EXE_cargo-riir"),
+            &["diff", "--fuzz", "3", "--json"],
+        );
+        assert_eq!(out.status.code(), Some(1), "{name}");
+        let d: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+        assert_eq!(d["matched"], 0, "{name}: {d:#}");
+        assert_eq!(d["failed"], d["total"], "{name}: {d:#}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+/// Neither program ends on one case, so nothing is compared there: the gate says which.
+#[test]
+fn a_case_that_was_not_compared_is_said_next_to_the_pass() {
+    let contract = "[diff]\nold = \"sh legacy/slow.sh {}\"\nnew = \"./target/debug/port {}\"\ninputs = [\"corpus\"]\nruns = 1\ntimeout = 3\n";
+    let (dir, _) = pinned_with("limited", contract);
+    std::fs::write(
+        dir.join("legacy/slow.sh"),
+        "if grep -q '^stuck' \"$1\"; then exec sleep 60; fi\nexec cat \"$1\"\n",
+    )
+    .unwrap();
+    std::fs::write(dir.join("corpus/s.txt"), "stuck\n").unwrap();
+    let base = commit(&dir, "a case that neither ends");
+    port(
+        &dir,
+        &RIGHT.replace(
+            "Ok(bytes) => ",
+            "Ok(bytes) if bytes.starts_with(b\"stuck\") => std::thread::sleep(std::time::Duration::from_secs(60)),\n        Ok(bytes) => ",
+        ),
+    );
+    let (_, r) = gate(&dir, &base, &[]);
+    let listed = check(&r, "diff")["listed"].to_string();
+    assert!(
+        listed.contains("not compared") && listed.contains("corpus/s.txt"),
+        "{r:#}"
+    );
+    let (_, text) = gate_text(&dir, &base);
+    assert!(
+        text.contains("not compared: both programs hit the same limit"),
+        "{text}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
