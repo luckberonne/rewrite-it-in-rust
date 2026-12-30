@@ -940,39 +940,39 @@ Contents: [Python (PyPI)](#python-pypi) · [JavaScript / TypeScript (npm)](#java
 
 | Original | Rust | Notes |
 |---|---|---|
-| curl, libcurl, cpr | `reqwest`, `ureq`, `curl` | curl crate if you must keep libcurl behaviour |
+| curl, libcurl, cpr, coeurl | `reqwest`, `ureq`, `curl` | curl crate if you must keep libcurl behaviour |
 | openssl, libssl, libcrypto, boringssl, mbedtls, wolfssl, gnutls | `rustls`, `ring`, `aws-lc-rs`, `openssl` | rustls for TLS; openssl crate only when you need exact OpenSSL behaviour |
-| zlib, libz, miniz | `flate2`, `zlib-rs` | flate2 defaults to a pure-Rust backend |
+| zlib, libz, miniz, zlib-ng, zlibng | `flate2`, `zlib-rs` | flate2 defaults to a pure-Rust backend |
 | bzlib, bzip2 | `bzip2` |  |
-| lz4 | `lz4_flex` |  |
-| zstd | `zstd` |  |
+| lz4, liblz4 | `lz4_flex` |  |
+| zstd, libzstd | `zstd` |  |
 | lzma, liblzma, xz | `xz2`, `lzma-rs` |  |
-| sqlite3, sqlite | `rusqlite` | bundled feature compiles SQLite for you |
-| pthread, threads, openmp, omp, tbb | `std::thread`, `rayon`, `crossbeam` | rayon replaces OpenMP parallel-for; std::thread::scope for structured threads |
-| libuv, uv, libevent, event2, asio, boost/asio, libev | `tokio`, `mio` |  |
+| sqlite3, sqlite, unofficial-sqlite3 | `rusqlite` | bundled feature compiles SQLite for you |
+| pthread, threads, openmp, omp, tbb, pthreads, pthreads4w | `std::thread`, `rayon`, `crossbeam` | rayon replaces OpenMP parallel-for; std::thread::scope for structured threads |
+| libuv, uv, libevent, event2, asio, boost/asio, libev, libevent_core, libevent_pthreads, libevent_openssl, libevent_windows | `tokio`, `mio` |  |
 | boost | `std`, `itertools`, `petgraph`, `tokio` | map per Boost library: asio->tokio, graph->petgraph, program_options->clap, filesystem->std::fs |
-| boost/program_options, getopt, argp, cxxopts, cli, cli11, gflags, argparse | `clap` |  |
+| boost/program_options, getopt, argp, cxxopts, cli, cli11, gflags, argparse, boost-program-options | `clap` |  |
 | boost/filesystem | `std::fs`, `std::path`, `walkdir` |  |
 | boost/graph | `petgraph` |  |
 | nlohmann, nlohmann_json, rapidjson, cjson, jansson, json-c, simdjson, jsoncpp, json | `serde_json`, `simd-json`, `sonic-rs` |  |
-| yaml-cpp, yaml, libyaml | `serde_norway`, `serde_yaml_ng` |  |
-| libxml, libxml2, tinyxml2, pugixml, expat, rapidxml, xerces | `quick-xml`, `roxmltree`, `xml-rs` |  |
+| yaml-cpp, yaml, libyaml, ryml, fyaml, libfyaml | `serde_norway`, `serde_yaml_ng` |  |
+| libxml, libxml2, tinyxml2, pugixml, expat, rapidxml, xerces, libxml-2.0 | `quick-xml`, `roxmltree`, `xml-rs` |  |
 | fmt, spdlog, glog, log4cxx, log4cplus, plog, loguru, syslog | `tracing`, `log`, `format! (std)` | fmt's syntax inspired Rust's format! – it's built in |
 | gtest, googletest, catch, catch2, doctest, check, cmocka, unity, cunit, boost/test, cppunit | `built-in #[test]`, `rstest`, `insta` | keep the old suite as the parity oracle while porting |
 | gmock, fff, trompeloeil, fakeit | `mockall` |  |
 | google/protobuf, protobuf, protobuf-c, nanopb | `prost`, `protobuf` |  |
 | grpc, grpcpp, grpc++ | `tonic` |  |
-| png, libpng, jpeglib, libjpeg, jpeg, turbojpeg, stb, stb_image, stb_image_write, tiff, tiffio, webp, gif_lib | `image`, `png`, `zune-jpeg` |  |
-| libavcodec, libavformat, libavutil, libswscale, ffmpeg | `ffmpeg-next`, `symphonia` | ffmpeg-next binds FFmpeg; symphonia is pure-Rust audio decoding |
+| png, libpng, jpeglib, libjpeg, jpeg, turbojpeg, stb, stb_image, stb_image_write, tiff, tiffio, webp, gif_lib, libjpeg-turbo, libtiff-4, libwebp | `image`, `png`, `zune-jpeg` |  |
+| libavcodec, libavformat, libavutil, libswscale, ffmpeg, libavdevice, libavfilter, libswresample | `ffmpeg-next`, `symphonia` | ffmpeg-next binds FFmpeg; symphonia is pure-Rust audio decoding |
 | sdl, sdl2, sdl3 | `sdl2`, `sdl3`, `winit`, `macroquad` |  |
-| gl, glew, glad, glfw, glfw3, opengl, glut, freeglut | `glow`, `glutin`, `winit`, `wgpu` | wgpu if you can leave raw OpenGL behind |
+| gl, glew, glad, glfw, glfw3, opengl, glut, freeglut, gles2, gles3, glesv2 | `glow`, `glutin`, `winit`, `wgpu` | wgpu if you can leave raw OpenGL behind |
 | vulkan, volk | `ash`, `vulkano`, `wgpu` |  |
-| qt, qt5, qt6, qtcore, qtgui, qtwidgets, qtquick, qtqml, qtnetwork, qapplication, qwidget, qobject, qstring, qcoreapplication, qmainwindow | `cxx-qt`, `slint` | keep Qt and bridge with CXX-Qt, or rewrite the UI in slint |
-| gtk, gtk3, gtk4, glib, gio | `gtk4`, `glib`, `gio` | gtk-rs bindings |
+| qt, qt5, qt6, qtcore, qtgui, qtwidgets, qtquick, qtqml, qtnetwork, qapplication, qwidget, qobject, qstring, qcoreapplication, qmainwindow, qtbase, qttools, qtsvg, qtdeclarative, qtimageformats, qttranslations, qt5dbus, qt6dbus | `cxx-qt`, `slint` | keep Qt and bridge with CXX-Qt, or rewrite the UI in slint |
+| gtk, gtk3, gtk4, glib, gio, gtk+-3.0, gtkmm-3.0, gtkmm-4.0, glib-2.0, glib2, gio-2.0, gio-unix-2.0, gobject-2.0, gthread2, gmodule2, glibmm-2.4, glibmm-2.68, giomm-2.4, giomm-2.68 | `gtk4`, `glib`, `gio` | gtk-rs bindings |
 | imgui, dear-imgui | `egui`, `imgui` |  |
 | eigen, eigen3, blas, cblas, lapack, lapacke, armadillo, openblas, mkl | `nalgebra`, `faer`, `ndarray` |  |
 | fftw, fftw3, kissfft | `rustfft`, `realfft` |  |
-| regex, pcre, pcre2, re2, boost/regex, oniguruma | `regex`, `fancy-regex`, `pcre2` |  |
+| regex, pcre, pcre2, re2, boost/regex, oniguruma, boost-regex, libpcre, libpcre2-8, pcre2-8 | `regex`, `fancy-regex`, `pcre2` |  |
 | readline, editline, linenoise, libedit, replxx | `rustyline`, `reedline` |  |
 | ncurses, curses, ncursesw, notcurses, ftxui | `ratatui`, `crossterm` |  |
 | sodium, libsodium, nacl | `dryoc`, `chacha20poly1305`, `x25519-dalek`, `ed25519-dalek` | RustCrypto crates per primitive, or dryoc for a libsodium-like API |
@@ -981,23 +981,132 @@ Contents: [Python (PyPI)](#python-pypi) · [JavaScript / TypeScript (npm)](#java
 | hiredis, redis-plus-plus | `redis` |  |
 | libpq, libpq-fe, pqxx, libpqxx, postgresql | `tokio-postgres`, `postgres`, `sqlx` |  |
 | mysql, mysqlclient, mariadb | `mysql`, `mysql_async`, `sqlx` |  |
-| libusb, libusb-1.0, hidapi | `nusb`, `rusb`, `hidapi` | nusb is pure Rust |
+| libusb, libusb-1.0, hidapi, hidapi-hidraw, hidapi-libusb | `nusb`, `rusb`, `hidapi` | nusb is pure Rust |
 | pcap, libpcap | `pcap`, `pnet` |  |
 | lua, lauxlib, lualib, luajit | `mlua` |  |
-| jemalloc, mimalloc, tcmalloc | `tikv-jemallocator`, `mimalloc` |  |
-| archive, libarchive, minizip, libzip | `zip`, `tar`, `compress-tools` |  |
+| jemalloc, mimalloc, tcmalloc, gperftools, libtcmalloc_minimal, tcmalloc_minimal | `tikv-jemallocator`, `mimalloc` |  |
+| archive, libarchive, minizip, libzip, archive_entry, minizipng, minizip-ng | `zip`, `tar`, `compress-tools` |  |
 | iconv, uchardet | `encoding_rs`, `chardetng` |  |
 | unicode, icu, icu-uc, icu-i18n | `icu` | ICU4X |
 | uuid, libuuid | `uuid` |  |
 | uthash, khash, klib, glib-hash, sys/queue | `std::collections` | HashMap, BTreeMap, Vec, VecDeque; intrusive lists become Vec/indices |
 | cairo, skia, agg | `tiny-skia`, `vello`, `cairo-rs` |  |
 | freetype, freetype2, ft2build, harfbuzz, hb, fontconfig | `swash`, `harfrust`, `fontdb`, `cosmic-text` |  |
-| portaudio, alsa, pulseaudio, jack, openal, miniaudio | `cpal`, `rodio` |  |
-| zeromq, zmq, nanomsg, nng | `zeromq`, `zmq` |  |
-| mosquitto, paho-mqtt | `rumqttc` |  |
+| portaudio, alsa, pulseaudio, jack, openal, miniaudio, libpulse, libpulse-simple, libasound | `cpal`, `rodio` |  |
+| zeromq, zmq, nanomsg, nng, libzmq | `zeromq`, `zmq` |  |
+| mosquitto, paho-mqtt, pahomqttcpp | `rumqttc` |  |
 | libmodbus, modbus | `tokio-modbus` |  |
 | freertos, zephyr, cmsis, hal, stm32, arduino | `embassy-executor`, `embedded-hal`, `rtic` | see the embedded Rust book; check your chip's HAL crate |
 | llvm, clang | `inkwell`, `cranelift` |  |
+| gettext, intl, libintl | `gettext-rs`, `fluent` | gettext-rs binds GNU gettext and reads the same .mo files; fluent is pure Rust with its own format, so translations must be converted |
+| x11, xcb, x11-xcb, xi, xext, xfixes, xrandr, xv, xpresent, xscrnsaver, libxi, libxtst, xtst, xcb-ewmh, xcb-icccm | `x11rb` | pure Rust X11 protocol client with its extensions as features; it follows XCB, so Xlib code is rewritten rather than translated |
+| wayland, wayland-client, wayland-cursor, wayland-egl, wayland-server, wayland-protocols, wayland-scanner | `wayland-client`, `wayland-server`, `wayland-protocols` | pure Rust protocol by default; the system feature uses libwayland, for when C code shares the connection |
+| wlroots, wlroots-0.21 | `smithay` | a compositor library in Rust, not bindings to wlroots: the compositor is redesigned around it |
+| xkbcommon, libxkbcommon | `xkbcommon` | binds libxkbcommon |
+| libdrm, xf86drm, xf86drmmode | `drm` | talks to the kernel by ioctl, without libdrm |
+| gbm | `gbm` | binds libgbm |
+| egl | `khronos-egl`, `glutin` | both use the system's EGL |
+| libinput | `input` | binds libinput |
+| libevdev | `evdev` | pure Rust, reads the kernel interface itself |
+| udev, libudev | `udev` | binds libudev |
+| systemd, libsystemd | `libsystemd`, `sd-notify`, `zbus` | libsystemd and sd-notify are pure Rust (notify, journal, socket activation); sd-bus calls become zbus |
+| dbus, dbus1, dbus-1 | `zbus` | pure Rust D-Bus, without libdbus |
+| libsecret, libsecret-1 | `secret-service`, `keyring` | secret-service speaks the same D-Bus API; keyring also covers macOS and Windows |
+| qtkeychain, qt6keychain, qt5keychain | `keyring` | items saved by QtKeychain may use other service and account names: check that the port still finds them |
+| qhotkey | `global-hotkey` | on Linux it works on X11 only |
+| pipewire, libpipewire-0.3 | `pipewire` | binds libpipewire |
+| netlink, linux/netlink, nl, libnl-3.0, libnl-genl-3.0 | `neli`, `rtnetlink` | pure Rust netlink; rtnetlink for routes and links |
+| sys/capability, cap, libcap-ng | `caps` | pure Rust, without libcap |
+| sys/epoll, sys/event | `mio`, `tokio` | mio wraps epoll and kqueue; its events are edge-triggered, so a loop that relies on level-triggered epoll must drain each source |
+| sys/inotify | `inotify`, `notify` | inotify for the same Linux events; notify is portable and reports its own event kinds |
+| security/pam_appl, pam | `pam`, `nonstick` | both link libpam and are little used: review before trusting them with logins |
+| selinux | `selinux` | binds libselinux |
+| dl, dlfcn-win32 | `libloading` |  |
+| elf, libelf | `object`, `goblin` | pure Rust; no libelf-style in-place editing of a file |
+| libunwind | `backtrace`, `unwinding` | backtrace covers printing a stack trace; unwinding replaces the unwinder itself |
+| sensors | `lm-sensors` | binds libsensors |
+| usdt | `usdt` | probe definitions are declared again for the crate |
+| valgrind | `crabgrind` | client requests only; built without the Valgrind headers, a request panics |
+| corefoundation | `core-foundation`, `objc2-core-foundation` | bindings to the macOS framework |
+| iokit | `objc2-io-kit` | bindings to the macOS framework |
+| appkit, cocoa | `objc2-app-kit` | bindings to the macOS framework |
+| jni | `jni` | binds the JVM's native interface |
+| gcrypt, libgcrypt, nettle | `sha2`, `aes-gcm`, `ed25519-dalek` | RustCrypto crates, one per primitive: list the ciphers and modes in use first, not all have a crate |
+| botan, botan-2, botan-3 | `botan` | binds the Botan library |
+| argon2, libargon2 | `argon2` | pure Rust; pass the same variant and parameters, its defaults are not those of the calling code |
+| gmp, gmpxx | `rug`, `num-bigint` | rug binds GMP; num-bigint is pure Rust and covers integers only |
+| krb5, kerberos, gssapi | `cross-krb5`, `libgssapi` | both call the system's GSSAPI (SSPI on Windows) |
+| pcsc, pcsclite, libpcsclite | `pcsc` | binds the system's PC/SC library |
+| cares, c-ares, ares, unbound | `hickory-resolver`, `c-ares` | hickory-resolver is pure Rust; DNSSEC validation is a feature to turn on; c-ares binds the C library |
+| nghttp2 | `h2`, `hyper` | pure Rust HTTP/2 |
+| nghttp3 | `h3` | h3 is still 0.0.x: expect gaps and API changes |
+| libwebsockets | `tokio-tungstenite` | WebSocket only: libwebsockets' HTTP server part becomes hyper or axum |
+| libmicrohttpd, httplib | `tiny_http`, `hyper` |  |
+| brotli | `brotli` | pure Rust |
+| snappy | `snap` | pure Rust, raw and framed formats |
+| xxhash | `xxhash-rust`, `twox-hash` | pure Rust |
+| lzo, lzo2 | `lzokay` | pure Rust LZO1X only; the compressed bytes may differ from liblzo2's |
+| libdeflate | `libdeflater`, `flate2` | libdeflater binds libdeflate |
+| maxminddb | `maxminddb` | pure Rust, reads .mmdb files |
+| lmdb, liblmdb, lmdbxx | `heed` | binds LMDB, so existing databases stay readable |
+| capnproto, capnp | `capnp` | pure Rust runtime; code generation still needs the capnp tool; check the RPC features you use |
+| utf8proc | `unicode-normalization`, `unicode-segmentation`, `unicode-width` | widths and boundaries follow each crate's Unicode version, which can differ from utf8proc's |
+| unibilium, terminfo | `terminfo` | pure Rust reader of the terminfo database |
+| treesitter, tree-sitter | `tree-sitter` | the official crate compiles the C runtime; grammars are reused |
+| wasmtime | `wasmtime` | written in Rust: use its native API instead of the C one |
+| mujs, quickjs, duktape | `rquickjs`, `boa_engine` | rquickjs binds QuickJS; boa_engine is pure Rust; scripts that rely on engine-specific behaviour need retesting |
+| v8 | `v8` | binds V8 and downloads a prebuilt library by default |
+| sol2 | `mlua` |  |
+| cmark | `pulldown-cmark`, `comrak` | pure Rust; comrak also does the GitHub extensions; compare the HTML |
+| magic_enum | `strum` | derive macros on the enum |
+| tl-expected, tl/expected | `std::result` | Result and the ? operator |
+| gperf | `phf` | perfect hash tables built by a macro or build.rs |
+| flex, lex | `logos` | the rules are written again as derive attributes |
+| bison | `lalrpop` | LR(1) by default: a grammar with precedence declarations or GLR has to be reworked |
+| sentry | `sentry` | official SDK |
+| sparkle, winsparkle | `self_update` | not the same update feed or signature format as Sparkle: installed copies need a path to move over |
+| qrencode, libqrencode | `qrcode` | pure Rust; the chosen version and mask may differ, so compare decoded text, not pixels |
+| pango, pangocairo, pangoft2 | `pango`, `cosmic-text` | pango binds the C library; cosmic-text is pure Rust and lays text out differently |
+| gdk-pixbuf, gdk-pixbuf-2.0 | `gdk-pixbuf`, `image` | gdk-pixbuf binds the C library |
+| pixman, pixman-1 | `pixman`, `tiny-skia` | pixman binds the C library; tiny-skia is pure Rust with another API and other rounding |
+| lcms2 | `lcms2`, `moxcms` | lcms2 binds Little CMS; moxcms is pure Rust |
+| nanosvg | `usvg`, `resvg` | pure Rust; usvg parses, resvg renders |
+| yoga | `taffy` | pure Rust flexbox and grid; check layouts, defaults differ from Yoga's |
+| sixel, libsixel | `icy_sixel` | pure Rust |
+| shaderc | `shaderc`, `naga` | shaderc binds the C++ library; naga is pure Rust and takes less GLSL |
+| spirv-cross, spirv-cross-c-shared | `spirv-cross2`, `naga` | spirv-cross2 binds SPIRV-Cross |
+| gstreamer, gstreamer-1.0, gstreamer-gl-1.0, gstreamer-sdp-1.0, gstreamer-webrtc-1.0, gstreamer-d3d11-1.0, gst | `gstreamer` | bindings to GStreamer; the gl, sdp and webrtc parts are separate crates (gstreamer-gl, ...) |
+| va, libva, libva-drm, libva-x11, libva-wayland, libva-win32 | `cros-libva` | binds libva; still 0.0.x and made for ChromeOS |
+| libdatachannel | `webrtc`, `str0m`, `datachannel` | webrtc and str0m are pure Rust; datachannel binds libdatachannel |
+| opus, opusfile | `opus` | binds libopus; reading .opus files also needs the ogg crate |
+| ogg, vorbis, vorbisfile, flac, mad | `symphonia`, `ogg` | pure Rust, decoding and demuxing only: encoders need another crate |
+| mp3lame, lame | `mp3lame-encoder` | binds LAME |
+| fdkaac, libfdk, fdk-aac | `fdk-aac` | binds libfdk-aac, with its licence terms |
+| sndfile | `symphonia`, `hound` | symphonia reads many formats; hound reads and writes WAV only |
+| taglib, id3tag | `lofty`, `id3` | pure Rust; how tags are written can differ, compare the files |
+| rubberband | `rubberband` | binds Rubber Band, with its licence terms |
+| soundtouch | `soundtouch` | binds SoundTouch |
+| speexdsp, speex | `rubato` | resampling only, in pure Rust: no echo cancellation or noise suppression |
+| ebur128 | `ebur128` | Rust port of libebur128 |
+| chromaprint | `rusty-chromaprint` | pure Rust port: check fingerprints against those already stored |
+| portmidi | `midir` |  |
+| lilv | `lilv` | binds liblilv; little used |
+| qhull | `qhull` | binds Qhull |
+| clipper2, polyclipping | `i_overlay`, `geo` | pure Rust 2D boolean operations; offsetting and rounding differ from Clipper |
+| manifold | `manifold3d` | binds the Manifold library |
+| lib3mf | `threemf` | pure Rust, a small part of what lib3mf reads and writes |
+| opencascade | `opencascade`, `truck-modeling` | opencascade binds part of the C++ kernel; truck is pure Rust and far less complete |
+| wxwidgets, wx | `wxdragon` | binds wxWidgets; young |
+| olm | `vodozemac` | pure Rust; it can import libolm's pickled sessions |
+| mtxclient, matrixclient | `matrix-sdk` |  |
+| blurhash | `blurhash` | pure Rust |
+| aspell, enchant, enchant-2, hunspell | `spellbook`, `zspell` | pure Rust, Hunspell dictionaries only: aspell's are another format and suggestions differ |
+| appindicator, ayatana-appindicator, appindicator3-0.1, ayatana-appindicator3-0.1, libappindicator | `tray-icon`, `ksni` | ksni is pure Rust and speaks StatusNotifierItem on Linux; tray-icon also covers Windows and macOS |
+| bluez, libbluetooth, bluetooth | `bluer` | Linux only, talks to BlueZ |
+| libv4l2, v4l2, linux/videodev2 | `v4l` | Video4Linux; libv4l2's format conversion needs the libv4l feature |
+| cpuinfo | `raw-cpuid`, `std::arch` | raw-cpuid is x86 only; std::arch has feature detection macros, not cache or core topology |
+| coreservices | `objc2-core-services` | bindings to the macOS framework |
+| double-conversion, doubleconversion | `ryu` | shortest round-trip form only, and the text differs from double-conversion's: compare outputs |
 
 ## Concepts (any language)
 
