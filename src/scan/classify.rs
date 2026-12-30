@@ -337,5 +337,9 @@ pub(super) fn is_aux_path(rel: &str) -> bool {
     segments
         .iter()
         .take(lang::layout_depth(rel))
-        .any(|s| AUX_DIRS.contains(&s.to_ascii_lowercase().as_str()))
+        .any(|s| is_aux_dir(s))
+}
+
+pub(super) fn is_aux_dir(name: &str) -> bool {
+    AUX_DIRS.contains(&name.to_ascii_lowercase().as_str())
 }

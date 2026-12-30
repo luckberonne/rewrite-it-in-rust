@@ -15,6 +15,12 @@ $ cargo riir audit --fail-under 75     # puntaje de "pureza de cangrejo"
 Los veredictos van de `🦀🦀🦀 BLAZINGLY JUSTIFIED` a `🛑 PLEASE DON'T (yet)`. Un servicio en Go prolijo y
 con tests **no** recibe luz verde solo por no estar en Rust.
 
+Qué cuenta como el programa: no las dependencias (`vendor/`, `node_modules/`…), los archivos generados, ni la
+documentación, los ejemplos y los benchmarks (`docs/`, `examples/`…, salvo que no haya código en otro lado).
+Tampoco una carpeta `deps/` con bibliotecas copiadas: se toma por tal cuando una de sus carpetas trae un archivo
+de licencia distinto del del proyecto, lo que no prueba que nadie haya editado ese código. La salida dice qué
+dejó afuera de `deps/`, documentación y ejemplos, y `--all-dirs` cuenta todo.
+
 En [`examples/wordfreq`](../examples/wordfreq) hay un script de Python y dos ports a Rust. El correcto
 coincide en las 47 entradas. El ingenuo asumió ASCII, pasó la prueba manual en inglés y falló con la
 primera palabra con tilde:

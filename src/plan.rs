@@ -16,7 +16,7 @@ pub use by_hand::{
 pub use rows::{Row, rows};
 pub use write::write;
 
-use crate::scan::{License, ScanReport, Unit, describe_uncounted};
+use crate::scan::{License, ScanReport, Unit, describe_folders, describe_uncounted};
 use crate::ui::{pct, thousands};
 use crate::verdict::Tier;
 use std::collections::{BTreeMap, HashSet};
@@ -118,6 +118,7 @@ fn left_out(md: &mut String, r: &ScanReport) {
             r.generated_files
         ));
     }
+    notes.extend(describe_folders(&r.folders_left_out));
     for f in &r.left_out {
         notes.push(format!("Left out `{}`: {}.", f.file, f.reason));
     }

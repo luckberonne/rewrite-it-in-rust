@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `scan` and `plan` no longer count copied libraries and material around the program as the program. A `deps/` folder is left out when one of its folders brings a licence file that the project does not have (the name alone is not enough), and includes of its headers show as vendored, not as missing imports. `docs/`, `examples/`, `benchmarks/` and the like, which were already outside the plan, are now outside the line counts and the score too, unless there is no code anywhere else; their tests still count as tests. The output says how many lines it left out and where, `--json` lists them in `folders_left_out`, and `--all-dirs` counts everything. Scores can change: redis goes from 266,919 lines and 74 to 167,381 and 84, express from 2,393 lines and 60 to 1,123 and 65.
+
 ## 0.12.0 — 2026-12-30
 
 Scan a repository in the browser, and start a migration with one command.

@@ -1,5 +1,6 @@
 //! `cargo riir scan`: inventory a codebase and decide what to port first.
 
+mod aside;
 mod classify;
 mod contract_files;
 mod count;
@@ -28,7 +29,9 @@ use read::{FileRec, Manifest, Project};
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 
+pub use aside::{Folder, describe as describe_folders};
 pub(crate) use contract_files::{
     helpers, is_called_a_driver, is_rust_driver, judge_programs, named_files, omissions,
     runs_rust_driver,
@@ -41,7 +44,8 @@ pub use vendored::LeftOut;
 
 #[derive(Debug, Clone, Default)]
 pub struct ScanOptions {
-    /// Also count vendored and generated code (node_modules, vendor, build…), the helpers of the
+    /// Also count vendored and generated code (node_modules, vendor, build…), documentation and
+    /// examples, the helpers of the
     /// crates of a port in progress, and what `riir.toml` names to judge it.
     pub all_dirs: bool,
 }
@@ -155,6 +159,8 @@ pub struct ScanReport {
     pub generated_from: Vec<String>,
     /// Amalgamations and bundles: other people's code in one file, left out of every count.
     pub left_out: Vec<LeftOut>,
+    /// Copied libraries in `deps/`, and documentation and examples: left out of every count.
+    pub folders_left_out: Vec<Folder>,
     /// Text files in languages this tool does not know, by extension, when there are enough of
     /// them to matter.
     pub not_counted: Vec<Uncounted>,
@@ -294,11 +300,22 @@ pub fn scan(root: &Path, opts: &ScanOptions) -> Result<ScanReport> {
         .require_git(false)
         .follow_links(false)
         .parents(false);
+    let copied: Arc<Mutex<Vec<PathBuf>>> = Arc::default();
     if !opts.all_dirs {
         let base = root.clone();
+        let copied = Arc::clone(&copied);
         builder.filter_entry(move |e| {
-            let is_dir = e.file_type().is_some_and(|t| t.is_dir());
-            !(is_dir && classify::is_skipped_dir(e.path(), &e.file_name().to_string_lossy(), &base))
+            if !e.file_type().is_some_and(|t| t.is_dir()) {
+                return true;
+            }
+            if classify::is_skipped_dir(e.path(), &e.file_name().to_string_lossy(), &base) {
+                return false;
+            }
+            let copies = aside::is_copied_libraries(e.path(), &base);
+            if copies && let Ok(mut all) = copied.lock() {
+                all.push(e.path().to_path_buf());
+            }
+            !copies
         });
     }
 
@@ -357,9 +374,20 @@ pub fn scan(root: &Path, opts: &ScanOptions) -> Result<ScanReport> {
         .partition(|f| f.lang != Lang::Rust && on_rust_side(&f.rel));
     let rust_side = port.summary(support.iter().map(|f| f.rel.as_str()));
 
+    let mut folders_left_out = Vec::new();
+    if !opts.all_dirs {
+        folders_left_out = aside::leave_out(&mut files);
+    }
+
     // Names this repository publishes: depending on them is not third-party.
     let mut own_packages: Vec<OwnPackage> = Vec::new();
     let mut modules = graph::Project::new(&root);
+    for dir in copied.lock().map(|all| all.clone()).unwrap_or_default() {
+        let (folder, sources) = aside::copies(&root, &dir);
+        folders_left_out.push(folder);
+        modules.add_copied(sources);
+    }
+    folders_left_out.sort_by(|a, b| a.dir.cmp(&b.dir));
     let mut hits: Vec<DepHit> = Vec::new();
     let mut requirements = Requirements::default();
     for m in manifests {
@@ -616,6 +644,7 @@ pub fn scan(root: &Path, opts: &ScanOptions) -> Result<ScanReport> {
 
     let anything_left = !(generated.is_empty()
         && left_out.is_empty()
+        && folders_left_out.is_empty()
         && skipped.is_empty()
         && not_counted.is_empty());
     if files.is_empty() && anything_left {
@@ -644,6 +673,7 @@ pub fn scan(root: &Path, opts: &ScanOptions) -> Result<ScanReport> {
         generated_files: generated.len(),
         generated_from,
         left_out,
+        folders_left_out,
         not_counted,
         skipped,
         large_files,
