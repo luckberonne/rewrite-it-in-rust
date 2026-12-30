@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.12.0 — 2026-12-30
+
+Scan a repository in the browser, and start a migration with one command.
 
 - Added `cargo riir init <program>`: writes a first `riir.toml` (the original's command, the port's binary, where the cases go and `[gate] original`) and the lines that `.gitignore` lacks. `diff` and `next` point to it when there is no contract.
 - `unit pin` and `next` warn when `[gate]` names no `original`: the gate's `audit` cannot pass like that.
