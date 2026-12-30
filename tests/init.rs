@@ -172,6 +172,10 @@ fn the_contract_it_writes_passes_the_gate_with_a_right_port() {
     .unwrap();
     let (code, out) = riir(&dir, &["gate", "--unit", "show", "--fuzz", "100"]);
     assert_eq!(code, 0, "{out}");
+    assert!(
+        out.contains("commit the port with riir.migrate.toml"),
+        "{out}"
+    );
 
     // What the runs left in `.riir/` is not work to commit.
     std::fs::create_dir_all(dir.join(".riir")).unwrap();
@@ -201,4 +205,37 @@ fn pin_warns_of_a_contract_that_the_gate_cannot_pass() {
     let (code, out) = riir(&dir, &["unit", "pin", "show"]);
     assert_eq!(code, 0, "{out}");
     assert!(out.contains("Warning") && out.contains("[gate]"), "{out}");
+}
+
+#[test]
+fn a_new_user_is_told_what_comes_next() {
+    let dir = project("next-steps", &[("tool.py", ORIGINAL)]);
+    let (code, out) = riir(&dir, &["plan", ".", "-o", "RIIR_PLAN.md"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("cargo riir init <its file>"), "{out}");
+
+    let (code, out) = riir(&dir, &["init", "tool.py"]);
+    assert_eq!(code, 0, "{out}");
+    // The example of a case that the contract shows is a case once uncommented.
+    let contract = dir.join("riir.toml");
+    let text = read(&dir, "riir.toml");
+    let example: String = text
+        .lines()
+        .filter_map(|l| l.strip_prefix("#   "))
+        .map(|l| format!("{l}\n"))
+        .collect();
+    assert!(example.starts_with("[[diff.case]]\n"), "{text}");
+    std::fs::write(&contract, format!("{text}\n{example}")).unwrap();
+    cargo_riir::contract::load(&contract).unwrap();
+    let table: toml::Table = toml::from_str(&read(&dir, "riir.toml")).unwrap();
+    assert_eq!(table["diff"]["case"].as_array().unwrap().len(), 1);
+
+    let (code, out) = riir(&dir, &["plan", ".", "-o", "RIIR_PLAN.md"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(!out.contains("cargo riir init"), "{out}");
+
+    let (code, out) = riir(&dir, &["next"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains(": 1 unit, "), "{out}");
+    assert!(out.contains("cargo init --name"), "{out}");
 }

@@ -422,7 +422,7 @@ impl State {
             e.fingerprint = Some(fingerprint.to_string());
         }
         let advice = if passed {
-            format!("{id} passed. Take the next one: `cargo riir next`.")
+            format!("commit the port with {FILE}, then `cargo riir next` says what is left.")
         } else {
             advice(id, e.attempts, e.repeats)
         };

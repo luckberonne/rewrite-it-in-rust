@@ -146,7 +146,8 @@ pub fn count(st: &State, groups: &[Group], p: &Progress) -> (Counts, Option<(usi
 }
 
 fn counts_line(c: &Counts) -> String {
-    let mut parts = vec![format!("{} units", c.total)];
+    let plural = if c.total == 1 { "" } else { "s" };
+    let mut parts = vec![format!("{} unit{plural}", c.total)];
     for (n, what) in [
         (c.passed, "passed"),
         (c.not_in_use, "of them not in use yet"),
@@ -278,7 +279,7 @@ fn steps(b: &brief::Brief) -> String {
     match b.status {
         Status::Pending => {
             s.push_str(&format!("  1. Complete the cases with the original, prove them (`cargo riir diff --self-check`) and commit them, then `cargo riir unit pin {id}`\n"));
-            s.push_str("  2. Port it behind the current interface\n");
+            s.push_str("  2. Port it behind the current interface, in a Cargo package in the project folder (`new` of riir.toml names its binary: `cargo init --name <it>`)\n");
             s.push_str(&format!("  3. `cargo riir gate --unit {id}` until it passes (it records each attempt in {FILE})\n"));
         }
         _ => {

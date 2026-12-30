@@ -880,3 +880,19 @@ fn a_written_case_that_was_not_compared_fails_and_a_generated_one_is_said() {
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn without_a_cargo_package_it_says_to_make_one() {
+    let (dir, base) = pinned("nocargo");
+    std::fs::remove_file(dir.join("Cargo.toml")).unwrap();
+    let (_, r) = gate(&dir, &base, &[]);
+    let build = r["checks"]
+        .as_array()
+        .and_then(|c| c.iter().find(|c| c["id"] == "build"))
+        .unwrap();
+    assert_eq!(build["status"], "not_checked", "{r:#}");
+    let fix = build["fix"].to_string();
+    assert!(fix.contains("cargo init --name"), "{r:#}");
+    assert!(!fix.contains("gate.skip"), "{r:#}");
+    let _ = std::fs::remove_dir_all(&dir);
+}

@@ -57,7 +57,7 @@ pub fn run(req: &Request) -> Result<()> {
     }
     let unit = unit_of(&req.dir, &shown).unwrap_or_else(|| "<unit>".to_string());
     println!(
-        "\nRead it: it is a guess. If the program takes arguments instead of a file, write them in [[diff.case]] entries.\n\
+        "\nRead it: it is a guess. If the program takes arguments instead of a file, write them in [[diff.case]] entries (riir.toml shows one).\n\
          Next, before writing any Rust:\n  \
          1. put real inputs in {INPUTS}/, one per file, at least one of 40 characters or more\n  \
          2. cargo riir diff --self-check   (the original against itself)\n  \
@@ -172,7 +172,11 @@ fn contract_text(old: &str, name: &str, original: &str) -> String {
          old = {}\n\
          # The port: what `cargo build --release` makes.\n\
          new = {}\n\
-         # Real inputs, one case per file. [[diff.case]] entries run the programs with arguments.\n\
+         # Real inputs, one case per file. [[diff.case]] entries run the programs with arguments:\n\
+         # add them at the end of this file. `args` stands where `{{}}` is.\n\
+         #   [[diff.case]]\n\
+         #   name = \"two options\"\n\
+         #   args = \"--count 2 sample.txt\"\n\
          inputs = [\"{INPUTS}\"]\n\
          \n\
          [gate]\n\
