@@ -242,8 +242,10 @@ fn the_hooks_work_in_powershell() {
     }
     let (code, out) = run("Get-Content .\\riir.toml", &with);
     assert_eq!((code, out.contains("deny")), (Some(0), false), "{out}");
-    // Not installed.
-    let (code, out) = run("git stash", &path);
+    // Not installed. `cargo test` puts its own directory in PATH, so only the system's is left.
+    let system = format!("{}\\System32", std::env::var("SystemRoot").unwrap());
+    let system = format!("{system};{system}\\WindowsPowerShell\\v1.0");
+    let (code, out) = run("git stash", &system);
     let _ = std::fs::remove_dir_all(&dir);
     assert_eq!((code, out.contains("deny")), (Some(0), false), "{out}");
 }

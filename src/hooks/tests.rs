@@ -191,6 +191,8 @@ fn powershell_is_read_like_the_other_shell() {
         "Remove-Item -Recurse /p/target",
         "Get-ChildItem /p/target -Filter *.tmp | Remove-Item",
         "Write-Host 'git stash'",
+        "gci /p/corpus | % { /p/port $_.FullName | Set-Content $_.Name.Replace('.txt','.out') }",
+        "New-Item -ItemType Directory -Force -Path /p/corpus",
         "cargo build --release 2>&1 | Tee-Object /tmp/build.log",
         "cargo riir gate --unit x",
         "$env:RUST_LOG = 'debug'; cargo test",
@@ -210,6 +212,8 @@ fn a_powershell_started_from_another_shell_is_read_too() {
     ] {
         assert!(denied(c), "{c}");
     }
+    assert!(!denied("echo powershell git push"));
+    assert!(!denied("grep -rn powershell git stash"));
     assert!(!denied("pwsh -File build.ps1"));
     assert!(!denied("powershell -Command 'Get-Content /p/riir.toml'"));
 }
