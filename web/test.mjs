@@ -2,10 +2,12 @@
 // node web/test.mjs riir-web.wasm cargo-riir FOLDER... (each one a git checkout, or inside of one)
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { lstatSync, readFileSync, realpathSync } from "node:fs";
+import { existsSync, lstatSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { crc32, deflateRawSync } from "node:zlib";
-import { need, ONE_BYTE, repoOf } from "./page/github.js";
+import { prepare } from "./examples.mjs";
+import { download, listOf, need, ONE_BYTE, readyList, repoOf } from "./page/github.js";
 import { reason } from "./page/reasons.js";
 import { folder, run } from "./page/wasi.js";
 import { unzip } from "./page/zip.js";
@@ -23,6 +25,47 @@ for (const [text, repo] of [
   ["", null],
 ]) {
   assert.equal(repoOf(text), repo, text);
+}
+
+// The lists of the examples: made by the site's build, which does not fail when GitHub does, and
+// read by the page without a call to GitHub's API.
+{
+  const site = mkdtempSync(join(tmpdir(), "riir-examples-"));
+  writeFileSync(join(site, "index.html"), '<button data-repo="a/one"></button><button data-repo="a/two"></button>');
+  const sha = "1".repeat(40);
+  const tree = [
+    { path: "src", type: "tree", mode: "040000" },
+    { path: "src/a.py", type: "blob", mode: "100644", size: 2, url: "left out" },
+    { path: "logo.png", type: "blob", mode: "100644", size: 9 },
+  ];
+  const at = Date.parse("2030-01-10T00:00:00Z");
+  const github = async (url) => {
+    if (url.includes("a/two")) return new Response("", { status: 403 });
+    return Response.json({ sha, tree, truncated: false });
+  };
+  assert.deepEqual(await prepare(site, { ask: github, now: at, warn: () => {} }), ["a/one"]);
+  const file = join(site, "assets", listOf("a/one"));
+  assert(!existsSync(join(site, "assets", listOf("a/two"))));
+
+  const real = globalThis.fetch;
+  const asked = [];
+  globalThis.fetch = async (url) => {
+    asked.push(url);
+    if (url.startsWith("https://raw.")) return new Response("x\n");
+    return existsSync(url) ? new Response(readFileSync(url)) : new Response("", { status: 404 });
+  };
+  const assets = join(site, "assets/");
+  const list = await readyList(assets, "a/one", at + 13 * 86_400_000);
+  assert.equal(list.sha, sha);
+  assert.equal(await readyList(assets, "a/one", at + 15 * 86_400_000), undefined, "too old");
+  assert.equal(await readyList(assets, "a/two", at), undefined, "never made");
+  asked.length = 0;
+  const got = await download("a/one", () => {}, list);
+  assert.deepEqual(asked, [`https://raw.githubusercontent.com/a/one/${sha}/src/a.py`]);
+  assert.deepEqual([got.sha, got.files.map(([path]) => path)], [sha, ["logo.png", "src/a.py"]]);
+  assert(!readFileSync(file, "utf8").includes("left out"));
+  globalThis.fetch = real;
+  rmSync(site, { recursive: true });
 }
 
 // Every sentence of the verdict has its translations: `{}` stands for a value there.

@@ -13,6 +13,9 @@ on:
       - "Cargo.lock"
       - ".github/workflows/pages.yml"
   workflow_dispatch:
+  # The lists of files of the examples get old: the page stops using them after two weeks.
+  schedule:
+    - cron: "23 5 * * 1"
 
 permissions:
   contents: read
@@ -40,6 +43,12 @@ jobs:
         run: cargo build --locked --release -p riir-web --target wasm32-wasip1
       - name: Generate the static site
         run: cargo run --locked -p riir-site -- --out site/dist --wasm target/wasm32-wasip1/release/riir-web.wasm
+      # Without them the page asks GitHub from the visitor's browser: not a reason to fail.
+      - name: Get the lists of files of the examples
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        continue-on-error: true
+        run: node web/examples.mjs site/dist
       - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
