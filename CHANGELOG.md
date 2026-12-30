@@ -7,6 +7,7 @@
 - `next --resume` no longer lists the files in `.riir/` as work to commit.
 - `scan` runs in the browser too: paste a public GitHub repository in [the website](https://luckberonne.github.io/rewrite-it-in-rust/#try) to get its score, the reasons, the crates for its libraries, the plan and the card, without installing anything. It also takes a folder of your computer, which is not uploaded.
 - `scan` and `plan` tell a program from what helps with it. The first targets start with the program: top-level `scripts/`, `tools/`, `hack/`, `ci/`, `cmake/`, `website/`, `playground/`, example apps and Java's `package-info`/`module-info` come after it, unless the program imports them. `docs_src/` is documentation, outside the plan. The dependencies of a `website/` or `playground/` next to a program with its own, and the tool requirements under `cmake/` or `ci/`, are development ones: they no longer count as runtime dependencies or as a GUI.
+- The website also opens a ZIP of the code, on a phone too, without uploading it. When GitHub's limit of requests is used up, or a repository has too many files to download one by one, it offers the ZIP that GitHub gives, and says at what time the limit starts again.
 - The crate map knows 225 Ruby gems instead of 36, with notes where the replacement behaves differently.
 - The crate map knows the dependencies of well-known JavaScript, PHP, .NET and Java projects: the three of axios, for example, had no answer and now have one. Where nothing in Rust does the job, there is still no entry.
 

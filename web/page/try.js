@@ -3,11 +3,13 @@
 import { download, need, ONE_BYTE, Refused, repoOf } from "./github.js";
 import { reason } from "./reasons.js";
 import { folder, run } from "./wasi.js";
+import { BadZip, unzip } from "./zip.js";
 
 const section = document.getElementById("try");
 const form = section.querySelector("form");
 const input = form.elements.repo;
-const pick = form.querySelector(".try-folder");
+const pick = form.querySelector(".try-folder:not(.try-zip)");
+const zipRow = form.querySelector(".try-zip");
 const status = section.querySelector(".try-status");
 const result = section.querySelector(".try-result");
 const words = JSON.parse(section.dataset.words);
@@ -42,6 +44,16 @@ const load = () => {
     });
   return program;
 };
+
+/** Old browsers cannot inflate: they are not offered a ZIP. */
+const canUnzip = (() => {
+  try {
+    new DecompressionStream("deflate-raw");
+    return true;
+  } catch {
+    return false;
+  }
+})();
 
 /** The key of the message about the order: nothing is promised when an import was not followed. */
 const when = (unit) => (unit.wave > 0 ? "later" : unit.certain ? "leaf" : "unit");
@@ -81,6 +93,7 @@ const BADGE = { green: "2ea043", yellow: "d29922", red: "cf222e" };
 /** Past this, reading a folder keeps a browser busy for too long. */
 const MOST_FILES = 20_000;
 const MOST_BYTES = 200_000_000;
+const AT_ONCE = 40;
 
 const save = (blob, name) => {
   const url = URL.createObjectURL(blob);
@@ -242,6 +255,8 @@ function render(source, data) {
     right.append(el("h4", {}, say("first")), el("ol", { class: "try-first" }, ...steps));
     right.append(...crates(report));
   }
+  // GitHub leaves some files out of its ZIP, which a clone has.
+  if (source.zip && source.sha) left.append(el("p", { class: "try-facts" }, say("zip_note")));
   result.replaceChildren(left, right);
   if (first.length) {
     const text = new Blob([plan], { type: "text/markdown" });
@@ -279,6 +294,20 @@ function render(source, data) {
 const submit = form.querySelector('[type="submit"]');
 const controls = form.querySelectorAll("button");
 
+/** What to do when GitHub's API is not enough: its ZIP asks nothing of it. */
+function zipInstead(repo, name) {
+  const href = `https://github.com/${repo}/archive/HEAD.zip`;
+  return [
+    el("p", {}, say("zip_instead")),
+    el(
+      "div",
+      { class: "try-actions" },
+      el("a", { class: "btn primary", href, rel: "noopener" }, say("zip_get")),
+      button(say("zip_open"), () => pickZip(name)),
+    ),
+  ];
+}
+
 /** Runs the scan over what `read` gives, and says how it goes. `source` is a repository or a folder. */
 async function scan(source, read) {
   result.hidden = true;
@@ -290,22 +319,31 @@ async function scan(source, read) {
   show(message, bar);
   const { name, repo } = source;
   try {
-    const [module, { sha, files }] = await Promise.all([load(), read(message, bar)]);
+    // `read` may only now know what the folder is called, and at which commit it is.
+    const [module, { files, ...found }] = await Promise.all([load(), read(message, bar)]);
+    source = { ...source, ...found };
     message.textContent = say("scanning");
     bar.removeAttribute("value");
     // Let the browser draw that before the scan keeps it busy.
     await new Promise((done) => setTimeout(done, 30));
-    const { code, stdout, stderr } = run(module, name, folder(files), [`/${name}`]);
+    const { code, stdout, stderr } = run(module, source.name, folder(files), [`/${source.name}`]);
     if (code !== 0) throw new Error(stderr.trim() || `exit ${code}`);
-    render({ ...source, sha }, JSON.parse(stdout));
+    render(source, JSON.parse(stdout));
     show();
     history.replaceState(null, "", repo ? linkTo(repo) : location.pathname);
   } catch (e) {
-    const kind = e instanceof Refused ? e.kind : "failed";
+    let kind = e instanceof Refused || e instanceof BadZip ? e.kind : "failed";
+    const time = e.until && new Date(e.until).toLocaleTimeString(lang, { timeStyle: "short" });
+    if (time) kind = "limit_until";
     status.setAttribute("aria-live", "polite");
-    const nodes = [el("p", {}, say(kind, { repo: repo ?? name, error: e.message }))];
-    if (kind !== "missing") {
-      nodes.push(terminal(`${repo ? `${clone(repo)} && ` : ""}npx cargo-riir scan ${name}`));
+    const nodes = [el("p", {}, say(kind, { repo: repo ?? name, error: e.message, time }))];
+    // A ZIP that cannot be read says nothing about a folder to scan.
+    if (kind !== "missing" && kind !== "zip") {
+      nodes.push(terminal(`${repo ? `${clone(repo)} && ` : ""}npx cargo-riir scan ${name ?? "."}`));
+    }
+    // After the command: the messages above end by announcing it.
+    if (repo && canUnzip && ["limit", "limit_until", "big"].includes(kind)) {
+      nodes.push(...zipInstead(repo, name));
     }
     show(...nodes);
   } finally {
@@ -331,25 +369,46 @@ function scanRepo(text) {
   });
 }
 
+/** Reads the files of this computer that the scan needs, given as `{path, size, read}`. */
+async function readLocal(all, tooBig, message) {
+  // The scan leaves `node_modules` out too, and it can have more files than all the rest.
+  const wanted = all.filter((f) => need(f.path) !== "none" && !/(^|\/)node_modules\//.test(f.path));
+  const bytes = wanted.reduce((sum, f) => sum + (need(f.path) === "bytes" ? f.size : 0), 0);
+  if (wanted.length > MOST_FILES || bytes > MOST_BYTES) throw new Refused(tooBig);
+  message.textContent = say("reading", { total: number(wanted.length) });
+  // Some at a time: a ZIP starts a stream for each file.
+  const files = [];
+  for (let i = 0; i < wanted.length; i += AT_ONCE) {
+    const some = wanted.slice(i, i + AT_ONCE).map(async (f) => [
+      f.path,
+      need(f.path) === "name" ? ONE_BYTE : await f.read(),
+    ]);
+    files.push(...(await Promise.all(some)));
+  }
+  files.sort(([a], [b]) => (a < b ? -1 : 1));
+  return files;
+}
+
 /** The files of a folder of this computer. The first part of each path is the folder itself. */
 function scanFolder(chosen) {
   const name = chosen[0].webkitRelativePath.split("/")[0];
   input.value = "";
   scan({ name }, async (message) => {
-    const wanted = Array.from(chosen, (file) => [file.webkitRelativePath.slice(name.length + 1), file])
-      // The scan leaves it out too, and it can have more files than all the rest.
-      .filter(([path]) => need(path) !== "none" && !/(^|\/)node_modules\//.test(path));
-    const bytes = wanted.reduce((sum, [, file]) => sum + file.size, 0);
-    if (wanted.length > MOST_FILES || bytes > MOST_BYTES) throw new Refused("big_folder");
-    message.textContent = say("reading", { total: number(wanted.length) });
-    const files = await Promise.all(
-      wanted.map(async ([path, file]) => [
-        path,
-        need(path) === "name" ? ONE_BYTE : new Uint8Array(await file.arrayBuffer()),
-      ]),
-    );
-    files.sort(([a], [b]) => (a < b ? -1 : 1));
-    return { files };
+    const all = Array.from(chosen, (file) => ({
+      path: file.webkitRelativePath.slice(name.length + 1),
+      size: file.size,
+      read: async () => new Uint8Array(await file.arrayBuffer()),
+    }));
+    return { files: await readLocal(all, "big_folder", message) };
+  });
+}
+
+/** A ZIP of this computer. `expected` is the repository that was asked for before, if any. */
+function scanZip(file, expected) {
+  input.value = "";
+  scan({ name: expected }, async (message) => {
+    const { name, sha, files } = await unzip(file, file.name, expected);
+    return { name, sha, zip: true, files: await readLocal(files, "big_zip", message) };
   });
 }
 
@@ -360,6 +419,20 @@ form.addEventListener("submit", (event) => {
 for (const example of form.querySelectorAll("[data-repo]")) {
   example.addEventListener("click", () => scanRepo(example.dataset.repo));
 }
+
+const zipChooser = zipRow.querySelector("input");
+let expected;
+const pickZip = (name) => {
+  expected = name;
+  zipChooser.click();
+};
+zipRow.hidden = !canUnzip;
+zipRow.querySelector("button").addEventListener("click", () => pickZip());
+zipChooser.addEventListener("change", () => {
+  if (zipChooser.files.length) scanZip(zipChooser.files[0], expected);
+  // The same file again must count as a change.
+  zipChooser.value = "";
+});
 
 // Phones have no folders to choose.
 const chooser = pick.querySelector("input");

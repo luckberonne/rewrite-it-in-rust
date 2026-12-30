@@ -67,7 +67,7 @@ Las skills funcionan sin la CLI; con ella van más rápido. El plugin trae 14 sk
 
 ## Primer comando
 
-Para ver un veredicto sin instalar nada, pegá un repositorio de GitHub en [la versión web](https://luckberonne.github.io/rewrite-it-in-rust/es/#try): es el mismo análisis, en tu navegador.
+Para ver un veredicto sin instalar nada, pegá un repositorio de GitHub en [la versión web](https://luckberonne.github.io/rewrite-it-in-rust/es/#try): es el mismo análisis, en tu navegador. También abre un ZIP del código, como el de «Download ZIP» de GitHub.
 
 Apuntalo a un código. Este es [jq](https://github.com/jqlang/jq), un proyecto en C (acortado con `…`):
 

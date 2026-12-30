@@ -65,7 +65,7 @@ cargo riir --help
 
 ## 第一条命令
 
-想不安装就看到结论，把 GitHub 仓库粘贴到[网页版](https://luckberonne.github.io/rewrite-it-in-rust/zh-CN/#try)：同样的扫描，在你的浏览器中运行。
+想不安装就看到结论，把 GitHub 仓库粘贴到[网页版](https://luckberonne.github.io/rewrite-it-in-rust/zh-CN/#try)：同样的扫描，在你的浏览器中运行。它也能打开代码的 ZIP 文件，例如 GitHub 上 “Download ZIP” 下载的文件。
 
 对准一个代码库。这是 C 语言项目 [jq](https://github.com/jqlang/jq)（用 `…` 做了删减）：
 

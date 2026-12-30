@@ -84,6 +84,8 @@ pub struct Try {
     pub examples: &'static str,
     pub folder: &'static str,
     pub folder_note: &'static str,
+    pub zip: &'static str,
+    pub zip_note: &'static str,
     pub no_script: &'static str,
     pub note: &'static str,
     /// What `try.js` says, by key.
@@ -770,9 +772,33 @@ pub static EN: Page = Page {
         examples: "Or try:",
         folder: "Scan a folder of this computer",
         folder_note: "For private code: nothing is uploaded, whatever the browser calls it.",
+        zip: "Open a ZIP of the code",
+        zip_note: "The one of \"Download ZIP\" on GitHub works, on a phone too. It is not uploaded.",
         no_script: "This needs JavaScript. In a terminal: <code>npx cargo-riir scan FOLDER</code>",
         note: "The same <code>cargo riir scan</code>, running in your browser. The code comes straight from GitHub and is not sent anywhere else.",
         words: &[
+            (
+                "zip",
+                "That ZIP cannot be read: it has to be one without a password, such as the one that GitHub gives.",
+            ),
+            (
+                "big_zip",
+                "That ZIP is too big for the browser. Unzip it and scan the folder in a terminal:",
+            ),
+            (
+                "limit_until",
+                "GitHub allows a limited number of requests per connection, and this one has used them until {time}. Try again then, or scan it in a terminal:",
+            ),
+            (
+                "zip_instead",
+                "Or download the ZIP of the repository and open it here: that does not count against the limit.",
+            ),
+            ("zip_get", "Download the ZIP"),
+            ("zip_open", "Open the ZIP"),
+            (
+                "zip_note",
+                "A ZIP from GitHub leaves out what the repository marks export-ignore, so the result can differ from the one of a clone.",
+            ),
             ("share", "Share"),
             ("badge", "Copy the badge for the README"),
             ("languages", "Languages"),
@@ -1245,9 +1271,33 @@ pub static ES: Page = Page {
         examples: "O probá con:",
         folder: "Analizar una carpeta de esta compu",
         folder_note: "Para código privado: no se sube nada, aunque el navegador lo llame así.",
+        zip: "Abrir un ZIP del código",
+        zip_note: "Sirve el de «Download ZIP» de GitHub, también desde el teléfono. No se sube.",
         no_script: "Hace falta JavaScript. En una terminal: <code>npx cargo-riir scan CARPETA</code>",
         note: "Es el mismo <code>cargo riir scan</code>, corriendo en tu navegador. El código llega directo de GitHub y no se manda a ningún otro lado.",
         words: &[
+            (
+                "zip",
+                "No se puede leer ese ZIP: tiene que ser uno sin contraseña, como el que da GitHub.",
+            ),
+            (
+                "big_zip",
+                "Ese ZIP es demasiado grande para el navegador. Descomprimilo y analizá la carpeta en una terminal:",
+            ),
+            (
+                "limit_until",
+                "GitHub permite una cantidad limitada de pedidos por conexión, y esta los usó hasta las {time}. Probá de nuevo a esa hora, o analizalo en una terminal:",
+            ),
+            (
+                "zip_instead",
+                "O bajá el ZIP del repositorio y abrilo acá: eso no cuenta para el límite.",
+            ),
+            ("zip_get", "Bajar el ZIP"),
+            ("zip_open", "Abrir el ZIP"),
+            (
+                "zip_note",
+                "El ZIP de GitHub deja afuera lo que el repositorio marca como export-ignore, así que el resultado puede diferir del de un clon.",
+            ),
             ("share", "Compartir"),
             ("badge", "Copiar la insignia para el README"),
             ("languages", "Lenguajes"),
@@ -1729,9 +1779,33 @@ pub static ZH: Page = Page {
         examples: "或者试试：",
         folder: "扫描本机的文件夹",
         folder_note: "适用于私有代码：不会上传任何内容，即使浏览器这样提示。",
+        zip: "打开代码的 ZIP 文件",
+        zip_note: "GitHub 的 “Download ZIP” 下载的文件即可，手机上也能用。文件不会被上传。",
         no_script: "此功能需要 JavaScript。在终端中：<code>npx cargo-riir scan 文件夹</code>",
         note: "与 <code>cargo riir scan</code> 相同，在你的浏览器中运行。代码直接来自 GitHub，不会发送到其他任何地方。",
         words: &[
+            (
+                "zip",
+                "无法读取这个 ZIP：它必须没有密码，例如 GitHub 提供的那种。",
+            ),
+            (
+                "big_zip",
+                "这个 ZIP 对浏览器来说太大了。请解压后在终端中扫描该文件夹：",
+            ),
+            (
+                "limit_until",
+                "GitHub 限制每个连接的请求次数，本连接的次数已用完，{time} 恢复。请届时再试，或在终端中扫描：",
+            ),
+            (
+                "zip_instead",
+                "或者下载该仓库的 ZIP 文件并在此打开：这不计入限制。",
+            ),
+            ("zip_get", "下载 ZIP"),
+            ("zip_open", "打开 ZIP"),
+            (
+                "zip_note",
+                "GitHub 的 ZIP 不包含仓库标记为 export-ignore 的内容，因此结果可能与克隆仓库的不同。",
+            ),
             ("share", "分享"),
             ("badge", "复制 README 徽章"),
             ("languages", "语言"),

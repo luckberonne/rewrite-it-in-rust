@@ -9,11 +9,12 @@ use std::path::Path;
 const ASSETS: [&str; 3] = ["icon.svg", "card-example.svg", "social-preview.png"];
 
 /// The scan in the browser, next to the pages with the program that it runs (`riir-web`).
-const TRY: [(&str, &str); 4] = [
+const TRY: [(&str, &str); 5] = [
     ("try.js", include_str!("../../web/page/try.js")),
     ("github.js", include_str!("../../web/page/github.js")),
     ("reasons.js", include_str!("../../web/page/reasons.js")),
     ("wasi.js", include_str!("../../web/page/wasi.js")),
+    ("zip.js", include_str!("../../web/page/zip.js")),
 ];
 
 type Result<T> = std::result::Result<T, String>;
@@ -355,7 +356,8 @@ fn try_it(lang: &str, t: &Try, prefix: &str) -> String {
          <div class=\"try-row\"><input id=\"try-repo\" name=\"repo\" type=\"text\" inputmode=\"url\" autocomplete=\"off\" autocapitalize=\"off\" spellcheck=\"false\" placeholder=\"https://github.com/owner/repo\" required>\
          <button class=\"btn primary\" type=\"submit\">{}</button></div>\
          <p class=\"try-examples\"><span>{}</span> {examples}</p>\
-         <p class=\"try-folder\" hidden><button class=\"btn ghost\" type=\"button\">{}</button> <span>{}</span><input type=\"file\" webkitdirectory hidden></p></form>\n    \
+         <p class=\"try-folder\" hidden><button class=\"btn ghost\" type=\"button\">{}</button> <span>{}</span><input type=\"file\" webkitdirectory hidden></p>\
+         <p class=\"try-folder try-zip\" hidden><button class=\"btn ghost\" type=\"button\">{}</button> <span>{}</span><input type=\"file\" accept=\".zip,application/zip\" hidden></p></form>\n    \
          <noscript><p class=\"footnote\">{}</p></noscript>\n    \
          <div class=\"try-status\" role=\"status\" hidden></div>\n    \
          <div class=\"try-result\" hidden></div>\n    \
@@ -368,6 +370,8 @@ fn try_it(lang: &str, t: &Try, prefix: &str) -> String {
         t.examples,
         t.folder,
         t.folder_note,
+        t.zip,
+        t.zip_note,
         t.no_script,
         t.note,
     )
@@ -852,9 +856,22 @@ mod tests {
     }
 
     #[test]
+    fn the_site_has_every_script_that_the_page_imports() {
+        for (name, script) in TRY {
+            for import in script.split("from \"./").skip(1) {
+                let wanted = import.split('"').next().unwrap();
+                assert!(
+                    TRY.iter().any(|(file, _)| *file == wanted),
+                    "{name} imports {wanted}, which the site does not have"
+                );
+            }
+        }
+    }
+
+    #[test]
     fn writes_every_page_and_asset() {
         let (out, files) = build_sample();
-        assert_eq!(files, 15);
+        assert_eq!(files, 16);
         for page in content::PAGES {
             let html = fs::read_to_string(out.join(page.dir).join("index.html")).expect("page");
             assert!(html.contains(&format!("<html lang=\"{}\">", page.html_lang)));

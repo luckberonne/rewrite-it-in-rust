@@ -31,7 +31,14 @@ export function repoOf(text) {
 async function get(url) {
   const answer = await fetch(url);
   if (answer.ok) return answer;
-  if (answer.status === 403 || answer.status === 429) throw new Refused("limit");
+  if (answer.status === 403 || answer.status === 429) {
+    const refused = new Refused("limit");
+    // When its count of the API starts again, in seconds. Not there for the other limits.
+    if (answer.headers.get("x-ratelimit-remaining") === "0") {
+      refused.until = Number(answer.headers.get("x-ratelimit-reset")) * 1000 || undefined;
+    }
+    throw refused;
+  }
   if (answer.status === 404) throw new Refused("missing");
   throw new Refused("failed", `GitHub answered ${answer.status}`);
 }
