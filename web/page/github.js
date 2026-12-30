@@ -1,10 +1,13 @@
 // The files of a public GitHub repository, straight from GitHub: one call to its API for the list
-// (60 an hour without an account), and the files from raw.githubusercontent.com.
+// (60 an hour without an account), and the files from raw.githubusercontent.com. The site has the
+// lists of its examples ready (web/examples.mjs): those make no call to the API.
 
 /** Past this, a clone and a terminal are faster than a request per file. */
 const MOST_FILES = 3000;
 const MOST_BYTES = 60_000_000;
 const AT_ONCE = 40;
+/** A ready list older than this is not used: the site may have stopped being rebuilt. */
+const MOST_DAYS = 14;
 
 /** `scan` only looks at the names of these, so one byte stands for each. */
 const BINARY =
@@ -50,9 +53,28 @@ const hidden = (path) =>
 /** What the scan needs of a file: `"none"`, its `"name"` or its `"bytes"`. */
 export const need = (path) => (hidden(path) ? "none" : BINARY.test(path) ? "name" : "bytes");
 
-export async function download(repo, onProgress = () => {}) {
-  const list = await get(`https://api.github.com/repos/${repo}/git/trees/HEAD?recursive=1`);
-  const { sha, tree, truncated } = await list.json();
+/** Where the ready list of an example is, inside the assets of the site. */
+export const listOf = (repo) => `examples/${repo.replace("/", "__")}.json`;
+
+/** The ready list of an example, if it is there and recent: `{date, sha, tree}`. */
+export async function readyList(assets, repo, now = Date.now()) {
+  try {
+    const answer = await fetch(assets + listOf(repo));
+    if (!answer.ok) return undefined;
+    const list = await answer.json();
+    return now - Date.parse(list.date) < MOST_DAYS * 86_400_000 ? list : undefined;
+  } catch {
+    // GitHub is asked instead.
+    return undefined;
+  }
+}
+
+/** GitHub's answer for the files of the default branch. */
+const ask = async (repo) =>
+  (await get(`https://api.github.com/repos/${repo}/git/trees/HEAD?recursive=1`)).json();
+
+export async function download(repo, onProgress = () => {}, ready = undefined) {
+  const { sha, tree, truncated } = ready ?? (await ask(repo));
   // No links or submodules: `scan` does not follow them.
   const wanted = tree.filter((f) => f.type === "blob" && f.mode !== "120000");
   const needed = wanted.filter((f) => need(f.path) === "bytes");

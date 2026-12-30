@@ -6,6 +6,7 @@
 - The crate map knows many more Python and Go dependencies of well-known applications, with notes where the replacement behaves differently (file formats, defaults, what is missing). Where nothing in Rust does the job, there is still no entry.
 - `gate` shows why `diff` fails without a second run: under each of the four most common ways, its shortest case, with the input after shrinking and the file that keeps it, what differs, and the first line as the original and the port print it. `--json` has the same in `examples` of the check, one for each of `details`.
 - A `diff` that passes in `gate` names the cases that were not compared because both programs hit the same limit. The verdict does not change: they still do not fail the gate.
+- Trying one of the website's examples, or opening a shared link to one, no longer uses one of the visitor's 60 requests an hour to GitHub: the site is built with their lists of files, renewed each week. The result says the day; typing the repository and scanning asks GitHub for the latest.
 
 ## 0.12.0 — 2026-12-30
 

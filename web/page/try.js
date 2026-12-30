@@ -1,6 +1,6 @@
 // "Try it on a repository": downloads it, runs the scan here and shows what it says. Names of files
 // and modules come from other people's repositories, so everything goes in as text, never as HTML.
-import { download, need, ONE_BYTE, Refused, repoOf } from "./github.js";
+import { download, need, ONE_BYTE, readyList, Refused, repoOf } from "./github.js";
 import { reason } from "./reasons.js";
 import { folder, run } from "./wasi.js";
 import { BadZip, unzip } from "./zip.js";
@@ -255,6 +255,11 @@ function render(source, data) {
     right.append(el("h4", {}, say("first")), el("ol", { class: "try-first" }, ...steps));
     right.append(...crates(report));
   }
+  // An example may be some days behind, and says so.
+  if (source.date) {
+    const date = new Date(source.date).toLocaleDateString(lang, { dateStyle: "long" });
+    left.append(el("p", { class: "try-facts" }, say("ready_note", { date })));
+  }
   // GitHub leaves some files out of its ZIP, which a clone has.
   if (source.zip && source.sha) left.append(el("p", { class: "try-facts" }, say("zip_note")));
   result.replaceChildren(left, right);
@@ -351,7 +356,8 @@ async function scan(source, read) {
   }
 }
 
-function scanRepo(text) {
+/** `ready` takes the list that the site has of an example. What is typed is asked to GitHub. */
+function scanRepo(text, ready = false) {
   const repo = repoOf(text);
   if (!repo) {
     result.hidden = true;
@@ -359,13 +365,16 @@ function scanRepo(text) {
     return;
   }
   input.value = `https://github.com/${repo}`;
-  scan({ repo, name: repo.split("/")[1] }, (message, bar) => {
+  scan({ repo, name: repo.split("/")[1] }, async (message, bar) => {
     message.textContent = say("listing");
-    return download(repo, (done, total) => {
+    const list =
+      ready && examples.has(repo) ? await readyList(section.dataset.assets, repo) : undefined;
+    const progress = (done, total) => {
       message.textContent = say("loading", { done: number(done), total: number(total) });
       bar.max = total;
       bar.value = done;
-    });
+    };
+    return { ...(await download(repo, progress, list)), date: list?.date };
   });
 }
 
@@ -416,8 +425,10 @@ form.addEventListener("submit", (event) => {
   event.preventDefault();
   scanRepo(input.value);
 });
+const examples = new Set();
 for (const example of form.querySelectorAll("[data-repo]")) {
-  example.addEventListener("click", () => scanRepo(example.dataset.repo));
+  examples.add(example.dataset.repo);
+  example.addEventListener("click", () => scanRepo(example.dataset.repo, true));
 }
 
 const zipChooser = zipRow.querySelector("input");
@@ -444,4 +455,4 @@ chooser.addEventListener("change", () => {
 
 // A shared link shows its result right away.
 const shared = new URLSearchParams(location.search).get("repo");
-if (shared) scanRepo(shared);
+if (shared) scanRepo(shared, true);

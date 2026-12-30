@@ -793,6 +793,10 @@ pub static EN: Page = Page {
                 "zip_instead",
                 "Or download the ZIP of the repository and open it here: that does not count against the limit.",
             ),
+            (
+                "ready_note",
+                "This example's list of files was prepared on {date}: later commits are not in it. Press Scan for the latest.",
+            ),
             ("zip_get", "Download the ZIP"),
             ("zip_open", "Open the ZIP"),
             (
@@ -1291,6 +1295,10 @@ pub static ES: Page = Page {
             (
                 "zip_instead",
                 "O bajá el ZIP del repositorio y abrilo acá: eso no cuenta para el límite.",
+            ),
+            (
+                "ready_note",
+                "La lista de archivos de este ejemplo se preparó el {date}: los commits posteriores no están. Tocá «Analizar» para ver lo último.",
             ),
             ("zip_get", "Bajar el ZIP"),
             ("zip_open", "Abrir el ZIP"),
@@ -1799,6 +1807,10 @@ pub static ZH: Page = Page {
             (
                 "zip_instead",
                 "或者下载该仓库的 ZIP 文件并在此打开：这不计入限制。",
+            ),
+            (
+                "ready_note",
+                "这个示例的文件列表生成于 {date}，之后的提交不包含在内。点击“扫描”可查看最新结果。",
             ),
             ("zip_get", "下载 ZIP"),
             ("zip_open", "打开 ZIP"),
