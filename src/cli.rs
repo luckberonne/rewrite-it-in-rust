@@ -269,6 +269,10 @@ pub enum Command {
         /// nothing is registered.
         #[arg(long, conflicts_with_all = ["last", "check_old"])]
         drift: bool,
+        /// Instead of the history: write a small SVG with how many units are ported and how the last
+        /// recorded run went, and print the Markdown to embed it. Draw it again when that changes.
+        #[arg(long, value_name = "FILE.svg", conflicts_with_all = ["last", "check_old", "drift", "json"])]
+        badge: Option<PathBuf>,
         #[arg(long)]
         json: bool,
     },
@@ -821,6 +825,30 @@ pub fn run(cmd: Command) -> Result<ExitCode> {
             } else {
                 ExitCode::SUCCESS
             })
+        }
+        Command::Status {
+            path,
+            badge: Some(to),
+            ..
+        } => {
+            if !path.is_dir() {
+                bail!(
+                    "--badge takes the folder of the project, not {}",
+                    path.display()
+                );
+            }
+            let counts = crate::next::answer(&path, None, false, false)?.counts;
+            let p = status::progress(&path, Some(&counts))?;
+            let svg = card::flat("rust port", &p.value, p.color, Some(&p.about));
+            std::fs::write(&to, svg).with_context(|| format!("cannot write {}", to.display()))?;
+            eprintln!(
+                "🦀 Wrote {}: {}. Paste into your README:\n![rust port: {}]({})\n   It does not change by itself: draw it again after each unit, or in CI.",
+                to.display(),
+                p.value,
+                p.value,
+                to.display()
+            );
+            Ok(ExitCode::SUCCESS)
         }
         Command::Status {
             path,

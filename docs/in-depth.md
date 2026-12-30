@@ -672,3 +672,6 @@ $ cargo riir scan ./jq --card crab.svg --badge crab-badge.svg
 ```
 
 Both images are drawn on your machine (no image service). `audit` takes the same two flags.
+
+During a port, `cargo riir status --badge port.svg` draws `12/40 ported · parity 47/47`: the units that passed the gate or were ported before, without those that the program does not use yet, and the
+last run saved by `diff --record`. The image does not change by itself. Its title says the commit and the day.

@@ -603,3 +603,31 @@ fn units_by_hand_do_not_end_the_work_early_nor_leave_the_project() {
     }
     let _ = std::fs::remove_file(outside);
 }
+
+#[test]
+fn the_badge_says_how_much_is_ported_and_how_the_last_run_went() {
+    let d = project();
+    let (code, text) = riir(&d.0, &["status", "--badge", "port.svg"]);
+    assert_eq!(code, 0, "{text}");
+    assert!(
+        text.contains("![rust port: 0/3 ported](port.svg)"),
+        "{text}"
+    );
+    d.write("RIIR_PLAN.md", "- [x] `x` (x.py)\n");
+    let run = |matched: usize, failed: usize| {
+        format!(
+            "{{\"time\":1767052800,\"commit\":\"abc1234\",\"total\":4,\"matched\":{matched},\"accepted\":0,\"failed\":{failed},\"speedup\":null,\"speed\":null}}\n"
+        )
+    };
+    d.write(".riir/history.jsonl", &run(4, 0));
+    let (_, text) = riir(&d.0, &["status", "--badge", "port.svg"]);
+    assert!(text.contains("ported · parity 4/4]"), "{text}");
+    let svg = std::fs::read_to_string(d.0.join("port.svg")).unwrap();
+    assert!(
+        svg.contains("<title>") && svg.contains("2025-12-30 at abc1234"),
+        "{svg}"
+    );
+    d.write(".riir/history.jsonl", &(run(4, 0) + &run(3, 1)));
+    let (_, text) = riir(&d.0, &["status", "--badge", "port.svg"]);
+    assert!(text.contains("1 of 4 differ"), "{text}");
+}

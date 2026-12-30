@@ -18,6 +18,7 @@
 - The crate map knows many more C and C++ libraries, under the names CMake, pkg-config, vcpkg and `#include` give them, with notes on whether the replacement is pure Rust or binds the same C library. Where nothing in Rust does the job, there is still no entry. `scan` can now show more dependencies for the same project.
 - On Windows, the hooks of a migration also read what the agent runs with PowerShell: `Set-Content riir.toml`, `Remove-Item` of a case or `git stash` are refused as in Bash, and the `permissions.deny` rules cover both. They only knew Bash. The hooks also work where Git Bash is not installed: their command was written for `sh`, and there it failed, which blocks the call, or let everything through. If you pasted the output of `cargo riir hooks` in your settings, print it again.
 - Added `cargo riir diff --broken-output`, and `broken_output = ["closed", "full"]` in `[diff]`: at the end of a run, both programs run once more on the case that prints the most, with an output that nobody reads (`| head`) and on a full disk. It fails when the port panics there, complains where the original ends quietly, or says that all went well where the original fails. Nothing changes for a contract without it. The first works on Linux and macOS, the second only on Linux.
+- Added `cargo riir status --badge port.svg`: a small image for a README with how many units are ported and how the last recorded run went, and in its title the commit and the day.
 
 ## 0.12.0 — 2026-12-30
 
