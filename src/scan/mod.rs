@@ -44,9 +44,9 @@ pub use vendored::LeftOut;
 
 #[derive(Debug, Clone, Default)]
 pub struct ScanOptions {
-    /// Also count vendored and generated code (node_modules, vendor, build…), documentation and
-    /// examples, the helpers of the
-    /// crates of a port in progress, and what `riir.toml` names to judge it.
+    /// Also count vendored and generated code (node_modules, vendor, build…), documentation,
+    /// examples and playgrounds, the helpers of the crates of a port in progress, and what
+    /// `riir.toml` names to judge it.
     pub all_dirs: bool,
 }
 
@@ -159,7 +159,8 @@ pub struct ScanReport {
     pub generated_from: Vec<String>,
     /// Amalgamations and bundles: other people's code in one file, left out of every count.
     pub left_out: Vec<LeftOut>,
-    /// Copied libraries in `deps/`, and documentation and examples: left out of every count.
+    /// Copied libraries in `deps/`, documentation, examples and playgrounds: left out of every
+    /// count.
     pub folders_left_out: Vec<Folder>,
     /// Text files in languages this tool does not know, by extension, when there are enough of
     /// them to matter.
@@ -375,9 +376,21 @@ pub fn scan(root: &Path, opts: &ScanOptions) -> Result<ScanReport> {
     let rust_side = port.summary(support.iter().map(|f| f.rel.as_str()));
 
     let mut folders_left_out = Vec::new();
+    let mut playgrounds = Vec::new();
     if !opts.all_dirs {
-        folders_left_out = aside::leave_out(&mut files, &root);
+        let paths: Vec<&str> = manifests.iter().map(|m| m.rel.as_str()).collect();
+        (folders_left_out, playgrounds) = aside::leave_out(&mut files, &root, &paths);
     }
+    let in_playground = |rel: &str| {
+        playgrounds.iter().any(|dir: &String| {
+            rel.strip_prefix(dir.as_str())
+                .is_some_and(|rest| rest.starts_with('/'))
+        })
+    };
+    // Their pages are no part of the program's interface either.
+    let pages = web_ui.len();
+    web_ui.retain(|(rel, _)| !in_playground(rel));
+    ui_files -= pages - web_ui.len();
 
     // Names this repository publishes: depending on them is not third-party.
     let mut own_packages: Vec<OwnPackage> = Vec::new();
@@ -405,7 +418,7 @@ pub fn scan(root: &Path, opts: &ScanOptions) -> Result<ScanReport> {
     }
     hits.extend(requirements.resolve(&root));
     for hit in &mut hits {
-        hit.dev |= on_rust_side(&hit.source);
+        hit.dev |= on_rust_side(&hit.source) || in_playground(&hit.source);
     }
 
     // The website of a program is not the program. A repository whose own manifest declares

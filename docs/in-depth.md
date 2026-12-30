@@ -8,8 +8,11 @@ SPDX headers): a port may count as a derivative work, so settle that before star
 What counts as the program: not dependencies (`vendor/`, `node_modules/`…), generated files, or documentation,
 examples and benchmarks (`docs/`, `examples/`…, unless there is code nowhere else). Nor a `deps/` folder of copied
 libraries: it is taken for one when a folder in it has a licence file that differs from the project's, which does
-not prove that nobody there edited the code. The output says what it left out of `deps/`, docs and examples, and
-`--all-dirs` counts everything.
+not prove that nobody there edited the code. Nor a `playground/` or `playgrounds/` folder where packages are tried
+out: only when its own `package.json` files are marked `private` and the repository has a package outside it that is
+not, so one that is published, or an application with nothing published next to it, counts. A package nested inside
+another one of the folder does not need the flag. The output says what it left out of `deps/`, docs, examples and
+playgrounds, and `--all-dirs` counts everything.
 
 `plan` also names the cheapest edge to cut in each dependency cycle (or says to port a small cycle whole), marks
 modules of over 1,000 lines "split first" and starts with a "Resume here" section. `--profile FILE` (rows of

@@ -18,8 +18,11 @@ con tests **no** recibe luz verde solo por no estar en Rust.
 Qué cuenta como el programa: no las dependencias (`vendor/`, `node_modules/`…), los archivos generados, ni la
 documentación, los ejemplos y los benchmarks (`docs/`, `examples/`…, salvo que no haya código en otro lado).
 Tampoco una carpeta `deps/` con bibliotecas copiadas: se toma por tal cuando una de sus carpetas trae un archivo
-de licencia distinto del del proyecto, lo que no prueba que nadie haya editado ese código. La salida dice qué
-dejó afuera de `deps/`, documentación y ejemplos, y `--all-dirs` cuenta todo.
+de licencia distinto del del proyecto, lo que no prueba que nadie haya editado ese código. Tampoco una carpeta
+`playground/` o `playgrounds/` donde se prueban los paquetes: solo cuando sus propios `package.json` están marcados
+`private` y el repositorio tiene fuera de ella un paquete que no lo está, así que uno que se publica, o una
+aplicación sin nada publicado al lado, cuenta. Un paquete metido dentro de otro de la carpeta no necesita la marca.
+La salida dice qué dejó afuera de `deps/`, documentación, ejemplos y playgrounds, y `--all-dirs` cuenta todo.
 
 En [`examples/wordfreq`](../examples/wordfreq) hay un script de Python y dos ports a Rust. El correcto
 coincide en las 47 entradas. El ingenuo asumió ASCII, pasó la prueba manual en inglés y falló con la
