@@ -152,6 +152,7 @@ pub fn grow(opts: &DiffOptions, budget: Duration) -> Result<Growth> {
             select: Selection::default(),
             // The clock is judged here, on the time that each program took.
             timeout_factor: None,
+            broken_output: Vec::new(),
             fuzz: 0,
             runs: 1,
             jobs: 1,

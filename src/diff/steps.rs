@@ -127,7 +127,12 @@ fn setup(
         input: case.input.clone(),
         ..CaseSpec::default()
     };
-    let r = run_one(line, &bare, limit, opts, place);
+    // Its output is not the one that is broken.
+    let whole = DiffOptions {
+        stdout: None,
+        ..opts.clone()
+    };
+    let r = run_one(line, &bare, limit, &whole, place);
     let problem = broken("`before`", &r).or_else(|| match (r.code, r.signal) {
         (Some(0), None) => None,
         _ => Some(format!("`before` ended with exit {}", exit_name(&r))),

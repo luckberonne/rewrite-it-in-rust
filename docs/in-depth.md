@@ -249,6 +249,11 @@ time limit, or when an answer differs, even in one of two runs. Being slower by 
 compared, such as inputs that take the original over its limit, or when its 120 seconds ran out (`--grow 600`: 600). The inputs it finds are kept in `.riir/findings`, each with its case.
 Use a release build on an idle machine. It needs the original, not a recording, and a pass speaks only of these kinds of input.
 
+A port can also agree on every case and panic in `tool | head`. Rust ignores the signal that ends a program in C when nobody reads its output, so `println!` panics there, and a program that drops the error of its
+last write ends well on a full disk. `cargo riir diff --broken-output`, or `broken_output = ["closed", "full"]` in `[diff]` (which `gate` reads too), runs both programs once more at the end, on the case that prints the most: with
+a pipe that nobody reads, and with `/dev/full` as output (Linux). It fails when the port panics or does not end, when it says something or ends with another code where the original ends quietly or by the signal, and when the
+original fails on the full disk and the port exits 0. The port may do better than the original, and the words of the error may differ. It is not tried on Windows, with a recording, through a container, or when `--case` or `--failed` leaves cases out; the report says so.
+
 Before you fix the cases, `cargo riir diff --self-check` runs the original against itself: every case at least twice, more than a second apart, then 200
 generated inputs (`--fuzz N`). Whatever differs there is the original or the driver that calls it, and no port could match it. The port does not have to exist.
 

@@ -151,6 +151,12 @@ pub enum Command {
         #[arg(long, value_name = "SECONDS", num_args = 0..=1, default_missing_value = diff::GROW_BUDGET,
               conflicts_with_all = ["save_old", "self_check", "old_recorded", "failed", "fail_fast", "runs", "jobs", "markdown", "record", "fuzz", "junit", "known", "update_known"])]
         grow: Option<u64>,
+        /// Also run both programs on one case with an output that nobody reads, as before `| head`, and
+        /// on a full disk (Linux). It fails when the port panics there, complains where the original
+        /// ends quietly, or says that all went well where the original fails. Not on Windows, nor with
+        /// --case or --failed. Also `broken_output = ["closed", "full"]` in [diff].
+        #[arg(long, conflicts_with_all = ["save_old", "self_check", "grow", "old_recorded"])]
+        broken_output: bool,
         /// Compare with the answers in FILE, made by --save-old, instead of running the original.
         /// Also `old_recorded` in the contract.
         #[arg(long, value_name = "FILE")]
@@ -236,7 +242,7 @@ pub enum Command {
         /// Run CASE, and add a `[[diff.accept]]` entry for how it differs to the contract. Needs
         /// --reason. Writes only to the end of the file.
         #[arg(long, value_name = "CASE", requires = "reason",
-              conflicts_with_all = ["old", "new", "save_old", "self_check", "old_recorded", "run_old", "inputs", "compare_stderr", "ignore_trailing_whitespace", "ignore_crlf", "timeout", "runs", "cases", "failed", "fail_fast", "json", "markdown", "record", "fuzz", "seed", "no_shrink", "known", "update_known", "junit", "grow"])]
+              conflicts_with_all = ["old", "new", "save_old", "self_check", "old_recorded", "run_old", "inputs", "compare_stderr", "ignore_trailing_whitespace", "ignore_crlf", "timeout", "runs", "cases", "failed", "fail_fast", "json", "markdown", "record", "fuzz", "seed", "no_shrink", "known", "update_known", "junit", "grow", "broken_output"])]
         accept: Option<String>,
         /// Why the difference of --accept is fine. It goes in the contract, and is shown with the case.
         #[arg(long, value_name = "TEXT", requires = "accept")]
@@ -666,6 +672,7 @@ pub fn run(cmd: Command) -> Result<ExitCode> {
             save_old,
             self_check,
             grow,
+            broken_output,
             old_recorded,
             run_old,
             inputs,
@@ -716,6 +723,7 @@ pub fn run(cmd: Command) -> Result<ExitCode> {
                 timeout,
                 runs,
                 jobs,
+                broken_output,
                 fuzz,
                 seed,
                 no_shrink,

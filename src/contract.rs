@@ -67,8 +67,8 @@
 //! ```
 
 use crate::diff::{
-    Accept, CaseSpec, CompareAs, DiffOptions, FileRules, Format, Help, Ignore, Known, KnownList,
-    Mask, Scope, Selection, Update, check_options, is_fingerprint,
+    Accept, Broken, CaseSpec, CompareAs, DiffOptions, FileRules, Format, Help, Ignore, Known,
+    KnownList, Mask, Scope, Selection, Update, check_options, is_fingerprint,
 };
 use anyhow::{Context, Result, bail};
 use regex::bytes::Regex;
@@ -194,6 +194,9 @@ pub(crate) struct Section {
     /// Only `diff --self-check` reads it: nothing is compared differently.
     #[serde(default)]
     pub(crate) expected_crashes: Vec<String>,
+    /// `["closed", "full"]`: also see what the port does when nobody reads its output, and on a full disk.
+    #[serde(default)]
+    pub(crate) broken_output: Vec<Broken>,
     pub(crate) known: Option<PathBuf>,
     pub(crate) help: Option<HelpKeys>,
 }
@@ -410,6 +413,7 @@ pub fn parse(text: &str, dir: PathBuf) -> Result<DiffOptions> {
         clean_env: d.clean_env,
         compare_stderr: d.compare_stderr || d.stderr == Some(Stderr::Strict),
         expected_crashes: d.expected_crashes,
+        broken_output: d.broken_output,
         ignore_stderr: d.stderr == Some(Stderr::Ignore),
         ignore_trailing_whitespace: d.ignore_trailing_whitespace,
         ignore_crlf: d.ignore_crlf,
@@ -567,6 +571,8 @@ pub struct Overrides {
     pub no_shrink: bool,
     /// The part of the contract to run (`--case`, `--failed`, `--fail-fast`).
     pub select: Selection,
+    /// Also try the port with its output broken (`--broken-output`).
+    pub broken_output: bool,
     /// The list of cases that fail for now. Default: the contract's.
     pub known: Option<PathBuf>,
     pub update_known: Option<Update>,
@@ -632,6 +638,9 @@ pub fn resolve(mut o: Overrides) -> Result<DiffOptions> {
             bail!("--jobs takes a number of cases to run at the same time, 1 or more");
         }
         opts.jobs = jobs;
+    }
+    if o.broken_output {
+        opts.broken_output = Broken::ALL.to_vec();
     }
     opts.fuzz = o.fuzz;
     opts.seed = o.seed;

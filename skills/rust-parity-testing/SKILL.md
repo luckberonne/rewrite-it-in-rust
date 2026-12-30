@@ -80,7 +80,7 @@ inputs = ["tests/parity"]
 # old_sources = ["legacy"]             # a recording made before these files changed is an error
 stderr = "strict"                      # compare it too. "warn" (default) reports a difference, "ignore" allows it
 clean_env = true                       # the same environment on every machine, see below
-# ignore_trailing_whitespace = true    timeout = 10    runs = 3    timeout_factor = 10
+# ignore_trailing_whitespace = true    timeout = 10    runs = 3    timeout_factor = 10    broken_output = ["closed", "full"]
 float_tolerance = 1e-9                 # relative; absolute below 1. Only if the algorithm changed
 
 [diff.env]                             # for every case; a case's own env wins

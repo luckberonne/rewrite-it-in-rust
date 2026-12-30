@@ -6,6 +6,7 @@
 
 mod about;
 mod accept;
+mod broken_output;
 mod by_name;
 mod cases;
 mod compare;
@@ -65,6 +66,7 @@ mod written;
 
 pub(crate) use accept::is_fingerprint;
 pub use accept::{current_difference, pin_hint};
+pub use broken_output::{Broken, BrokenOutput};
 pub use by_name::{ByName, NameOnly};
 pub(crate) use cases::clean;
 pub use cases::{FINDINGS, collect_inputs};

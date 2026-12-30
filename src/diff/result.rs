@@ -110,6 +110,34 @@ impl CaseResult {
     }
 
     /// The case differs, and this is what the contract says about it.
+    /// One that is no case of the contract: something the run found in the end.
+    pub(super) fn failing(input: String, problems: Vec<String>) -> Self {
+        CaseResult {
+            input,
+            ok: false,
+            accepted: None,
+            difference: None,
+            pinned: false,
+            failure: None,
+            known: None,
+            limit: None,
+            limit_args: None,
+            problems,
+            unstable: false,
+            only_exit_code: false,
+            first_diff: None,
+            files: Vec::new(),
+            stderr_diff: None,
+            by_name: None,
+            old_ms: 0.0,
+            new_ms: 0.0,
+            fuzz: None,
+            crash: None,
+            own_path: None,
+            warned: None,
+        }
+    }
+
     pub(super) fn fail(&mut self, problems: Vec<String>, judged: Judged) {
         self.ok = false;
         self.only_exit_code = false;
@@ -306,6 +334,9 @@ pub struct DiffReport {
     /// The programs that could not run in any case that ran: nothing was compared.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub never_ran: Vec<NeverRan>,
+    /// What the port does when its output goes nowhere, when `broken_output` asks for it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub broken_output: Option<BrokenOutput>,
     /// Set when `--jobs` asked for more than one: what ran together, and what that means for times.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub parallel: Option<Parallel>,

@@ -99,6 +99,9 @@ pub fn print(r: &DiffReport, show: usize) {
     if let Some(files) = files_text(r) {
         println!("  {} files: {files}", dim("·"));
     }
+    if let Some((line, nothing)) = r.broken_output.as_ref().and_then(|b| b.line()) {
+        println!("  {} {line}", if nothing { yellow("!") } else { dim("·") });
+    }
     if let Some(deviation) = r.comparison.deviation_text() {
         println!("  {} {deviation}", yellow("≈"));
     }

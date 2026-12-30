@@ -126,6 +126,12 @@ fn scalar_keys_loosen_one_way() {
     );
     loosens("clean_env = true\n", "", "clean_env");
     passes("", "clean_env = true\n");
+    loosens(
+        "broken_output = [\"closed\", \"full\"]\n",
+        "broken_output = [\"full\"]\n",
+        "`closed`",
+    );
+    passes("", "broken_output = [\"closed\"]\n");
 }
 
 #[test]
