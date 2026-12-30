@@ -5398,7 +5398,7 @@ note = ""
 
 [[entry]]
 from = "c"
-names = ["curl", "libcurl", "cpr"]
+names = ["curl", "libcurl", "cpr", "coeurl"]
 crates = ["reqwest", "ureq", "curl"]
 note = "curl crate if you must keep libcurl behaviour"
 
@@ -5410,7 +5410,7 @@ note = "rustls for TLS; openssl crate only when you need exact OpenSSL behaviour
 
 [[entry]]
 from = "c"
-names = ["zlib", "libz", "miniz"]
+names = ["zlib", "libz", "miniz", "zlib-ng", "zlibng"]
 crates = ["flate2", "zlib-rs"]
 note = "flate2 defaults to a pure-Rust backend"
 
@@ -5422,13 +5422,13 @@ note = ""
 
 [[entry]]
 from = "c"
-names = ["lz4"]
+names = ["lz4", "liblz4"]
 crates = ["lz4_flex"]
 note = ""
 
 [[entry]]
 from = "c"
-names = ["zstd"]
+names = ["zstd", "libzstd"]
 crates = ["zstd"]
 note = ""
 
@@ -5440,19 +5440,19 @@ note = ""
 
 [[entry]]
 from = "c"
-names = ["sqlite3", "sqlite"]
+names = ["sqlite3", "sqlite", "unofficial-sqlite3"]
 crates = ["rusqlite"]
 note = "bundled feature compiles SQLite for you"
 
 [[entry]]
 from = "c"
-names = ["pthread", "threads", "openmp", "omp", "tbb"]
+names = ["pthread", "threads", "openmp", "omp", "tbb", "pthreads", "pthreads4w"]
 crates = ["std::thread", "rayon", "crossbeam"]
 note = "rayon replaces OpenMP parallel-for; std::thread::scope for structured threads"
 
 [[entry]]
 from = "c"
-names = ["libuv", "uv", "libevent", "event2", "asio", "boost/asio", "libev"]
+names = ["libuv", "uv", "libevent", "event2", "asio", "boost/asio", "libev", "libevent_core", "libevent_pthreads", "libevent_openssl", "libevent_windows"]
 crates = ["tokio", "mio"]
 note = ""
 
@@ -5464,7 +5464,7 @@ note = "map per Boost library: asio->tokio, graph->petgraph, program_options->cl
 
 [[entry]]
 from = "c"
-names = ["boost/program_options", "getopt", "argp", "cxxopts", "cli", "cli11", "gflags", "argparse"]
+names = ["boost/program_options", "getopt", "argp", "cxxopts", "cli", "cli11", "gflags", "argparse", "boost-program-options"]
 crates = ["clap"]
 note = ""
 
@@ -5488,13 +5488,13 @@ note = ""
 
 [[entry]]
 from = "c"
-names = ["yaml-cpp", "yaml", "libyaml"]
+names = ["yaml-cpp", "yaml", "libyaml", "ryml", "fyaml", "libfyaml"]
 crates = ["serde_norway", "serde_yaml_ng"]
 note = ""
 
 [[entry]]
 from = "c"
-names = ["libxml", "libxml2", "tinyxml2", "pugixml", "expat", "rapidxml", "xerces"]
+names = ["libxml", "libxml2", "tinyxml2", "pugixml", "expat", "rapidxml", "xerces", "libxml-2.0"]
 crates = ["quick-xml", "roxmltree", "xml-rs"]
 note = ""
 
@@ -5530,13 +5530,13 @@ note = ""
 
 [[entry]]
 from = "c"
-names = ["png", "libpng", "jpeglib", "libjpeg", "jpeg", "turbojpeg", "stb", "stb_image", "stb_image_write", "tiff", "tiffio", "webp", "gif_lib"]
+names = ["png", "libpng", "jpeglib", "libjpeg", "jpeg", "turbojpeg", "stb", "stb_image", "stb_image_write", "tiff", "tiffio", "webp", "gif_lib", "libjpeg-turbo", "libtiff-4", "libwebp"]
 crates = ["image", "png", "zune-jpeg"]
 note = ""
 
 [[entry]]
 from = "c"
-names = ["libavcodec", "libavformat", "libavutil", "libswscale", "ffmpeg"]
+names = ["libavcodec", "libavformat", "libavutil", "libswscale", "ffmpeg", "libavdevice", "libavfilter", "libswresample"]
 crates = ["ffmpeg-next", "symphonia"]
 note = "ffmpeg-next binds FFmpeg; symphonia is pure-Rust audio decoding"
 
@@ -5548,7 +5548,7 @@ note = ""
 
 [[entry]]
 from = "c"
-names = ["gl", "glew", "glad", "glfw", "glfw3", "opengl", "glut", "freeglut"]
+names = ["gl", "glew", "glad", "glfw", "glfw3", "opengl", "glut", "freeglut", "gles2", "gles3", "glesv2"]
 crates = ["glow", "glutin", "winit", "wgpu"]
 note = "wgpu if you can leave raw OpenGL behind"
 
@@ -5560,13 +5560,13 @@ note = ""
 
 [[entry]]
 from = "c"
-names = ["qt", "qt5", "qt6", "qtcore", "qtgui", "qtwidgets", "qtquick", "qtqml", "qtnetwork", "qapplication", "qwidget", "qobject", "qstring", "qcoreapplication", "qmainwindow"]
+names = ["qt", "qt5", "qt6", "qtcore", "qtgui", "qtwidgets", "qtquick", "qtqml", "qtnetwork", "qapplication", "qwidget", "qobject", "qstring", "qcoreapplication", "qmainwindow", "qtbase", "qttools", "qtsvg", "qtdeclarative", "qtimageformats", "qttranslations", "qt5dbus", "qt6dbus"]
 crates = ["cxx-qt", "slint"]
 note = "keep Qt and bridge with CXX-Qt, or rewrite the UI in slint"
 
 [[entry]]
 from = "c"
-names = ["gtk", "gtk3", "gtk4", "glib", "gio"]
+names = ["gtk", "gtk3", "gtk4", "glib", "gio", "gtk+-3.0", "gtkmm-3.0", "gtkmm-4.0", "glib-2.0", "glib2", "gio-2.0", "gio-unix-2.0", "gobject-2.0", "gthread2", "gmodule2", "glibmm-2.4", "glibmm-2.68", "giomm-2.4", "giomm-2.68"]
 crates = ["gtk4", "glib", "gio"]
 note = "gtk-rs bindings"
 
@@ -5590,7 +5590,7 @@ note = ""
 
 [[entry]]
 from = "c"
-names = ["regex", "pcre", "pcre2", "re2", "boost/regex", "oniguruma"]
+names = ["regex", "pcre", "pcre2", "re2", "boost/regex", "oniguruma", "boost-regex", "libpcre", "libpcre2-8", "pcre2-8"]
 crates = ["regex", "fancy-regex", "pcre2"]
 note = ""
 
@@ -5644,7 +5644,7 @@ note = ""
 
 [[entry]]
 from = "c"
-names = ["libusb", "libusb-1.0", "hidapi"]
+names = ["libusb", "libusb-1.0", "hidapi", "hidapi-hidraw", "hidapi-libusb"]
 crates = ["nusb", "rusb", "hidapi"]
 note = "nusb is pure Rust"
 
@@ -5662,13 +5662,13 @@ note = ""
 
 [[entry]]
 from = "c"
-names = ["jemalloc", "mimalloc", "tcmalloc"]
+names = ["jemalloc", "mimalloc", "tcmalloc", "gperftools", "libtcmalloc_minimal", "tcmalloc_minimal"]
 crates = ["tikv-jemallocator", "mimalloc"]
 note = ""
 
 [[entry]]
 from = "c"
-names = ["archive", "libarchive", "minizip", "libzip"]
+names = ["archive", "libarchive", "minizip", "libzip", "archive_entry", "minizipng", "minizip-ng"]
 crates = ["zip", "tar", "compress-tools"]
 note = ""
 
@@ -5710,19 +5710,19 @@ note = ""
 
 [[entry]]
 from = "c"
-names = ["portaudio", "alsa", "pulseaudio", "jack", "openal", "miniaudio"]
+names = ["portaudio", "alsa", "pulseaudio", "jack", "openal", "miniaudio", "libpulse", "libpulse-simple", "libasound"]
 crates = ["cpal", "rodio"]
 note = ""
 
 [[entry]]
 from = "c"
-names = ["zeromq", "zmq", "nanomsg", "nng"]
+names = ["zeromq", "zmq", "nanomsg", "nng", "libzmq"]
 crates = ["zeromq", "zmq"]
 note = ""
 
 [[entry]]
 from = "c"
-names = ["mosquitto", "paho-mqtt"]
+names = ["mosquitto", "paho-mqtt", "pahomqttcpp"]
 crates = ["rumqttc"]
 note = ""
 
@@ -5743,6 +5743,660 @@ from = "c"
 names = ["llvm", "clang"]
 crates = ["inkwell", "cranelift"]
 note = ""
+
+[[entry]]
+from = "c"
+names = ["gettext", "intl", "libintl"]
+crates = ["gettext-rs", "fluent"]
+note = "gettext-rs binds GNU gettext and reads the same .mo files; fluent is pure Rust with its own format, so translations must be converted"
+
+[[entry]]
+from = "c"
+names = ["x11", "xcb", "x11-xcb", "xi", "xext", "xfixes", "xrandr", "xv", "xpresent", "xscrnsaver", "libxi", "libxtst", "xtst", "xcb-ewmh", "xcb-icccm"]
+crates = ["x11rb"]
+note = "pure Rust X11 protocol client with its extensions as features; it follows XCB, so Xlib code is rewritten rather than translated"
+
+[[entry]]
+from = "c"
+names = ["wayland", "wayland-client", "wayland-cursor", "wayland-egl", "wayland-server", "wayland-protocols", "wayland-scanner"]
+crates = ["wayland-client", "wayland-server", "wayland-protocols"]
+note = "pure Rust protocol by default; the system feature uses libwayland, for when C code shares the connection"
+
+[[entry]]
+from = "c"
+names = ["wlroots", "wlroots-0.21"]
+crates = ["smithay"]
+note = "a compositor library in Rust, not bindings to wlroots: the compositor is redesigned around it"
+
+[[entry]]
+from = "c"
+names = ["xkbcommon", "libxkbcommon"]
+crates = ["xkbcommon"]
+note = "binds libxkbcommon"
+
+[[entry]]
+from = "c"
+names = ["libdrm", "xf86drm", "xf86drmmode"]
+crates = ["drm"]
+note = "talks to the kernel by ioctl, without libdrm"
+
+[[entry]]
+from = "c"
+names = ["gbm"]
+crates = ["gbm"]
+note = "binds libgbm"
+
+[[entry]]
+from = "c"
+names = ["egl"]
+crates = ["khronos-egl", "glutin"]
+note = "both use the system's EGL"
+
+[[entry]]
+from = "c"
+names = ["libinput"]
+crates = ["input"]
+note = "binds libinput"
+
+[[entry]]
+from = "c"
+names = ["libevdev"]
+crates = ["evdev"]
+note = "pure Rust, reads the kernel interface itself"
+
+[[entry]]
+from = "c"
+names = ["udev", "libudev"]
+crates = ["udev"]
+note = "binds libudev"
+
+[[entry]]
+from = "c"
+names = ["systemd", "libsystemd"]
+crates = ["libsystemd", "sd-notify", "zbus"]
+note = "libsystemd and sd-notify are pure Rust (notify, journal, socket activation); sd-bus calls become zbus"
+
+[[entry]]
+from = "c"
+names = ["dbus", "dbus1", "dbus-1"]
+crates = ["zbus"]
+note = "pure Rust D-Bus, without libdbus"
+
+[[entry]]
+from = "c"
+names = ["libsecret", "libsecret-1"]
+crates = ["secret-service", "keyring"]
+note = "secret-service speaks the same D-Bus API; keyring also covers macOS and Windows"
+
+[[entry]]
+from = "c"
+names = ["qtkeychain", "qt6keychain", "qt5keychain"]
+crates = ["keyring"]
+note = "items saved by QtKeychain may use other service and account names: check that the port still finds them"
+
+[[entry]]
+from = "c"
+names = ["qhotkey"]
+crates = ["global-hotkey"]
+note = "on Linux it works on X11 only"
+
+[[entry]]
+from = "c"
+names = ["pipewire", "libpipewire-0.3"]
+crates = ["pipewire"]
+note = "binds libpipewire"
+
+[[entry]]
+from = "c"
+names = ["netlink", "linux/netlink", "nl", "libnl-3.0", "libnl-genl-3.0"]
+crates = ["neli", "rtnetlink"]
+note = "pure Rust netlink; rtnetlink for routes and links"
+
+[[entry]]
+from = "c"
+names = ["sys/capability", "cap", "libcap-ng"]
+crates = ["caps"]
+note = "pure Rust, without libcap"
+
+[[entry]]
+from = "c"
+names = ["sys/epoll", "sys/event"]
+crates = ["mio", "tokio"]
+note = "mio wraps epoll and kqueue; its events are edge-triggered, so a loop that relies on level-triggered epoll must drain each source"
+
+[[entry]]
+from = "c"
+names = ["sys/inotify"]
+crates = ["inotify", "notify"]
+note = "inotify for the same Linux events; notify is portable and reports its own event kinds"
+
+[[entry]]
+from = "c"
+names = ["security/pam_appl", "pam"]
+crates = ["pam", "nonstick"]
+note = "both link libpam and are little used: review before trusting them with logins"
+
+[[entry]]
+from = "c"
+names = ["selinux"]
+crates = ["selinux"]
+note = "binds libselinux"
+
+[[entry]]
+from = "c"
+names = ["dl", "dlfcn-win32"]
+crates = ["libloading"]
+note = ""
+
+[[entry]]
+from = "c"
+names = ["elf", "libelf"]
+crates = ["object", "goblin"]
+note = "pure Rust; no libelf-style in-place editing of a file"
+
+[[entry]]
+from = "c"
+names = ["libunwind"]
+crates = ["backtrace", "unwinding"]
+note = "backtrace covers printing a stack trace; unwinding replaces the unwinder itself"
+
+[[entry]]
+from = "c"
+names = ["sensors"]
+crates = ["lm-sensors"]
+note = "binds libsensors"
+
+[[entry]]
+from = "c"
+names = ["usdt"]
+crates = ["usdt"]
+note = "probe definitions are declared again for the crate"
+
+[[entry]]
+from = "c"
+names = ["valgrind"]
+crates = ["crabgrind"]
+note = "client requests only; built without the Valgrind headers, a request panics"
+
+[[entry]]
+from = "c"
+names = ["corefoundation"]
+crates = ["core-foundation", "objc2-core-foundation"]
+note = "bindings to the macOS framework"
+
+[[entry]]
+from = "c"
+names = ["iokit"]
+crates = ["objc2-io-kit"]
+note = "bindings to the macOS framework"
+
+[[entry]]
+from = "c"
+names = ["appkit", "cocoa"]
+crates = ["objc2-app-kit"]
+note = "bindings to the macOS framework"
+
+[[entry]]
+from = "c"
+names = ["jni"]
+crates = ["jni"]
+note = "binds the JVM's native interface"
+
+[[entry]]
+from = "c"
+names = ["gcrypt", "libgcrypt", "nettle"]
+crates = ["sha2", "aes-gcm", "ed25519-dalek"]
+note = "RustCrypto crates, one per primitive: list the ciphers and modes in use first, not all have a crate"
+
+[[entry]]
+from = "c"
+names = ["botan", "botan-2", "botan-3"]
+crates = ["botan"]
+note = "binds the Botan library"
+
+[[entry]]
+from = "c"
+names = ["argon2", "libargon2"]
+crates = ["argon2"]
+note = "pure Rust; pass the same variant and parameters, its defaults are not those of the calling code"
+
+[[entry]]
+from = "c"
+names = ["gmp", "gmpxx"]
+crates = ["rug", "num-bigint"]
+note = "rug binds GMP; num-bigint is pure Rust and covers integers only"
+
+[[entry]]
+from = "c"
+names = ["krb5", "kerberos", "gssapi"]
+crates = ["cross-krb5", "libgssapi"]
+note = "both call the system's GSSAPI (SSPI on Windows)"
+
+[[entry]]
+from = "c"
+names = ["pcsc", "pcsclite", "libpcsclite"]
+crates = ["pcsc"]
+note = "binds the system's PC/SC library"
+
+[[entry]]
+from = "c"
+names = ["cares", "c-ares", "ares", "unbound"]
+crates = ["hickory-resolver", "c-ares"]
+note = "hickory-resolver is pure Rust; DNSSEC validation is a feature to turn on; c-ares binds the C library"
+
+[[entry]]
+from = "c"
+names = ["nghttp2"]
+crates = ["h2", "hyper"]
+note = "pure Rust HTTP/2"
+
+[[entry]]
+from = "c"
+names = ["nghttp3"]
+crates = ["h3"]
+note = "h3 is still 0.0.x: expect gaps and API changes"
+
+[[entry]]
+from = "c"
+names = ["libwebsockets"]
+crates = ["tokio-tungstenite"]
+note = "WebSocket only: libwebsockets' HTTP server part becomes hyper or axum"
+
+[[entry]]
+from = "c"
+names = ["libmicrohttpd", "httplib"]
+crates = ["tiny_http", "hyper"]
+note = ""
+
+[[entry]]
+from = "c"
+names = ["brotli"]
+crates = ["brotli"]
+note = "pure Rust"
+
+[[entry]]
+from = "c"
+names = ["snappy"]
+crates = ["snap"]
+note = "pure Rust, raw and framed formats"
+
+[[entry]]
+from = "c"
+names = ["xxhash"]
+crates = ["xxhash-rust", "twox-hash"]
+note = "pure Rust"
+
+[[entry]]
+from = "c"
+names = ["lzo", "lzo2"]
+crates = ["lzokay"]
+note = "pure Rust LZO1X only; the compressed bytes may differ from liblzo2's"
+
+[[entry]]
+from = "c"
+names = ["libdeflate"]
+crates = ["libdeflater", "flate2"]
+note = "libdeflater binds libdeflate"
+
+[[entry]]
+from = "c"
+names = ["maxminddb"]
+crates = ["maxminddb"]
+note = "pure Rust, reads .mmdb files"
+
+[[entry]]
+from = "c"
+names = ["lmdb", "liblmdb", "lmdbxx"]
+crates = ["heed"]
+note = "binds LMDB, so existing databases stay readable"
+
+[[entry]]
+from = "c"
+names = ["capnproto", "capnp"]
+crates = ["capnp"]
+note = "pure Rust runtime; code generation still needs the capnp tool; check the RPC features you use"
+
+[[entry]]
+from = "c"
+names = ["utf8proc"]
+crates = ["unicode-normalization", "unicode-segmentation", "unicode-width"]
+note = "widths and boundaries follow each crate's Unicode version, which can differ from utf8proc's"
+
+[[entry]]
+from = "c"
+names = ["unibilium", "terminfo"]
+crates = ["terminfo"]
+note = "pure Rust reader of the terminfo database"
+
+[[entry]]
+from = "c"
+names = ["treesitter", "tree-sitter"]
+crates = ["tree-sitter"]
+note = "the official crate compiles the C runtime; grammars are reused"
+
+[[entry]]
+from = "c"
+names = ["wasmtime"]
+crates = ["wasmtime"]
+note = "written in Rust: use its native API instead of the C one"
+
+[[entry]]
+from = "c"
+names = ["mujs", "quickjs", "duktape"]
+crates = ["rquickjs", "boa_engine"]
+note = "rquickjs binds QuickJS; boa_engine is pure Rust; scripts that rely on engine-specific behaviour need retesting"
+
+[[entry]]
+from = "c"
+names = ["v8"]
+crates = ["v8"]
+note = "binds V8 and downloads a prebuilt library by default"
+
+[[entry]]
+from = "c"
+names = ["sol2"]
+crates = ["mlua"]
+note = ""
+
+[[entry]]
+from = "c"
+names = ["cmark"]
+crates = ["pulldown-cmark", "comrak"]
+note = "pure Rust; comrak also does the GitHub extensions; compare the HTML"
+
+[[entry]]
+from = "c"
+names = ["magic_enum"]
+crates = ["strum"]
+note = "derive macros on the enum"
+
+[[entry]]
+from = "c"
+names = ["tl-expected", "tl/expected"]
+crates = ["std::result"]
+note = "Result and the ? operator"
+
+[[entry]]
+from = "c"
+names = ["gperf"]
+crates = ["phf"]
+note = "perfect hash tables built by a macro or build.rs"
+
+[[entry]]
+from = "c"
+names = ["flex", "lex"]
+crates = ["logos"]
+note = "the rules are written again as derive attributes"
+
+[[entry]]
+from = "c"
+names = ["bison"]
+crates = ["lalrpop"]
+note = "LR(1) by default: a grammar with precedence declarations or GLR has to be reworked"
+
+[[entry]]
+from = "c"
+names = ["sentry"]
+crates = ["sentry"]
+note = "official SDK"
+
+[[entry]]
+from = "c"
+names = ["sparkle", "winsparkle"]
+crates = ["self_update"]
+note = "not the same update feed or signature format as Sparkle: installed copies need a path to move over"
+
+[[entry]]
+from = "c"
+names = ["qrencode", "libqrencode"]
+crates = ["qrcode"]
+note = "pure Rust; the chosen version and mask may differ, so compare decoded text, not pixels"
+
+[[entry]]
+from = "c"
+names = ["pango", "pangocairo", "pangoft2"]
+crates = ["pango", "cosmic-text"]
+note = "pango binds the C library; cosmic-text is pure Rust and lays text out differently"
+
+[[entry]]
+from = "c"
+names = ["gdk-pixbuf", "gdk-pixbuf-2.0"]
+crates = ["gdk-pixbuf", "image"]
+note = "gdk-pixbuf binds the C library"
+
+[[entry]]
+from = "c"
+names = ["pixman", "pixman-1"]
+crates = ["pixman", "tiny-skia"]
+note = "pixman binds the C library; tiny-skia is pure Rust with another API and other rounding"
+
+[[entry]]
+from = "c"
+names = ["lcms2"]
+crates = ["lcms2", "moxcms"]
+note = "lcms2 binds Little CMS; moxcms is pure Rust"
+
+[[entry]]
+from = "c"
+names = ["nanosvg"]
+crates = ["usvg", "resvg"]
+note = "pure Rust; usvg parses, resvg renders"
+
+[[entry]]
+from = "c"
+names = ["yoga"]
+crates = ["taffy"]
+note = "pure Rust flexbox and grid; check layouts, defaults differ from Yoga's"
+
+[[entry]]
+from = "c"
+names = ["sixel", "libsixel"]
+crates = ["icy_sixel"]
+note = "pure Rust"
+
+[[entry]]
+from = "c"
+names = ["shaderc"]
+crates = ["shaderc", "naga"]
+note = "shaderc binds the C++ library; naga is pure Rust and takes less GLSL"
+
+[[entry]]
+from = "c"
+names = ["spirv-cross", "spirv-cross-c-shared"]
+crates = ["spirv-cross2", "naga"]
+note = "spirv-cross2 binds SPIRV-Cross"
+
+[[entry]]
+from = "c"
+names = ["gstreamer", "gstreamer-1.0", "gstreamer-gl-1.0", "gstreamer-sdp-1.0", "gstreamer-webrtc-1.0", "gstreamer-d3d11-1.0", "gst"]
+crates = ["gstreamer"]
+note = "bindings to GStreamer; the gl, sdp and webrtc parts are separate crates (gstreamer-gl, ...)"
+
+[[entry]]
+from = "c"
+names = ["va", "libva", "libva-drm", "libva-x11", "libva-wayland", "libva-win32"]
+crates = ["cros-libva"]
+note = "binds libva; still 0.0.x and made for ChromeOS"
+
+[[entry]]
+from = "c"
+names = ["libdatachannel"]
+crates = ["webrtc", "str0m", "datachannel"]
+note = "webrtc and str0m are pure Rust; datachannel binds libdatachannel"
+
+[[entry]]
+from = "c"
+names = ["opus", "opusfile"]
+crates = ["opus"]
+note = "binds libopus; reading .opus files also needs the ogg crate"
+
+[[entry]]
+from = "c"
+names = ["ogg", "vorbis", "vorbisfile", "flac", "mad"]
+crates = ["symphonia", "ogg"]
+note = "pure Rust, decoding and demuxing only: encoders need another crate"
+
+[[entry]]
+from = "c"
+names = ["mp3lame", "lame"]
+crates = ["mp3lame-encoder"]
+note = "binds LAME"
+
+[[entry]]
+from = "c"
+names = ["fdkaac", "libfdk", "fdk-aac"]
+crates = ["fdk-aac"]
+note = "binds libfdk-aac, with its licence terms"
+
+[[entry]]
+from = "c"
+names = ["sndfile"]
+crates = ["symphonia", "hound"]
+note = "symphonia reads many formats; hound reads and writes WAV only"
+
+[[entry]]
+from = "c"
+names = ["taglib", "id3tag"]
+crates = ["lofty", "id3"]
+note = "pure Rust; how tags are written can differ, compare the files"
+
+[[entry]]
+from = "c"
+names = ["rubberband"]
+crates = ["rubberband"]
+note = "binds Rubber Band, with its licence terms"
+
+[[entry]]
+from = "c"
+names = ["soundtouch"]
+crates = ["soundtouch"]
+note = "binds SoundTouch"
+
+[[entry]]
+from = "c"
+names = ["speexdsp", "speex"]
+crates = ["rubato"]
+note = "resampling only, in pure Rust: no echo cancellation or noise suppression"
+
+[[entry]]
+from = "c"
+names = ["ebur128"]
+crates = ["ebur128"]
+note = "Rust port of libebur128"
+
+[[entry]]
+from = "c"
+names = ["chromaprint"]
+crates = ["rusty-chromaprint"]
+note = "pure Rust port: check fingerprints against those already stored"
+
+[[entry]]
+from = "c"
+names = ["portmidi"]
+crates = ["midir"]
+note = ""
+
+[[entry]]
+from = "c"
+names = ["lilv"]
+crates = ["lilv"]
+note = "binds liblilv; little used"
+
+[[entry]]
+from = "c"
+names = ["qhull"]
+crates = ["qhull"]
+note = "binds Qhull"
+
+[[entry]]
+from = "c"
+names = ["clipper2", "polyclipping"]
+crates = ["i_overlay", "geo"]
+note = "pure Rust 2D boolean operations; offsetting and rounding differ from Clipper"
+
+[[entry]]
+from = "c"
+names = ["manifold"]
+crates = ["manifold3d"]
+note = "binds the Manifold library"
+
+[[entry]]
+from = "c"
+names = ["lib3mf"]
+crates = ["threemf"]
+note = "pure Rust, a small part of what lib3mf reads and writes"
+
+[[entry]]
+from = "c"
+names = ["opencascade"]
+crates = ["opencascade", "truck-modeling"]
+note = "opencascade binds part of the C++ kernel; truck is pure Rust and far less complete"
+
+[[entry]]
+from = "c"
+names = ["wxwidgets", "wx"]
+crates = ["wxdragon"]
+note = "binds wxWidgets; young"
+
+[[entry]]
+from = "c"
+names = ["olm"]
+crates = ["vodozemac"]
+note = "pure Rust; it can import libolm's pickled sessions"
+
+[[entry]]
+from = "c"
+names = ["mtxclient", "matrixclient"]
+crates = ["matrix-sdk"]
+note = ""
+
+[[entry]]
+from = "c"
+names = ["blurhash"]
+crates = ["blurhash"]
+note = "pure Rust"
+
+[[entry]]
+from = "c"
+names = ["aspell", "enchant", "enchant-2", "hunspell"]
+crates = ["spellbook", "zspell"]
+note = "pure Rust, Hunspell dictionaries only: aspell's are another format and suggestions differ"
+
+[[entry]]
+from = "c"
+names = ["appindicator", "ayatana-appindicator", "appindicator3-0.1", "ayatana-appindicator3-0.1", "libappindicator"]
+crates = ["tray-icon", "ksni"]
+note = "ksni is pure Rust and speaks StatusNotifierItem on Linux; tray-icon also covers Windows and macOS"
+
+[[entry]]
+from = "c"
+names = ["bluez", "libbluetooth", "bluetooth"]
+crates = ["bluer"]
+note = "Linux only, talks to BlueZ"
+
+[[entry]]
+from = "c"
+names = ["libv4l2", "v4l2", "linux/videodev2"]
+crates = ["v4l"]
+note = "Video4Linux; libv4l2's format conversion needs the libv4l feature"
+
+[[entry]]
+from = "c"
+names = ["cpuinfo"]
+crates = ["raw-cpuid", "std::arch"]
+note = "raw-cpuid is x86 only; std::arch has feature detection macros, not cache or core topology"
+
+[[entry]]
+from = "c"
+names = ["coreservices"]
+crates = ["objc2-core-services"]
+note = "bindings to the macOS framework"
+
+[[entry]]
+from = "c"
+names = ["double-conversion", "doubleconversion"]
+crates = ["ryu"]
+note = "shortest round-trip form only, and the text differs from double-conversion's: compare outputs"
 
 # ───────────────────────────── Concepts (any language) ─────────────────────────────
 

@@ -713,6 +713,16 @@ fn crate_map_knows_common_dependencies() {
         ("go", "github.com/klauspost/compress"),
         ("go", "go.etcd.io/bbolt"),
         ("go", "gopkg.in/natefinch/lumberjack.v2"),
+        ("c", "X11"),
+        ("c", "Gettext"),
+        ("c", "libdrm"),
+        ("c", "systemd"),
+        ("c", "glib-2.0"),
+        ("c", "libpcre2-8"),
+        ("c", "qtbase"),
+        ("c", "sys/epoll"),
+        ("c", "zlib-ng"),
+        ("c", "libevent_core"),
     ] {
         assert!(map.lookup(ecosystem, name).is_some(), "{ecosystem}: {name}");
     }
