@@ -3,6 +3,7 @@
 Since 2016, [ansuz/RIIR](https://github.com/ansuz/RIIR) has collected reports from victims of the
 "RIIR agenda": about 190 issues, most titled *Rewrite X in Rust*. It is a joke repo, and so is this section. We took the
 defendants to court: a shallow clone of each default branch, one `cargo riir scan`, no appeals.
+The numbers are those of the day of the trial: later versions count some folders differently.
 
 | Defendant | Charges filed | Commit | Code | Verdict |
 |---|---|---|---|---|

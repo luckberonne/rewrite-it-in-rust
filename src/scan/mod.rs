@@ -376,7 +376,7 @@ pub fn scan(root: &Path, opts: &ScanOptions) -> Result<ScanReport> {
 
     let mut folders_left_out = Vec::new();
     if !opts.all_dirs {
-        folders_left_out = aside::leave_out(&mut files);
+        folders_left_out = aside::leave_out(&mut files, &root);
     }
 
     // Names this repository publishes: depending on them is not third-party.

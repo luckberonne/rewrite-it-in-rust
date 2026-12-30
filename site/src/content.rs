@@ -236,19 +236,18 @@ pub mod shared {
         "  C                   45     15,866        719",
         "  Shell               14        110      1,184",
         "  C++                  2          0        319",
-        "  Python               5        315          0",
-        "  JavaScript           1         34          0",
+        "  Python               1         20          0",
         "  ! Not counted, language unknown: 1 .prebuilt file (130 kB), 7 .test files (92 kB), 8 .m4 files (34 kB), 1 .y file (23…",
         "",
         "  Build:  Autotools, Pipenv",
-        "  Deps:   0 runtime, 0 with known Rust equivalents (0%) · 6 dev-only, 6 seen in imports",
+        "  Deps:   0 runtime, 0 with known Rust equivalents (0%) · 6 dev-only, 2 seen in imports",
         "  Route:  C → bindgen, cbindgen, cc, corrosion (CMake), c2rust (first draft only)",
         "",
-        "  Crab score: 94/100 🦀🦀🦀 BLAZINGLY JUSTIFIED",
+        "  Crab score: 95/100 🦀🦀🦀 BLAZINGLY JUSTIFIED",
         "  Strong case for Rust. Go incremental anyway: seam first, leaf modules, parity at every step.",
-        "   + 97% of the code is C/C++/Objective-C: memory-safety bugs are the textbook reason to rewrite it in Rust",
+        "   + 99% of the code is C/C++/Objective-C: memory-safety bugs are the textbook reason to rewrite it in Rust",
         "   + Tests are 12% of all lines: you already have a parity oracle",
-        "   + Medium (16,325 lines): a few incremental iterations",
+        "   + Medium (15,996 lines): a few incremental iterations",
         "",
         "  Original licence: MIT (COPYING). A port may count as a derivative work of the original: settle which licence the new…",
         "",
@@ -267,6 +266,7 @@ pub mod shared {
         "    `cargo riir plan` lists them, and `--json` has them for every module.",
         "",
         "  4 generated files left out (--all-dirs counts them); port src/lexer.l, src/parser.y instead.",
+        "  329 lines in docs/ not counted: documentation, examples or benchmarks (--all-dirs counts them).",
         "  Next: cargo riir plan -o RIIR_PLAN.md  · the /riir:plan command does this inside Claude Code",
     ];
 
@@ -759,7 +759,7 @@ pub static EN: Page = Page {
         github: "Star on GitHub",
         copy: "Copy",
         copied: "Copied",
-        card_alt: "Crab score card for jq: 94 out of 100, blazingly justified",
+        card_alt: "Crab score card for jq: 95 out of 100, blazingly justified",
         card_caption: r##"<code>cargo riir scan ./jq --card crab.svg</code> — drawn on your machine, no image service."##,
     },
     try_it: Try {
@@ -802,6 +802,10 @@ pub static EN: Page = Page {
             (
                 "zip_note",
                 "A ZIP from GitHub leaves out what the repository marks export-ignore, so the result can differ from the one of a clone.",
+            ),
+            (
+                "aside",
+                "Not counted: {count} lines of documentation, examples or copied libraries, in {where}",
             ),
             ("share", "Share"),
             ("badge", "Copy the badge for the README"),
@@ -1262,7 +1266,7 @@ pub static ES: Page = Page {
         github: "Estrella en GitHub",
         copy: "Copiar",
         copied: "Copiado",
-        card_alt: "Tarjeta de puntaje para jq: 94 sobre 100, blazingly justified",
+        card_alt: "Tarjeta de puntaje para jq: 95 sobre 100, blazingly justified",
         card_caption: r##"<code>cargo riir scan ./jq --card crab.svg</code> — se dibuja en tu máquina, sin servicios de imágenes."##,
     },
     try_it: Try {
@@ -1305,6 +1309,10 @@ pub static ES: Page = Page {
             (
                 "zip_note",
                 "El ZIP de GitHub deja afuera lo que el repositorio marca como export-ignore, así que el resultado puede diferir del de un clon.",
+            ),
+            (
+                "aside",
+                "Sin contar: {count} líneas de documentación, ejemplos o librerías copiadas, en {where}",
             ),
             ("share", "Compartir"),
             ("badge", "Copiar la insignia para el README"),
@@ -1774,7 +1782,7 @@ pub static ZH: Page = Page {
         github: "在 GitHub 上加星",
         copy: "复制",
         copied: "已复制",
-        card_alt: "jq 的评分卡：94 分（满分 100），blazingly justified",
+        card_alt: "jq 的评分卡：95 分（满分 100），blazingly justified",
         card_caption: r##"<code>cargo riir scan ./jq --card crab.svg</code> —— 在你自己的机器上绘制，不依赖图片服务。"##,
     },
     try_it: Try {
@@ -1817,6 +1825,10 @@ pub static ZH: Page = Page {
             (
                 "zip_note",
                 "GitHub 的 ZIP 不包含仓库标记为 export-ignore 的内容，因此结果可能与克隆仓库的不同。",
+            ),
+            (
+                "aside",
+                "未计入：{where} 中的 {count} 行文档、示例或复制的库",
             ),
             ("share", "分享"),
             ("badge", "复制 README 徽章"),

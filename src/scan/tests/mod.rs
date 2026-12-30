@@ -178,6 +178,24 @@ fn documentation_and_examples_are_not_the_program() {
         ]
     );
 
+    // Between the sources of a module, `doc/` is one more; next to a manifest, `examples/` is not.
+    let report = scanned(
+        "around-module",
+        &[
+            ("crates/core/flags/mod.rs", "mod doc;\n"),
+            ("crates/core/flags/doc/help.rs", "fn help() {}\n"),
+            ("crates/grep/Cargo.toml", "[package]\nname = \"grep\"\n"),
+            ("crates/grep/build.rs", "fn main() {}\n"),
+            ("crates/grep/examples/a.rs", "fn main() {}\n"),
+        ],
+    );
+    let left: Vec<&str> = report
+        .folders_left_out
+        .iter()
+        .map(|f| f.dir.as_str())
+        .collect();
+    assert_eq!(left, ["crates/grep/examples"]);
+
     // A repository of examples and nothing else is about them.
     let report = scanned("only-examples", &[("examples/a.js", "a();\n")]);
     assert_eq!(report.total_code, 1);

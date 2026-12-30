@@ -76,14 +76,14 @@ $ cargo riir scan jq
   Shell               14        110      1,184
   …
   Build:  Autotools, Pipenv
-  Deps:   0 runtime, 0 with known Rust equivalents (0%) · 6 dev-only, 6 seen in imports
+  Deps:   0 runtime, 0 with known Rust equivalents (0%) · 6 dev-only, 2 seen in imports
   Route:  C → bindgen, cbindgen, cc, corrosion (CMake), c2rust (first draft only)
 
-  Crab score: 94/100 🦀🦀🦀 BLAZINGLY JUSTIFIED
+  Crab score: 95/100 🦀🦀🦀 BLAZINGLY JUSTIFIED
   Strong case for Rust. Go incremental anyway: seam first, leaf modules, parity at every step.
-   + 97% of the code is C/C++/Objective-C: memory-safety bugs are the textbook reason to rewrite it in Rust
+   + 99% of the code is C/C++/Objective-C: memory-safety bugs are the textbook reason to rewrite it in Rust
    + Tests are 12% of all lines: you already have a parity oracle
-   + Medium (16,325 lines): a few incremental iterations
+   + Medium (15,996 lines): a few incremental iterations
 
   First targets (leaf-first):
     1. src/iso8601 wave 0 · 239 lines · used by 1
@@ -102,7 +102,7 @@ $ cargo riir crates requests express libcurl
 $ cargo riir scan jq --card crab.svg       # 可分享的评分卡，在本地生成
 ```
 
-<p align="center"><img src="assets/card-example.svg" alt="jq 的评分卡：94/100，blazingly justified" width="600"></p>
+<p align="center"><img src="assets/card-example.svg" alt="jq 的评分卡：95/100，blazingly justified" width="600"></p>
 
 ## 验证移植
 
