@@ -49,7 +49,7 @@ Perl、PHP、Lua 和 shell 的命令可从文件推断；其他语言请给出 `
 workflow：scan、带生成输入的一致性检查、status、audit，并把报告作为 artifact 上传。
 
 ```yaml
-- uses: luckberonne/rewrite-it-in-rust@v0.12.0   # 把 cargo-riir 放进 PATH
+- uses: luckberonne/rewrite-it-in-rust@v0.13.0   # 把 cargo-riir 放进 PATH
 - run: cargo riir diff --fuzz 200 --seed 1 --junit riir-junit.xml --markdown >> "$GITHUB_STEP_SUMMARY"
 ```
 
