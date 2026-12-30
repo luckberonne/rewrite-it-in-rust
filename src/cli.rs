@@ -594,29 +594,7 @@ pub fn run(cmd: Command) -> Result<ExitCode> {
             } else {
                 print_scan(&report, top);
             }
-            let v = &report.verdict;
-            let lines = format!("{} lines of code", thousands(report.total_code));
-            let facts = std::iter::once(lines)
-                .chain(v.pros.iter().chain(&v.cons).map(|reason| {
-                    // The headline of each reason; the advice after it does not fit.
-                    reason
-                        .split([':', '.'])
-                        .next()
-                        .unwrap_or(reason)
-                        .to_string()
-                }))
-                .collect();
-            share(
-                card.as_deref(),
-                badge.as_deref(),
-                &Card {
-                    project: &report.project,
-                    label: "Crab score",
-                    score: v.score,
-                    title: &v.title,
-                    facts,
-                },
-            )?;
+            share(card.as_deref(), badge.as_deref(), &Card::of_scan(&report))?;
             Ok(ExitCode::SUCCESS)
         }
         Command::Plan {

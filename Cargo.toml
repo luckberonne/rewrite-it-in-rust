@@ -41,5 +41,5 @@ codegen-units = 1
 strip = true
 
 [workspace]
-members = ["site"]
+members = ["site", "web"]
 exclude = ["examples/wordfreq", "examples/c-to-rust-jsmn/rust", "examples/js-to-rust-semver/faithful", "examples/js-to-rust-semver/naive", "examples/js-to-rust-semver/alt/node-semver", "examples/js-to-rust-semver/alt/nodejs-semver"]

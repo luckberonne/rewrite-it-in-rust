@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- `scan` runs in the browser too: paste a public GitHub repository in [the website](https://luckberonne.github.io/rewrite-it-in-rust/#try) to get its score, the reasons, the crates for its libraries, the plan and the card, without installing anything. It also takes a folder of your computer, which is not uploaded.
+- The crate map knows 225 Ruby gems instead of 36, with notes where the replacement behaves differently.
+
 ## 0.11.0 — 2026-12-26
 
 Compare web servers, with the same requests for both.

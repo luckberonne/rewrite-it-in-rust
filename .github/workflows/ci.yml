@@ -192,6 +192,24 @@ jobs:
           cargo riir --version
           test "$(cargo-riir --version)" = "${{ steps.riir.outputs.version }}"
 
+  web:
+    name: scan in the browser
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: stable
+          targets: wasm32-wasip1
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: cargo build --locked --release -p riir-web --target wasm32-wasip1
+      - run: cargo build --locked
+      - name: The page and the terminal give the same report
+        run: |
+          git clone -q --depth 1 --branch v5.1.0 https://github.com/expressjs/express ../express
+          node web/test.mjs target/wasm32-wasip1/release/riir-web.wasm target/debug/cargo-riir . ../express
+      - run: cargo run --locked -p riir-site -- --out site/dist --wasm target/wasm32-wasip1/release/riir-web.wasm
+
   msrv:
     name: MSRV (1.88)
     runs-on: ubuntu-latest

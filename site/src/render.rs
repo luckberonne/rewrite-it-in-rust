@@ -1,12 +1,20 @@
 //! Renders the three pages, the stylesheet, the script and the shared assets.
 
 use crate::assets::{APP, STYLE};
-use crate::content::{self, Card, Page, Tab, Tier};
+use crate::content::{self, Card, Page, Tab, Tier, Try};
 use std::fs;
 use std::path::Path;
 
 /// Assets shared with the README, copied next to the pages.
 const ASSETS: [&str; 3] = ["icon.svg", "card-example.svg", "social-preview.png"];
+
+/// The scan in the browser, next to the pages with the program that it runs (`riir-web`).
+const TRY: [(&str, &str); 4] = [
+    ("try.js", include_str!("../../web/page/try.js")),
+    ("github.js", include_str!("../../web/page/github.js")),
+    ("reasons.js", include_str!("../../web/page/reasons.js")),
+    ("wasi.js", include_str!("../../web/page/wasi.js")),
+];
 
 type Result<T> = std::result::Result<T, String>;
 
@@ -15,7 +23,7 @@ fn io<T>(result: std::io::Result<T>, what: &str) -> Result<T> {
 }
 
 /// Writes the whole site to `out` and returns how many files it produced.
-pub fn build(out: &Path, assets: &Path, base: &str) -> Result<usize> {
+pub fn build(out: &Path, assets: &Path, wasm: Option<&Path>, base: &str) -> Result<usize> {
     let assets_out = out.join("assets");
     io(fs::create_dir_all(&assets_out), "create output directory")?;
 
@@ -38,6 +46,17 @@ pub fn build(out: &Path, assets: &Path, base: &str) -> Result<usize> {
     )?;
     io(fs::write(assets_out.join("app.js"), APP), "write app.js")?;
     files += 2;
+    for (name, script) in TRY {
+        io(fs::write(assets_out.join(name), script), "write script")?;
+        files += 1;
+    }
+    if let Some(wasm) = wasm {
+        io(
+            fs::copy(wasm, assets_out.join("riir-web.wasm")),
+            "copy riir-web.wasm",
+        )?;
+        files += 1;
+    }
 
     for asset in ASSETS {
         let target = assets_out.join(asset);
@@ -131,7 +150,9 @@ fn page_html(p: &Page, base: &str) -> String {
     );
     h.push_str("<script src=\"");
     h.push_str(prefix);
-    h.push_str("assets/app.js\" defer></script>\n");
+    h.push_str("assets/app.js\" defer></script>\n<script type=\"module\" src=\"");
+    h.push_str(prefix);
+    h.push_str("assets/try.js\"></script>\n");
     h.push_str(&json_ld(p, &canonical));
     h.push_str("</head>\n<body id=\"top\">\n");
 
@@ -142,6 +163,7 @@ fn page_html(p: &Page, base: &str) -> String {
     h.push_str(&header(p, prefix));
     h.push_str("<main id=\"main\">\n");
     h.push_str(&hero(p, prefix));
+    h.push_str(&try_it(p.code, &p.try_it, prefix));
     h.push_str(&meme(p, "01"));
     h.push_str(&tour(p, "02"));
     h.push_str(&verdicts(p, "03"));
@@ -200,6 +222,7 @@ fn header(p: &Page, prefix: &str) -> String {
     h.push_str(&escape(p.nav.main_nav));
     h.push_str("\">\n");
     for (href, label) in [
+        ("#try", p.try_it.nav),
         ("#method", p.nav.method),
         ("#tour", p.nav.tour),
         ("#tribunal", p.nav.tribunal),
@@ -251,11 +274,11 @@ fn hero(p: &Page, prefix: &str) -> String {
     h.push_str("</p>\n      <p class=\"body\">");
     h.push_str(p.hero.body);
     h.push_str(
-        "</p>\n      <div class=\"cta-row\">\n        <a class=\"btn primary\" href=\"#install\">",
+        "</p>\n      <div class=\"cta-row\">\n        <a class=\"btn primary\" href=\"#try\">",
     );
+    h.push_str(p.try_it.cta);
+    h.push_str("</a>\n        <a class=\"btn ghost\" href=\"#install\">");
     h.push_str(p.hero.cta_primary);
-    h.push_str("</a>\n        <a class=\"btn ghost\" href=\"#tour\">");
-    h.push_str(p.hero.cta_secondary);
     h.push_str("</a>\n        <a class=\"btn link\" href=\"");
     h.push_str(content::GITHUB);
     h.push_str("\" rel=\"noopener\">");
@@ -311,6 +334,43 @@ fn open_section(h: &mut String, id: &str) {
 
 fn close_section(h: &mut String) {
     h.push_str("  </div>\n</section>\n");
+}
+
+/// The scan in the browser. `try.js` fills it, with the words of the page in `data-words`.
+fn try_it(lang: &str, t: &Try, prefix: &str) -> String {
+    let mut words = String::from("{");
+    for (i, (key, text)) in t.words.iter().enumerate() {
+        let comma = if i == 0 { "" } else { "," };
+        words.push_str(&format!("{comma}\"{key}\":\"{}\"", json_escape(text)));
+    }
+    words.push('}');
+    let examples: String = content::TRY_EXAMPLES
+        .iter()
+        .map(|repo| format!("<button type=\"button\" data-repo=\"{repo}\">{repo}</button>"))
+        .collect();
+    format!(
+        "<section class=\"section try\" id=\"try\" data-lang=\"{lang}\" data-assets=\"{prefix}assets/\" data-words=\"{}\">\n  <div class=\"wrap\">\n    \
+         <header class=\"section-head\"><h2>{}</h2><p class=\"section-intro\">{}</p></header>\n    \
+         <form class=\"try-form\"><label for=\"try-repo\">{}</label>\
+         <div class=\"try-row\"><input id=\"try-repo\" name=\"repo\" type=\"text\" inputmode=\"url\" autocomplete=\"off\" autocapitalize=\"off\" spellcheck=\"false\" placeholder=\"https://github.com/owner/repo\" required>\
+         <button class=\"btn primary\" type=\"submit\">{}</button></div>\
+         <p class=\"try-examples\"><span>{}</span> {examples}</p>\
+         <p class=\"try-folder\" hidden><button class=\"btn ghost\" type=\"button\">{}</button> <span>{}</span><input type=\"file\" webkitdirectory hidden></p></form>\n    \
+         <noscript><p class=\"footnote\">{}</p></noscript>\n    \
+         <div class=\"try-status\" role=\"status\" hidden></div>\n    \
+         <div class=\"try-result\" hidden></div>\n    \
+         <p class=\"footnote\">{}</p>\n  </div>\n</section>\n",
+        escape(&words),
+        t.title,
+        t.intro,
+        t.label,
+        t.button,
+        t.examples,
+        t.folder,
+        t.folder_note,
+        t.no_script,
+        t.note,
+    )
 }
 
 fn meme(p: &Page, num: &str) -> String {
@@ -787,14 +847,14 @@ mod tests {
 
     fn build_sample() -> (PathBuf, usize) {
         let out = scratch("build");
-        let files = build(&out, &assets(), "https://example.test/riir/").expect("build");
+        let files = build(&out, &assets(), None, "https://example.test/riir/").expect("build");
         (out, files)
     }
 
     #[test]
     fn writes_every_page_and_asset() {
         let (out, files) = build_sample();
-        assert_eq!(files, 11);
+        assert_eq!(files, 15);
         for page in content::PAGES {
             let html = fs::read_to_string(out.join(page.dir).join("index.html")).expect("page");
             assert!(html.contains(&format!("<html lang=\"{}\">", page.html_lang)));
