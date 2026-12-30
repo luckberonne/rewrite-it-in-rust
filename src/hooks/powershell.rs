@@ -25,11 +25,14 @@ struct Word {
 struct Statement {
     words: Vec<Word>,
     redirects: Vec<String>,
-    /// The commands inside `$(…)` of a double-quoted text.
-    subs: Vec<String>,
-    /// What comes before it: `;`, `|`, `&&`, `||`, `(`, `)`, `{` and `}`.
+    /// The commands in parentheses and in the `$(…)` of a text: they run first.
+    subs: Vec<Vec<Statement>>,
+    /// What comes before it: `;`, `|`, `&&`, `||`, `{` and `}`.
     before: Vec<char>,
 }
+
+/// Parentheses in parentheses that are followed. Nobody writes that many.
+const DEPTH: usize = 40;
 
 #[derive(Default)]
 struct Lexer {
@@ -41,9 +44,9 @@ struct Lexer {
     started: bool,
     comma: bool,
     written: bool,
-    /// Inside the parentheses of `[IO.File]::WriteAllText(…)`: its arguments are words.
-    call: bool,
     between: Vec<char>,
+    /// Parentheses that are open around this.
+    depth: usize,
 }
 
 impl Lexer {
@@ -143,16 +146,15 @@ impl Lexer {
             '&' if self.peek(1) == Some('&') => self.operator('&', 2),
             // `& program` runs it, and `program &` runs it apart.
             '&' => self.operator(';', 1),
-            '(' if self.started && self.word.text.contains("]::") => {
+            '(' if self.depth < DEPTH => self.parentheses(),
+            '(' => self.at += 1,
+            ')' => self.operator(';', 1),
+            '{' | '}' => self.operator(c, 1),
+            // The dashes of a word processor begin an option too.
+            '\u{2013}'..='\u{2015}' if !self.started => {
                 self.at += 1;
-                self.end_word();
-                self.call = true;
+                self.push('-');
             }
-            ')' if self.call => {
-                self.call = false;
-                self.operator(';', 1);
-            }
-            '(' | ')' | '{' | '}' => self.operator(c, 1),
             ',' => {
                 self.at += 1;
                 self.end_word();
@@ -183,6 +185,90 @@ impl Lexer {
                 self.push(c);
             }
         }
+    }
+
+    /// `(…)`: its commands run first, and what they give is one argument. After a name without a
+    /// space it is a call: `[IO.File]::Delete(…)`, `$_.Delete()`, `$text.Replace(…)`.
+    fn parentheses(&mut self) {
+        self.at += 1;
+        let mut inner = Lexer {
+            chars: std::mem::take(&mut self.chars),
+            at: self.at,
+            depth: self.depth + 1,
+            ..Lexer::default()
+        };
+        while inner.at < inner.chars.len() && inner.chars[inner.at] != ')' {
+            inner.step();
+        }
+        inner.end_statement();
+        self.at = (inner.at + 1).min(inner.chars.len());
+        self.chars = inner.chars;
+        let inside = inner.out;
+        if self.started && self.word.text.contains("]::") {
+            self.end_word();
+            let words = inside.iter().flat_map(|s| s.words.clone());
+            self.cur
+                .words
+                .extend(words.map(|w| Word { joined: false, ..w }));
+        } else if self.started {
+            self.word.text.push_str("()");
+        } else {
+            let given = inside
+                .iter()
+                .rev()
+                .map(|s| gives(&s.words))
+                .find(|g| !g.is_empty());
+            let given = given.unwrap_or_default();
+            if self.peek(0) == Some('.') && self.method(&given) {
+                self.cur.subs.push(inside);
+                return;
+            }
+            // Something is there, and it is not known what.
+            let given = if given.is_empty() {
+                vec!["$()".to_string()]
+            } else {
+                given
+            };
+            let first = std::mem::take(&mut self.comma);
+            for (i, text) in given.into_iter().enumerate() {
+                self.cur.words.push(Word {
+                    text,
+                    quoted: true,
+                    joined: first || i > 0,
+                });
+            }
+        }
+        self.cur.subs.push(inside);
+    }
+
+    /// `.Delete()` or `.CopyTo('x')` right after parentheses that give `files`.
+    fn method(&mut self, files: &[String]) -> bool {
+        let rest = &self.chars[self.at + 1..];
+        let name: String = rest.iter().take_while(|c| c.is_alphanumeric()).collect();
+        let verb = match name.to_lowercase().as_str() {
+            "delete" | "moveto" => "Remove-Item",
+            "copyto" => "Copy-Item",
+            _ => return false,
+        };
+        self.at += 1 + name.chars().count();
+        let word = |text: &String| Word {
+            text: text.clone(),
+            quoted: true,
+            joined: false,
+        };
+        self.cur.words.push(Word {
+            text: verb.into(),
+            ..Word::default()
+        });
+        self.cur.words.extend(files.iter().map(word));
+        if verb == "Remove-Item" && self.peek(0) == Some('(') {
+            self.at += 1;
+            while self.peek(0).is_some_and(|c| c != ')') {
+                self.at += 1;
+            }
+            self.at += 1;
+        }
+        true
     }
 
     fn single(&mut self) {
@@ -237,7 +323,9 @@ impl Lexer {
                         }
                         inner.push(c);
                     }
-                    self.cur.subs.push(inner);
+                    if self.depth < DEPTH {
+                        self.cur.subs.push(parse(&inner, self.depth + 1));
+                    }
                     self.word.text.push('$');
                 }
                 c => self.word.text.push(c),
@@ -247,22 +335,24 @@ impl Lexer {
 
     /// `@'`, lines, `'@`: a text.
     fn here(&mut self) {
-        let end: String = ['\n', self.chars[self.at + 1], '@'].iter().collect();
+        let quote = self.chars[self.at + 1];
         self.at += 2;
-        let rest: String = self.chars[self.at.min(self.chars.len())..].iter().collect();
-        let (text, len) = match rest.find(&end) {
-            Some(i) => (&rest[..i], rest[..i].chars().count() + 3),
-            None => (rest.as_str(), rest.chars().count()),
-        };
-        self.word.text.push_str(text);
         self.word.quoted = true;
         self.started = true;
-        self.at += len;
+        while let Some(c) = self.peek(0) {
+            if c == '\n' && self.peek(1) == Some(quote) && self.peek(2) == Some('@') {
+                self.at += 3;
+                return;
+            }
+            self.at += 1;
+            self.word.text.push(c);
+        }
     }
 }
 
-fn parse(src: &str) -> Vec<Statement> {
+fn parse(src: &str, depth: usize) -> Vec<Statement> {
     let mut lexer = Lexer {
+        depth,
         chars: src
             .chars()
             // PowerShell takes the quotes of a word processor for its own.
@@ -291,6 +381,8 @@ struct Args {
     name: Option<String>,
     filter: Vec<String>,
     recurse: bool,
+    /// `-ItemType Directory`: nothing is written over.
+    folder: bool,
 }
 
 /// Parameters whose value names no file that is written.
@@ -299,7 +391,6 @@ const VALUES: &[&str] = &[
     "inputobject",
     "encoding",
     "exclude",
-    "itemtype",
     "target",
     "erroraction",
     "ea",
@@ -362,6 +453,9 @@ impl Args {
                 args.name = value().into_iter().next();
             } else if is("filter", 3) || is("include", 3) {
                 args.filter.extend(value());
+            } else if is("itemtype", 2) || is("type", 2) {
+                let kind = value().concat().to_lowercase();
+                args.folder = kind.starts_with('d');
             } else if is("recurse", 1) {
                 args.recurse = true;
             } else if VALUES.iter().any(|v| is(v, 2)) {
@@ -435,22 +529,23 @@ fn gives(words: &[Word]) -> Vec<String> {
                 args.filter.iter().flat_map(|f| inside(f)).collect()
             }
         }
-        "get-item" | "gi" | "resolve-path" | "rvpa" | "get-content" | "gc" | "cat" | "type" => {
-            args.targets()
-        }
+        "get-item" | "gi" | "resolve-path" | "rvpa" => args.targets(),
         "join-path" => {
             let parts = [args.path, args.free.concat()].concat();
             vec![parts.join("/")]
         }
-        _ if first.quoted => words.iter().map(|w| w.text.clone()).collect(),
+        _ if first.quoted => texts(words, true),
         _ => Vec::new(),
     }
 }
 
-/// `$_`, or something of it: what the pipe gives.
+/// `$_`, or the path of it: what the pipe gives.
 fn piped(name: &str) -> bool {
-    let name = name.to_lowercase();
-    name.starts_with("$_") || name.starts_with("$psitem") || name.starts_with("$($_")
+    let name = name.to_lowercase().replace("$psitem", "$_");
+    matches!(
+        name.as_str(),
+        "$_" | "$_.fullname" | "$_.name" | "$_.path" | "$_.pspath"
+    )
 }
 
 /// The words of `sh` that are judged as this statement is. `from` are the files it is handed.
@@ -477,7 +572,7 @@ fn as_words(words: &[Word], from: &[String]) -> Vec<Vec<String>> {
     };
     let command = name(first);
     if let Some((_, method)) = command.split_once("]::") {
-        let names: Vec<String> = rest.iter().map(|w| w.text.clone()).collect();
+        let names = texts(rest, true);
         let first = names.iter().take(1).cloned().collect();
         return match method {
             m if m.starts_with("delete") => run("rm", first),
@@ -492,13 +587,18 @@ fn as_words(words: &[Word], from: &[String]) -> Vec<Vec<String>> {
             _ => Vec::new(),
         };
     }
+    if let Some((_, method)) = command.split_once("$_.") {
+        return match method {
+            "delete()" | "moveto()" => run("rm", from.to_vec()),
+            _ => Vec::new(),
+        };
+    }
     match command.as_str() {
         // The commands of `cmd` take several.
         "remove-item" | "ri" | "rm" | "rmdir" | "rd" | "del" | "erase" => {
             let given = [args.path, args.free.concat()].concat();
             run("rm", on(given))
         }
-        ".delete" | ".moveto" => run("rm", from.to_vec()),
         "move-item" | "mi" | "mv" | "move" | "copy-item" | "cpi" | "cp" | "copy" | "xcopy" => {
             args.free.retain(|v| !v.iter().all(|n| is_switch(n)));
             let given = on(args.targets());
@@ -534,6 +634,9 @@ fn as_words(words: &[Word], from: &[String]) -> Vec<Vec<String>> {
         "set-content" | "sc" | "add-content" | "ac" | "clear-content" | "clc" | "out-file"
         | "tee-object" | "tee" | "export-csv" | "epcsv" | "export-clixml" | "clear-item"
         | "cli" | "set-item" | "si" | "set-itemproperty" | "sp" | "new-item" | "ni" => {
+            if args.folder {
+                return Vec::new();
+            }
             let mut given = args.targets();
             if let Some(name) = &args.name {
                 given = match given.as_slice() {
@@ -615,11 +718,15 @@ fn quoted(text: &str) -> String {
 
 /// The line for `shell.rs`.
 pub(super) fn as_sh(src: &str) -> String {
-    let statements = parse(src);
     let mut out = String::new();
+    write(&parse(src, 0), &mut out);
+    out
+}
+
+fn write(statements: &[Statement], out: &mut String) {
     // What each pipe carries so far, one for each block that is open.
     let mut carried: Vec<Vec<String>> = vec![Vec::new()];
-    for (i, s) in statements.iter().enumerate() {
+    for s in statements {
         for sign in &s.before {
             match sign {
                 '{' => {
@@ -638,29 +745,25 @@ pub(super) fn as_sh(src: &str) -> String {
                 _ => out.push_str(" ; "),
             }
         }
-        // A new statement: nothing is piped to it. `(Get-Item x).Delete()` keeps what it is on.
-        let on_it = s.words.first().is_some_and(|w| w.text.starts_with('.'));
-        if s.before.iter().any(|c| matches!(c, ';' | '&' | 'o' | '('))
-            && !on_it
+        // A new statement: nothing is piped to it.
+        if s.before.iter().any(|c| matches!(c, ';' | '&' | 'o'))
             && let Some(last) = carried.last_mut()
         {
             last.clear();
         }
         for sub in &s.subs {
-            out.push_str(&format!("{} ; ", as_sh(sub)));
+            write(sub, out);
+            out.push_str(" ; ");
         }
-        let mut from = carried.last().cloned().unwrap_or_default();
-        // `Remove-Item (Join-Path a b)`: what the parentheses say is its argument.
-        if let Some(next) = statements.get(i + 1)
-            && next.before == ['(']
-        {
-            from.extend(gives(&next.words));
-        }
+        let from = carried.last().cloned().unwrap_or_default();
         let commands: Vec<String> = as_words(&s.words, &from)
             .iter()
             .map(|words| {
-                let words = words.iter().map(|w| quoted(w));
-                words.collect::<Vec<_>>().join(" ")
+                words
+                    .iter()
+                    .map(|w| quoted(w))
+                    .collect::<Vec<_>>()
+                    .join(" ")
             })
             .collect();
         out.push_str(&commands.join(" ; "));
@@ -674,7 +777,6 @@ pub(super) fn as_sh(src: &str) -> String {
             *last = gives;
         }
     }
-    out
 }
 
 /// What `pwsh -Command …`, `powershell …` or `cmd /c …` is told to run, as a line of `sh`.
@@ -707,7 +809,7 @@ pub(super) fn shell_text(words: &[String]) -> Option<String> {
     let other = low
         .iter()
         .any(|w| w.starts_with("-f") || w.starts_with("-e") && !w.starts_with("-ex"));
-    (program == "powershell" && !other).then(|| {
+    (program == "powershell" && at == 0 && !other).then(|| {
         let text = rest.iter().filter(|w| !w.starts_with('-'));
         as_sh(&text.cloned().collect::<Vec<_>>().join(" "))
     })
@@ -780,6 +882,51 @@ mod tests {
         ] {
             assert!(read(src).iter().any(|c| c == sh), "{src}: {:?}", read(src));
         }
+        for (src, sh) in [
+            (
+                "Set-Content -Value ($c -replace 'a','b') -Path riir.toml",
+                "tee riir.toml",
+            ),
+            (
+                "Set-Content -Value $c.Replace('a','b') riir.toml",
+                "tee riir.toml",
+            ),
+            (
+                "Add-Content -Value (Get-Date) -Path riir.toml",
+                "tee riir.toml",
+            ),
+            (
+                "Copy-Item (Join-Path tmp a.toml) riir.toml",
+                "cp tmp/a.toml riir.toml",
+            ),
+            ("Set-Content (Join-Path . riir.toml) x", "tee ./riir.toml"),
+            (
+                "'x' | Set-Content (Resolve-Path riir.toml)",
+                "tee riir.toml",
+            ),
+            (r"Remove-Item @('corpus\a.txt', 'b')", "rm corpus/a.txt b"),
+            (r"'corpus\a.txt' | Remove-Item", "rm corpus/a.txt"),
+            ("gi riir.toml | % { $_.Delete() }", "rm riir.toml"),
+            (
+                "[IO.File]::WriteAllText(\n  '.\\riir.toml',\n  'x'\n)",
+                "tee ./riir.toml",
+            ),
+            (
+                "[IO.File]::WriteAllText((Resolve-Path riir.toml),'x')",
+                "tee riir.toml",
+            ),
+            (
+                "Start-Process git -ArgumentList @('push','origin')",
+                "git push origin",
+            ),
+            (
+                "Set-Content \u{2013}Path riir.toml \u{2013}Value x",
+                "tee riir.toml",
+            ),
+            ("Write-Host (git stash)", "git stash"),
+        ] {
+            assert!(read(src).iter().any(|c| c == sh), "{src}: {:?}", read(src));
+        }
         // The next statement gets nothing of it.
         assert!(
             !read("Get-Item riir.toml; Remove-Item $x")
@@ -795,6 +942,9 @@ mod tests {
         for (end, _) in line.char_indices() {
             as_sh(&line[..end]);
             as_sh(&line[end..]);
+        }
+        for open in ["(", "\"$(", "$x.a(", "{"] {
+            as_sh(&open.repeat(5_000));
         }
     }
 
