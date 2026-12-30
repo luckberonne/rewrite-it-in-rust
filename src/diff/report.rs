@@ -315,6 +315,9 @@ pub fn markdown(r: &DiffReport, show: usize) -> String {
     if let Some(files) = files_text(r) {
         let _ = writeln!(md, "- files: {files}");
     }
+    if let Some((line, _)) = r.broken_output.as_ref().and_then(|b| b.line()) {
+        let _ = writeln!(md, "- {line}");
+    }
     if let Some(speed) = speed_text(r.speedup, r.speed) {
         let _ = writeln!(
             md,

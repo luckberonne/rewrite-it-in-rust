@@ -320,6 +320,24 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
     let known_failures =
         known::settle(opts, &mut cases, partial.as_ref(), nothing_compared, &sizes);
 
+    let asked = !opts.broken_output.is_empty() && !opts.self_check && never_ran.is_empty();
+    let (broken_output, broken_cases) = match asked {
+        true if partial.is_some() => (Some(BrokenOutput::left_out()), Vec::new()),
+        true => {
+            let (tried, failing) = broken_output.run(opts, &specs)?;
+            (Some(tried), failing)
+        }
+        false => (None, Vec::new()),
+    };
+    // What did not run, on this system or this time, says nothing about its entry.
+    let not_tried = |name: &str| {
+        let tried = broken_output.iter().flat_map(|b| &b.tried);
+        [Broken::Closed, Broken::Full]
+            .iter()
+            .any(|how| how.case() == name)
+            && !tried.into_iter().any(|how| how.case() == name)
+    };
+
     // An accepted difference that is gone, or that names no case, is a contract out of date.
     // Nothing is known about the cases that did not run.
     let not_run: HashSet<String> = partial
@@ -329,17 +347,25 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
     let stale_accepts = opts
         .accept
         .iter()
-        .filter(|a| !not_run.contains(&clean(&a.case)))
-        .filter_map(
-            |a| match cases.iter().find(|c| clean(&c.input) == clean(&a.case)) {
+        .filter(|a| !not_run.contains(&clean(&a.case)) && !not_tried(&a.case))
+        .filter_map(|a| {
+            match cases
+                .iter()
+                .chain(&broken_cases)
+                .find(|c| clean(&c.input) == clean(&a.case))
+            {
+                None if a.case.starts_with(broken_output::NAME) => Some(format!(
+                    "`{}`: no longer differs, remove the accept entry",
+                    a.case
+                )),
                 None => Some(format!("`{}`: no case has this name", a.case)),
                 Some(c) if c.ok => Some(format!(
                     "`{}`: no longer differs, remove the accept entry",
                     a.case
                 )),
                 Some(_) => None,
-            },
-        )
+            }
+        })
         .collect();
 
     let fuzz = fuzzed.as_ref().map(|f| {
@@ -387,17 +413,10 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
     if partial.is_none() && cases.iter().any(|c| !c.fails()) {
         cases.splice(corpus..corpus, unwritten.iter().map(never_written));
     }
-    let broken_output = if opts.broken_output.is_empty()
-        || opts.self_check
-        || partial.is_some()
-        || !never_ran.is_empty()
-    {
-        None
-    } else {
-        let (tried, failing) = broken_output.run(opts, &specs)?;
-        cases.splice(corpus..corpus, failing);
-        Some(tried)
-    };
+    // Only a run of every case has them: one cut short may hold fewer than the corpus.
+    if !broken_cases.is_empty() {
+        cases.splice(corpus..corpus, broken_cases);
+    }
     let reported = cases.len();
     let matched = cases.iter().filter(|c| c.ok).count();
     if matched == 0 {

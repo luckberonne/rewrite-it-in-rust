@@ -6,6 +6,8 @@
 //! The port is not asked to fail with the same words or the same code, only not to do worse: to stay
 //! quiet where the original does, and to fail where the original does.
 
+use super::accept::Hash;
+use super::cases::accept_for;
 use super::exec::{CaseRun, RunOutput, exit_name, run_case};
 use super::files::Files;
 use super::groups::Failure;
@@ -33,6 +35,10 @@ impl Broken {
             Broken::Closed => "closed",
             Broken::Full => "full",
         }
+    }
+
+    pub(super) fn case(self) -> String {
+        format!("{NAME}{}", self.name())
     }
 
     fn text(self) -> &'static str {
@@ -82,6 +88,16 @@ pub struct BrokenOutput {
 }
 
 impl BrokenOutput {
+    /// Part of the cases ran: the one to try may not be among them.
+    pub(super) fn left_out() -> Self {
+        BrokenOutput {
+            case: None,
+            tried: Vec::new(),
+            skipped: vec!["not every case ran".to_string()],
+            failed: Vec::new(),
+        }
+    }
+
     /// The line of the report, if it has something to say, and whether nothing was tried. What the
     /// port does worse is in its cases.
     pub fn line(&self) -> Option<(String, bool)> {
@@ -203,13 +219,16 @@ impl Candidate {
             };
             if let Some(e) = judge().and_then(|_| judge()) {
                 out.failed.push(how);
-                failing.push(result(how, case, e));
+                failing.push(result(opts, how, case, e));
             }
             out.tried.push(how);
         }
         Ok((out, failing))
     }
 }
+
+const PANICS: &str = "new panics";
+const HANGS: &str = "new does not end";
 
 /// What the port does worse, in a few words that stay the same and in full.
 fn worse(
@@ -230,9 +249,9 @@ fn worse(
         }
     };
     let what = if panicked(new) && !new_usual.panics {
-        "new panics"
+        PANICS
     } else if new.timed_out.is_some() && old.timed_out.is_none() {
-        "new does not end"
+        HANGS
     } else if how == Broken::Closed && old_usual.quiet(old) && !new_usual.quiet(new) {
         "old ends quietly and new does not"
     } else if how == Broken::Full && old.code != Some(0) && new.code == Some(0) {
@@ -251,17 +270,32 @@ fn worse(
     ))
 }
 
+/// What starts the name of the cases of this trial, as an accept entry has it.
+pub(crate) const NAME: &str = "[broken output] ";
+
 fn result(
+    opts: &DiffOptions,
     how: Broken,
     case: &CaseSpec,
     (what, problem, ran): (&str, String, CaseRun),
 ) -> CaseResult {
+    let name = how.case();
+    let text = format!("output {}: {what}", how.name());
+    // As in any case: no reason covers a port that does not run to the end.
+    let difference = (what != PANICS && what != HANGS).then(|| Hash::of(&text));
+    let covering = accept_for(opts, &name).filter(|e| {
+        let pinned = e.difference.as_ref();
+        difference.is_some() && (pinned.is_none() || pinned == difference.as_ref())
+    });
     CaseResult {
-        failure: Some(Failure::new(&format!("output {}: {what}", how.name()))),
+        failure: covering.is_none().then(|| Failure::new(&text)),
+        accepted: covering.map(|e| e.reason.clone()),
+        pinned: covering.is_some_and(|e| e.difference.is_some()),
+        difference,
         old_ms: ran.old.elapsed.as_secs_f64() * 1000.0,
         new_ms: ran.new.elapsed.as_secs_f64() * 1000.0,
         ..CaseResult::failing(
-            format!("[broken output] {}", how.name()),
+            name,
             vec![format!("{problem}. Tried on case {}", case.name)],
         )
     }
