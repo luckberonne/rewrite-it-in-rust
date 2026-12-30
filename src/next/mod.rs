@@ -337,7 +337,10 @@ fn nothing(
                 "All {total} units are ported, but {unused} of them are not in use yet (above): the program still runs the original there."
             )
         } else if crate::plan::unread(r, &r.units).is_empty() {
-            format!("All {total} units are ported. Nothing is left in this plan.")
+            match total {
+                1 => "The one unit is ported. Nothing is left in this plan.".to_string(),
+                _ => format!("All {total} units are ported. Nothing is left in this plan."),
+            }
         } else {
             format!("All {total} units are ported, but not all of the project is in a unit: see the files named above.")
         });

@@ -644,6 +644,11 @@ pub fn run(cmd: Command) -> Result<ExitCode> {
                         report.verdict.score,
                         report.verdict.title
                     );
+                    if !path.join(crate::contract::FILE).exists() {
+                        eprintln!(
+                            "   Porting a program? `cargo riir init <its file>` writes the riir.toml that checks the port."
+                        );
+                    }
                 }
                 None => print!("{}", plan::render(&report, &opts)),
             }

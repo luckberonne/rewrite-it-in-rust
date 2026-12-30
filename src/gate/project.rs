@@ -75,7 +75,7 @@ pub(super) fn compile(ctx: &Context) -> Built {
     if !ctx.dir.join("Cargo.toml").is_file() {
         return Built::Failed(
             Check::not_checked("build", "there is no Cargo.toml in the project folder")
-                .fix("run the gate from the folder of the Cargo project and riir.toml, or declare `build` not applicable in [[gate.skip]]"),
+                .fix("make the port's Cargo package in the folder of riir.toml, with the binary that `new` names (`cargo init --name <that name>`), or run the gate from the folder that has both"),
         );
     }
     let features = features::flags(&ctx.keys.features);
