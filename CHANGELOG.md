@@ -16,6 +16,7 @@
 - **`gate` can fail where it passed**: a case of the corpus or the contract in which both programs hit the same limit (the timeout, or too much output) was never compared, and now fails `diff`. Give it an input that ends, or raise `timeout`. A generated input that does so is only named, as it can happen by chance.
 - Trying one of the website's examples, or opening a shared link to one, no longer uses one of the visitor's 60 requests an hour to GitHub: the site is built with their lists of files, renewed each week. The result says the day; typing the repository and scanning asks GitHub for the latest.
 - The crate map knows many more C and C++ libraries, under the names CMake, pkg-config, vcpkg and `#include` give them, with notes on whether the replacement is pure Rust or binds the same C library. Where nothing in Rust does the job, there is still no entry. `scan` can now show more dependencies for the same project.
+- On Windows, the hooks of a migration also read what the agent runs with PowerShell: `Set-Content riir.toml`, `Remove-Item` of a case or `git stash` are refused as in Bash, and the `permissions.deny` rules cover both. They only knew Bash. The hooks also work where Git Bash is not installed: their command was written for `sh`, and there it failed, which blocks the call, or let everything through. If you pasted the output of `cargo riir hooks` in your settings, print it again.
 
 ## 0.12.0 — 2026-12-30
 

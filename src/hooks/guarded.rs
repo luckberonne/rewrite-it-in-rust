@@ -2,6 +2,7 @@
 
 use super::shell;
 use serde_json::Value;
+use std::borrow::Cow;
 use std::path::{Component, Path, PathBuf};
 
 /// Files only the tool writes, or that judge the port.
@@ -176,9 +177,19 @@ pub fn idle(input: &Value, root: &Path, cwd: &Path) -> Option<String> {
                 .freezes(&resolve(cwd, name))
                 .then(|| BY_THE_TOOL.to_string())
         }
-        "Bash" => shell::persons_only(args["command"].as_str()?, cwd, &state),
+        "Bash" | "PowerShell" => shell::persons_only(&command(input)?, cwd, &state),
         _ => None,
     }
+}
+
+/// The command of a tool that runs one, as a line of `sh`.
+fn command(input: &Value) -> Option<Cow<'_, str>> {
+    let command = input["tool_input"]["command"].as_str()?;
+    Some(if input["tool_name"] == "PowerShell" {
+        super::powershell::as_sh(command).into()
+    } else {
+        command.into()
+    })
 }
 
 /// Where this tool call goes, besides the folder of the session.
@@ -189,9 +200,9 @@ pub fn reaches(input: &Value, cwd: &Path) -> Vec<PathBuf> {
         .or_else(|| args["notebook_path"].as_str());
     let mut found = vec![cwd.to_path_buf()];
     match (input["tool_name"].as_str(), file) {
-        (Some("Bash"), _) => {
-            if let Some(command) = args["command"].as_str() {
-                found.extend(shell::reaches(command, cwd));
+        (Some("Bash" | "PowerShell"), _) => {
+            if let Some(command) = command(input) {
+                found.extend(shell::reaches(&command, cwd));
             }
         }
         (_, Some(name)) => found.push(resolve(cwd, name)),
@@ -213,7 +224,7 @@ pub fn pre_tool_use(input: &Value, root: &Path, cwd: &Path) -> Option<String> {
             let path = resolve(cwd, name);
             file_write(&protected, &path, tool == "Write", name)
         }
-        "Bash" => shell::verdict(args["command"].as_str()?, cwd, &protected),
+        "Bash" | "PowerShell" => shell::verdict(&command(input)?, cwd, &protected),
         _ => None,
     }
 }

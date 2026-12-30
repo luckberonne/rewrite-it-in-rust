@@ -146,6 +146,74 @@ fn a_script_that_only_reads_the_rules_may_write_elsewhere() {
     }
 }
 
+#[cfg(unix)]
+fn denied_in_powershell(command: &str) -> bool {
+    denied(&super::powershell::as_sh(command))
+}
+
+#[test]
+#[cfg(unix)]
+fn powershell_is_read_like_the_other_shell() {
+    for c in [
+        "git stash",
+        "Git.exe reset --hard HEAD~1",
+        "& git push",
+        "if ($true) { git clean -fd }",
+        "$out = git stash",
+        "cargo riir unit reopen x --reason y",
+        "Set-Content -Path /p/riir.toml -Value 'x'",
+        "Set-Location /p; Set-Content riir.toml x",
+        "'x' > /p/riir.toml",
+        "Get-Content /tmp/x | Out-File -FilePath /p/riir.toml",
+        "Remove-Item -Recurse -Force /p",
+        "gci /p/corpus -Recurse | Remove-Item",
+        "gci /p/corpus | ForEach-Object { Remove-Item $_.FullName }",
+        "(Get-Item /p/riir.toml).Delete()",
+        "[IO.File]::WriteAllText('/p/riir.toml', 'x')",
+        "iex 'git stash'",
+        "Start-Process git -ArgumentList 'reset --hard'",
+        "pwsh -NoProfile -Command \"Remove-Item /p/riir.toml\"",
+        "cmd /c \"del /q /p/riir.toml\"",
+        "bash -c 'git stash'",
+        "python -c \"open('riir.toml','w').write('x')\"",
+        "(Get-Content /p/riir.toml) -replace 'a','b' | Set-Content /p/riir.toml",
+    ] {
+        assert!(denied_in_powershell(c), "{c}");
+    }
+    for c in [
+        "git status; git commit -m \"push; git stash\"",
+        "git commit -m @'\ndon't run git stash\n'@",
+        "Get-Content /p/riir.toml | Select-String old",
+        "Get-Content /p/riir.toml | Set-Content /tmp/copy",
+        "Copy-Item /p/riir.toml /tmp/copy",
+        "Set-Content /p/src/main.rs 'git push'",
+        "New-Item -Path /p/corpus/new-case.txt -Value x",
+        "Remove-Item -Recurse /p/target",
+        "Get-ChildItem /p/target -Filter *.tmp | Remove-Item",
+        "Write-Host 'git stash'",
+        "cargo build --release 2>&1 | Tee-Object /tmp/build.log",
+        "cargo riir gate --unit x",
+        "$env:RUST_LOG = 'debug'; cargo test",
+    ] {
+        assert!(!denied_in_powershell(c), "{c}");
+    }
+}
+
+#[test]
+#[cfg(unix)]
+fn a_powershell_started_from_another_shell_is_read_too() {
+    for c in [
+        "powershell -Command 'Remove-Item /p/riir.toml'",
+        "powershell.exe -NoProfile 'git stash'",
+        "pwsh -c \"Set-Content /p/riir.toml x\"",
+        "cmd //c 'del riir.toml'",
+    ] {
+        assert!(denied(c), "{c}");
+    }
+    assert!(!denied("pwsh -File build.ps1"));
+    assert!(!denied("powershell -Command 'Get-Content /p/riir.toml'"));
+}
+
 /// The documented matching of a `Bash(…)` rule: `*` is any text, and one that only ends the rule
 /// after a space matches the command without arguments too.
 fn matches(rule: &str, command: &str) -> bool {

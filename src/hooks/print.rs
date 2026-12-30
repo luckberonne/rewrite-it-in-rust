@@ -5,11 +5,11 @@ use anyhow::{Result, bail};
 use serde_json::{Value, json};
 use std::process::ExitCode;
 
-/// Runs the check if `cargo-riir` is installed, and never fails the tool call because of the check.
+/// Never fails the tool call because of the check, nor where `cargo-riir` is not installed. `sh` and
+/// PowerShell both read it: without Git Bash, Windows runs the hooks in PowerShell, and there one that
+/// fails blocks every call. PowerShell 5.1 has no `||`.
 fn command(event: &str) -> String {
-    format!(
-        "command -v cargo-riir >/dev/null 2>&1 || exit 0; cargo-riir hooks check {event} || exit 0"
-    )
+    format!("cargo-riir hooks check {event}; exit 0")
 }
 
 fn hook(event: &str, timeout: u32) -> Value {
@@ -23,7 +23,7 @@ fn hook(event: &str, timeout: u32) -> Value {
 pub fn hooks() -> Value {
     json!({
         "PreToolUse": [{
-            "matcher": "Edit|Write|MultiEdit|NotebookEdit|Bash",
+            "matcher": "Edit|Write|MultiEdit|NotebookEdit|Bash|PowerShell",
             "hooks": hook("pre-tool-use", 10),
         }],
         "Stop": [{"hooks": hook("stop", 900)}],
@@ -56,18 +56,23 @@ const STEPS: &[&str] = &[
 /// Rules that hold with no hook running: Claude Code applies them itself, and they also bind `claude -p`.
 /// They hold always, so they are for the settings of the project being migrated, not for the plugin.
 pub fn deny() -> Value {
-    let mut rules: Vec<String> = [
+    let mut commands: Vec<String> = [
         "git stash *",
         "git reset --hard *",
         "git push *",
         "git clean *",
         "git * --no-verify*",
     ]
-    .map(|command| format!("Bash({command})"))
+    .map(String::from)
     .into();
     for step in STEPS {
-        rules.extend(PROGRAM.iter().map(|p| format!("Bash({p} {step})")));
+        commands.extend(PROGRAM.iter().map(|p| format!("{p} {step}")));
     }
+    // A rule for one shell says nothing of the other.
+    let mut rules: Vec<String> = ["Bash", "PowerShell"]
+        .iter()
+        .flat_map(|shell| commands.iter().map(move |c| format!("{shell}({c})")))
+        .collect();
     // Only the tool writes what passed and what is ported.
     for file in ["riir.migrate.toml", "riir.ported.toml"] {
         rules.push(format!("Edit(**/{file})"));

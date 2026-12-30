@@ -309,8 +309,11 @@ fn script_verdict(cmd: &Cmd, cwd: &Path, p: &Protected) -> Option<String> {
     })
 }
 
-/// The text a shell is told to run: `bash -c "…"`.
+/// The text a shell is told to run: `bash -c "…"`, `powershell -Command "…"`.
 fn shell_text(words: &[String]) -> Option<String> {
+    if let Some(text) = super::powershell::shell_text(words) {
+        return Some(text);
+    }
     let at = words.iter().position(|w| is(w, SHELLS))?;
     let rest = &words[at + 1..];
     let flag = rest
