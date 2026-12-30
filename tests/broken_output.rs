@@ -43,7 +43,10 @@ fn a_port_that_does_as_the_original_passes_and_the_report_says_what_was_tried() 
     assert_eq!(r["total"], 2, "{r}");
     // Part of the cases says nothing about it.
     let (_, r) = diff(&dir, &["--case", "*a.txt"]);
-    assert!(r["broken_output"].is_null(), "{r}");
+    assert_eq!(
+        r["broken_output"]["skipped"][0], "not every case ran",
+        "{r}"
+    );
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -55,10 +58,11 @@ fn a_port_that_complains_when_nobody_reads_fails() {
     let (code, r) = diff(&dir, &["--broken-output"]);
     assert_eq!(code, 1, "{r}");
     let case = &r["cases"][2];
+    // Some shells give the signal as a code.
     assert_eq!(case["input"], "[broken output] closed", "{r}");
     let problem = case["problems"][0].as_str().unwrap();
     assert!(
-        problem.contains("SIGPIPE") && problem.contains("lost"),
+        (problem.contains("SIGPIPE") || problem.contains("141")) && problem.contains("lost"),
         "{r}"
     );
     let _ = std::fs::remove_dir_all(&dir);
@@ -95,5 +99,50 @@ fn without_an_output_nothing_is_tried_and_it_says_so() {
             .unwrap()
             .is_empty()
     );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_person_can_accept_what_the_port_does_there_but_not_a_panic() {
+    let dir = project(
+        "accept",
+        "cat {} || echo lost >&2",
+        "broken_output = [\"closed\"]\n",
+    );
+    let accept = |dir: &Path| {
+        Command::new(env!("CARGO_BIN_EXE_cargo-riir"))
+            .args(["diff", "--accept", "[broken output] closed"])
+            .args(["--reason", "it is fine"])
+            .current_dir(dir)
+            .output()
+            .unwrap()
+    };
+    let out = accept(&dir);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let (code, r) = diff(&dir, &[]);
+    assert_eq!((code, r["accepted"].as_u64()), (0, Some(1)), "{r}");
+    assert!(r["stale_accepts"].as_array().unwrap().is_empty(), "{r}");
+    // Part of the cases says nothing about the entry.
+    let (_, r) = diff(&dir, &["--case", "*a.txt"]);
+    assert!(r["stale_accepts"].as_array().unwrap().is_empty(), "{r}");
+    // Nor does a run cut short.
+    let (code, r) = diff(&dir, &["--new", "false {}", "--fail-fast"]);
+    assert_eq!(code, 1, "{r}");
+    assert!(r["stale_accepts"].as_array().unwrap().is_empty(), "{r}");
+    // Corrected: the entry has to go.
+    let (_, r) = diff(&dir, &["--new", "cat {}"]);
+    let stale = r["stale_accepts"][0].as_str().unwrap();
+    assert!(stale.contains("no longer differs"), "{r}");
+    let _ = std::fs::remove_dir_all(&dir);
+
+    let port = "cat {} || { echo thread main panicked at src/main.rs:1:1: >&2; exit 101; }";
+    let dir = project("panic", port, "broken_output = [\"closed\"]\n");
+    let out = accept(&dir);
+    let said = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success() && said.contains("panics"), "{said}");
     let _ = std::fs::remove_dir_all(&dir);
 }

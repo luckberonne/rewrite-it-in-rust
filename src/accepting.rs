@@ -32,15 +32,30 @@ pub fn accept(req: &Request<'_>) -> Result<()> {
     let path = contract_path(req.config)?;
     let text = std::fs::read_to_string(&path)
         .with_context(|| format!("cannot read {}", path.display()))?;
+    // That trial comes after every case, so all of them run.
+    let broken = req.case.starts_with(diff::BROKEN_OUTPUT);
+    let cases = match broken {
+        true => Vec::new(),
+        false => vec![req.case.to_string()],
+    };
     let opts = contract::resolve(Overrides {
         config: Some(path.clone()),
         select: Selection {
-            cases: vec![req.case.to_string()],
+            cases,
             ..Selection::default()
         },
         ..Overrides::default()
     })?;
-    let report = diff::run(&opts)?;
+    let mut report = diff::run(&opts)?;
+    if broken {
+        report.cases.retain(|c| c.input == req.case);
+        if report.cases.is_empty() {
+            bail!(
+                "`{}` does not differ, or `broken_output` in [diff] does not ask for it",
+                req.case
+            );
+        }
+    }
     let (case, difference) = judge(&report.cases, req.case, &opts)?;
     let block = block(&case.input, reason, &difference);
     let new_text = append(&text, &block);
