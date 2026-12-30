@@ -831,6 +831,7 @@ pub static EN: Page = Page {
             ("listing", "Asking GitHub for the list of files…"),
             ("loading", "Downloading {done} of {total} files…"),
             ("scanning", "Scanning…"),
+            ("started", "Scanning {repo}…"),
             (
                 "bad",
                 "That does not look like a GitHub repository. Use a link such as https://github.com/owner/repo",
@@ -1341,6 +1342,7 @@ pub static ES: Page = Page {
             ("listing", "Pidiendo a GitHub la lista de archivos…"),
             ("loading", "Bajando {done} de {total} archivos…"),
             ("scanning", "Analizando…"),
+            ("started", "Analizando {repo}…"),
             (
                 "bad",
                 "Eso no parece un repositorio de GitHub. Usá un enlace como https://github.com/owner/repo",
@@ -1854,6 +1856,7 @@ pub static ZH: Page = Page {
             ("listing", "正在向 GitHub 获取文件列表…"),
             ("loading", "正在下载文件：{done} / {total}…"),
             ("scanning", "正在扫描…"),
+            ("started", "正在扫描 {repo}…"),
             (
                 "bad",
                 "这不像是 GitHub 仓库。请使用类似 https://github.com/owner/repo 的链接",

@@ -359,7 +359,8 @@ fn try_it(lang: &str, t: &Try, prefix: &str) -> String {
          <p class=\"try-folder\" hidden><button class=\"btn ghost\" type=\"button\">{}</button> <span>{}</span><input type=\"file\" webkitdirectory hidden></p>\
          <p class=\"try-folder try-zip\" hidden><button class=\"btn ghost\" type=\"button\">{}</button> <span>{}</span><input type=\"file\" accept=\".zip,application/zip\" hidden></p></form>\n    \
          <noscript><p class=\"footnote\">{}</p></noscript>\n    \
-         <div class=\"try-status\" role=\"status\" hidden></div>\n    \
+         <p class=\"try-say\" role=\"status\"></p>\n    \
+         <div class=\"try-status\" hidden></div>\n    \
          <div class=\"try-result\" hidden></div>\n    \
          <p class=\"footnote\">{}</p>\n  </div>\n</section>\n",
         escape(&words),
@@ -1037,6 +1038,32 @@ mod tests {
             "use minmax(0, 1fr)"
         );
         assert!(css.contains(".tribunal tr {\n    grid-template-columns"));
+        fs::remove_dir_all(&out).ok();
+    }
+
+    #[test]
+    fn a_scan_is_announced_and_keeps_the_focus() {
+        let (out, _) = build_sample();
+        for page in content::PAGES {
+            let html = fs::read_to_string(out.join(page.dir).join("index.html")).expect("page");
+            // A live region is only heard if it is there, and shown, before it gets its text.
+            assert!(html.contains("<p class=\"try-say\" role=\"status\"></p>"));
+            // The progress changes with each file: it is not one.
+            assert!(html.contains("<div class=\"try-status\" hidden></div>"));
+            assert!(html.contains("&quot;started&quot;:"), "{}", page.code);
+        }
+        let (_, script) = TRY[0];
+        // A button that gets `disabled` loses the focus.
+        assert!(!script.contains(".disabled = "));
+        fs::remove_dir_all(&out).ok();
+    }
+
+    #[test]
+    fn phones_see_the_way_to_try_it_first() {
+        let (out, _) = build_sample();
+        let css = fs::read_to_string(out.join("assets/style.css")).expect("css");
+        // The long paragraph goes after the buttons there.
+        assert!(css.contains(".hero-copy > .body {\n    order: 1;"));
         fs::remove_dir_all(&out).ok();
     }
 
