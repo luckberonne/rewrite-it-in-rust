@@ -955,7 +955,7 @@ mod tests {
         let (out, _) = build_sample();
         for page in content::PAGES {
             let html = fs::read_to_string(out.join(page.dir).join("index.html")).expect("page");
-            assert!(html.contains("Crab score: 94/100"), "{}", page.code);
+            assert!(html.contains("Crab score: 95/100"), "{}", page.code);
             assert!(
                 html.contains("Blazingly fast and blazingly wrong"),
                 "{}",

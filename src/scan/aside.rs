@@ -18,7 +18,7 @@ pub struct Folder {
     pub reason: &'static str,
 }
 
-const COPIES: &str = "other people's code, with licences of its own";
+const COPIES: &str = "copied libraries, with licences of their own";
 const AROUND: &str = "documentation, examples or benchmarks";
 
 /// A `deps` folder with copies of libraries, as redis keeps them. The name alone says nothing:
@@ -86,33 +86,61 @@ pub(super) fn copies(root: &Path, dir: &Path) -> (Folder, Vec<String>) {
 }
 
 /// `docs/` or `packages/a/examples/` for a file in it. Below `src/`, `lib/` or `include/`, a
-/// folder with such a name is a module of the program.
-fn around(rel: &str) -> Option<String> {
+/// folder with such a name is a module of the program, and so is one in a folder of `modules`.
+fn around(rel: &str, modules: &BTreeSet<String>) -> Option<String> {
     let dirs = lang::layout_depth(rel);
     let mut path = String::new();
     for segment in rel.split('/').take(dirs) {
         if matches!(segment, "src" | "lib" | "include") {
             return None;
         }
+        let inside_module = modules.contains(path.trim_end_matches('/'));
         path.push_str(segment);
         if classify::is_aux_dir(segment) {
-            return Some(path);
+            return (!inside_module).then_some(path);
         }
         path.push('/');
     }
     None
 }
 
+/// Folders with sources of their own that are not the root of a package: in ripgrep,
+/// `crates/core/flags/doc/` writes the help of the program, while `crates/grep/examples/` is next
+/// to a `Cargo.toml`.
+fn code_folders(files: &[FileRec], root: &Path) -> BTreeSet<String> {
+    const PACKAGE: &[&str] = &[
+        "Cargo.toml",
+        "package.json",
+        "pyproject.toml",
+        "setup.py",
+        "go.mod",
+        "composer.json",
+        "CMakeLists.txt",
+        "Makefile",
+    ];
+    let folders: BTreeSet<&str> = files
+        .iter()
+        .filter(|f| !f.is_test)
+        .filter_map(|f| f.rel.rsplit_once('/').map(|(dir, _)| dir))
+        .collect();
+    folders
+        .into_iter()
+        .filter(|dir| !PACKAGE.iter().any(|m| root.join(dir).join(m).exists()))
+        .map(str::to_string)
+        .collect()
+}
+
 /// Takes documentation and examples out of the program's files. A repository with no code
 /// anywhere else is about them: then they all count. Their tests stay, as tests.
-pub(super) fn leave_out(files: &mut Vec<FileRec>) -> Vec<Folder> {
-    let program = |f: &FileRec| !f.is_test && around(&f.rel).is_none();
+pub(super) fn leave_out(files: &mut Vec<FileRec>, root: &Path) -> Vec<Folder> {
+    let modules = code_folders(files, root);
+    let program = |f: &FileRec| !f.is_test && around(&f.rel, &modules).is_none();
     if !files.iter().any(|f| program(f) && f.code > 0) {
         return Vec::new();
     }
     let mut folders: BTreeMap<String, Folder> = BTreeMap::new();
     files.retain(|f| {
-        let Some(dir) = around(&f.rel).filter(|_| !f.is_test) else {
+        let Some(dir) = around(&f.rel, &modules).filter(|_| !f.is_test) else {
             return true;
         };
         let folder = folders.entry(dir.clone()).or_insert(Folder {

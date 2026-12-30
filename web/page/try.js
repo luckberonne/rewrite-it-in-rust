@@ -232,6 +232,14 @@ function render(source, data) {
     el("p", {}, say(verdict.tier)),
     el("p", { class: "try-facts" }, `${facts}${at}`),
   );
+  // The biggest first, as in the terminal.
+  const aside = report.folders_left_out.filter((f) => f.code > 0).sort((a, b) => b.code - a.code);
+  if (aside.length) {
+    const names = aside.slice(0, 3).map((f) => `${f.dir}/`);
+    const where = names.join(", ") + (aside.length > names.length ? "…" : "");
+    const count = number(aside.reduce((sum, f) => sum + f.code, 0));
+    left.append(el("p", { class: "try-facts" }, say("aside", { count, where })));
+  }
   if (reasons.length) left.append(el("h4", {}, say("why")), el("ul", {}, ...reasons));
 
   const picture = el("img", {

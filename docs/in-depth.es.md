@@ -89,7 +89,7 @@ código, no las entradas. Hacen falta las dos cosas.
 $ cargo riir scan ./jq --card crab.svg --badge crab-badge.svg
 ```
 
-<p align="center"><img src="../assets/card-example.svg" alt="Tarjeta de jq: 94 de 100, blazingly justified" width="600"></p>
+<p align="center"><img src="../assets/card-example.svg" alt="Tarjeta de jq: 95 de 100, blazingly justified" width="600"></p>
 
 Las dos imágenes se generan en tu máquina, sin servicios externos. `audit` acepta las mismas opciones.
 

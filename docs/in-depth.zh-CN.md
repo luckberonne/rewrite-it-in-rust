@@ -60,7 +60,7 @@ workflow：scan、带生成输入的一致性检查、status、audit，并把报
 $ cargo riir scan ./jq --card crab.svg --badge crab-badge.svg
 ```
 
-<p align="center"><img src="../assets/card-example.svg" alt="jq 的评分卡：94/100，blazingly justified" width="600"></p>
+<p align="center"><img src="../assets/card-example.svg" alt="jq 的评分卡：95/100，blazingly justified" width="600"></p>
 
 两张图片都在本地生成，不依赖任何图片服务。`audit` 也支持这两个参数。
 
