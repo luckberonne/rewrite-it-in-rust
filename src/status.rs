@@ -283,7 +283,9 @@ pub fn progress(dir: &Path, counts: Option<&crate::next::Counts>) -> Result<Prog
     }
     let mut differs = false;
     if dir.join(HISTORY).is_file() {
-        let runs = load(&dir.join(HISTORY))?;
+        let mut runs = load(&dir.join(HISTORY))?;
+        // One with other commands or inputs is no run of the contract.
+        runs.retain(|r| r.replaced.is_empty());
         if let Some(run) = runs.last() {
             value.push(match standing(&runs) {
                 Standing::Holds => format!("parity {}/{}", run.matched, run.total),
