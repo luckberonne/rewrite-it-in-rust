@@ -1,9 +1,9 @@
 //! `diff --fuzz` over the whole contract, and whether that run compared anything.
 
-use super::Check;
 use super::context::Context;
 use super::project::Built;
-use crate::diff::DiffReport;
+use super::{Check, Example};
+use crate::diff::{CaseResult, DiffReport};
 
 /// The run, or the check that says why there is none.
 fn report<'a>(ctx: &'a Context, id: &'static str) -> Result<&'a DiffReport, Box<Check>> {
@@ -29,6 +29,7 @@ fn report<'a>(ctx: &'a Context, id: &'static str) -> Result<&'a DiffReport, Box<
 pub(super) fn diff(ctx: &Context) -> Check {
     let mut check = featured(ctx);
     if let Ok(r) = report(ctx, "diff") {
+        check.listed.extend(not_compared(r, ""));
         check.listed.extend(notes(r, ""));
     }
     super::default_build::also(ctx, check)
@@ -101,6 +102,48 @@ fn featured(ctx: &Context) -> Check {
     })
     .facts(r.groups.iter().map(|g| format!("failure {}", g.failure.id)))
     .details(how)
+    .examples(examples(r))
+}
+
+/// The case that stands for each way to fail, in the order of `groups`.
+pub(super) fn examples(r: &DiffReport) -> impl Iterator<Item = Example> {
+    r.groups.iter().map(|group| {
+        let case = r
+            .cases
+            .iter()
+            .find(|c| c.input == group.example && c.failure.as_ref() == Some(&group.failure));
+        case.map_or_else(
+            || Example {
+                case: group.example.clone(),
+                ..Example::default()
+            },
+            example,
+        )
+    })
+}
+
+/// As `diff` shows it: a shrunk input takes the place of the generated one.
+fn example(c: &CaseResult) -> Example {
+    let fuzz = c.fuzz.as_ref();
+    let shrunk = fuzz.and_then(|f| f.shrunk.as_ref());
+    Example {
+        case: c.input.clone(),
+        saved: fuzz.and_then(|f| f.saved.clone()),
+        args: shrunk
+            .and_then(|s| s.args.clone())
+            .or_else(|| fuzz?.args.clone()),
+        input: shrunk.and_then(|s| s.input.clone()),
+        problems: shrunk.map_or(&c.problems, |s| &s.problems).clone(),
+        first_diff: shrunk
+            .map_or(c.first_diff.as_ref(), |s| s.first_diff.as_ref())
+            .cloned(),
+    }
+}
+
+/// Cases where both programs hit a limit are no difference, and nothing was compared in them: a
+/// pass must not be silent about that.
+pub(super) fn not_compared(r: &DiffReport, of: &str) -> Option<String> {
+    r.limited_text().map(|text| format!("{of}{text}"))
 }
 
 /// Said next to the count when there is a generator: how many inputs are its own, as the
