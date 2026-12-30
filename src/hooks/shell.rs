@@ -233,8 +233,13 @@ fn write_verdict(words: &[String], cwd: &Path, p: &Protected) -> Option<String> 
         }
     };
     hit.map(|name| {
+        // What PowerShell writes with (`Set-Content`, `Out-File`) comes here as `tee`.
+        let what = match verb {
+            "tee" => format!("writing {name}"),
+            _ => format!("`{verb}` on {name}"),
+        };
         format!(
-            "`{verb}` on {name}: it is frozen while a unit is pinned (the rules, the cases and the original do not change, and a case is never replaced; ask the person)"
+            "{what}: it is frozen while a unit is pinned (the rules, the cases and the original do not change, and a case is never replaced; ask the person)"
         )
     })
 }

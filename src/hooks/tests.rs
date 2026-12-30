@@ -203,6 +203,17 @@ fn powershell_is_read_like_the_other_shell() {
 
 #[test]
 #[cfg(unix)]
+fn a_refusal_names_no_command_that_the_agent_did_not_write() {
+    let line = super::powershell::as_sh("Set-Content riir.toml x");
+    let said = shell::verdict(&line, Path::new("/p"), &protected()).unwrap();
+    assert!(
+        said.starts_with("writing riir.toml: it is frozen"),
+        "{said}"
+    );
+}
+
+#[test]
+#[cfg(unix)]
 fn a_powershell_started_from_another_shell_is_read_too() {
     for c in [
         "powershell -Command 'Remove-Item /p/riir.toml'",

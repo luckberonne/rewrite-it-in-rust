@@ -288,7 +288,14 @@ pub fn progress(dir: &Path, counts: Option<&crate::next::Counts>) -> Result<Prog
         runs.retain(|r| r.replaced.is_empty());
         if let Some(run) = runs.last() {
             value.push(match standing(&runs) {
-                Standing::Holds => format!("parity {}/{}", run.matched, run.total),
+                // An accepted difference breaks no parity, and it is no match either: say both.
+                Standing::Holds => {
+                    let fine = format!("parity {}/{}", run.matched + run.accepted, run.total);
+                    match run.accepted {
+                        0 => fine,
+                        n => format!("{fine}, {n} accepted"),
+                    }
+                }
                 Standing::Unverified(_) => "parity unverified".to_string(),
                 Standing::Differs(_) => {
                     differs = true;
