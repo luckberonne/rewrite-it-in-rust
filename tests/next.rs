@@ -627,7 +627,9 @@ fn the_badge_says_how_much_is_ported_and_how_the_last_run_went() {
         svg.contains("<title>") && svg.contains("2025-12-30 at abc1234"),
         "{svg}"
     );
-    d.write(".riir/history.jsonl", &(run(4, 0) + &run(3, 1)));
+    // The last one had another port in its place: it says nothing of this one.
+    let other = run(4, 0).replace("\"speed\":", "\"replaced\":[\"new\"],\"speed\":");
+    d.write(".riir/history.jsonl", &(run(4, 0) + &run(3, 1) + &other));
     let (_, text) = riir(&d.0, &["status", "--badge", "port.svg"]);
     assert!(text.contains("1 of 4 differ"), "{text}");
 }
