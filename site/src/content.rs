@@ -805,7 +805,7 @@ pub static EN: Page = Page {
             ),
             (
                 "aside",
-                "Not counted: {count} lines of documentation, examples or copied libraries, in {where}",
+                "Not counted: {count} lines of documentation, examples, playgrounds or copied libraries, in {where}",
             ),
             ("share", "Share"),
             ("badge", "Copy the badge for the README"),
@@ -1313,7 +1313,7 @@ pub static ES: Page = Page {
             ),
             (
                 "aside",
-                "Sin contar: {count} líneas de documentación, ejemplos o librerías copiadas, en {where}",
+                "Sin contar: {count} líneas de documentación, ejemplos, proyectos de prueba o librerías copiadas, en {where}",
             ),
             ("share", "Compartir"),
             ("badge", "Copiar la insignia para el README"),
@@ -1830,7 +1830,7 @@ pub static ZH: Page = Page {
             ),
             (
                 "aside",
-                "未计入：{where} 中的 {count} 行文档、示例或复制的库",
+                "未计入：{where} 中的 {count} 行文档、示例、演练场或复制的库",
             ),
             ("share", "分享"),
             ("badge", "复制 README 徽章"),
