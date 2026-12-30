@@ -21,6 +21,8 @@ pub struct Project {
     pub(super) libraries: HashSet<String>,
     /// Imports of the Go files that are left out because a tool writes them.
     pub(super) generated: Vec<(String, Vec<RawImport>)>,
+    /// The sources of the copied libraries that are left out.
+    copied: Vec<String>,
 }
 
 /// Is `rel`, which exists, written like this on disk? macOS and Windows also find `a.py` as `A.py`,
@@ -74,6 +76,23 @@ impl Project {
 
     pub fn add_generated(&mut self, rel: &str, imports: Vec<RawImport>) {
         self.generated.push((rel.to_string(), imports));
+    }
+
+    pub fn add_copied(&mut self, sources: Vec<String>) {
+        self.copied.extend(sources);
+    }
+
+    pub(super) fn is_copied(&self, rel: &str) -> bool {
+        self.copied.iter().any(|c| c == rel)
+    }
+
+    /// Is there a copied source whose path ends with `spec`?
+    pub(super) fn has_copied(&self, spec: &str) -> bool {
+        let spec = spec.trim_start_matches("./").trim_start_matches("../");
+        self.copied.iter().any(|c| {
+            c.strip_suffix(spec)
+                .is_some_and(|dir| dir.is_empty() || dir.ends_with('/'))
+        })
     }
 
     /// Paths of the Go modules of this repository.

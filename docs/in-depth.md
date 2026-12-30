@@ -5,6 +5,12 @@ Everything the README leaves out about `scan`, `plan`, `crates`, `diff`, `status
 `scan` and `plan` also state the licence of the original (from LICENSE/COPYING files, package manifests or
 SPDX headers): a port may count as a derivative work, so settle that before starting.
 
+What counts as the program: not dependencies (`vendor/`, `node_modules/`…), generated files, or documentation,
+examples and benchmarks (`docs/`, `examples/`…, unless there is code nowhere else). Nor a `deps/` folder of copied
+libraries: it is taken for one when a folder in it has a licence file that differs from the project's, which does
+not prove that nobody there edited the code. The output says what it left out of `deps/`, docs and examples, and
+`--all-dirs` counts everything.
+
 `plan` also names the cheapest edge to cut in each dependency cycle (or says to port a small cycle whole), marks
 modules of over 1,000 lines "split first" and starts with a "Resume here" section. `--profile FILE` (rows of
 `file,function,seconds`, for example a cProfile table exported to CSV, or py-spy's `--format raw`) adds how much of the time each module

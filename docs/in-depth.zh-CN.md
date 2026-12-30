@@ -15,6 +15,11 @@ $ cargo riir audit --fail-under 75    # "螃蟹纯度"评分
 结论从 `🦀🦀🦀 BLAZINGLY JUSTIFIED` 到 `🛑 PLEASE DON'T (yet)`。一个测试充分、结构清晰的 Go 服务，
 **不会**因为"不是 Rust"就拿到绿灯。
 
+哪些代码算作程序本身：不包括依赖（`vendor/`、`node_modules/`……）、生成的文件，以及文档、示例和基准测试
+（`docs/`、`examples/`……，除非别处没有任何代码）。也不包括存放第三方库副本的 `deps/` 目录：当其中某个子目录
+带有与项目不同的许可证文件时，才会这样认定，但这并不能证明没有人改过那些代码。输出会说明 `deps/`、文档和示例中
+哪些没有计入，`--all-dirs` 则全部计入。
+
 [`examples/wordfreq`](../examples/wordfreq) 里有一个 Python 脚本和两个 Rust 移植版本。正确的版本在
 47 个输入上全部一致；草率的版本假设输入只有 ASCII，用英文手动测试时一切正常，遇到第一个带重音的
 单词就错了：`cargo riir diff` 报告 37 处差异，并提示 *"Blazingly fast and blazingly wrong"*。

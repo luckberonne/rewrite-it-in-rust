@@ -171,7 +171,7 @@ fn declared(name: &str, content: &str) -> Vec<String> {
         .collect()
 }
 
-fn is_license_file(name: &str) -> bool {
+pub(super) fn is_license_file(name: &str) -> bool {
     let name = name.to_ascii_lowercase();
     let stem = name.split(['.', '-', '_']).next().unwrap_or_default();
     matches!(stem, "license" | "licence" | "copying" | "unlicense")
@@ -179,7 +179,7 @@ fn is_license_file(name: &str) -> bool {
         && !["third", "3rd", "vendor"].iter().any(|w| name.contains(w))
 }
 
-fn read(path: &Path) -> Option<String> {
+pub(super) fn read(path: &Path) -> Option<String> {
     const MAX: u64 = 200_000;
     let meta = std::fs::metadata(path).ok()?;
     if !meta.is_file() || meta.len() > MAX {

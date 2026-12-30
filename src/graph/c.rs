@@ -86,9 +86,13 @@ pub(super) fn resolve(index: &Index, project: &Project, from: &str, spec: &str) 
     match on_disk {
         // `#include "table.inc"` pastes text into this very unit.
         Some(path) if Lang::from_path(Path::new(&path)).is_none() => Target::External,
+        Some(path) if project.is_copied(&path) => Target::Vendored,
         Some(path) => left_out(&path),
         // `config.h` comes from `config.h.in` when the build runs: settings, not code to port.
-        None if is_configured(project, dir, spec) || is_library(spec) => Target::External,
+        None if is_configured(project, dir, spec) => Target::External,
+        // Found by the `-I` folders that the build gives for the copied libraries.
+        None if project.has_copied(spec) => Target::Vendored,
+        None if is_library(spec) => Target::External,
         None if beside.is_none() => Target::Unknown(OUTSIDE),
         None => Target::Unknown(NO_FILE),
     }

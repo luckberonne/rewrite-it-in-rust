@@ -114,3 +114,72 @@ fn a_website_on_its_own_keeps_its_dependencies() {
     );
     assert_eq!(report.runtime_deps().count(), 1);
 }
+
+#[test]
+fn copied_libraries_in_deps_are_told_apart_by_their_licences() {
+    let ours = "Copyright us. Permission is hereby granted, free of charge.\n";
+    let theirs = "Copyright them. Permission is hereby granted, free of charge.\n";
+    let report = scanned(
+        "deps-copies",
+        &[
+            ("LICENSE", ours),
+            (
+                "src/server.c",
+                "#include \"sds.h\"\n#include \"../deps/hiredis/sds.h\"\nint main(void) { return 0; }\n",
+            ),
+            ("deps/hiredis/COPYING", theirs),
+            ("deps/hiredis/sds.h", "int sds(void);\n"),
+            ("deps/hiredis/sds.c", "int sds(void) { return 0; }\n"),
+        ],
+    );
+    assert_eq!(report.total_code, 3);
+    let folder = &report.folders_left_out[0];
+    assert_eq!(
+        (folder.dir.as_str(), folder.files, folder.code),
+        ("deps", 2, 2)
+    );
+    assert_eq!(report.unresolved.imports, 0);
+    assert_eq!(report.units[0].vendored, ["../deps/hiredis/sds.h", "sds.h"]);
+
+    // Its own libraries, which carry the project's licence or none, are the program.
+    for licence in [("deps/a/LICENSE", ours), ("deps/a/README", theirs)] {
+        let report = scanned(
+            "deps-own",
+            &[("LICENSE", ours), licence, ("deps/a/a.c", "int a;\n")],
+        );
+        assert_eq!(report.total_code, 1, "{}", licence.0);
+        assert!(report.folders_left_out.is_empty());
+    }
+}
+
+#[test]
+fn documentation_and_examples_are_not_the_program() {
+    let report = scanned(
+        "around",
+        &[
+            ("lib/app.js", "exports.a = 1;\n"),
+            ("lib/demo/kept.js", "exports.b = 2;\n"),
+            ("examples/hello/index.js", "a();\nb();\n"),
+            ("docs/conf.py", "x = 1\n"),
+            ("examples/hello/app.test.js", "t();\n"),
+        ],
+    );
+    assert_eq!((report.total_code, report.test_code), (2, 1));
+    let left: Vec<(&str, usize)> = report
+        .folders_left_out
+        .iter()
+        .map(|f| (f.dir.as_str(), f.code))
+        .collect();
+    assert_eq!(left, [("docs", 1), ("examples", 2)]);
+    assert_eq!(
+        describe_folders(&report.folders_left_out),
+        [
+            "3 lines in examples/, docs/ not counted: documentation, examples or benchmarks (--all-dirs counts them)."
+        ]
+    );
+
+    // A repository of examples and nothing else is about them.
+    let report = scanned("only-examples", &[("examples/a.js", "a();\n")]);
+    assert_eq!(report.total_code, 1);
+    assert!(report.folders_left_out.is_empty());
+}

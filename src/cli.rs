@@ -52,7 +52,8 @@ pub enum Command {
         /// Write a small SVG badge and print the Markdown to embed it.
         #[arg(long, value_name = "FILE.svg")]
         badge: Option<PathBuf>,
-        /// Also count vendored and generated code (node_modules, vendor, build, dist…), the
+        /// Also count vendored and generated code (node_modules, vendor, build, dist…), copied
+        /// libraries in deps/, documentation and examples, the
         /// amalgamations and JavaScript bundles that are left out by their contents, and the
         /// scripts and tests that only serve the crates of a port in progress.
         #[arg(long)]
@@ -1409,6 +1410,9 @@ fn print_not_ported(r: &ScanReport) {
             ))
         );
     }
+    for sentence in scan::describe_folders(&r.folders_left_out) {
+        println!("  {}", dim(&sentence));
+    }
     const SHOWN: usize = 5;
     for f in r.left_out.iter().take(SHOWN) {
         println!(
@@ -1460,6 +1464,7 @@ fn print_scan(r: &ScanReport, top: usize) {
             dim(
                 if r.generated_files == 0
                     && r.left_out.is_empty()
+                    && r.folders_left_out.is_empty()
                     && r.skipped.is_empty()
                     && r.not_counted.is_empty()
                 {
