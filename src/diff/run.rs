@@ -80,6 +80,7 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
     let mut rounds = vec![(Duration::ZERO, Duration::ZERO); runs];
     let mut timed = 0;
     let mut failures = Failures::default();
+    let mut watching = never_ran::Watching::default();
     let mut slower_cases = Vec::new();
 
     let seed_of = |index: usize| {
@@ -130,6 +131,7 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
             }
         }
 
+        watching.saw(&ran);
         let written = files.judge(&ran, opts);
         summary.compared += written.compared;
         summary.cases += usize::from(written.compared > 0);
@@ -228,10 +230,17 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
                 signature,
                 took: (old_time, new_time),
             };
-            failures.add(opts, f, failure);
+            failures.add(opts, f, failure, watching.waiting());
         }
         let stderr_diff = compare::stderr_left_out(&ran, opts);
-        let named = limit.is_none() && (!ok || stderr_diff.is_some()) && written.diffs.is_empty();
+        // What a shell says of a command it can't run names it: no matter of how the port is called.
+        let both_ran = [old, new]
+            .iter()
+            .all(|r| Ending::of(r) != Ending::NotStarted);
+        let named = both_ran
+            && limit.is_none()
+            && (!ok || stderr_diff.is_some())
+            && written.diffs.is_empty();
         let by_name = if named {
             NameOnly::of(by_name::of_case(&ran, opts))
         } else {
@@ -288,9 +297,11 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
     let generated_left = specs.len() - ran.max(corpus);
     let partial = Partial::new(opts, ran, left_out, generated_left, ran < specs.len());
 
+    let never_ran = watching.finish(opts, partial.is_some());
     if let Some(f) = &fuzzed {
         let generated = cases.get_mut(corpus..).unwrap_or_default();
-        failures.settle(opts, f, generated);
+        // With a program that never ran, no input says anything: none is kept.
+        failures.settle(opts, f, generated, never_ran.is_empty());
         findings::keep_limited(opts, f, generated);
         if opts.self_check {
             findings::keep_crash(opts, f, generated);
@@ -464,6 +475,7 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
         coverage,
         speed_note,
         fuzz,
+        never_ran,
         parallel: (opts.jobs > 1).then(|| Parallel::of(&plan, &specs, rechecked, timed)),
     })
 }

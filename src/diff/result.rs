@@ -303,6 +303,9 @@ pub struct DiffReport {
     pub speed_note: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub fuzz: Option<FuzzSummary>,
+    /// The programs that could not run in any case that ran: nothing was compared.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub never_ran: Vec<NeverRan>,
     /// Set when `--jobs` asked for more than one: what ran together, and what that means for times.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub parallel: Option<Parallel>,

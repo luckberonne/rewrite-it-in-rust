@@ -226,7 +226,8 @@ fn piped_inputs_and_missing_programs() {
     let f = r.fuzz.as_ref().unwrap();
     assert_eq!((f.matched, f.kinds), (0, 1), "{f:?}");
     let z = fuzzed(&r)[0].fuzz.as_ref().unwrap();
-    assert!(z.saved.is_some() && z.shrunk.is_none(), "{z:?}");
+    assert!(z.saved.is_none() && z.shrunk.is_none(), "{z:?}");
+    assert!(f.findings.is_none(), "{f:?}");
     let _ = std::fs::remove_dir_all(&dir);
 }
 

@@ -2,6 +2,7 @@
 
 use super::about::{args_text, findings_text, generator_text, omitted, shown};
 use super::known;
+use super::never_ran;
 use super::notes::SUGGESTED;
 use super::quiet::reason;
 use super::{
@@ -359,13 +360,16 @@ pub fn markdown(r: &DiffReport, show: usize) -> String {
     for hint in &r.coverage.hints {
         let _ = writeln!(md, "- hint: {hint}");
     }
-    if r.only_setup_failures() && !r.nothing_compared {
+    let never_ran = never_ran::text(&r.never_ran);
+    if let Some(text) = &never_ran {
+        let _ = writeln!(md, "\n**{text}**");
+    } else if r.only_setup_failures() && !r.nothing_compared {
         let _ = writeln!(md, "\n**{CANT_RUN}**");
     }
-    if r.nothing_compared && !r.passed() {
+    if r.nothing_compared && !r.passed() && never_ran.is_none() {
         let _ = writeln!(md, "\n**{NOTHING_COMPARED}**");
     }
-    if let Some(verdict) = &known_verdict {
+    if let Some(verdict) = known_verdict.as_ref().filter(|_| never_ran.is_none()) {
         let _ = writeln!(md, "\n**{verdict}**");
     }
     if let Some(warning) = &warning {
@@ -575,10 +579,13 @@ pub fn junit(r: &DiffReport) -> String {
                 xml(name)
             );
         }
-        let lines: Vec<String> = r
-            .partial
-            .iter()
-            .map(|p| format!("partial run: {}", p.text()))
+        let lines: Vec<String> = never_ran::text(&r.never_ran)
+            .into_iter()
+            .chain(
+                r.partial
+                    .iter()
+                    .map(|p| format!("partial run: {}", p.text())),
+            )
             .chain(groups::lines(r))
             .chain(known::lines(r))
             .chain(known::verdict(r))

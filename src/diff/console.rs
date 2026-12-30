@@ -1,6 +1,7 @@
 //! The report of `cargo riir diff` on the terminal.
 
 use super::about::{args_text, findings_text, generator_text, omitted, other_ways, shown};
+use super::never_ran;
 use super::notes::SUGGESTED;
 use super::report::{
     CANT_RUN, NOTHING_COMPARED, UNSTABLE, file_notes, files_text, fuzz_tally, partial_match,
@@ -261,7 +262,10 @@ pub fn print(r: &DiffReport, show: usize) {
     {
         println!("  {} {note}\n", yellow("!"));
     }
-    if let Some(verdict) = known::verdict(r) {
+    if let Some(text) = never_ran::text(&r.never_ran) {
+        // Nothing about the port or the list follows from a run like this.
+        println!("  {}", red(&text));
+    } else if let Some(verdict) = known::verdict(r) {
         // With a list, never the words for parity, nor the ones for a port nobody gated yet.
         for why in warning.iter().filter(|_| r.failed == 0) {
             println!("  {}", yellow(why));

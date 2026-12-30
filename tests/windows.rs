@@ -151,3 +151,32 @@ fn fuzzed_option_values_pass_through_cmd_as_they_are() {
     );
     assert!(printed.iter().all(|l| !l.contains("RIIR_ARG")), "{report}");
 }
+
+/// cmd ends with 1 for a program that it does not find, so it is looked for: it never ran, and no
+/// generated input is kept. One that is there and ends with 1 ran.
+#[test]
+fn a_program_that_is_not_there_never_ran() {
+    let exe = env!("CARGO_BIN_EXE_cargo-riir");
+    let dir = std::env::temp_dir().join(format!("riir-not-there-cmd-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("corpus")).unwrap();
+    std::fs::write(dir.join("corpus/a.txt"), "one\n").unwrap();
+    let diff = |old: &str| -> serde_json::Value {
+        let out = Command::new(exe)
+            .args([
+                "diff", "--json", "--fuzz", "3", "--old", old, "--new", "type {}",
+            ])
+            .args(["--inputs", "corpus"])
+            .current_dir(&dir)
+            .output()
+            .unwrap();
+        serde_json::from_slice(&out.stdout)
+            .unwrap_or_else(|e| panic!("{e}: {}", String::from_utf8_lossy(&out.stderr)))
+    };
+    let report = diff("riir-no-such-program {}");
+    assert_eq!(report["never_ran"][0]["program"], "old", "{report}");
+    assert!(report["fuzz"]["findings"].is_null(), "{report}");
+    assert!(!dir.join(".riir/findings").exists(), "{report}");
+    let report = diff("cmd /c exit 1");
+    assert!(report["never_ran"].is_null(), "{report}");
+    let _ = std::fs::remove_dir_all(&dir);
+}

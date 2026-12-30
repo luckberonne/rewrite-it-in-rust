@@ -3,7 +3,7 @@
 use super::context::Context;
 use super::project::Built;
 use super::{Check, Example};
-use crate::diff::{CaseResult, DiffReport};
+use crate::diff::{CaseResult, DiffReport, never_ran_fix};
 
 /// The run, or the check that says why there is none.
 fn report<'a>(ctx: &'a Context, id: &'static str) -> Result<&'a DiffReport, Box<Check>> {
@@ -83,10 +83,6 @@ fn featured(ctx: &Context) -> Check {
         })
         .collect();
     let ways = r.groups.len();
-    let cannot_start = r
-        .groups
-        .iter()
-        .all(|g| g.failure.how.contains("new: can't run"));
     let first = r.groups.first().map_or("", |g| g.failure.how.as_str());
     Check::fail(
         "diff",
@@ -95,14 +91,12 @@ fn featured(ctx: &Context) -> Check {
             r.failed, r.total
         ),
     )
-    .fix(if cannot_start {
-        "the port's command does not start in any case: check `new` in riir.toml points at a binary that exists (a `CARGO_TARGET_DIR` or `build.target-dir` puts it somewhere else than ./target)".to_string()
-    } else {
+    .fix(never_ran_fix(&r.never_ran).unwrap_or_else(|| {
         format!(
             "replay with `{}`; the worst way to fail is first",
             ctx.replay(ctx.seed())
         )
-    })
+    }))
     .facts(r.groups.iter().map(|g| format!("failure {}", g.failure.id)))
     .details(how)
     .examples(examples(r))
@@ -202,6 +196,30 @@ fn accepted(r: &DiffReport) -> String {
     }
 }
 
+/// No case compared anything because of the commands: what to say, and what to do.
+fn nothing_ran(r: &DiffReport) -> Option<(String, String)> {
+    if let Some(fix) = never_ran_fix(&r.never_ran) {
+        let names: Vec<String> = r
+            .never_ran
+            .iter()
+            .map(|n| format!("`{}`", n.program))
+            .collect();
+        let names = names.join(" and ");
+        return Some((
+            format!("{names} could not run in any case: nothing was compared"),
+            fix,
+        ));
+    }
+    // One command in some cases and the other in the rest.
+    (r.matched + r.accepted == 0 && r.only_setup_failures()).then(|| {
+        (
+            "a command could not run in any of the cases: nothing was compared".to_string(),
+            "check `old` and `new` in riir.toml: `diff` says for each case what stopped it"
+                .to_string(),
+        )
+    })
+}
+
 /// "Green" from a run that compared nothing, or only part, proves nothing.
 pub(super) fn compared(ctx: &Context) -> Check {
     let r = match report(ctx, "compared") {
@@ -214,6 +232,11 @@ pub(super) fn compared(ctx: &Context) -> Check {
             "the contract compares with a recording, so no input could be fuzzed: only the recorded cases ran",
         )
         .fix("fuzz where the original runs, or declare `compared` not applicable in [[gate.skip]] with the reason");
+    }
+    if let Some((problem, fix)) = nothing_ran(r) {
+        return Check::fail("compared", problem.clone())
+            .fix(fix)
+            .facts([problem]);
     }
     let problem = if let Some(p) = &r.partial {
         format!("only {}", p.text())

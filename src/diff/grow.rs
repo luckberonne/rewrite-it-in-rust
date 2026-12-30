@@ -10,6 +10,7 @@ use super::cases::{FINDINGS, accept_for, build_cases, replay_path, write_whole};
 use super::exec::at;
 use super::files::fresh_temp_dir;
 use super::fuzz_args::case_toml;
+use super::never_ran;
 use super::{CaseResult, CaseSpec, DiffOptions, Known, Selection, run, select};
 use anyhow::{Context, Result, bail};
 use serde::Serialize;
@@ -369,6 +370,9 @@ impl Lab {
             .cloned()
             .collect();
         let report = run(&opts)?;
+        if let Some(text) = never_ran::text(&report.never_ran) {
+            bail!("{text}");
+        }
         // Inputs that both refuse without a word: what the longer ones give says it at the end.
         if report.nothing_compared {
             return Ok(());
