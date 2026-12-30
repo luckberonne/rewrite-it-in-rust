@@ -72,7 +72,7 @@ install are in [docs/install.md](https://github.com/luckberonne/rewrite-it-in-ru
 
 ## First command
 
-To see a verdict without installing anything, paste a GitHub repository in [the web version](https://luckberonne.github.io/rewrite-it-in-rust/#try): the same scan, in your browser.
+To see a verdict without installing anything, paste a GitHub repository in [the web version](https://luckberonne.github.io/rewrite-it-in-rust/#try): the same scan, in your browser. It also opens a ZIP of the code, such as the one of "Download ZIP" on GitHub.
 
 Point it at a codebase. This is [jq](https://github.com/jqlang/jq), a C project (shortened with `…`):
 
