@@ -119,6 +119,7 @@ const AUX_DIRS: &[&str] = &[
     "benchmarks",
     "benchmark",
     "bench",
+    "__benchmarks__",
     "fixtures",
     "fuzz",
     "fuzzing",

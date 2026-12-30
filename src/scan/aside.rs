@@ -1,5 +1,6 @@
-//! Folders that are in the repository and are not the program: copies of other people's code, and
-//! the documentation and examples around it. They are left out of the counts, and said so.
+//! Folders that are in the repository and are not the program: copies of other people's code, the
+//! documentation and examples around it, and the playgrounds it is tried in. They are left out of
+//! the counts, and said so.
 
 use super::count::count_code;
 use super::read::FileRec;
@@ -20,6 +21,7 @@ pub struct Folder {
 
 const COPIES: &str = "copied libraries, with licences of their own";
 const AROUND: &str = "documentation, examples or benchmarks";
+const PLAYGROUNDS: &str = "playgrounds with private packages, next to published ones";
 
 /// A `deps` folder with copies of libraries, as redis keeps them. The name alone says nothing:
 /// one of its folders has to bring a licence text that the project itself does not have.
@@ -85,9 +87,21 @@ pub(super) fn copies(root: &Path, dir: &Path) -> (Folder, Vec<String>) {
     (folder, sources)
 }
 
-/// `docs/` or `packages/a/examples/` for a file in it. Below `src/`, `lib/` or `include/`, a
-/// folder with such a name is a module of the program, and so is one in a folder of `modules`.
+/// `docs/` or `packages/a/examples/` for a file in it.
 fn around(rel: &str, modules: &BTreeSet<String>) -> Option<String> {
+    folder_of(rel, modules, classify::is_aux_dir)
+}
+
+/// `playground/` for a file in it: a name, which proves nothing without [`unpublished`].
+fn playground(rel: &str, modules: &BTreeSet<String>) -> Option<String> {
+    folder_of(rel, modules, |name| {
+        ["playground", "playgrounds"].contains(&name.to_ascii_lowercase().as_str())
+    })
+}
+
+/// The outermost folder with such a name that holds a file. Below `src/`, `lib/` or `include/`,
+/// it is a module of the program, and so is one in a folder of `modules`.
+fn folder_of(rel: &str, modules: &BTreeSet<String>, named: fn(&str) -> bool) -> Option<String> {
     let dirs = lang::layout_depth(rel);
     let mut path = String::new();
     for segment in rel.split('/').take(dirs) {
@@ -96,7 +110,7 @@ fn around(rel: &str, modules: &BTreeSet<String>) -> Option<String> {
         }
         let inside_module = modules.contains(path.trim_end_matches('/'));
         path.push_str(segment);
-        if classify::is_aux_dir(segment) {
+        if named(segment) {
             return (!inside_module).then_some(path);
         }
         path.push('/');
@@ -130,36 +144,97 @@ fn code_folders(files: &[FileRec], root: &Path) -> BTreeSet<String> {
         .collect()
 }
 
-/// Takes documentation and examples out of the program's files. A repository with no code
-/// anywhere else is about them: then they all count. Their tests stay, as tests.
-pub(super) fn leave_out(files: &mut Vec<FileRec>, root: &Path) -> Vec<Folder> {
+/// The playgrounds that are not the program, going by the `package.json` files: the outermost
+/// ones in such a folder are all private, and the repository publishes a package outside it.
+/// Without both, the playground may be what there is to port.
+fn unpublished(manifests: &[&str], root: &Path, modules: &BTreeSet<String>) -> BTreeSet<String> {
+    let mut publishes = false;
+    // For each playground, its packages: the folder of each, and whether it is private.
+    let mut inside: BTreeMap<String, Vec<(&str, bool)>> = BTreeMap::new();
+    for rel in manifests {
+        let Some(dir) = rel.strip_suffix("package.json") else {
+            continue;
+        };
+        let json = std::fs::read_to_string(root.join(rel))
+            .ok()
+            .and_then(|text| {
+                serde_json::from_str::<serde_json::Value>(text.trim_start_matches('\u{feff}')).ok()
+            });
+        let private = json.as_ref().is_some_and(|j| j["private"] == true);
+        match playground(rel, modules) {
+            Some(folder) => inside.entry(folder).or_default().push((dir, private)),
+            None => {
+                publishes |= !private
+                    && json.is_some_and(|j| j["name"].is_string())
+                    && !classify::is_tooling_manifest(rel);
+            }
+        }
+    }
+    if !publishes {
+        return BTreeSet::new();
+    }
+    inside
+        .into_iter()
+        // A package inside another one is often a made-up dependency of it, without the flag.
+        .filter(|(_, packages)| {
+            packages
+                .iter()
+                .filter(|(dir, _)| {
+                    !packages
+                        .iter()
+                        .any(|(outer, _)| outer != dir && dir.starts_with(outer))
+                })
+                .all(|&(_, private)| private)
+        })
+        .map(|(folder, _)| folder)
+        .collect()
+}
+
+/// Takes documentation, examples and playgrounds out of the program's files. A repository with no
+/// code anywhere else is about them: then they all count. Their tests stay, as tests. Also gives
+/// the playgrounds left out: what their packages depend on is not needed to run the program.
+pub(super) fn leave_out(
+    files: &mut Vec<FileRec>,
+    root: &Path,
+    manifests: &[&str],
+) -> (Vec<Folder>, Vec<String>) {
     let modules = code_folders(files, root);
-    let program = |f: &FileRec| !f.is_test && around(&f.rel, &modules).is_none();
+    let playgrounds = unpublished(manifests, root, &modules);
+    let aside = |rel: &str| {
+        playground(rel, &modules)
+            .filter(|dir| playgrounds.contains(dir))
+            .map(|dir| (dir, PLAYGROUNDS))
+            .or_else(|| around(rel, &modules).map(|dir| (dir, AROUND)))
+    };
+    let program = |f: &FileRec| !f.is_test && aside(&f.rel).is_none();
     if !files.iter().any(|f| program(f) && f.code > 0) {
-        return Vec::new();
+        return (Vec::new(), Vec::new());
     }
     let mut folders: BTreeMap<String, Folder> = BTreeMap::new();
     files.retain(|f| {
-        let Some(dir) = around(&f.rel, &modules).filter(|_| !f.is_test) else {
+        let Some((dir, reason)) = aside(&f.rel).filter(|_| !f.is_test) else {
             return true;
         };
         let folder = folders.entry(dir.clone()).or_insert(Folder {
             dir,
             files: 0,
             code: 0,
-            reason: AROUND,
+            reason,
         });
         folder.files += 1;
         folder.code += f.code;
         false
     });
-    folders.into_values().collect()
+    (
+        folders.into_values().collect(),
+        playgrounds.into_iter().collect(),
+    )
 }
 
 /// One sentence per reason: `12,000 lines in deps/ not counted: …`.
 pub fn describe(folders: &[Folder]) -> Vec<String> {
     const SHOWN: usize = 3;
-    [COPIES, AROUND]
+    [COPIES, AROUND, PLAYGROUNDS]
         .iter()
         .filter_map(|&reason| {
             let mut of_it: Vec<&Folder> = folders

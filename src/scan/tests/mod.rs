@@ -201,3 +201,69 @@ fn documentation_and_examples_are_not_the_program() {
     assert_eq!(report.total_code, 1);
     assert!(report.folders_left_out.is_empty());
 }
+
+#[test]
+fn private_playgrounds_next_to_a_published_package_are_not_the_program() {
+    let private = r#"{"private":true,"dependencies":{"react":"19"}}"#;
+    let files = [
+        (
+            "packages/tool/package.json",
+            r#"{"name":"tool","dependencies":{"chalk":"5"}}"#,
+        ),
+        ("packages/tool/src/main.js", "exports.a = 1;\n"),
+        ("packages/tool/__benchmarks__/a.bench.js", "bench();\n"),
+        ("playground/package.json", private),
+        // Made up by the playground to try things with: it has no flag of its own.
+        ("playground/dep/package.json", r#"{"name":"dep"}"#),
+        ("playground/dep/index.js", "exports.b = 2;\n"),
+        ("playground/app/App.jsx", "a();\nb();\n"),
+        ("playground/app/app.test.js", "t();\n"),
+    ];
+    let report = scanned("playground", &files);
+    assert_eq!((report.total_code, report.test_code), (1, 1));
+    let runtime: Vec<&str> = report.runtime_deps().map(|d| d.name.as_str()).collect();
+    assert_eq!(runtime, ["chalk"]);
+    assert_eq!(report.signals.ui_files, 0);
+    assert_eq!(report.units.len(), 1);
+    assert_eq!(
+        describe_folders(&report.folders_left_out),
+        [
+            "1 line in packages/tool/__benchmarks__/ not counted: documentation, examples or benchmarks (--all-dirs counts them).",
+            "3 lines in playground/ not counted: playgrounds with private packages, next to published ones (--all-dirs counts them).",
+        ]
+    );
+}
+
+#[test]
+fn a_playground_that_may_be_the_program_counts() {
+    let published = r#"{"name":"lib"}"#;
+    let private = r#"{"name":"app","private":true}"#;
+    for (name, lib, playground) in [
+        // It is published itself.
+        ("published", published, published),
+        // Nothing else is: it may be the application.
+        ("alone", private, private),
+    ] {
+        let report = scanned(
+            name,
+            &[
+                ("packages/lib/package.json", lib),
+                ("packages/lib/index.js", "a();\n"),
+                ("playground/package.json", playground),
+                ("playground/index.js", "b();\n"),
+            ],
+        );
+        assert_eq!(report.total_code, 2, "{name}");
+        assert!(report.folders_left_out.is_empty(), "{name}");
+    }
+    // A folder of that name without any package says nothing.
+    let report = scanned(
+        "no-package",
+        &[
+            ("package.json", published),
+            ("index.js", "a();\n"),
+            ("playground/index.js", "b();\n"),
+        ],
+    );
+    assert_eq!(report.total_code, 2);
+}
