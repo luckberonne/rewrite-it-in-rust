@@ -180,3 +180,70 @@ fn a_program_that_is_not_there_never_ran() {
     assert!(report["never_ran"].is_null(), "{report}");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// Without Git Bash the hooks run in PowerShell, where one that ends with something else than 0
+/// blocks every call. The check has to run there, get its input and answer.
+#[test]
+fn the_hooks_work_in_powershell() {
+    use std::io::Write;
+    use std::process::Stdio;
+    let exe = std::path::Path::new(env!("CARGO_BIN_EXE_cargo-riir"));
+    let dir = std::env::temp_dir().join(format!("riir-hook-ps-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("riir.toml"), "[diff]\nold = 'a'\nnew = 'b'\n").unwrap();
+    std::fs::write(
+        dir.join("riir.migrate.toml"),
+        "[unit.x]\nstatus = \"pinned\"\npin = \"abc\"\n",
+    )
+    .unwrap();
+    let printed = Command::new(exe)
+        .args(["hooks", "--plugin"])
+        .output()
+        .unwrap();
+    let printed: serde_json::Value = serde_json::from_slice(&printed.stdout).unwrap();
+    let hook = printed["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let path = std::env::var("PATH").unwrap();
+    let run = |command: &str, path: &str| {
+        let event = serde_json::json!({
+            "cwd": dir, "tool_name": "PowerShell", "tool_input": {"command": command},
+        });
+        let mut child = Command::new("powershell.exe")
+            .args(["-NoProfile", "-NonInteractive", "-Command", &hook])
+            .env("PATH", path)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let _ = child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(event.to_string().as_bytes());
+        let out = child.wait_with_output().unwrap();
+        (
+            out.status.code(),
+            String::from_utf8_lossy(&out.stdout).into_owned(),
+        )
+    };
+    let with = format!("{};{path}", exe.parent().unwrap().display());
+    let full = dir.join("riir.toml").display().to_string();
+    for command in [
+        "Set-Content -Path .\\riir.toml -Value x".to_string(),
+        format!("Remove-Item '{full}'"),
+        "git stash".to_string(),
+    ] {
+        let (code, out) = run(&command, &with);
+        assert_eq!(code, Some(0), "{command}");
+        assert!(out.contains("deny"), "{command}: {out}");
+    }
+    let (code, out) = run("Get-Content .\\riir.toml", &with);
+    assert_eq!((code, out.contains("deny")), (Some(0), false), "{out}");
+    // Not installed.
+    let (code, out) = run("git stash", &path);
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!((code, out.contains("deny")), (Some(0), false), "{out}");
+}

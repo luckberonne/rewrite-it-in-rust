@@ -104,6 +104,47 @@ fn bash(dir: &Path, command: &str) -> String {
     tool(dir, "Bash", json!({"command": command}))
 }
 
+#[test]
+fn the_powershell_tool_is_fenced_like_bash() {
+    let dir = project("powershell", Some("pinned"));
+    let run = |command: &str| tool(&dir, "PowerShell", json!({"command": command}));
+    for c in [
+        "git stash",
+        r"Set-Content -Path .\riir.toml -Value x",
+        r"Remove-Item corpus\a.txt",
+        "cargo riir unit reopen x --reason y",
+    ] {
+        assert!(denied(&run(c)), "{c}");
+    }
+    for c in [
+        "git status",
+        "Get-Content riir.toml",
+        r"Set-Content src\main.rs x",
+        r"Set-Content corpus\new.txt x",
+    ] {
+        assert!(!denied(&run(c)), "{c}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Without the program, or with one too old for the check, the call goes on.
+#[test]
+fn the_printed_command_never_blocks_a_call() {
+    let (_, printed, _) = riir(&std::env::temp_dir(), &["hooks", "--plugin"], "");
+    let printed: Value = serde_json::from_str(&printed).unwrap();
+    let command = printed["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
+        .as_str()
+        .unwrap();
+    let status = Command::new("/bin/sh")
+        .args(["-c", command])
+        .env("PATH", "/nowhere")
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .unwrap();
+    assert!(status.success());
+}
+
 fn event(dir: &Path, name: &str, active: bool) -> (i32, String) {
     let input = json!({"cwd": dir, "stop_hook_active": active}).to_string();
     let (code, out, _) = riir(dir, &["hooks", "check", name], &input);

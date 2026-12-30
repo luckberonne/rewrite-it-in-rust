@@ -14,6 +14,7 @@
 mod dialect;
 mod guarded;
 mod plain;
+mod powershell;
 mod print;
 mod repo;
 mod script;
