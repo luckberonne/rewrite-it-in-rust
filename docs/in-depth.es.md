@@ -78,7 +78,7 @@ instala el binario precompilado (con el checksum verificado).
 paridad con entradas generadas, status, audit y los reportes como artefacto.
 
 ```yaml
-- uses: luckberonne/rewrite-it-in-rust@v0.12.0   # deja cargo-riir en el PATH
+- uses: luckberonne/rewrite-it-in-rust@v0.13.0   # deja cargo-riir en el PATH
 - run: cargo riir diff --fuzz 200 --seed 1 --junit riir-junit.xml --markdown >> "$GITHUB_STEP_SUMMARY"
 ```
 
