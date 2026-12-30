@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- The badge of `cargo riir status --badge` counts the differences that a person accepted, and says how many: `parity 47/47, 2 accepted`. It said `45/47` in green.
+- When the hooks refuse to write a frozen file, they say `writing riir.toml` instead of naming `tee`, which the agent had not run if it used `Set-Content`.
+
 ## 0.13.0 — 2026-12-30
 
 Hooks that work in PowerShell, a port tried with a broken output, and scores that count only the program.

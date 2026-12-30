@@ -627,6 +627,11 @@ fn the_badge_says_how_much_is_ported_and_how_the_last_run_went() {
         svg.contains("<title>") && svg.contains("2025-12-30 at abc1234"),
         "{svg}"
     );
+    // What a person accepted breaks no parity, and the badge says how much it is.
+    let accepted = run(3, 0).replace("\"accepted\":0", "\"accepted\":1");
+    d.write(".riir/history.jsonl", &accepted);
+    let (_, text) = riir(&d.0, &["status", "--badge", "port.svg"]);
+    assert!(text.contains("parity 4/4, 1 accepted]"), "{text}");
     // The last one had another port in its place: it says nothing of this one.
     let other = run(4, 0).replace("\"speed\":", "\"replaced\":[\"new\"],\"speed\":");
     d.write(".riir/history.jsonl", &(run(4, 0) + &run(3, 1) + &other));
