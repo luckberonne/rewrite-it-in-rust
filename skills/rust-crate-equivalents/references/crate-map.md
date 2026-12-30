@@ -10,10 +10,10 @@ Contents: [Python (PyPI)](#python-pypi) · [JavaScript / TypeScript (npm)](#java
 
 | Original | Rust | Notes |
 |---|---|---|
-| requests, httpx, urllib3, aiohttp | `reqwest`, `ureq` | reqwest for async/full-featured clients, ureq for simple blocking calls |
-| flask, fastapi, starlette, django, sanic, bottle, tornado, litestar | `axum`, `actix-web` | axum (tokio + tower) is the common default; Django's admin/ORM have no 1:1 equivalent |
-| uvicorn, gunicorn, hypercorn | `tokio`, `hyper` | not needed: a Rust web server is its own production binary |
-| sqlalchemy, psycopg2, psycopg2-binary, psycopg, asyncpg, peewee, tortoise-orm, sqlmodel | `sqlx`, `diesel`, `sea-orm`, `tokio-postgres` | sqlx = compile-time checked SQL; diesel/sea-orm = ORM style |
+| requests, httpx, urllib3, aiohttp, pycurl, geventhttpclient | `reqwest`, `ureq` | reqwest for async/full-featured clients, ureq for simple blocking calls |
+| flask, fastapi, starlette, django, sanic, bottle, tornado, litestar, cherrypy, channels | `axum`, `actix-web` | axum (tokio + tower) is the common default; Django's admin/ORM have no 1:1 equivalent |
+| uvicorn, gunicorn, hypercorn, granian | `tokio`, `hyper` | not needed: a Rust web server is its own production binary |
+| sqlalchemy, psycopg2, psycopg2-binary, psycopg, asyncpg, peewee, tortoise-orm, sqlmodel, psycopg-c, flask-sqlalchemy | `sqlx`, `diesel`, `sea-orm`, `tokio-postgres` | sqlx = compile-time checked SQL; diesel/sea-orm = ORM style |
 | pymysql, mysqlclient, mysql-connector-python | `sqlx`, `mysql_async` |  |
 | sqlite3 | `rusqlite`, `sqlx` | rusqlite is the closest to Python's sqlite3 module |
 | redis, aioredis | `redis`, `fred` |  |
@@ -28,18 +28,18 @@ Contents: [Python (PyPI)](#python-pypi) · [JavaScript / TypeScript (npm)](#java
 | pillow, pil | `image`, `fast_image_resize` |  |
 | opencv-python, cv2, opencv-contrib-python | `opencv`, `image`, `imageproc` | opencv crate binds the C++ library; imageproc is pure Rust but smaller |
 | matplotlib, seaborn, plotly | `plotters` |  |
-| click, typer, argparse, docopt, fire | `clap` | clap derive is the de-facto standard |
-| pydantic, marshmallow, attrs, dataclasses, cattrs | `serde`, `validator`, `garde` | structs + #[derive(Deserialize)] + a validation crate |
-| json, orjson, ujson, simplejson, rapidjson | `serde_json`, `simd-json`, `sonic-rs` |  |
+| click, typer, argparse, docopt, fire, configargparse, jsonargparse | `clap` | clap derive is the de-facto standard; it reads environment variables (env feature) but not config files |
+| pydantic, marshmallow, attrs, dataclasses, cattrs, pydantic-core, msgspec | `serde`, `validator`, `garde` | structs + #[derive(Deserialize)] + a validation crate |
+| json, orjson, ujson, simplejson, rapidjson, meteorjson | `serde_json`, `simd-json`, `sonic-rs` |  |
 | pyyaml, yaml, ruamel-yaml | `serde_norway`, `serde_yaml_ng` | serde_yaml is archived; check lib.rs for the currently maintained fork |
 | toml, tomli, tomllib, tomlkit | `toml`, `toml_edit` | toml_edit preserves formatting like tomlkit |
 | msgpack | `rmp-serde` |  |
 | csv | `csv` |  |
-| logging, loguru, structlog | `tracing`, `tracing-subscriber`, `log` | tracing for structured logs and spans |
-| asyncio, trio, anyio, uvloop, gevent | `tokio` | tokio is the default async runtime |
+| logging, loguru, structlog, python-json-logger | `tracing`, `tracing-subscriber`, `log` | tracing for structured logs and spans; its json feature writes JSON lines, with other field names |
+| asyncio, trio, anyio, uvloop, gevent, greenlet | `tokio` | tokio is the default async runtime |
 | multiprocessing, concurrent, concurrent-futures, threading, joblib | `rayon`, `crossbeam`, `tokio` | rayon for data parallelism (no GIL!); std::thread for plain threads |
 | re, regex | `regex`, `fancy-regex` | regex has no backreferences/lookaround (linear time); fancy-regex adds them |
-| datetime, arrow, pendulum, python-dateutil, dateutil, pytz, zoneinfo | `jiff`, `time` | jiff has first-class time zones; time where a library asks for it (sqlx, diesel); chrono is unmaintained |
+| datetime, arrow, pendulum, python-dateutil, dateutil, pytz, zoneinfo, tzdata, pyrfc3339, isodate | `jiff`, `time` | jiff has first-class time zones; time where a library asks for it (sqlx, diesel); chrono is unmaintained |
 | subprocess, sh, plumbum | `std::process`, `duct` |  |
 | pathlib, os-path, shutil, glob | `std::path`, `std::fs`, `walkdir`, `glob` |  |
 | pytest, unittest, nose, nose2 | `built-in #[test]`, `rstest`, `insta` | rstest = fixtures/parametrize, insta = snapshot tests |
@@ -63,25 +63,25 @@ Contents: [Python (PyPI)](#python-pypi) · [JavaScript / TypeScript (npm)](#java
 | protobuf | `prost` |  |
 | websockets, websocket-client | `tokio-tungstenite` |  |
 | paramiko, asyncssh, fabric | `russh`, `ssh2` | russh is pure Rust; ssh2 binds libssh2 |
-| zipfile, zlib, gzip, tarfile, lzma, zstandard, lz4, brotli | `zip`, `flate2`, `tar`, `xz2`, `zstd`, `lz4_flex`, `brotli` |  |
+| zipfile, zlib, gzip, tarfile, lzma, zstandard, lz4, brotli, brotlicffi, backports-zstd | `zip`, `flate2`, `tar`, `xz2`, `zstd`, `lz4_flex`, `brotli` |  |
 | tkinter, pyqt5, pyqt6, pyside2, pyside6, wxpython, kivy, dearpygui, pysimplegui | `egui`, `iced`, `slint`, `tauri` | GUI ports are expensive; consider keeping the UI and moving the core to Rust |
 | pygame, arcade, pyglet | `bevy`, `macroquad` |  |
 | networkx, igraph | `petgraph` |  |
 | sympy | — | no mature equivalent: keep symbolic math in Python |
-| watchdog | `notify` |  |
-| schedule, apscheduler | `tokio-cron-scheduler` |  |
-| smtplib, yagmail, email | `lettre`, `mail-parser` |  |
+| watchdog, watchfiles | `notify` |  |
+| schedule, apscheduler, cronsim | `tokio-cron-scheduler`, `croner` | tokio-cron-scheduler wants a seconds field first; croner takes 5 fields |
+| smtplib, yagmail, email, flask-mail | `lettre`, `mail-parser` |  |
 | markdown, mistune, markdown-it-py, commonmark | `pulldown-cmark`, `comrak` |  |
-| pyinstaller, nuitka, cx-freeze, py2exe | `cargo build --release` | not needed: Rust produces a single native binary |
+| pyinstaller, nuitka, cx-freeze, py2exe, pyinstaller-hooks-contrib, delocate | `cargo build --release` | not needed: Rust produces a single native binary |
 | cachetools, functools-lru-cache, diskcache | `moka`, `lru`, `cached` |  |
 | decimal, fractions | `rust_decimal`, `num-rational`, `num-bigint` |  |
-| prometheus-client, opentelemetry-api, opentelemetry-sdk | `prometheus`, `metrics`, `opentelemetry` |  |
+| prometheus-client, opentelemetry-api, opentelemetry-sdk, opentelemetry-distro, opentelemetry-exporter-otlp-proto-grpc, opentelemetry-exporter-otlp-proto-http, opentelemetry-exporter-otlp, opentelemetry-semantic-conventions | `prometheus`, `metrics`, `opentelemetry`, `opentelemetry-otlp` | the Python auto-instrumentation packages have no equivalent: add the spans in the code |
 | kafka-python, confluent-kafka, aiokafka | `rdkafka` |  |
 | pika, aio-pika | `lapin` |  |
 | elasticsearch, opensearch-py | `elasticsearch`, `opensearch` |  |
 | selenium, playwright, pyppeteer | `chromiumoxide`, `fantoccini`, `headless_chrome` | fantoccini speaks WebDriver; chromiumoxide speaks CDP |
 | openpyxl, xlrd, xlsxwriter | `calamine`, `rust_xlsxwriter` | calamine reads, rust_xlsxwriter writes |
-| pypdf, pypdf2, reportlab, pdfminer-six, pymupdf | `lopdf`, `printpdf`, `pdf-extract` |  |
+| pypdf, pypdf2, reportlab, pdfminer-six, pymupdf, pikepdf | `lopdf`, `printpdf`, `pdf-extract` |  |
 | cython, cffi, ctypes, pybind11 | `pyo3`, `maturin` | PyO3 + maturin replace C extensions; see the python-to-rust skill |
 | werkzeug, wsgiref, asgiref | `axum`, `hyper`, `http`, `tower` | request/response types live in the http crate; middleware in tower |
 | itsdangerous | `cookie`, `hmac`, `sha2` | cookie's signed/private jars cover the common case |
@@ -92,7 +92,7 @@ Contents: [Python (PyPI)](#python-pypi) · [JavaScript / TypeScript (npm)](#java
 | idna | `idna`, `url` |  |
 | packaging, semver | `semver`, `pep440_rs` |  |
 | pyparsing, lark, ply, parsimonious | `winnow`, `nom`, `pest`, `chumsky` |  |
-| more-itertools, toolz, itertools, functools, collections | `itertools`, `std::collections` |  |
+| more-itertools, toolz, itertools, functools, collections, funcy, sortedcontainers | `itertools`, `std::collections` |  |
 | tenacity, retrying, backoff | `backon`, `tokio-retry` |  |
 | psutil, py-cpuinfo | `sysinfo`, `raw-cpuid` |  |
 | tabulate, prettytable, texttable | `comfy-table`, `tabled` |  |
@@ -103,13 +103,126 @@ Contents: [Python (PyPI)](#python-pypi) · [JavaScript / TypeScript (npm)](#java
 | docker | `bollard` |  |
 | kubernetes | `kube`, `k8s-openapi` |  |
 | pygments | `syntect`, `tree-sitter-highlight` |  |
-| pydantic-settings, dynaconf, configparser, configobj | `figment`, `config` |  |
-| six, typing-extensions, typing, future, importlib-metadata, importlib-resources, setuptools-scm, mypy-extensions, types-requests, types-pyyaml | — | compatibility/typing shims: not needed in Rust |
+| pydantic-settings, dynaconf, configparser, configobj, confuse | `figment`, `config` |  |
+| six, typing-extensions, typing, future, importlib-metadata, importlib-resources, setuptools-scm, mypy-extensions, types-requests, types-pyyaml, django-stubs-ext, types-python-dateutil | — | compatibility/typing shims: not needed in Rust |
 | pytest-asyncio, pytest-trio, anyio-pytest | `#[tokio::test]` |  |
 | pytest-xdist, pytest-randomly, pytest-timeout, pytest-benchmark | `cargo-nextest`, `criterion` |  |
 | coverage, pytest-cov | `cargo-llvm-cov` |  |
-| black, ruff, flake8, pylint, mypy, pyright, isort, autopep8, yapf, bandit, pre-commit, tox, nox, pip-tools, setuptools, wheel, pip, build, twine, hatchling, flit-core, poetry-core, pdm-backend | — | dev/build tooling: rustfmt, clippy and cargo replace it; nothing to port |
+| black, ruff, flake8, pylint, mypy, pyright, isort, autopep8, yapf, bandit, pre-commit, tox, nox, pip-tools, setuptools, wheel, pip, build, twine, hatchling, flit-core, poetry-core, pdm-backend, pyflakes, pycodestyle, pyproject-hooks, trove-classifiers | — | dev/build tooling: rustfmt, clippy and cargo replace it; nothing to port |
 | sphinx, mkdocs, mkdocs-material, furo, sphinx-rtd-theme, myst-parser, sphinx-autodoc-typehints, pallets-sphinx-themes, sphinxcontrib-log-cabinet, sphinx-tabs | — | docs tooling: keep it, or use rustdoc + mdBook |
+| babel, flask-babel | `icu`, `rust-i18n` | icu formats numbers and dates from CLDR data; rust-i18n has its own files and does not read gettext .po/.mo catalogs |
+| authlib, oauthlib, requests-oauthlib, httpx-oauth | `oauth2`, `openidconnect`, `oxide-auth` | oauth2/openidconnect are clients; oxide-auth for a server |
+| defusedxml | `roxmltree`, `quick-xml` | no custom entity expansion by default: roxmltree rejects a DTD unless you allow it |
+| feedparser | `feed-rs` | feed-rs does not sanitize the HTML of the entries |
+| feedgen, pyrss2gen | `rss`, `atom_syndication` |  |
+| flask-login | `axum-login`, `tower-sessions` | existing session cookies are not read |
+| jsonschema | `jsonschema`, `boon` |  |
+| mutagen, mediafile | `lofty` |  |
+| paho-mqtt | `rumqttc`, `paho-mqtt` | rumqttc is pure Rust; paho-mqtt binds the C library |
+| sentry-sdk | `sentry` |  |
+| statsd | `cadence` |  |
+| whitenoise | `tower-http`, `rust-embed` | ServeDir serves files; rust-embed puts them in the binary |
+| flask-cors, django-cors-headers, flask-compress, django-compression-middleware | `tower-http` | CorsLayer and CompressionLayer; CORS is closed until you allow origins |
+| wtforms, flask-wtf | `validator`, `garde`, `axum_csrf` | no form rendering: the HTML goes in the template; CSRF is a separate crate |
+| flask-limiter, requests-ratelimiter | `governor`, `tower_governor` | the limits are kept in memory of one process |
+| djangorestframework, flask-restful, flask-restx | `axum`, `utoipa` | no serializers, viewsets or browsable API: write handlers with serde types |
+| drf-spectacular | `utoipa` |  |
+| graphene, graphql-core, graphql-relay | `async-graphql`, `juniper` |  |
+| flask-socketio, python-socketio, python-engineio | `socketioxide`, `engineioxide`, `rust_socketio` | socketioxide and engineioxide are servers; rust_socketio is a client |
+| flask-migrate, alembic | `sqlx`, `refinery` | plain SQL migrations: nothing is generated from the models, and the version table is not Alembic's |
+| django-storages | `object_store` |  |
+| azure-storage-blob, azure-identity, azure-core | `azure_storage_blob`, `azure_identity`, `azure_core` | official Azure SDK for Rust |
+| google-cloud-storage, google-cloud-pubsub, google-auth | `google-cloud-storage`, `google-cloud-pubsub`, `google-cloud-auth` | official Google Cloud client libraries, one crate per service |
+| google-api-python-client | `google-drive3`, `google-cloud-auth` | one generated crate per API (google-drive3 is Drive); Google Cloud services have official google-cloud-* crates |
+| dnspython, aiodns | `hickory-resolver`, `hickory-proto` |  |
+| curl-cffi | `wreq`, `wreq-util` | browser TLS fingerprints come from wreq-util; they are not the same set as curl-impersonate's |
+| h2, hyperframe | `h2` |  |
+| h11 | `hyper`, `httparse` |  |
+| wsproto | `tungstenite` | tungstenite does the I/O itself; wsproto only the protocol |
+| aioquic | `quinn`, `h3` | h3 (HTTP/3) is still 0.0.x |
+| ifaddr | `if-addrs` |  |
+| ldap3 | `ldap3` |  |
+| pyzmq | `zeromq` | pure Rust, without all socket types and options of libzmq |
+| pyotp | `totp-rs` | its builder refuses secrets under 128 bits by default, which pyotp accepts |
+| fido2 | `webauthn-rs` |  |
+| pysaml2 | `samael` | young crate (0.1): check the flows you need |
+| python-gnupg | `sequoia-openpgp`, `pgp` | they implement OpenPGP themselves: GnuPG's keyring and agent are not used |
+| email-validator | `email_address`, `validator` | syntax only: no DNS deliverability check |
+| validators | `validator`, `url` |  |
+| nh3 | `ammonia` | nh3 is a binding of ammonia |
+| jiter | `jiter`, `serde_json` | jiter is written in Rust |
+| ijson | `struson`, `serde_json` |  |
+| jq | `jaq-core` | jaq differs from jq in some filters and number handling |
+| jsonpath-ng | `serde_json_path` | RFC 9535 syntax: the jsonpath-ng extensions are not there |
+| sqlparse | `sqlparser` | a real parser: it rejects what it cannot parse and does not reformat like sqlparse |
+| linkify-it-py | `linkify` |  |
+| inscriptis | `html2text` | the text layout differs |
+| python-magic, puremagic, python-magic-bin | `infer`, `tree_magic_mini`, `magic` | magic binds libmagic and gives the same answers; infer knows far fewer types |
+| pathspec | `ignore`, `globset` |  |
+| pathvalidate | `sanitize-filename` |  |
+| rapidfuzz | `rapidfuzz`, `strsim` | the Rust rapidfuzz has fewer scorers and no process.extract |
+| jellyfish | `strsim`, `rphonetic` | strsim for distances, rphonetic for phonetic codes |
+| unidecode, text-unidecode | `deunicode` | a few transliterations differ |
+| titlecase | `titlecase` |  |
+| timeago | `timeago` |  |
+| pytimeparse | `jiff` | the accepted formats differ from pytimeparse's: check each form you read |
+| parsedatetime | `interim` | English only, and a smaller set of phrases |
+| langdetect | `whatlang`, `lingua` | other models: results differ on short texts |
+| phonenumbers, phonenumberslite | `phonenumber` |  |
+| faker | `fake` | the generated values differ for the same seed |
+| zxcvbn | `zxcvbn` |  |
+| segno, qrcode | `qrcode` |  |
+| zxing-cpp | `rxing` |  |
+| pystache, pybars3, chevron | `handlebars`, `ramhorns` | ramhorns for Mustache, handlebars for Handlebars |
+| ua-parser, user-agents | `uaparser` | needs the regexes.yaml of uap-core |
+| python-ipware | `axum-client-ip` | you choose the one header your proxy sets |
+| publicsuffix2, tldextract | `psl`, `publicsuffix` | psl embeds the list; publicsuffix loads it |
+| pdf2image | `pdfium-render` | needs the Pdfium library; pdf2image uses Poppler |
+| whoosh | `tantivy` | other index format and query syntax: index again |
+| tantivy | `tantivy` | the Python package is a binding of this crate |
+| sqlite-vec | `sqlite-vec` | the same C extension: load it with rusqlite |
+| qdrant-client | `qdrant-client` | official client |
+| sentence-transformers | `fastembed`, `candle-transformers` | fastembed runs a set list of models with ONNX Runtime |
+| oracledb, cx-oracle | `oracle` | binds ODPI-C: needs the Oracle client libraries |
+| pyodbc | `odbc-api` |  |
+| psycopg-pool | `deadpool-postgres`, `sqlx` |  |
+| sshtunnel | `russh` | no ready-made tunnel: forward a direct-tcpip channel |
+| ssh-python, scp | `russh`, `ssh2` |  |
+| kombu | `lapin` | AMQP only: kombu's other transports and serializers are not there |
+| rq-scheduler | `apalis` | jobs already in Redis are not read: drain the queue first |
+| stripe | `async-stripe` | not from Stripe; check that it covers the calls and API version you use |
+| pyacoustid | `rusty-chromaprint`, `reqwest` | computes the fingerprint; call the AcoustID web API yourself |
+| resampy | `rubato` | other filters: samples are not identical |
+| py7zr | `sevenz-rust2` |  |
+| rarfile | `unrar` | binds the UnRAR C++ code, with its licence |
+| reflink | `reflink-copy` |  |
+| pyperclip | `arboard` |  |
+| python-mpd2 | `mpd_client` |  |
+| pywin32, pywin32-ctypes | `windows`, `windows-sys` |  |
+| jeepney, dbus-python, dbus-fast | `zbus` |  |
+| secretstorage, keyring | `keyring`, `secret-service` |  |
+| pygobject | `glib`, `gtk4` | gtk-rs bindings |
+| llfuse, pyfuse3, mfusepy, fusepy | `fuser` |  |
+| pyserial | `serialport` |  |
+| zeroconf | `mdns-sd` |  |
+| bleak | `btleplug` |  |
+| pyusb | `nusb`, `rusb` |  |
+| pymodbus | `tokio-modbus` |  |
+| evdev | `evdev` |  |
+| distro | `os_info` | names and version strings differ |
+| tzlocal | `iana-time-zone`, `jiff` |  |
+| macholib, pefile | `goblin` |  |
+| concurrent-log-handler | `file-rotate` | rotates by size; it does not lock the file between processes |
+| shtab | `clap_complete` |  |
+| resolvelib | `pubgrub` | another algorithm: the chosen versions and error messages differ |
+| maxminddb, maxminddb-geolite2, geoip2 | `maxminddb` | the database file is not included |
+| diff-match-patch | `similar` | diffs only: no fuzzy match or patch format of diff-match-patch |
+| yarl, furl | `url` |  |
+| multidict | `http`, `multimap` | http::HeaderMap for headers |
+| aiofiles | `tokio::fs` |  |
+| voluptuous | `serde`, `garde` |  |
+| numba | — | not needed: Rust is compiled ahead of time |
+| debugpy | — | debugger server: not needed, use a native debugger |
 
 ## JavaScript / TypeScript (npm)
 
@@ -297,36 +410,36 @@ Contents: [Python (PyPI)](#python-pypi) · [JavaScript / TypeScript (npm)](#java
 
 | Original | Rust | Notes |
 |---|---|---|
-| github.com/gin-gonic/gin, github.com/labstack/echo, github.com/go-chi/chi, github.com/gofiber/fiber, github.com/gorilla/mux, net/http-server | `axum`, `actix-web` |  |
+| github.com/gin-gonic/gin, github.com/labstack/echo, github.com/go-chi/chi, github.com/gofiber/fiber, github.com/gorilla/mux, net/http-server, github.com/julienschmidt/httprouter, github.com/valyala/fasthttp | `axum`, `actix-web` |  |
 | net/http, github.com/go-resty/resty | `reqwest`, `hyper`, `axum` | client -> reqwest; server -> axum/hyper |
-| github.com/spf13/cobra, github.com/urfave/cli, flag, github.com/alecthomas/kong | `clap` |  |
+| github.com/spf13/cobra, github.com/urfave/cli, flag, github.com/alecthomas/kong, github.com/alecthomas/kingpin | `clap` |  |
 | github.com/spf13/viper, github.com/kelseyhightower/envconfig, github.com/caarlos0/env | `figment`, `config`, `envy` |  |
-| github.com/sirupsen/logrus, go.uber.org/zap, github.com/rs/zerolog, log/slog, log | `tracing`, `tracing-subscriber` |  |
-| gorm.io/gorm, github.com/jmoiron/sqlx, database/sql, github.com/jackc/pgx, github.com/lib/pq, entgo.io/ent, github.com/sqlc-dev/sqlc | `sqlx`, `diesel`, `sea-orm`, `tokio-postgres` | sqlc users will feel at home with sqlx's checked queries |
+| github.com/sirupsen/logrus, go.uber.org/zap, github.com/rs/zerolog, log/slog, log, github.com/go-kit/log, k8s.io/klog, github.com/hashicorp/go-hclog | `tracing`, `tracing-subscriber` |  |
+| gorm.io/gorm, github.com/jmoiron/sqlx, database/sql, github.com/jackc/pgx, github.com/lib/pq, entgo.io/ent, github.com/sqlc-dev/sqlc, gorm.io/driver | `sqlx`, `diesel`, `sea-orm`, `tokio-postgres` | sqlc users will feel at home with sqlx's checked queries |
 | github.com/redis/go-redis, github.com/go-redis/redis, github.com/gomodule/redigo | `redis`, `fred` |  |
 | go.mongodb.org/mongo-driver | `mongodb` |  |
 | github.com/stretchr/testify, testing | `built-in #[test]`, `pretty_assertions`, `rstest` |  |
 | github.com/golang/mock, go.uber.org/mock, github.com/vektra/mockery | `mockall` |  |
 | google.golang.org/grpc | `tonic` |  |
-| google.golang.org/protobuf, github.com/golang/protobuf | `prost` |  |
+| google.golang.org/protobuf, github.com/golang/protobuf, github.com/gogo/protobuf | `prost` |  |
 | encoding/json, github.com/json-iterator/go, github.com/goccy/go-json, github.com/tidwall/gjson | `serde_json`, `sonic-rs` |  |
-| gopkg.in/yaml.v2, gopkg.in/yaml.v3, sigs.k8s.io/yaml | `serde_norway`, `serde_yaml_ng` |  |
+| gopkg.in/yaml.v2, gopkg.in/yaml.v3, sigs.k8s.io/yaml, github.com/goccy/go-yaml | `serde_norway`, `serde_yaml_ng` |  |
 | github.com/BurntSushi/toml, github.com/pelletier/go-toml | `toml` |  |
 | encoding/csv | `csv` |  |
 | context | `tokio-util` | tokio_util::sync::CancellationToken + explicit timeouts |
 | sync, golang.org/x/sync, golang.org/x/sync/errgroup | `tokio`, `rayon`, `crossbeam` | errgroup -> tokio::task::JoinSet; sync.WaitGroup -> std::thread::scope |
 | github.com/google/uuid, github.com/gofrs/uuid | `uuid` |  |
 | github.com/gorilla/websocket, nhooyr.io/websocket, github.com/coder/websocket | `tokio-tungstenite` |  |
-| github.com/charmbracelet/bubbletea, github.com/rivo/tview, github.com/charmbracelet/lipgloss | `ratatui`, `crossterm` |  |
-| github.com/prometheus/client_golang, go.opentelemetry.io/otel | `prometheus`, `metrics`, `opentelemetry` |  |
+| github.com/charmbracelet/bubbletea, github.com/rivo/tview, github.com/charmbracelet/lipgloss, charm.land/bubbletea, charm.land/lipgloss, charm.land/bubbles, github.com/charmbracelet/bubbles, github.com/gdamore/tcell | `ratatui`, `crossterm` |  |
+| github.com/prometheus/client_golang, go.opentelemetry.io/otel, github.com/prometheus/client_model, github.com/prometheus/common | `prometheus`, `prometheus-client`, `metrics`, `opentelemetry` |  |
 | github.com/golang-jwt/jwt, github.com/dgrijalva/jwt-go | `jsonwebtoken` |  |
 | golang.org/x/crypto, crypto/tls, crypto/sha256 | `rustls`, `sha2`, `argon2`, `bcrypt`, `chacha20poly1305` |  |
-| github.com/aws/aws-sdk-go, github.com/aws/aws-sdk-go-v2 | `aws-sdk-s3`, `aws-config` |  |
+| github.com/aws/aws-sdk-go, github.com/aws/aws-sdk-go-v2, github.com/aws/smithy-go | `aws-sdk-s3`, `aws-config` | smithy types come with the aws-sdk-* crates |
 | github.com/segmentio/kafka-go, github.com/IBM/sarama, github.com/Shopify/sarama, github.com/confluentinc/confluent-kafka-go | `rdkafka` |  |
 | github.com/nats-io/nats.go | `async-nats` |  |
 | k8s.io/client-go, sigs.k8s.io/controller-runtime | `kube`, `k8s-openapi` |  |
 | github.com/fsnotify/fsnotify | `notify` |  |
-| golang.org/x/time/rate | `governor` |  |
+| golang.org/x/time/rate, golang.org/x/time | `governor` |  |
 | github.com/shopspring/decimal | `rust_decimal` |  |
 | regexp | `regex` | both are linear-time RE2-style engines |
 | time | `std::time`, `jiff`, `time` |  |
@@ -336,7 +449,145 @@ Contents: [Python (PyPI)](#python-pypi) · [JavaScript / TypeScript (npm)](#java
 | github.com/cpuguy83/go-md2man | `clap_mangen` | generates man pages from your clap definition |
 | github.com/inconshreveable/mousetrap | — | Windows double-click detection: rarely needed |
 | go.yaml.in/yaml | `serde_norway`, `serde_yaml_ng` |  |
-| github.com/stretchr/objx, github.com/davecgh/go-spew, github.com/pmezard/go-difflib, github.com/google/go-cmp | `pretty_assertions`, `similar` | test helpers |
+| github.com/stretchr/objx, github.com/davecgh/go-spew, github.com/pmezard/go-difflib, github.com/google/go-cmp, github.com/sergi/go-diff | `pretty_assertions`, `similar` | test helpers |
+| golang.org/x/sys | `libc`, `rustix`, `nix`, `windows-sys` | std covers much of it |
+| golang.org/x/text | `encoding_rs`, `unicode-normalization`, `icu` | pick by sub-package: encodings, normalization, or locale rules |
+| golang.org/x/term | `crossterm`, `rpassword`, `console` | rpassword for ReadPassword; std::io::IsTerminal for IsTerminal |
+| golang.org/x/net | `hyper`, `h2`, `html5ever`, `socket2` | pick by sub-package: http2, html, sockets |
+| golang.org/x/net/html | `scraper`, `html5ever` |  |
+| golang.org/x/oauth2 | `oauth2` | no automatic token refresh in the HTTP client |
+| golang.org/x/image | `image` |  |
+| golang.org/x/mod | `semver` | only the semver part: Go versions start with v; no go.mod parser |
+| github.com/klauspost/compress | `flate2`, `zstd`, `snap`, `brotli` | no S2 codec here; compressed bytes differ from Go's |
+| github.com/klauspost/cpuid | `raw-cpuid` | std::arch::is_x86_feature_detected! covers feature checks |
+| github.com/klauspost/reedsolomon | `reed-solomon-simd` | its shards are not compatible with klauspost's: existing data cannot be repaired with it |
+| github.com/cespare/xxhash, github.com/zeebo/xxh3 | `xxhash-rust`, `twox-hash` |  |
+| github.com/mattn/go-isatty | `std::io::IsTerminal` | in the standard library |
+| github.com/mattn/go-colorable, github.com/fatih/color, github.com/gookit/color, github.com/mgutz/ansi, github.com/charmbracelet/x/ansi | `owo-colors`, `anstream`, `anstyle`, `strip-ansi-escapes` | anstream handles NO_COLOR and Windows consoles |
+| github.com/mattn/go-runewidth, github.com/rivo/uniseg | `unicode-width`, `unicode-segmentation` | widths of emoji and ambiguous characters can differ |
+| github.com/mattn/go-sqlite3, modernc.org/sqlite | `rusqlite`, `sqlx` | the same file format |
+| github.com/go-sql-driver/mysql | `sqlx`, `mysql_async` |  |
+| github.com/microsoft/go-mssqldb | `tiberius` |  |
+| github.com/coreos/go-systemd | `sd-notify`, `libsystemd`, `tracing-journald` |  |
+| github.com/dustin/go-humanize | `humansize`, `num-format`, `jiff` | the wording differs from go-humanize |
+| github.com/hashicorp/golang-lru, github.com/patrickmn/go-cache, github.com/jellydator/ttlcache, github.com/bluele/gcache | `moka`, `lru` | lru for a plain LRU; moka has TTL and is thread safe |
+| github.com/miekg/dns | `hickory-proto`, `hickory-server` |  |
+| github.com/quic-go/quic-go | `quinn`, `h3` | h3 (HTTP/3) is still 0.0.x |
+| github.com/yuin/goldmark | `pulldown-cmark`, `comrak` | the HTML differs: compare the output on real documents |
+| github.com/yuin/goldmark-emoji, github.com/kyokomi/emoji | `emojis` |  |
+| github.com/yuin/gopher-lua | `mlua` | mlua binds the C Lua; gopher-lua is Lua 5.1 |
+| go.etcd.io/bbolt, github.com/boltdb/bolt | `redb` | other file format: existing databases must be converted |
+| github.com/syndtr/goleveldb | `rusty-leveldb`, `rocksdb` | rusty-leveldb keeps the LevelDB format |
+| go.uber.org/automaxprocs | — | not needed: std::thread::available_parallelism reads cgroup limits |
+| github.com/KimMachineGun/automemlimit | — | not needed: there is no garbage collector to limit |
+| go.uber.org/atomic | `std::sync::atomic` |  |
+| gopkg.in/natefinch/lumberjack.v2 | `file-rotate`, `tracing-appender` | file-rotate rotates by size; tracing-appender only by time |
+| github.com/ProtonMail/go-crypto | `pgp`, `sequoia-openpgp` |  |
+| github.com/atotto/clipboard | `arboard` |  |
+| github.com/cenkalti/backoff | `backon` | the default delays and the time limit differ |
+| github.com/felixge/fgprof, github.com/google/pprof | `pprof` | samples on-CPU time only, unlike fgprof |
+| github.com/getkin/kin-openapi, github.com/pb33f/libopenapi | `openapiv3`, `oas3` | parsing only, no request validation; openapiv3 is for 3.0, oas3 for 3.1 |
+| github.com/go-ldap/ldap | `ldap3` |  |
+| github.com/hashicorp/go-version, github.com/coreos/go-semver, github.com/Masterminds/semver, github.com/blang/semver | `semver` | strict SemVer with Cargo's constraint syntax: a leading v and short versions are rejected |
+| github.com/kballard/go-shellquote, github.com/google/shlex, github.com/mattn/go-shellwords | `shlex`, `shell-words` |  |
+| github.com/mholt/archives, github.com/mholt/archiver | `zip`, `tar`, `flate2`, `sevenz-rust2` | no single API for all formats |
+| github.com/ulikunitz/xz | `liblzma` |  |
+| github.com/andybalholm/brotli | `brotli` |  |
+| github.com/golang/snappy | `snap` |  |
+| github.com/pierrec/lz4 | `lz4_flex` |  |
+| github.com/mitchellh/go-homedir, github.com/adrg/xdg | `dirs`, `directories`, `xdg` |  |
+| github.com/mitchellh/mapstructure, github.com/go-viper/mapstructure | `serde` | deserialize from a serde_json::Value or toml::Value; keys match by exact case |
+| github.com/opencontainers/image-spec, github.com/opencontainers/go-digest, github.com/distribution/reference | `oci-spec`, `oci-client` |  |
+| github.com/pkg/sftp | `russh-sftp`, `ssh2` |  |
+| github.com/pkg/xattr | `xattr` |  |
+| github.com/pkg/errors, github.com/go-errors/errors | `anyhow`, `thiserror` |  |
+| github.com/pkg/browser, github.com/skratchdot/open-golang | `open`, `webbrowser` |  |
+| github.com/shirou/gopsutil | `sysinfo` |  |
+| github.com/spf13/afero | `vfs`, `tempfile` | often a trait of your own or a temporary directory is enough |
+| go.opentelemetry.io/contrib | `opentelemetry-http`, `axum-tracing-opentelemetry`, `opentelemetry-otlp` | pick by sub-package; there is no automatic instrumentation of clients |
+| go.opentelemetry.io/proto/otlp | `opentelemetry-proto` |  |
+| google.golang.org/api | `google-drive3`, `google-cloud-auth` | one generated crate per API (google-drive3 is Drive); Google Cloud services have official google-cloud-* crates |
+| cloud.google.com/go/storage, cloud.google.com/go/pubsub, cloud.google.com/go/auth, cloud.google.com/go/compute/metadata | `google-cloud-storage`, `google-cloud-pubsub`, `google-cloud-auth` | official Google Cloud client libraries |
+| github.com/Azure/azure-sdk-for-go/sdk/azcore, github.com/Azure/azure-sdk-for-go/sdk/azidentity, github.com/Azure/azure-sdk-for-go/sdk/storage/azblob | `azure_core`, `azure_identity`, `azure_storage_blob` | official Azure SDK for Rust |
+| gocloud.dev | `object_store` | blob storage only |
+| github.com/minio/minio-go | `minio`, `aws-sdk-s3`, `object_store` |  |
+| github.com/gabriel-vasile/mimetype, github.com/h2non/filetype | `infer`, `tree_magic_mini` | infer knows fewer types |
+| github.com/gin-contrib/cors, github.com/rs/cors, github.com/go-chi/cors, github.com/gin-contrib/gzip, github.com/NYTimes/gziphandler, github.com/gorilla/handlers | `tower-http` | CORS, compression and request logs as layers |
+| github.com/gorilla/sessions | `tower-sessions` | existing session cookies are not read |
+| github.com/gorilla/feeds | `rss`, `atom_syndication` |  |
+| github.com/gobwas/glob, github.com/bmatcuk/doublestar | `globset` | check how * treats / (literal_separator is off by default) |
+| github.com/huandu/xstrings | `heck` | case conversions only |
+| github.com/joho/godotenv | `dotenvy` |  |
+| github.com/lucasb-eyer/go-colorful | `palette` |  |
+| github.com/microcosm-cc/bluemonday | `ammonia` | other allow lists: review the policy |
+| github.com/moby/moby, github.com/docker/docker | `bollard` |  |
+| github.com/olekukonko/tablewriter | `comfy-table`, `tabled` |  |
+| github.com/pires/go-proxyproto | `ppp` | parses the header; you wire it to the listener |
+| github.com/pquerna/otp | `totp-rs` |  |
+| github.com/puzpuzpuz/xsync | `dashmap` |  |
+| github.com/rabbitmq/amqp091-go | `lapin` |  |
+| github.com/rcrowley/go-metrics | `metrics` |  |
+| github.com/samber/lo | `itertools` | std iterators cover most of it |
+| github.com/tetratelabs/wazero | `wasmtime`, `wasmi` |  |
+| github.com/wk8/go-ordered-map, github.com/emirpasic/gods | `indexmap`, `std::collections` |  |
+| goftp.io/server | `libunftp` |  |
+| github.com/jlaffaye/ftp | `suppaftp` |  |
+| k8s.io/api, k8s.io/apimachinery | `k8s-openapi`, `kube` |  |
+| mvdan.cc/xurls | `linkify` | finds URLs with a scheme by default |
+| github.com/alecthomas/chroma | `syntect` | other themes and lexers |
+| github.com/charmbracelet/huh, charm.land/huh, github.com/AlecAivazis/survey, github.com/manifoldco/promptui | `inquire`, `dialoguer` |  |
+| github.com/charmbracelet/glamour, charm.land/glamour | `termimad` |  |
+| github.com/briandowns/spinner, github.com/cheggaaa/pb, github.com/schollz/progressbar | `indicatif` |  |
+| github.com/creack/pty | `portable-pty` |  |
+| github.com/caddyserver/certmagic, github.com/mholt/acmez, github.com/go-acme/lego | `rustls-acme`, `instant-acme` | not as complete as certmagic: fewer challenges, no DNS providers |
+| github.com/google/cel-go, cel.dev/cel-go | `cel` | fewer extensions than cel-go: check the ones you use, and what you rely on its type checker for |
+| bazil.org/fuse, github.com/hanwen/go-fuse | `fuser` |  |
+| github.com/Microsoft/go-winio | `tokio`, `windows-sys` | tokio::net::windows has named pipes |
+| github.com/PuerkitoBio/goquery | `scraper` |  |
+| github.com/JohannesKaufmann/html-to-markdown | `htmd` | the Markdown differs |
+| github.com/agnivade/levenshtein | `strsim` |  |
+| github.com/dlclark/regexp2 | `fancy-regex` | not all .NET syntax |
+| github.com/alecthomas/participle | `pest`, `chumsky` |  |
+| github.com/beevik/ntp | `rsntp` |  |
+| github.com/blevesearch/bleve | `tantivy` | other index format: index again |
+| github.com/bradfitz/gomemcache | `memcache` |  |
+| github.com/disintegration/imaging | `image`, `fast_image_resize` | other resize filters: pixels differ |
+| github.com/eclipse/paho.mqtt.golang | `rumqttc` |  |
+| github.com/elastic/go-elasticsearch | `elasticsearch` | the official crate is still an alpha |
+| github.com/emersion/go-imap | `async-imap` |  |
+| github.com/wneessen/go-mail, gopkg.in/gomail.v2 | `lettre` |  |
+| github.com/jhillyerd/enmime | `mail-parser` |  |
+| github.com/robfig/cron, github.com/go-co-op/gocron | `tokio-cron-scheduler`, `croner` | tokio-cron-scheduler wants a seconds field first; croner takes the 5 fields of robfig/cron v3 |
+| github.com/go-git/go-git | `gix`, `git2` | git2 binds libgit2 |
+| github.com/go-jose/go-jose | `josekit`, `jsonwebtoken` | josekit binds OpenSSL |
+| github.com/go-playground/validator | `validator`, `garde` | rules are attributes, with other names than the Go tags |
+| github.com/go-webauthn/webauthn | `webauthn-rs` |  |
+| github.com/go-zookeeper/zk | `zookeeper-client` |  |
+| go.etcd.io/etcd/client | `etcd-client` |  |
+| github.com/gofrs/flock | `fs4`, `fd-lock` |  |
+| github.com/google/go-github | `octocrab` |  |
+| github.com/hashicorp/go-retryablehttp | `reqwest-retry`, `reqwest-middleware` |  |
+| github.com/kardianos/service | `service-manager`, `windows-service` |  |
+| github.com/oklog/ulid | `ulid` |  |
+| github.com/oklog/run | `tokio` | tokio::task::JoinSet and a CancellationToken |
+| github.com/influxdata/influxdb-client-go | `influxdb` |  |
+| github.com/testcontainers/testcontainers-go | `testcontainers` |  |
+| github.com/vektah/gqlparser, github.com/99designs/gqlgen | `async-graphql`, `async-graphql-parser` | code first: no code generated from the schema |
+| github.com/oschwald/geoip2-golang, github.com/oschwald/maxminddb-golang | `maxminddb` |  |
+| github.com/google/gopacket, github.com/gopacket/gopacket | `etherparse`, `pcap` |  |
+| github.com/mdlayher/netlink | `neli`, `rtnetlink` |  |
+| gopkg.in/ini.v1 | `rust-ini` |  |
+| howett.net/plist | `plist` |  |
+| xorm.io/xorm, xorm.io/builder | `sea-orm`, `sqlx` |  |
+| github.com/santhosh-tekuri/jsonschema | `jsonschema`, `boon` |  |
+| github.com/sahilm/fuzzy | `nucleo-matcher` | the ranking differs |
+| github.com/edsrzf/mmap-go | `memmap2` |  |
+| github.com/editorconfig/editorconfig-core-go | `ec4rs` |  |
+| github.com/armon/go-socks5 | `fast-socks5` |  |
+| github.com/tinylib/msgp, github.com/vmihailenco/msgpack | `rmp-serde` | structs are written as arrays by default; Go encoders write maps (use to_vec_named) |
+| github.com/zalando/go-keyring | `keyring` |  |
+| filippo.io/edwards25519 | `curve25519-dalek` |  |
+| github.com/zeebo/blake3 | `blake3` |  |
 
 ## Java / Kotlin (Maven, Gradle)
 

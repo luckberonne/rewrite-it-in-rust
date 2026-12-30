@@ -14,25 +14,25 @@
 
 [[entry]]
 from = "python"
-names = ["requests", "httpx", "urllib3", "aiohttp"]
+names = ["requests", "httpx", "urllib3", "aiohttp", "pycurl", "geventhttpclient"]
 crates = ["reqwest", "ureq"]
 note = "reqwest for async/full-featured clients, ureq for simple blocking calls"
 
 [[entry]]
 from = "python"
-names = ["flask", "fastapi", "starlette", "django", "sanic", "bottle", "tornado", "litestar"]
+names = ["flask", "fastapi", "starlette", "django", "sanic", "bottle", "tornado", "litestar", "cherrypy", "channels"]
 crates = ["axum", "actix-web"]
 note = "axum (tokio + tower) is the common default; Django's admin/ORM have no 1:1 equivalent"
 
 [[entry]]
 from = "python"
-names = ["uvicorn", "gunicorn", "hypercorn"]
+names = ["uvicorn", "gunicorn", "hypercorn", "granian"]
 crates = ["tokio", "hyper"]
 note = "not needed: a Rust web server is its own production binary"
 
 [[entry]]
 from = "python"
-names = ["sqlalchemy", "psycopg2", "psycopg2-binary", "psycopg", "asyncpg", "peewee", "tortoise-orm", "sqlmodel"]
+names = ["sqlalchemy", "psycopg2", "psycopg2-binary", "psycopg", "asyncpg", "peewee", "tortoise-orm", "sqlmodel", "psycopg-c", "flask-sqlalchemy"]
 crates = ["sqlx", "diesel", "sea-orm", "tokio-postgres"]
 note = "sqlx = compile-time checked SQL; diesel/sea-orm = ORM style"
 
@@ -122,19 +122,19 @@ note = ""
 
 [[entry]]
 from = "python"
-names = ["click", "typer", "argparse", "docopt", "fire"]
+names = ["click", "typer", "argparse", "docopt", "fire", "configargparse", "jsonargparse"]
 crates = ["clap"]
-note = "clap derive is the de-facto standard"
+note = "clap derive is the de-facto standard; it reads environment variables (env feature) but not config files"
 
 [[entry]]
 from = "python"
-names = ["pydantic", "marshmallow", "attrs", "dataclasses", "cattrs"]
+names = ["pydantic", "marshmallow", "attrs", "dataclasses", "cattrs", "pydantic-core", "msgspec"]
 crates = ["serde", "validator", "garde"]
 note = "structs + #[derive(Deserialize)] + a validation crate"
 
 [[entry]]
 from = "python"
-names = ["json", "orjson", "ujson", "simplejson", "rapidjson"]
+names = ["json", "orjson", "ujson", "simplejson", "rapidjson", "meteorjson"]
 crates = ["serde_json", "simd-json", "sonic-rs"]
 note = ""
 
@@ -164,13 +164,13 @@ note = ""
 
 [[entry]]
 from = "python"
-names = ["logging", "loguru", "structlog"]
+names = ["logging", "loguru", "structlog", "python-json-logger"]
 crates = ["tracing", "tracing-subscriber", "log"]
-note = "tracing for structured logs and spans"
+note = "tracing for structured logs and spans; its json feature writes JSON lines, with other field names"
 
 [[entry]]
 from = "python"
-names = ["asyncio", "trio", "anyio", "uvloop", "gevent"]
+names = ["asyncio", "trio", "anyio", "uvloop", "gevent", "greenlet"]
 crates = ["tokio"]
 note = "tokio is the default async runtime"
 
@@ -188,7 +188,7 @@ note = "regex has no backreferences/lookaround (linear time); fancy-regex adds t
 
 [[entry]]
 from = "python"
-names = ["datetime", "arrow", "pendulum", "python-dateutil", "dateutil", "pytz", "zoneinfo"]
+names = ["datetime", "arrow", "pendulum", "python-dateutil", "dateutil", "pytz", "zoneinfo", "tzdata", "pyrfc3339", "isodate"]
 crates = ["jiff", "time"]
 note = "jiff has first-class time zones; time where a library asks for it (sqlx, diesel); chrono is unmaintained"
 
@@ -332,7 +332,7 @@ note = "russh is pure Rust; ssh2 binds libssh2"
 
 [[entry]]
 from = "python"
-names = ["zipfile", "zlib", "gzip", "tarfile", "lzma", "zstandard", "lz4", "brotli"]
+names = ["zipfile", "zlib", "gzip", "tarfile", "lzma", "zstandard", "lz4", "brotli", "brotlicffi", "backports-zstd"]
 crates = ["zip", "flate2", "tar", "xz2", "zstd", "lz4_flex", "brotli"]
 note = ""
 
@@ -362,19 +362,19 @@ note = "no mature equivalent: keep symbolic math in Python"
 
 [[entry]]
 from = "python"
-names = ["watchdog"]
+names = ["watchdog", "watchfiles"]
 crates = ["notify"]
 note = ""
 
 [[entry]]
 from = "python"
-names = ["schedule", "apscheduler"]
-crates = ["tokio-cron-scheduler"]
-note = ""
+names = ["schedule", "apscheduler", "cronsim"]
+crates = ["tokio-cron-scheduler", "croner"]
+note = "tokio-cron-scheduler wants a seconds field first; croner takes 5 fields"
 
 [[entry]]
 from = "python"
-names = ["smtplib", "yagmail", "email"]
+names = ["smtplib", "yagmail", "email", "flask-mail"]
 crates = ["lettre", "mail-parser"]
 note = ""
 
@@ -386,7 +386,7 @@ note = ""
 
 [[entry]]
 from = "python"
-names = ["pyinstaller", "nuitka", "cx-freeze", "py2exe"]
+names = ["pyinstaller", "nuitka", "cx-freeze", "py2exe", "pyinstaller-hooks-contrib", "delocate"]
 crates = ["cargo build --release"]
 note = "not needed: Rust produces a single native binary"
 
@@ -404,9 +404,9 @@ note = ""
 
 [[entry]]
 from = "python"
-names = ["prometheus-client", "opentelemetry-api", "opentelemetry-sdk"]
-crates = ["prometheus", "metrics", "opentelemetry"]
-note = ""
+names = ["prometheus-client", "opentelemetry-api", "opentelemetry-sdk", "opentelemetry-distro", "opentelemetry-exporter-otlp-proto-grpc", "opentelemetry-exporter-otlp-proto-http", "opentelemetry-exporter-otlp", "opentelemetry-semantic-conventions"]
+crates = ["prometheus", "metrics", "opentelemetry", "opentelemetry-otlp"]
+note = "the Python auto-instrumentation packages have no equivalent: add the spans in the code"
 
 [[entry]]
 from = "python"
@@ -440,7 +440,7 @@ note = "calamine reads, rust_xlsxwriter writes"
 
 [[entry]]
 from = "python"
-names = ["pypdf", "pypdf2", "reportlab", "pdfminer-six", "pymupdf"]
+names = ["pypdf", "pypdf2", "reportlab", "pdfminer-six", "pymupdf", "pikepdf"]
 crates = ["lopdf", "printpdf", "pdf-extract"]
 note = ""
 
@@ -506,7 +506,7 @@ note = ""
 
 [[entry]]
 from = "python"
-names = ["more-itertools", "toolz", "itertools", "functools", "collections"]
+names = ["more-itertools", "toolz", "itertools", "functools", "collections", "funcy", "sortedcontainers"]
 crates = ["itertools", "std::collections"]
 note = ""
 
@@ -572,13 +572,13 @@ note = ""
 
 [[entry]]
 from = "python"
-names = ["pydantic-settings", "dynaconf", "configparser", "configobj"]
+names = ["pydantic-settings", "dynaconf", "configparser", "configobj", "confuse"]
 crates = ["figment", "config"]
 note = ""
 
 [[entry]]
 from = "python"
-names = ["six", "typing-extensions", "typing", "future", "importlib-metadata", "importlib-resources", "setuptools-scm", "mypy-extensions", "types-requests", "types-pyyaml"]
+names = ["six", "typing-extensions", "typing", "future", "importlib-metadata", "importlib-resources", "setuptools-scm", "mypy-extensions", "types-requests", "types-pyyaml", "django-stubs-ext", "types-python-dateutil"]
 crates = []
 note = "compatibility/typing shims: not needed in Rust"
 
@@ -602,7 +602,7 @@ note = ""
 
 [[entry]]
 from = "python"
-names = ["black", "ruff", "flake8", "pylint", "mypy", "pyright", "isort", "autopep8", "yapf", "bandit", "pre-commit", "tox", "nox", "pip-tools", "setuptools", "wheel", "pip", "build", "twine", "hatchling", "flit-core", "poetry-core", "pdm-backend"]
+names = ["black", "ruff", "flake8", "pylint", "mypy", "pyright", "isort", "autopep8", "yapf", "bandit", "pre-commit", "tox", "nox", "pip-tools", "setuptools", "wheel", "pip", "build", "twine", "hatchling", "flit-core", "poetry-core", "pdm-backend", "pyflakes", "pycodestyle", "pyproject-hooks", "trove-classifiers"]
 crates = []
 note = "dev/build tooling: rustfmt, clippy and cargo replace it; nothing to port"
 
@@ -611,6 +611,684 @@ from = "python"
 names = ["sphinx", "mkdocs", "mkdocs-material", "furo", "sphinx-rtd-theme", "myst-parser", "sphinx-autodoc-typehints", "pallets-sphinx-themes", "sphinxcontrib-log-cabinet", "sphinx-tabs"]
 crates = []
 note = "docs tooling: keep it, or use rustdoc + mdBook"
+
+[[entry]]
+from = "python"
+names = ["babel", "flask-babel"]
+crates = ["icu", "rust-i18n"]
+note = "icu formats numbers and dates from CLDR data; rust-i18n has its own files and does not read gettext .po/.mo catalogs"
+
+[[entry]]
+from = "python"
+names = ["authlib", "oauthlib", "requests-oauthlib", "httpx-oauth"]
+crates = ["oauth2", "openidconnect", "oxide-auth"]
+note = "oauth2/openidconnect are clients; oxide-auth for a server"
+
+[[entry]]
+from = "python"
+names = ["defusedxml"]
+crates = ["roxmltree", "quick-xml"]
+note = "no custom entity expansion by default: roxmltree rejects a DTD unless you allow it"
+
+[[entry]]
+from = "python"
+names = ["feedparser"]
+crates = ["feed-rs"]
+note = "feed-rs does not sanitize the HTML of the entries"
+
+[[entry]]
+from = "python"
+names = ["feedgen", "pyrss2gen"]
+crates = ["rss", "atom_syndication"]
+note = ""
+
+[[entry]]
+from = "python"
+names = ["flask-login"]
+crates = ["axum-login", "tower-sessions"]
+note = "existing session cookies are not read"
+
+[[entry]]
+from = "python"
+names = ["jsonschema"]
+crates = ["jsonschema", "boon"]
+note = ""
+
+[[entry]]
+from = "python"
+names = ["mutagen", "mediafile"]
+crates = ["lofty"]
+note = ""
+
+[[entry]]
+from = "python"
+names = ["paho-mqtt"]
+crates = ["rumqttc", "paho-mqtt"]
+note = "rumqttc is pure Rust; paho-mqtt binds the C library"
+
+[[entry]]
+from = "python"
+names = ["sentry-sdk"]
+crates = ["sentry"]
+note = ""
+
+[[entry]]
+from = "python"
+names = ["statsd"]
+crates = ["cadence"]
+note = ""
+
+[[entry]]
+from = "python"
+names = ["whitenoise"]
+crates = ["tower-http", "rust-embed"]
+note = "ServeDir serves files; rust-embed puts them in the binary"
+
+[[entry]]
+from = "python"
+names = ["flask-cors", "django-cors-headers", "flask-compress", "django-compression-middleware"]
+crates = ["tower-http"]
+note = "CorsLayer and CompressionLayer; CORS is closed until you allow origins"
+
+[[entry]]
+from = "python"
+names = ["wtforms", "flask-wtf"]
+crates = ["validator", "garde", "axum_csrf"]
+note = "no form rendering: the HTML goes in the template; CSRF is a separate crate"
+
+[[entry]]
+from = "python"
+names = ["flask-limiter", "requests-ratelimiter"]
+crates = ["governor", "tower_governor"]
+note = "the limits are kept in memory of one process"
+
+[[entry]]
+from = "python"
+names = ["djangorestframework", "flask-restful", "flask-restx"]
+crates = ["axum", "utoipa"]
+note = "no serializers, viewsets or browsable API: write handlers with serde types"
+
+[[entry]]
+from = "python"
+names = ["drf-spectacular"]
+crates = ["utoipa"]
+note = ""
+
+[[entry]]
+from = "python"
+names = ["graphene", "graphql-core", "graphql-relay"]
+crates = ["async-graphql", "juniper"]
+note = ""
+
+[[entry]]
+from = "python"
+names = ["flask-socketio", "python-socketio", "python-engineio"]
+crates = ["socketioxide", "engineioxide", "rust_socketio"]
+note = "socketioxide and engineioxide are servers; rust_socketio is a client"
+
+[[entry]]
+from = "python"
+names = ["flask-migrate", "alembic"]
+crates = ["sqlx", "refinery"]
+note = "plain SQL migrations: nothing is generated from the models, and the version table is not Alembic's"
+
+[[entry]]
+from = "python"
+names = ["django-storages"]
+crates = ["object_store"]
+note = ""
+
+[[entry]]
+from = "python"
+names = ["azure-storage-blob", "azure-identity", "azure-core"]
+crates = ["azure_storage_blob", "azure_identity", "azure_core"]
+note = "official Azure SDK for Rust"
+
+[[entry]]
+from = "python"
+names = ["google-cloud-storage", "google-cloud-pubsub", "google-auth"]
+crates = ["google-cloud-storage", "google-cloud-pubsub", "google-cloud-auth"]
+note = "official Google Cloud client libraries, one crate per service"
+
+[[entry]]
+from = "python"
+names = ["google-api-python-client"]
+crates = ["google-drive3", "google-cloud-auth"]
+note = "one generated crate per API (google-drive3 is Drive); Google Cloud services have official google-cloud-* crates"
+
+[[entry]]
+from = "python"
+names = ["dnspython", "aiodns"]
+crates = ["hickory-resolver", "hickory-proto"]
+note = ""
+
+[[entry]]
+from = "python"
+names = ["curl-cffi"]
+crates = ["wreq", "wreq-util"]
+note = "browser TLS fingerprints come from wreq-util; they are not the same set as curl-impersonate's"
+
+[[entry]]
+from = "python"
+names = ["h2", "hyperframe"]
+crates = ["h2"]
+note = ""
+
+[[entry]]
+from = "python"
+names = ["h11"]
+crates = ["hyper", "httparse"]
+note = ""
+
+[[entry]]
+from = "python"
+names = ["wsproto"]
+crates = ["tungstenite"]
+note = "tungstenite does the I/O itself; wsproto only the protocol"
+
+[[entry]]
+from = "python"
+names = ["aioquic"]
+crates = ["quinn", "h3"]
+note = "h3 (HTTP/3) is still 0.0.x"
+
+[[entry]]
+from = "python"
+names = ["ifaddr"]
+crates = ["if-addrs"]
+note = ""
+
+[[entry]]
+from = "python"
+names = ["ldap3"]
+crates = ["ldap3"]
+note = ""
+
+[[entry]]
+from = "python"
+names = ["pyzmq"]
+crates = ["zeromq"]
+note = "pure Rust, without all socket types and options of libzmq"
+
+[[entry]]
+from = "python"
+names = ["pyotp"]
+crates = ["totp-rs"]
+note = "its builder refuses secrets under 128 bits by default, which pyotp accepts"
+
+[[entry]]
+from = "python"
+names = ["fido2"]
+crates = ["webauthn-rs"]
+note = ""
+
+[[entry]]
+from = "python"
+names = ["pysaml2"]
+crates = ["samael"]
+note = "young crate (0.1): check the flows you need"
+
+[[entry]]
+from = "python"
+names = ["python-gnupg"]
+crates = ["sequoia-openpgp", "pgp"]
+note = "they implement OpenPGP themselves: GnuPG's keyring and agent are not used"
+
+[[entry]]
+from = "python"
+names = ["email-validator"]
+crates = ["email_address", "validator"]
+note = "syntax only: no DNS deliverability check"
+
+[[entry]]
+from = "python"
+names = ["validators"]
+crates = ["validator", "url"]
+note = ""
+
+[[entry]]
+from = "python"
+names = ["nh3"]
+crates = ["ammonia"]
+note = "nh3 is a binding of ammonia"
+
+[[entry]]
+from = "python"
+names = ["jiter"]
+crates = ["jiter", "serde_json"]
+note = "jiter is written in Rust"
+
+[[entry]]
+from = "python"
+names = ["ijson"]
+crates = ["struson", "serde_json"]
+note = ""
+
+[[entry]]
+from = "python"
+names = ["jq"]
+crates = ["jaq-core"]
+note = "jaq differs from jq in some filters and number handling"
+
+[[entry]]
+from = "python"
+names = ["jsonpath-ng"]
+crates = ["serde_json_path"]
+note = "RFC 9535 syntax: the jsonpath-ng extensions are not there"
+
+[[entry]]
+from = "python"
+names = ["sqlparse"]
+crates = ["sqlparser"]
+note = "a real parser: it rejects what it cannot parse and does not reformat like sqlparse"
+
+[[entry]]
+from = "python"
+names = ["linkify-it-py"]
+crates = ["linkify"]
+note = ""
+
+[[entry]]
+from = "python"
+names = ["inscriptis"]
+crates = ["html2text"]
+note = "the text layout differs"
+
+[[entry]]
+from = "python"
+names = ["python-magic", "puremagic", "python-magic-bin"]
+crates = ["infer", "tree_magic_mini", "magic"]
+note = "magic binds libmagic and gives the same answers; infer knows far fewer types"
+
+[[entry]]
+from = "python"
+names = ["pathspec"]
+crates = ["ignore", "globset"]
+note = ""
+
+[[entry]]
+from = "python"
+names = ["pathvalidate"]
+crates = ["sanitize-filename"]
+note = ""
+
+[[entry]]
+from = "python"
+names = ["rapidfuzz"]
+crates = ["rapidfuzz", "strsim"]
+note = "the Rust rapidfuzz has fewer scorers and no process.extract"
+
+[[entry]]
+from = "python"
+names = ["jellyfish"]
+crates = ["strsim", "rphonetic"]
+note = "strsim for distances, rphonetic for phonetic codes"
+
+[[entry]]
+from = "python"
+names = ["unidecode", "text-unidecode"]
+crates = ["deunicode"]
+note = "a few transliterations differ"
+
+[[entry]]
+from = "python"
+names = ["titlecase"]
+crates = ["titlecase"]
+note = ""
+
+[[entry]]
+from = "python"
+names = ["timeago"]
+crates = ["timeago"]
+note = ""
+
+[[entry]]
+from = "python"
+names = ["pytimeparse"]
+crates = ["jiff"]
+note = "the accepted formats differ from pytimeparse's: check each form you read"
+
+[[entry]]
+from = "python"
+names = ["parsedatetime"]
+crates = ["interim"]
+note = "English only, and a smaller set of phrases"
+
+[[entry]]
+from = "python"
+names = ["langdetect"]
+crates = ["whatlang", "lingua"]
+note = "other models: results differ on short texts"
+
+[[entry]]
+from = "python"
+names = ["phonenumbers", "phonenumberslite"]
+crates = ["phonenumber"]
+note = ""
+
+[[entry]]
+from = "python"
+names = ["faker"]
+crates = ["fake"]
+note = "the generated values differ for the same seed"
+
+[[entry]]
+from = "python"
+names = ["zxcvbn"]
+crates = ["zxcvbn"]
+note = ""
+
+[[entry]]
+from = "python"
+names = ["segno", "qrcode"]
+crates = ["qrcode"]
+note = ""
+
+[[entry]]
+from = "python"
+names = ["zxing-cpp"]
+crates = ["rxing"]
+note = ""
+
+[[entry]]
+from = "python"
+names = ["pystache", "pybars3", "chevron"]
+crates = ["handlebars", "ramhorns"]
+note = "ramhorns for Mustache, handlebars for Handlebars"
+
+[[entry]]
+from = "python"
+names = ["ua-parser", "user-agents"]
+crates = ["uaparser"]
+note = "needs the regexes.yaml of uap-core"
+
+[[entry]]
+from = "python"
+names = ["python-ipware"]
+crates = ["axum-client-ip"]
+note = "you choose the one header your proxy sets"
+
+[[entry]]
+from = "python"
+names = ["publicsuffix2", "tldextract"]
+crates = ["psl", "publicsuffix"]
+note = "psl embeds the list; publicsuffix loads it"
+
+[[entry]]
+from = "python"
+names = ["pdf2image"]
+crates = ["pdfium-render"]
+note = "needs the Pdfium library; pdf2image uses Poppler"
+
+[[entry]]
+from = "python"
+names = ["whoosh"]
+crates = ["tantivy"]
+note = "other index format and query syntax: index again"
+
+[[entry]]
+from = "python"
+names = ["tantivy"]
+crates = ["tantivy"]
+note = "the Python package is a binding of this crate"
+
+[[entry]]
+from = "python"
+names = ["sqlite-vec"]
+crates = ["sqlite-vec"]
+note = "the same C extension: load it with rusqlite"
+
+[[entry]]
+from = "python"
+names = ["qdrant-client"]
+crates = ["qdrant-client"]
+note = "official client"
+
+[[entry]]
+from = "python"
+names = ["sentence-transformers"]
+crates = ["fastembed", "candle-transformers"]
+note = "fastembed runs a set list of models with ONNX Runtime"
+
+[[entry]]
+from = "python"
+names = ["oracledb", "cx-oracle"]
+crates = ["oracle"]
+note = "binds ODPI-C: needs the Oracle client libraries"
+
+[[entry]]
+from = "python"
+names = ["pyodbc"]
+crates = ["odbc-api"]
+note = ""
+
+[[entry]]
+from = "python"
+names = ["psycopg-pool"]
+crates = ["deadpool-postgres", "sqlx"]
+note = ""
+
+[[entry]]
+from = "python"
+names = ["sshtunnel"]
+crates = ["russh"]
+note = "no ready-made tunnel: forward a direct-tcpip channel"
+
+[[entry]]
+from = "python"
+names = ["ssh-python", "scp"]
+crates = ["russh", "ssh2"]
+note = ""
+
+[[entry]]
+from = "python"
+names = ["kombu"]
+crates = ["lapin"]
+note = "AMQP only: kombu's other transports and serializers are not there"
+
+[[entry]]
+from = "python"
+names = ["rq-scheduler"]
+crates = ["apalis"]
+note = "jobs already in Redis are not read: drain the queue first"
+
+[[entry]]
+from = "python"
+names = ["stripe"]
+crates = ["async-stripe"]
+note = "not from Stripe; check that it covers the calls and API version you use"
+
+[[entry]]
+from = "python"
+names = ["pyacoustid"]
+crates = ["rusty-chromaprint", "reqwest"]
+note = "computes the fingerprint; call the AcoustID web API yourself"
+
+[[entry]]
+from = "python"
+names = ["resampy"]
+crates = ["rubato"]
+note = "other filters: samples are not identical"
+
+[[entry]]
+from = "python"
+names = ["py7zr"]
+crates = ["sevenz-rust2"]
+note = ""
+
+[[entry]]
+from = "python"
+names = ["rarfile"]
+crates = ["unrar"]
+note = "binds the UnRAR C++ code, with its licence"
+
+[[entry]]
+from = "python"
+names = ["reflink"]
+crates = ["reflink-copy"]
+note = ""
+
+[[entry]]
+from = "python"
+names = ["pyperclip"]
+crates = ["arboard"]
+note = ""
+
+[[entry]]
+from = "python"
+names = ["python-mpd2"]
+crates = ["mpd_client"]
+note = ""
+
+[[entry]]
+from = "python"
+names = ["pywin32", "pywin32-ctypes"]
+crates = ["windows", "windows-sys"]
+note = ""
+
+[[entry]]
+from = "python"
+names = ["jeepney", "dbus-python", "dbus-fast"]
+crates = ["zbus"]
+note = ""
+
+[[entry]]
+from = "python"
+names = ["secretstorage", "keyring"]
+crates = ["keyring", "secret-service"]
+note = ""
+
+[[entry]]
+from = "python"
+names = ["pygobject"]
+crates = ["glib", "gtk4"]
+note = "gtk-rs bindings"
+
+[[entry]]
+from = "python"
+names = ["llfuse", "pyfuse3", "mfusepy", "fusepy"]
+crates = ["fuser"]
+note = ""
+
+[[entry]]
+from = "python"
+names = ["pyserial"]
+crates = ["serialport"]
+note = ""
+
+[[entry]]
+from = "python"
+names = ["zeroconf"]
+crates = ["mdns-sd"]
+note = ""
+
+[[entry]]
+from = "python"
+names = ["bleak"]
+crates = ["btleplug"]
+note = ""
+
+[[entry]]
+from = "python"
+names = ["pyusb"]
+crates = ["nusb", "rusb"]
+note = ""
+
+[[entry]]
+from = "python"
+names = ["pymodbus"]
+crates = ["tokio-modbus"]
+note = ""
+
+[[entry]]
+from = "python"
+names = ["evdev"]
+crates = ["evdev"]
+note = ""
+
+[[entry]]
+from = "python"
+names = ["distro"]
+crates = ["os_info"]
+note = "names and version strings differ"
+
+[[entry]]
+from = "python"
+names = ["tzlocal"]
+crates = ["iana-time-zone", "jiff"]
+note = ""
+
+[[entry]]
+from = "python"
+names = ["macholib", "pefile"]
+crates = ["goblin"]
+note = ""
+
+[[entry]]
+from = "python"
+names = ["concurrent-log-handler"]
+crates = ["file-rotate"]
+note = "rotates by size; it does not lock the file between processes"
+
+[[entry]]
+from = "python"
+names = ["shtab"]
+crates = ["clap_complete"]
+note = ""
+
+[[entry]]
+from = "python"
+names = ["resolvelib"]
+crates = ["pubgrub"]
+note = "another algorithm: the chosen versions and error messages differ"
+
+[[entry]]
+from = "python"
+names = ["maxminddb", "maxminddb-geolite2", "geoip2"]
+crates = ["maxminddb"]
+note = "the database file is not included"
+
+[[entry]]
+from = "python"
+names = ["diff-match-patch"]
+crates = ["similar"]
+note = "diffs only: no fuzzy match or patch format of diff-match-patch"
+
+[[entry]]
+from = "python"
+names = ["yarl", "furl"]
+crates = ["url"]
+note = ""
+
+[[entry]]
+from = "python"
+names = ["multidict"]
+crates = ["http", "multimap"]
+note = "http::HeaderMap for headers"
+
+[[entry]]
+from = "python"
+names = ["aiofiles"]
+crates = ["tokio::fs"]
+note = ""
+
+[[entry]]
+from = "python"
+names = ["voluptuous"]
+crates = ["serde", "garde"]
+note = ""
+
+[[entry]]
+from = "python"
+names = ["numba"]
+crates = []
+note = "not needed: Rust is compiled ahead of time"
+
+[[entry]]
+from = "python"
+names = ["debugpy"]
+crates = []
+note = "debugger server: not needed, use a native debugger"
 
 # ───────────────────────────── JavaScript / TypeScript (npm) ─────────────────────────────
 
@@ -1680,7 +2358,7 @@ note = "std covers it: types, byte slices, std::io"
 
 [[entry]]
 from = "go"
-names = ["github.com/gin-gonic/gin", "github.com/labstack/echo", "github.com/go-chi/chi", "github.com/gofiber/fiber", "github.com/gorilla/mux", "net/http-server"]
+names = ["github.com/gin-gonic/gin", "github.com/labstack/echo", "github.com/go-chi/chi", "github.com/gofiber/fiber", "github.com/gorilla/mux", "net/http-server", "github.com/julienschmidt/httprouter", "github.com/valyala/fasthttp"]
 crates = ["axum", "actix-web"]
 note = ""
 
@@ -1692,7 +2370,7 @@ note = "client -> reqwest; server -> axum/hyper"
 
 [[entry]]
 from = "go"
-names = ["github.com/spf13/cobra", "github.com/urfave/cli", "flag", "github.com/alecthomas/kong"]
+names = ["github.com/spf13/cobra", "github.com/urfave/cli", "flag", "github.com/alecthomas/kong", "github.com/alecthomas/kingpin"]
 crates = ["clap"]
 note = ""
 
@@ -1704,13 +2382,13 @@ note = ""
 
 [[entry]]
 from = "go"
-names = ["github.com/sirupsen/logrus", "go.uber.org/zap", "github.com/rs/zerolog", "log/slog", "log"]
+names = ["github.com/sirupsen/logrus", "go.uber.org/zap", "github.com/rs/zerolog", "log/slog", "log", "github.com/go-kit/log", "k8s.io/klog", "github.com/hashicorp/go-hclog"]
 crates = ["tracing", "tracing-subscriber"]
 note = ""
 
 [[entry]]
 from = "go"
-names = ["gorm.io/gorm", "github.com/jmoiron/sqlx", "database/sql", "github.com/jackc/pgx", "github.com/lib/pq", "entgo.io/ent", "github.com/sqlc-dev/sqlc"]
+names = ["gorm.io/gorm", "github.com/jmoiron/sqlx", "database/sql", "github.com/jackc/pgx", "github.com/lib/pq", "entgo.io/ent", "github.com/sqlc-dev/sqlc", "gorm.io/driver"]
 crates = ["sqlx", "diesel", "sea-orm", "tokio-postgres"]
 note = "sqlc users will feel at home with sqlx's checked queries"
 
@@ -1746,7 +2424,7 @@ note = ""
 
 [[entry]]
 from = "go"
-names = ["google.golang.org/protobuf", "github.com/golang/protobuf"]
+names = ["google.golang.org/protobuf", "github.com/golang/protobuf", "github.com/gogo/protobuf"]
 crates = ["prost"]
 note = ""
 
@@ -1758,7 +2436,7 @@ note = ""
 
 [[entry]]
 from = "go"
-names = ["gopkg.in/yaml.v2", "gopkg.in/yaml.v3", "sigs.k8s.io/yaml"]
+names = ["gopkg.in/yaml.v2", "gopkg.in/yaml.v3", "sigs.k8s.io/yaml", "github.com/goccy/go-yaml"]
 crates = ["serde_norway", "serde_yaml_ng"]
 note = ""
 
@@ -1800,14 +2478,14 @@ note = ""
 
 [[entry]]
 from = "go"
-names = ["github.com/charmbracelet/bubbletea", "github.com/rivo/tview", "github.com/charmbracelet/lipgloss"]
+names = ["github.com/charmbracelet/bubbletea", "github.com/rivo/tview", "github.com/charmbracelet/lipgloss", "charm.land/bubbletea", "charm.land/lipgloss", "charm.land/bubbles", "github.com/charmbracelet/bubbles", "github.com/gdamore/tcell"]
 crates = ["ratatui", "crossterm"]
 note = ""
 
 [[entry]]
 from = "go"
-names = ["github.com/prometheus/client_golang", "go.opentelemetry.io/otel"]
-crates = ["prometheus", "metrics", "opentelemetry"]
+names = ["github.com/prometheus/client_golang", "go.opentelemetry.io/otel", "github.com/prometheus/client_model", "github.com/prometheus/common"]
+crates = ["prometheus", "prometheus-client", "metrics", "opentelemetry"]
 note = ""
 
 [[entry]]
@@ -1824,9 +2502,9 @@ note = ""
 
 [[entry]]
 from = "go"
-names = ["github.com/aws/aws-sdk-go", "github.com/aws/aws-sdk-go-v2"]
+names = ["github.com/aws/aws-sdk-go", "github.com/aws/aws-sdk-go-v2", "github.com/aws/smithy-go"]
 crates = ["aws-sdk-s3", "aws-config"]
-note = ""
+note = "smithy types come with the aws-sdk-* crates"
 
 [[entry]]
 from = "go"
@@ -1854,7 +2532,7 @@ note = ""
 
 [[entry]]
 from = "go"
-names = ["golang.org/x/time/rate"]
+names = ["golang.org/x/time/rate", "golang.org/x/time"]
 crates = ["governor"]
 note = ""
 
@@ -1914,9 +2592,837 @@ note = ""
 
 [[entry]]
 from = "go"
-names = ["github.com/stretchr/objx", "github.com/davecgh/go-spew", "github.com/pmezard/go-difflib", "github.com/google/go-cmp"]
+names = ["github.com/stretchr/objx", "github.com/davecgh/go-spew", "github.com/pmezard/go-difflib", "github.com/google/go-cmp", "github.com/sergi/go-diff"]
 crates = ["pretty_assertions", "similar"]
 note = "test helpers"
+
+[[entry]]
+from = "go"
+names = ["golang.org/x/sys"]
+crates = ["libc", "rustix", "nix", "windows-sys"]
+note = "std covers much of it"
+
+[[entry]]
+from = "go"
+names = ["golang.org/x/text"]
+crates = ["encoding_rs", "unicode-normalization", "icu"]
+note = "pick by sub-package: encodings, normalization, or locale rules"
+
+[[entry]]
+from = "go"
+names = ["golang.org/x/term"]
+crates = ["crossterm", "rpassword", "console"]
+note = "rpassword for ReadPassword; std::io::IsTerminal for IsTerminal"
+
+[[entry]]
+from = "go"
+names = ["golang.org/x/net"]
+crates = ["hyper", "h2", "html5ever", "socket2"]
+note = "pick by sub-package: http2, html, sockets"
+
+[[entry]]
+from = "go"
+names = ["golang.org/x/net/html"]
+crates = ["scraper", "html5ever"]
+note = ""
+
+[[entry]]
+from = "go"
+names = ["golang.org/x/oauth2"]
+crates = ["oauth2"]
+note = "no automatic token refresh in the HTTP client"
+
+[[entry]]
+from = "go"
+names = ["golang.org/x/image"]
+crates = ["image"]
+note = ""
+
+[[entry]]
+from = "go"
+names = ["golang.org/x/mod"]
+crates = ["semver"]
+note = "only the semver part: Go versions start with v; no go.mod parser"
+
+[[entry]]
+from = "go"
+names = ["github.com/klauspost/compress"]
+crates = ["flate2", "zstd", "snap", "brotli"]
+note = "no S2 codec here; compressed bytes differ from Go's"
+
+[[entry]]
+from = "go"
+names = ["github.com/klauspost/cpuid"]
+crates = ["raw-cpuid"]
+note = "std::arch::is_x86_feature_detected! covers feature checks"
+
+[[entry]]
+from = "go"
+names = ["github.com/klauspost/reedsolomon"]
+crates = ["reed-solomon-simd"]
+note = "its shards are not compatible with klauspost's: existing data cannot be repaired with it"
+
+[[entry]]
+from = "go"
+names = ["github.com/cespare/xxhash", "github.com/zeebo/xxh3"]
+crates = ["xxhash-rust", "twox-hash"]
+note = ""
+
+[[entry]]
+from = "go"
+names = ["github.com/mattn/go-isatty"]
+crates = ["std::io::IsTerminal"]
+note = "in the standard library"
+
+[[entry]]
+from = "go"
+names = ["github.com/mattn/go-colorable", "github.com/fatih/color", "github.com/gookit/color", "github.com/mgutz/ansi", "github.com/charmbracelet/x/ansi"]
+crates = ["owo-colors", "anstream", "anstyle", "strip-ansi-escapes"]
+note = "anstream handles NO_COLOR and Windows consoles"
+
+[[entry]]
+from = "go"
+names = ["github.com/mattn/go-runewidth", "github.com/rivo/uniseg"]
+crates = ["unicode-width", "unicode-segmentation"]
+note = "widths of emoji and ambiguous characters can differ"
+
+[[entry]]
+from = "go"
+names = ["github.com/mattn/go-sqlite3", "modernc.org/sqlite"]
+crates = ["rusqlite", "sqlx"]
+note = "the same file format"
+
+[[entry]]
+from = "go"
+names = ["github.com/go-sql-driver/mysql"]
+crates = ["sqlx", "mysql_async"]
+note = ""
+
+[[entry]]
+from = "go"
+names = ["github.com/microsoft/go-mssqldb"]
+crates = ["tiberius"]
+note = ""
+
+[[entry]]
+from = "go"
+names = ["github.com/coreos/go-systemd"]
+crates = ["sd-notify", "libsystemd", "tracing-journald"]
+note = ""
+
+[[entry]]
+from = "go"
+names = ["github.com/dustin/go-humanize"]
+crates = ["humansize", "num-format", "jiff"]
+note = "the wording differs from go-humanize"
+
+[[entry]]
+from = "go"
+names = ["github.com/hashicorp/golang-lru", "github.com/patrickmn/go-cache", "github.com/jellydator/ttlcache", "github.com/bluele/gcache"]
+crates = ["moka", "lru"]
+note = "lru for a plain LRU; moka has TTL and is thread safe"
+
+[[entry]]
+from = "go"
+names = ["github.com/miekg/dns"]
+crates = ["hickory-proto", "hickory-server"]
+note = ""
+
+[[entry]]
+from = "go"
+names = ["github.com/quic-go/quic-go"]
+crates = ["quinn", "h3"]
+note = "h3 (HTTP/3) is still 0.0.x"
+
+[[entry]]
+from = "go"
+names = ["github.com/yuin/goldmark"]
+crates = ["pulldown-cmark", "comrak"]
+note = "the HTML differs: compare the output on real documents"
+
+[[entry]]
+from = "go"
+names = ["github.com/yuin/goldmark-emoji", "github.com/kyokomi/emoji"]
+crates = ["emojis"]
+note = ""
+
+[[entry]]
+from = "go"
+names = ["github.com/yuin/gopher-lua"]
+crates = ["mlua"]
+note = "mlua binds the C Lua; gopher-lua is Lua 5.1"
+
+[[entry]]
+from = "go"
+names = ["go.etcd.io/bbolt", "github.com/boltdb/bolt"]
+crates = ["redb"]
+note = "other file format: existing databases must be converted"
+
+[[entry]]
+from = "go"
+names = ["github.com/syndtr/goleveldb"]
+crates = ["rusty-leveldb", "rocksdb"]
+note = "rusty-leveldb keeps the LevelDB format"
+
+[[entry]]
+from = "go"
+names = ["go.uber.org/automaxprocs"]
+crates = []
+note = "not needed: std::thread::available_parallelism reads cgroup limits"
+
+[[entry]]
+from = "go"
+names = ["github.com/KimMachineGun/automemlimit"]
+crates = []
+note = "not needed: there is no garbage collector to limit"
+
+[[entry]]
+from = "go"
+names = ["go.uber.org/atomic"]
+crates = ["std::sync::atomic"]
+note = ""
+
+[[entry]]
+from = "go"
+names = ["gopkg.in/natefinch/lumberjack.v2"]
+crates = ["file-rotate", "tracing-appender"]
+note = "file-rotate rotates by size; tracing-appender only by time"
+
+[[entry]]
+from = "go"
+names = ["github.com/ProtonMail/go-crypto"]
+crates = ["pgp", "sequoia-openpgp"]
+note = ""
+
+[[entry]]
+from = "go"
+names = ["github.com/atotto/clipboard"]
+crates = ["arboard"]
+note = ""
+
+[[entry]]
+from = "go"
+names = ["github.com/cenkalti/backoff"]
+crates = ["backon"]
+note = "the default delays and the time limit differ"
+
+[[entry]]
+from = "go"
+names = ["github.com/felixge/fgprof", "github.com/google/pprof"]
+crates = ["pprof"]
+note = "samples on-CPU time only, unlike fgprof"
+
+[[entry]]
+from = "go"
+names = ["github.com/getkin/kin-openapi", "github.com/pb33f/libopenapi"]
+crates = ["openapiv3", "oas3"]
+note = "parsing only, no request validation; openapiv3 is for 3.0, oas3 for 3.1"
+
+[[entry]]
+from = "go"
+names = ["github.com/go-ldap/ldap"]
+crates = ["ldap3"]
+note = ""
+
+[[entry]]
+from = "go"
+names = ["github.com/hashicorp/go-version", "github.com/coreos/go-semver", "github.com/Masterminds/semver", "github.com/blang/semver"]
+crates = ["semver"]
+note = "strict SemVer with Cargo's constraint syntax: a leading v and short versions are rejected"
+
+[[entry]]
+from = "go"
+names = ["github.com/kballard/go-shellquote", "github.com/google/shlex", "github.com/mattn/go-shellwords"]
+crates = ["shlex", "shell-words"]
+note = ""
+
+[[entry]]
+from = "go"
+names = ["github.com/mholt/archives", "github.com/mholt/archiver"]
+crates = ["zip", "tar", "flate2", "sevenz-rust2"]
+note = "no single API for all formats"
+
+[[entry]]
+from = "go"
+names = ["github.com/ulikunitz/xz"]
+crates = ["liblzma"]
+note = ""
+
+[[entry]]
+from = "go"
+names = ["github.com/andybalholm/brotli"]
+crates = ["brotli"]
+note = ""
+
+[[entry]]
+from = "go"
+names = ["github.com/golang/snappy"]
+crates = ["snap"]
+note = ""
+
+[[entry]]
+from = "go"
+names = ["github.com/pierrec/lz4"]
+crates = ["lz4_flex"]
+note = ""
+
+[[entry]]
+from = "go"
+names = ["github.com/mitchellh/go-homedir", "github.com/adrg/xdg"]
+crates = ["dirs", "directories", "xdg"]
+note = ""
+
+[[entry]]
+from = "go"
+names = ["github.com/mitchellh/mapstructure", "github.com/go-viper/mapstructure"]
+crates = ["serde"]
+note = "deserialize from a serde_json::Value or toml::Value; keys match by exact case"
+
+[[entry]]
+from = "go"
+names = ["github.com/opencontainers/image-spec", "github.com/opencontainers/go-digest", "github.com/distribution/reference"]
+crates = ["oci-spec", "oci-client"]
+note = ""
+
+[[entry]]
+from = "go"
+names = ["github.com/pkg/sftp"]
+crates = ["russh-sftp", "ssh2"]
+note = ""
+
+[[entry]]
+from = "go"
+names = ["github.com/pkg/xattr"]
+crates = ["xattr"]
+note = ""
+
+[[entry]]
+from = "go"
+names = ["github.com/pkg/errors", "github.com/go-errors/errors"]
+crates = ["anyhow", "thiserror"]
+note = ""
+
+[[entry]]
+from = "go"
+names = ["github.com/pkg/browser", "github.com/skratchdot/open-golang"]
+crates = ["open", "webbrowser"]
+note = ""
+
+[[entry]]
+from = "go"
+names = ["github.com/shirou/gopsutil"]
+crates = ["sysinfo"]
+note = ""
+
+[[entry]]
+from = "go"
+names = ["github.com/spf13/afero"]
+crates = ["vfs", "tempfile"]
+note = "often a trait of your own or a temporary directory is enough"
+
+[[entry]]
+from = "go"
+names = ["go.opentelemetry.io/contrib"]
+crates = ["opentelemetry-http", "axum-tracing-opentelemetry", "opentelemetry-otlp"]
+note = "pick by sub-package; there is no automatic instrumentation of clients"
+
+[[entry]]
+from = "go"
+names = ["go.opentelemetry.io/proto/otlp"]
+crates = ["opentelemetry-proto"]
+note = ""
+
+[[entry]]
+from = "go"
+names = ["google.golang.org/api"]
+crates = ["google-drive3", "google-cloud-auth"]
+note = "one generated crate per API (google-drive3 is Drive); Google Cloud services have official google-cloud-* crates"
+
+[[entry]]
+from = "go"
+names = ["cloud.google.com/go/storage", "cloud.google.com/go/pubsub", "cloud.google.com/go/auth", "cloud.google.com/go/compute/metadata"]
+crates = ["google-cloud-storage", "google-cloud-pubsub", "google-cloud-auth"]
+note = "official Google Cloud client libraries"
+
+[[entry]]
+from = "go"
+names = ["github.com/Azure/azure-sdk-for-go/sdk/azcore", "github.com/Azure/azure-sdk-for-go/sdk/azidentity", "github.com/Azure/azure-sdk-for-go/sdk/storage/azblob"]
+crates = ["azure_core", "azure_identity", "azure_storage_blob"]
+note = "official Azure SDK for Rust"
+
+[[entry]]
+from = "go"
+names = ["gocloud.dev"]
+crates = ["object_store"]
+note = "blob storage only"
+
+[[entry]]
+from = "go"
+names = ["github.com/minio/minio-go"]
+crates = ["minio", "aws-sdk-s3", "object_store"]
+note = ""
+
+[[entry]]
+from = "go"
+names = ["github.com/gabriel-vasile/mimetype", "github.com/h2non/filetype"]
+crates = ["infer", "tree_magic_mini"]
+note = "infer knows fewer types"
+
+[[entry]]
+from = "go"
+names = ["github.com/gin-contrib/cors", "github.com/rs/cors", "github.com/go-chi/cors", "github.com/gin-contrib/gzip", "github.com/NYTimes/gziphandler", "github.com/gorilla/handlers"]
+crates = ["tower-http"]
+note = "CORS, compression and request logs as layers"
+
+[[entry]]
+from = "go"
+names = ["github.com/gorilla/sessions"]
+crates = ["tower-sessions"]
+note = "existing session cookies are not read"
+
+[[entry]]
+from = "go"
+names = ["github.com/gorilla/feeds"]
+crates = ["rss", "atom_syndication"]
+note = ""
+
+[[entry]]
+from = "go"
+names = ["github.com/gobwas/glob", "github.com/bmatcuk/doublestar"]
+crates = ["globset"]
+note = "check how * treats / (literal_separator is off by default)"
+
+[[entry]]
+from = "go"
+names = ["github.com/huandu/xstrings"]
+crates = ["heck"]
+note = "case conversions only"
+
+[[entry]]
+from = "go"
+names = ["github.com/joho/godotenv"]
+crates = ["dotenvy"]
+note = ""
+
+[[entry]]
+from = "go"
+names = ["github.com/lucasb-eyer/go-colorful"]
+crates = ["palette"]
+note = ""
+
+[[entry]]
+from = "go"
+names = ["github.com/microcosm-cc/bluemonday"]
+crates = ["ammonia"]
+note = "other allow lists: review the policy"
+
+[[entry]]
+from = "go"
+names = ["github.com/moby/moby", "github.com/docker/docker"]
+crates = ["bollard"]
+note = ""
+
+[[entry]]
+from = "go"
+names = ["github.com/olekukonko/tablewriter"]
+crates = ["comfy-table", "tabled"]
+note = ""
+
+[[entry]]
+from = "go"
+names = ["github.com/pires/go-proxyproto"]
+crates = ["ppp"]
+note = "parses the header; you wire it to the listener"
+
+[[entry]]
+from = "go"
+names = ["github.com/pquerna/otp"]
+crates = ["totp-rs"]
+note = ""
+
+[[entry]]
+from = "go"
+names = ["github.com/puzpuzpuz/xsync"]
+crates = ["dashmap"]
+note = ""
+
+[[entry]]
+from = "go"
+names = ["github.com/rabbitmq/amqp091-go"]
+crates = ["lapin"]
+note = ""
+
+[[entry]]
+from = "go"
+names = ["github.com/rcrowley/go-metrics"]
+crates = ["metrics"]
+note = ""
+
+[[entry]]
+from = "go"
+names = ["github.com/samber/lo"]
+crates = ["itertools"]
+note = "std iterators cover most of it"
+
+[[entry]]
+from = "go"
+names = ["github.com/tetratelabs/wazero"]
+crates = ["wasmtime", "wasmi"]
+note = ""
+
+[[entry]]
+from = "go"
+names = ["github.com/wk8/go-ordered-map", "github.com/emirpasic/gods"]
+crates = ["indexmap", "std::collections"]
+note = ""
+
+[[entry]]
+from = "go"
+names = ["goftp.io/server"]
+crates = ["libunftp"]
+note = ""
+
+[[entry]]
+from = "go"
+names = ["github.com/jlaffaye/ftp"]
+crates = ["suppaftp"]
+note = ""
+
+[[entry]]
+from = "go"
+names = ["k8s.io/api", "k8s.io/apimachinery"]
+crates = ["k8s-openapi", "kube"]
+note = ""
+
+[[entry]]
+from = "go"
+names = ["mvdan.cc/xurls"]
+crates = ["linkify"]
+note = "finds URLs with a scheme by default"
+
+[[entry]]
+from = "go"
+names = ["github.com/alecthomas/chroma"]
+crates = ["syntect"]
+note = "other themes and lexers"
+
+[[entry]]
+from = "go"
+names = ["github.com/charmbracelet/huh", "charm.land/huh", "github.com/AlecAivazis/survey", "github.com/manifoldco/promptui"]
+crates = ["inquire", "dialoguer"]
+note = ""
+
+[[entry]]
+from = "go"
+names = ["github.com/charmbracelet/glamour", "charm.land/glamour"]
+crates = ["termimad"]
+note = ""
+
+[[entry]]
+from = "go"
+names = ["github.com/briandowns/spinner", "github.com/cheggaaa/pb", "github.com/schollz/progressbar"]
+crates = ["indicatif"]
+note = ""
+
+[[entry]]
+from = "go"
+names = ["github.com/creack/pty"]
+crates = ["portable-pty"]
+note = ""
+
+[[entry]]
+from = "go"
+names = ["github.com/caddyserver/certmagic", "github.com/mholt/acmez", "github.com/go-acme/lego"]
+crates = ["rustls-acme", "instant-acme"]
+note = "not as complete as certmagic: fewer challenges, no DNS providers"
+
+[[entry]]
+from = "go"
+names = ["github.com/google/cel-go", "cel.dev/cel-go"]
+crates = ["cel"]
+note = "fewer extensions than cel-go: check the ones you use, and what you rely on its type checker for"
+
+[[entry]]
+from = "go"
+names = ["bazil.org/fuse", "github.com/hanwen/go-fuse"]
+crates = ["fuser"]
+note = ""
+
+[[entry]]
+from = "go"
+names = ["github.com/Microsoft/go-winio"]
+crates = ["tokio", "windows-sys"]
+note = "tokio::net::windows has named pipes"
+
+[[entry]]
+from = "go"
+names = ["github.com/PuerkitoBio/goquery"]
+crates = ["scraper"]
+note = ""
+
+[[entry]]
+from = "go"
+names = ["github.com/JohannesKaufmann/html-to-markdown"]
+crates = ["htmd"]
+note = "the Markdown differs"
+
+[[entry]]
+from = "go"
+names = ["github.com/agnivade/levenshtein"]
+crates = ["strsim"]
+note = ""
+
+[[entry]]
+from = "go"
+names = ["github.com/dlclark/regexp2"]
+crates = ["fancy-regex"]
+note = "not all .NET syntax"
+
+[[entry]]
+from = "go"
+names = ["github.com/alecthomas/participle"]
+crates = ["pest", "chumsky"]
+note = ""
+
+[[entry]]
+from = "go"
+names = ["github.com/beevik/ntp"]
+crates = ["rsntp"]
+note = ""
+
+[[entry]]
+from = "go"
+names = ["github.com/blevesearch/bleve"]
+crates = ["tantivy"]
+note = "other index format: index again"
+
+[[entry]]
+from = "go"
+names = ["github.com/bradfitz/gomemcache"]
+crates = ["memcache"]
+note = ""
+
+[[entry]]
+from = "go"
+names = ["github.com/disintegration/imaging"]
+crates = ["image", "fast_image_resize"]
+note = "other resize filters: pixels differ"
+
+[[entry]]
+from = "go"
+names = ["github.com/eclipse/paho.mqtt.golang"]
+crates = ["rumqttc"]
+note = ""
+
+[[entry]]
+from = "go"
+names = ["github.com/elastic/go-elasticsearch"]
+crates = ["elasticsearch"]
+note = "the official crate is still an alpha"
+
+[[entry]]
+from = "go"
+names = ["github.com/emersion/go-imap"]
+crates = ["async-imap"]
+note = ""
+
+[[entry]]
+from = "go"
+names = ["github.com/wneessen/go-mail", "gopkg.in/gomail.v2"]
+crates = ["lettre"]
+note = ""
+
+[[entry]]
+from = "go"
+names = ["github.com/jhillyerd/enmime"]
+crates = ["mail-parser"]
+note = ""
+
+[[entry]]
+from = "go"
+names = ["github.com/robfig/cron", "github.com/go-co-op/gocron"]
+crates = ["tokio-cron-scheduler", "croner"]
+note = "tokio-cron-scheduler wants a seconds field first; croner takes the 5 fields of robfig/cron v3"
+
+[[entry]]
+from = "go"
+names = ["github.com/go-git/go-git"]
+crates = ["gix", "git2"]
+note = "git2 binds libgit2"
+
+[[entry]]
+from = "go"
+names = ["github.com/go-jose/go-jose"]
+crates = ["josekit", "jsonwebtoken"]
+note = "josekit binds OpenSSL"
+
+[[entry]]
+from = "go"
+names = ["github.com/go-playground/validator"]
+crates = ["validator", "garde"]
+note = "rules are attributes, with other names than the Go tags"
+
+[[entry]]
+from = "go"
+names = ["github.com/go-webauthn/webauthn"]
+crates = ["webauthn-rs"]
+note = ""
+
+[[entry]]
+from = "go"
+names = ["github.com/go-zookeeper/zk"]
+crates = ["zookeeper-client"]
+note = ""
+
+[[entry]]
+from = "go"
+names = ["go.etcd.io/etcd/client"]
+crates = ["etcd-client"]
+note = ""
+
+[[entry]]
+from = "go"
+names = ["github.com/gofrs/flock"]
+crates = ["fs4", "fd-lock"]
+note = ""
+
+[[entry]]
+from = "go"
+names = ["github.com/google/go-github"]
+crates = ["octocrab"]
+note = ""
+
+[[entry]]
+from = "go"
+names = ["github.com/hashicorp/go-retryablehttp"]
+crates = ["reqwest-retry", "reqwest-middleware"]
+note = ""
+
+[[entry]]
+from = "go"
+names = ["github.com/kardianos/service"]
+crates = ["service-manager", "windows-service"]
+note = ""
+
+[[entry]]
+from = "go"
+names = ["github.com/oklog/ulid"]
+crates = ["ulid"]
+note = ""
+
+[[entry]]
+from = "go"
+names = ["github.com/oklog/run"]
+crates = ["tokio"]
+note = "tokio::task::JoinSet and a CancellationToken"
+
+[[entry]]
+from = "go"
+names = ["github.com/influxdata/influxdb-client-go"]
+crates = ["influxdb"]
+note = ""
+
+[[entry]]
+from = "go"
+names = ["github.com/testcontainers/testcontainers-go"]
+crates = ["testcontainers"]
+note = ""
+
+[[entry]]
+from = "go"
+names = ["github.com/vektah/gqlparser", "github.com/99designs/gqlgen"]
+crates = ["async-graphql", "async-graphql-parser"]
+note = "code first: no code generated from the schema"
+
+[[entry]]
+from = "go"
+names = ["github.com/oschwald/geoip2-golang", "github.com/oschwald/maxminddb-golang"]
+crates = ["maxminddb"]
+note = ""
+
+[[entry]]
+from = "go"
+names = ["github.com/google/gopacket", "github.com/gopacket/gopacket"]
+crates = ["etherparse", "pcap"]
+note = ""
+
+[[entry]]
+from = "go"
+names = ["github.com/mdlayher/netlink"]
+crates = ["neli", "rtnetlink"]
+note = ""
+
+[[entry]]
+from = "go"
+names = ["gopkg.in/ini.v1"]
+crates = ["rust-ini"]
+note = ""
+
+[[entry]]
+from = "go"
+names = ["howett.net/plist"]
+crates = ["plist"]
+note = ""
+
+[[entry]]
+from = "go"
+names = ["xorm.io/xorm", "xorm.io/builder"]
+crates = ["sea-orm", "sqlx"]
+note = ""
+
+[[entry]]
+from = "go"
+names = ["github.com/santhosh-tekuri/jsonschema"]
+crates = ["jsonschema", "boon"]
+note = ""
+
+[[entry]]
+from = "go"
+names = ["github.com/sahilm/fuzzy"]
+crates = ["nucleo-matcher"]
+note = "the ranking differs"
+
+[[entry]]
+from = "go"
+names = ["github.com/edsrzf/mmap-go"]
+crates = ["memmap2"]
+note = ""
+
+[[entry]]
+from = "go"
+names = ["github.com/editorconfig/editorconfig-core-go"]
+crates = ["ec4rs"]
+note = ""
+
+[[entry]]
+from = "go"
+names = ["github.com/armon/go-socks5"]
+crates = ["fast-socks5"]
+note = ""
+
+[[entry]]
+from = "go"
+names = ["github.com/tinylib/msgp", "github.com/vmihailenco/msgpack"]
+crates = ["rmp-serde"]
+note = "structs are written as arrays by default; Go encoders write maps (use to_vec_named)"
+
+[[entry]]
+from = "go"
+names = ["github.com/zalando/go-keyring"]
+crates = ["keyring"]
+note = ""
+
+[[entry]]
+from = "go"
+names = ["filippo.io/edwards25519"]
+crates = ["curve25519-dalek"]
+note = ""
+
+[[entry]]
+from = "go"
+names = ["github.com/zeebo/blake3"]
+crates = ["blake3"]
+note = ""
 
 # ───────────────────────────── Java / Kotlin (Maven/Gradle) ─────────────────────────────
 
