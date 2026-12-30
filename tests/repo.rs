@@ -707,6 +707,12 @@ fn crate_map_knows_common_dependencies() {
         ("php", "symfony/polyfill-mbstring"),
         ("nuget", "MailKit"),
         ("maven", "micrometer-registry-prometheus"),
+        ("python", "feedparser"),
+        ("python", "Flask-Babel"),
+        ("go", "golang.org/x/sys"),
+        ("go", "github.com/klauspost/compress"),
+        ("go", "go.etcd.io/bbolt"),
+        ("go", "gopkg.in/natefinch/lumberjack.v2"),
     ] {
         assert!(map.lookup(ecosystem, name).is_some(), "{ecosystem}: {name}");
     }
