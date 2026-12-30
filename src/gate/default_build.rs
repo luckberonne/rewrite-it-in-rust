@@ -3,7 +3,7 @@
 
 use super::Check;
 use super::context::Context;
-use super::diff_check::{examples, not_compared, notes};
+use super::diff_check::{examples, not_compared, notes, written_not_compared};
 use super::features;
 use super::project::{build_args, cargo, problems};
 use crate::contract::{self, Overrides};
@@ -125,6 +125,9 @@ fn uplifted(messages: &str) -> Vec<PathBuf> {
 
 fn verdict(ctx: &Context, featured: Check, r: &DiffReport) -> Check {
     if r.failed == 0 && r.known == 0 && r.partial.is_none() {
+        if let Some(check) = written_not_compared(r, "default build: ") {
+            return check.listed(not_compared(r, "default build: "));
+        }
         let mut check = featured;
         check.reason = format!("{}; the default build matches too", check.reason);
         check.listed.extend(not_compared(r, "default build: "));
