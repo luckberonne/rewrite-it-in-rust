@@ -300,6 +300,14 @@ name = "riir-site"
 version = "0.1.0"
 
 [[package]]
+name = "riir-web"
+version = "0.1.0"
+dependencies = [
+ "cargo-riir",
+ "serde_json",
+]
+
+[[package]]
 name = "same-file"
 version = "1.0.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
