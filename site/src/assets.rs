@@ -1037,6 +1037,150 @@ html:not(.js) .try-form {
   color: var(--red);
 }
 
+.try-folder {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  margin: 18px 0 0;
+  color: var(--muted);
+  font-size: 0.88rem;
+}
+
+.try-folder[hidden] {
+  display: none;
+}
+
+.try-folder .btn {
+  padding: 8px 14px;
+  font-size: 0.86rem;
+}
+
+.try-bar {
+  display: flex;
+  gap: 2px;
+  height: 10px;
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.try-bar i {
+  flex: 1 1 0;
+  min-width: 3px;
+}
+
+.try-bar i:nth-child(1),
+.try-legend li:nth-child(1)::before {
+  background: var(--orange);
+}
+
+.try-bar i:nth-child(2),
+.try-legend li:nth-child(2)::before {
+  background: var(--cyan);
+}
+
+.try-bar i:nth-child(3),
+.try-legend li:nth-child(3)::before {
+  background: var(--yellow);
+}
+
+.try-bar i:nth-child(4),
+.try-legend li:nth-child(4)::before {
+  background: var(--green);
+}
+
+.try-bar i:nth-child(5),
+.try-legend li:nth-child(5)::before {
+  background: #a78bfa;
+}
+
+.try-bar i:nth-child(6),
+.try-legend li:nth-child(6)::before {
+  background: var(--muted-2);
+}
+
+.try-result .try-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+  margin-top: 10px;
+}
+
+.try-result .try-legend li {
+  padding: 0 0 0 16px;
+}
+
+.try-legend li::before {
+  content: "";
+  top: 0.55em;
+  left: 0;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+}
+
+.try-legend small {
+  color: var(--muted);
+}
+
+.try-result .try-crates li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  padding: 5px 0;
+}
+
+.try-none {
+  color: var(--muted-2);
+}
+
+.try-plan,
+.try-star {
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+
+.try-star {
+  margin: 0;
+}
+
+.try-plan {
+  padding: 4px 24px 24px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel);
+}
+
+.try-plan p {
+  margin: 0;
+  color: var(--muted);
+}
+
+.try-plan details {
+  margin-top: 18px;
+}
+
+.try-plan summary {
+  cursor: pointer;
+  color: var(--fg-2);
+}
+
+.try-plan pre {
+  max-height: 480px;
+  margin: 14px 0 0;
+  padding: 16px;
+  border: 1px solid var(--line-soft);
+  border-radius: 12px;
+  background: var(--panel-2);
+  color: var(--fg-2);
+  font-family: var(--mono);
+  font-size: 0.78rem;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+
 .try-first {
   counter-reset: first;
 }

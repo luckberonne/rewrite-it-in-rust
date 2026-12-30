@@ -9,9 +9,10 @@ use std::path::Path;
 const ASSETS: [&str; 3] = ["icon.svg", "card-example.svg", "social-preview.png"];
 
 /// The scan in the browser, next to the pages with the program that it runs (`riir-web`).
-const TRY: [(&str, &str); 3] = [
+const TRY: [(&str, &str); 4] = [
     ("try.js", include_str!("../../web/page/try.js")),
     ("github.js", include_str!("../../web/page/github.js")),
+    ("reasons.js", include_str!("../../web/page/reasons.js")),
     ("wasi.js", include_str!("../../web/page/wasi.js")),
 ];
 
@@ -353,7 +354,8 @@ fn try_it(lang: &str, t: &Try, prefix: &str) -> String {
          <form class=\"try-form\"><label for=\"try-repo\">{}</label>\
          <div class=\"try-row\"><input id=\"try-repo\" name=\"repo\" type=\"text\" inputmode=\"url\" autocomplete=\"off\" autocapitalize=\"off\" spellcheck=\"false\" placeholder=\"https://github.com/owner/repo\" required>\
          <button class=\"btn primary\" type=\"submit\">{}</button></div>\
-         <p class=\"try-examples\"><span>{}</span> {examples}</p></form>\n    \
+         <p class=\"try-examples\"><span>{}</span> {examples}</p>\
+         <p class=\"try-folder\" hidden><button class=\"btn ghost\" type=\"button\">{}</button> <span>{}</span><input type=\"file\" webkitdirectory hidden></p></form>\n    \
          <noscript><p class=\"footnote\">{}</p></noscript>\n    \
          <div class=\"try-status\" role=\"status\" hidden></div>\n    \
          <div class=\"try-result\" hidden></div>\n    \
@@ -364,6 +366,8 @@ fn try_it(lang: &str, t: &Try, prefix: &str) -> String {
         t.label,
         t.button,
         t.examples,
+        t.folder,
+        t.folder_note,
         t.no_script,
         t.note,
     )
