@@ -68,7 +68,7 @@ one. Values don't count, only the kind of change. The Markdown, JUnit and JSON r
 
 Once the comparison is settled, put it in `riir.toml` next to the code, so CI, the PR and every
 laptop run the same check. `cargo riir diff` with no `--old`/`--new` reads `./riir.toml`
-(`--config FILE` for another); flags given on the command line override it. Commands run, and
+(`--config FILE` for another; `cargo riir init <the original program>` writes a first one); flags given on the command line override it. Commands run, and
 paths start, in the file's directory. Unknown keys are an error, so a typo can't weaken the check.
 
 ```toml

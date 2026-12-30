@@ -31,7 +31,7 @@ Layout:
 | `commands/*.md` | Claude Code slash commands (`/riir:<file>`) |
 | `agents/*.md` | Claude Code subagents (`name` = file name) |
 | `.claude-plugin/` | `plugin.json` + `marketplace.json` (plugin `riir`, source `./`) |
-| `src/` | the `cargo riir` CLI (`scan`, `plan`, `crates`, `diff`, `status`, `audit`, `mcp`, `setup`); `riir.toml` is the parity contract `diff` reads |
+| `src/` | the `cargo riir` CLI (`scan`, `plan`, `init`, `crates`, `diff`, `status`, `audit`, `mcp`, `setup`); `riir.toml` is the parity contract `diff` reads |
 | `src/diff/` | `diff`: `cases` (corpus, contract, fuzz) → `exec` (run both programs) → `compare` (rules) and `files` (what they write: `tree`, `written`, `watch`), or `recorded` instead of running the original → `console` and `report` (Markdown, JUnit); `src/evidence.rs` says what a match proves |
 | `src/graph/` | the import graph behind `scan` and `plan`: one module per language (`extract` reads imports, `resolve` finds the unit they mean); `waves` orders the units |
 | `data/crate-map.toml` | single source of truth for library → crate mappings |

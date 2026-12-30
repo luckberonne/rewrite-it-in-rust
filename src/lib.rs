@@ -7,6 +7,7 @@
 //! - [`scan`] — inventory any codebase, find leaf modules, score the case for Rust
 //! - [`plan`] — render a leaf-first migration plan in Markdown
 //! - [`cratemap`] — "what's the Rust equivalent of X?"
+//! - [`init`] — a first `riir.toml` for one program
 //! - [`diff`] — differential (old vs new) parity testing
 //! - [`evidence`] — what a `diff` match proves, and what the contract hides
 //! - [`contract`] — the `riir.toml` parity contract
@@ -38,6 +39,7 @@ pub mod guard;
 pub mod history;
 pub mod hooks;
 pub mod http;
+pub mod init;
 pub mod lang;
 pub mod mcp;
 pub mod next;

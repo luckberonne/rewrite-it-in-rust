@@ -133,7 +133,7 @@ pub(super) fn audit(ctx: &Context) -> Check {
         .or_else(|| ctx.keys.original.clone())
     else {
         return Check::not_checked("audit", "the original program was not given").fix(
-            "pass `--original <dir of the original>`, or set `original` in [gate] of riir.toml",
+            "pass `--original <file or folder of the original>`, or set `original` in [gate] of riir.toml",
         );
     };
     let original: PathBuf = ctx.dir.join(original);

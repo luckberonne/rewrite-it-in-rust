@@ -46,6 +46,12 @@ Hay dos ejemplos más: [`examples/c-to-rust-jsmn`](../examples/c-to-rust-jsmn), 
 `semver` de npm contra el crate del mismo nombre, que falla en una de cada diez preguntas de sí o no, y
 un port a mano que no falla en ninguna.
 
+`cargo riir init legacy/wordfreq.py` escribe un primer `riir.toml` para corregir: el comando del original,
+`new` en `./target/release/`, las entradas en `tests/parity/` y `[gate] original`, sin el cual el `audit`
+del gate no puede mirar. Agrega `target/` y `.riir/` (y `__pycache__/`) a `.gitignore`. Deduce el comando
+del archivo en Python, JavaScript, Ruby, Perl, PHP, Lua y shell; para el resto va
+`--old './build/tool {}'`. Nunca reemplaza un contrato y no escribe casos.
+
 El chequeo se escribe una vez, junto al código, en `riir.toml`: comandos, corpus, casos con
 argumentos, stdin o variables de entorno, regex para enmascarar horas y rutas temporales, tolerancia
 para decimales, y las diferencias que se aceptan a propósito, cada una con su motivo. Así CI, el PR y

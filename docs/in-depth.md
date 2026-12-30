@@ -119,6 +119,12 @@ A JavaScript one is in [`examples/js-to-rust-semver`](../examples/js-to-rust-sem
 Not finished yet? `cargo riir diff --update-known --allow-new` writes the cases that fail today, and how, to `riir-known.toml`.
 From then on only new failures fail the run, and the list only shrinks. It is not called parity until the list is empty.
 
+`cargo riir init legacy/wordfreq.py` writes a first `riir.toml` to correct: the command of the original,
+`new` in `./target/release/`, the inputs in `tests/parity/` and `[gate] original`, without which the
+gate's `audit` cannot look. It adds `target/` and `.riir/` (and `__pycache__/`) to `.gitignore`. It tells the
+command from the file for Python, JavaScript, Ruby, Perl, PHP, Lua and shell; for the rest give
+`--old './build/tool {}'`. It never replaces a contract, and it writes no cases.
+
 Write the check down once, next to the code, so CI, the PR and every laptop run the same thing.
 `cargo riir diff` with no `--old`/`--new` reads `riir.toml`:
 

@@ -346,6 +346,17 @@ pub(crate) struct AcceptEntry {
     pub(crate) difference: Option<String>,
 }
 
+/// What to say of a contract with which the gate's `audit` cannot look: it names no original.
+pub(crate) fn no_original(path: &Path) -> Option<String> {
+    let file = raw(&std::fs::read_to_string(path).ok()?).ok()?;
+    let skipped = file.gate.skip.iter().any(|s| s.check == "audit");
+    (file.gate.original.is_none() && !skipped).then(|| {
+        format!(
+            "{FILE} has no `original` in [gate]: the gate's audit fails without it. Add the original's file or folder before the cases are pinned (or give the gate --original)"
+        )
+    })
+}
+
 /// The files or folders of the original, from the folder of the contract: `original` in `[gate]`,
 /// or else `old_sources` in `[diff]`.
 pub fn original(path: &Path) -> Result<Vec<PathBuf>> {
@@ -587,12 +598,17 @@ pub fn resolve(mut o: Overrides) -> Result<DiffOptions> {
     }
     opts.old = o.old.unwrap_or(opts.old);
     opts.new = o.new.unwrap_or(opts.new);
+    let init = if config.is_none() {
+        " (`cargo riir init <the original program>` writes one)"
+    } else {
+        ""
+    };
     if opts.old.is_empty() && opts.old_recorded.is_none() && (o.save_old || o.run_old) {
-        bail!("there is no original to run: give --old, or put it in a {FILE}");
+        bail!("there is no original to run: give --old, or put it in a {FILE}{init}");
     }
     let has_old = !opts.old.is_empty() || opts.old_recorded.is_some();
     if !has_old || (opts.new.is_empty() && !o.save_old) {
-        bail!("give --old and --new (and --inputs), or put them in a {FILE}");
+        bail!("give --old and --new (and --inputs), or put them in a {FILE}{init}");
     }
     if !o.inputs.is_empty() {
         opts.inputs = o.inputs.iter().map(absolute).collect();
