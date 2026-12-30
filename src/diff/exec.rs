@@ -311,6 +311,12 @@ pub(super) fn run_one(
         }
     }
     let (code, signal) = status.map_or((None, None), exit);
+    #[cfg(windows)]
+    let code = match code {
+        // As a batch file has it, and as `sh` says 127.
+        Some(1) if stdout.is_empty() && cmd_has_no_program(&command, &line, place) => Some(9009),
+        code => code,
+    };
     RunOutput {
         stdout,
         stderr,
@@ -325,6 +331,30 @@ pub(super) fn run_one(
         spelled: BTreeSet::new(),
         stepped: false,
     }
+}
+
+#[cfg(windows)]
+fn cmd_has_no_program(command: &Command, line: &str, place: &Place) -> bool {
+    // What the command was given, or else what it inherits.
+    let var = |name: &str| {
+        command
+            .get_envs()
+            .find(|(key, _)| key.eq_ignore_ascii_case(name))
+            .map_or_else(
+                || std::env::var_os(name),
+                |(_, value)| value.map(std::ffi::OsStr::to_os_string),
+            )
+    };
+    let cwd = command.get_current_dir().unwrap_or(Path::new("."));
+    let line = match &place.root {
+        Some(root) => line.replace(fresh::ROOT, &root.to_string_lossy()),
+        None => line.to_string(),
+    };
+    let extensions = var("PATHEXT").map_or_else(
+        || ".COM;.EXE;.BAT;.CMD".to_string(),
+        |e| e.to_string_lossy().into_owned(),
+    );
+    super::not_there::not_there(&line, cwd, var("PATH").as_deref(), &extensions)
 }
 
 pub(super) fn exit_name(r: &RunOutput) -> String {

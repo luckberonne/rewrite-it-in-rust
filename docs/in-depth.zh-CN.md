@@ -39,7 +39,8 @@ Perl、PHP、Lua 和 shell 的命令可从文件推断；其他语言请给出 `
 `cargo riir diff`。`--markdown` 生成 PR 摘要，`--record` 记录每次运行，`cargo riir status` 显示一致性随时间
 的变化以及在哪个提交被破坏。`--fuzz 200` 会再加入 200 个由语料变异而来的输入（Unicode、非法 UTF-8、CRLF、
 边界数字、打乱的行……）：只记住了语料输出的移植能通过语料，却会在这里失败。每类失败会挑一个例子，
-缩减到真正起作用的几个字节，保存在 `.riir/findings/`；打印出的种子可以重现全部结果。
+缩减到真正起作用的几个字节，保存在 `.riir/findings/`；打印出的种子可以重现全部结果。如果某个程序在所有用例上都
+无法运行（找不到、没有执行权限或缺少解释器），输出会指出是哪个程序以及该检查什么，并且不保存任何输入。
 
 在 CI 中，`--junit riir-junit.xml` 会生成任何 JUnit 查看器都能显示的报告；这个 action 会安装预编译的二进制
 （并校验 checksum）。[`examples/github-actions/riir.yml`](../examples/github-actions/riir.yml) 是一个现成的

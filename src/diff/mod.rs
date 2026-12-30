@@ -29,6 +29,9 @@ mod known;
 mod limits;
 mod mask;
 mod masked;
+mod never_ran;
+#[cfg(any(windows, test))]
+mod not_there;
 mod notes;
 mod options;
 mod original;
@@ -88,6 +91,8 @@ pub use known::{
 };
 pub use mask::Mask;
 pub(crate) use masked::fully_masked;
+pub use never_ran::NeverRan;
+pub(crate) use never_ran::fix as never_ran_fix;
 pub use options::{Accept, CaseSpec, DiffOptions};
 pub(crate) use original::run_original;
 pub use parallel::Parallel;
@@ -127,7 +132,7 @@ use findings::Failures;
 use groups::Sizes;
 use parallel::{Plan, run_ordered};
 use serde::{Deserialize, Serialize};
-use signature::Signature;
+use signature::{Ending, Signature};
 use std::borrow::Cow;
 use std::collections::HashSet;
 use std::path::PathBuf;

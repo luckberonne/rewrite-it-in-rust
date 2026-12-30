@@ -798,6 +798,77 @@ fn a_failing_diff_shows_the_smallest_input_and_the_line_that_differs() {
 
 /// Two programs that are not there say the same, and that is no match.
 #[test]
+fn a_command_that_never_runs_is_to_be_checked_and_nothing_is_compared() {
+    let features = format!("{CONTRACT}[gate]\nfeatures = [\"extra\"]\n");
+    for (name, contract) in [("plain", CONTRACT), ("features", &features)] {
+        for (what, old, new, missing) in [
+            ("old", "./gone {}", "./target/debug/port {}", "`old`"),
+            ("new", "cat {}", "./gone {}", "`new`"),
+            ("both", "./gone {}", "./gone-too {}", "`old` and `new`"),
+        ] {
+            let contract = contract
+                .replace("cat {}", old)
+                .replace("./target/debug/port {}", new);
+            let (dir, base) = pinned_with(&format!("never-{name}-{what}"), &contract);
+            port(&dir, RIGHT);
+            if name == "features" {
+                let manifest = std::fs::read_to_string(dir.join("Cargo.toml")).unwrap();
+                let manifest = format!("{manifest}\n[features]\nextra = []\n");
+                std::fs::write(dir.join("Cargo.toml"), manifest).unwrap();
+            }
+            let (code, r) = gate(&dir, &base, &[]);
+            assert_eq!(code, 1, "{r:#}");
+            assert_eq!(status(&r, "diff"), "fail", "{r:#}");
+            assert_eq!(status(&r, "compared"), "fail", "{r:#}");
+            let reason = format!("{missing} could not run in any case: nothing was compared");
+            assert_eq!(check(&r, "compared")["reason"], reason.as_str(), "{r:#}");
+            for id in ["diff", "compared"] {
+                let fix = check(&r, id)["fix"].as_str().unwrap();
+                assert!(!fix.contains("replay"), "{fix}");
+                if old.starts_with("./gone") {
+                    assert!(fix.contains("check `old` in riir.toml"), "{fix}");
+                }
+                if new.starts_with("./gone") {
+                    assert!(fix.contains("check `new` in riir.toml"), "{fix}");
+                }
+            }
+            assert!(!dir.join(".riir/findings").exists(), "{r:#}");
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+    }
+}
+
+/// One command does not run on some cases and the other on the rest.
+#[test]
+fn cases_that_all_stop_at_a_command_compare_nothing() {
+    let contract = CONTRACT
+        .replace("cat {}", "sh legacy/old.sh {}")
+        .replace("./target/debug/port {}", "sh legacy/new.sh {}");
+    let (dir, _) = pinned_with("never-halves", &contract);
+    std::fs::write(
+        dir.join("legacy/old.sh"),
+        "case $1 in */a.txt) cat \"$1\";; *) riir-no-such-tool;; esac\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("legacy/new.sh"),
+        "case $1 in */a.txt) riir-no-such-tool;; *) cat \"$1\";; esac\n",
+    )
+    .unwrap();
+    let base = commit(&dir, "both scripts");
+    let out = Command::new(env!("CARGO_BIN_EXE_cargo-riir"))
+        .args(["diff", "--json"])
+        .current_dir(&dir)
+        .output()
+        .unwrap();
+    let diff: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert!(diff["never_ran"].is_null(), "{diff:#}");
+    let (_, r) = gate(&dir, &base, &[]);
+    assert_eq!(status(&r, "compared"), "fail", "{r:#}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn a_program_that_is_missing_is_never_a_match() {
     let gone = "./target/debug/gone {}";
     let port_command = "./target/debug/port {}";

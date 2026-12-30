@@ -80,10 +80,17 @@ pub(super) struct Failures {
 }
 
 impl Failures {
-    pub(super) fn add(&mut self, opts: &DiffOptions, fuzzed: &Fuzzed, failure: Failure) {
+    /// `wait`: a program has not run so far, so whether this is worth keeping is known at the end.
+    pub(super) fn add(
+        &mut self,
+        opts: &DiffOptions,
+        fuzzed: &Fuzzed,
+        failure: Failure,
+        wait: bool,
+    ) {
         let is_new = !self.all.iter().any(|f| same_kind(fuzzed, f, &failure));
         // Without shrinking, every one is kept as it is.
-        if is_new || !opts.shrink {
+        if (is_new || !opts.shrink) && !wait {
             let i = failure.i;
             let path = finding_path(fuzzed.seed, i, &fuzzed.cases[i].0);
             let known = at(opts.dir.as_deref(), &path).exists();
@@ -97,8 +104,14 @@ impl Failures {
 
     /// Shrink and save the failing inputs, and note in `cases` (the generated ones) what became of
     /// them.
-    pub(super) fn settle(self, opts: &DiffOptions, fuzzed: &Fuzzed, cases: &mut [CaseResult]) {
-        settle(opts, fuzzed, &self.all, cases);
+    pub(super) fn settle(
+        self,
+        opts: &DiffOptions,
+        fuzzed: &Fuzzed,
+        cases: &mut [CaseResult],
+        keep: bool,
+    ) {
+        settle(opts, fuzzed, &self.all, cases, keep);
         // A smaller input of the same kind took the place of these.
         for i in self.early {
             if cases[i].fuzz.as_ref().is_some_and(|f| f.saved.is_none()) {
@@ -110,7 +123,13 @@ impl Failures {
     }
 }
 
-fn settle(opts: &DiffOptions, fuzzed: &Fuzzed, failures: &[Failure], cases: &mut [CaseResult]) {
+fn settle(
+    opts: &DiffOptions,
+    fuzzed: &Fuzzed,
+    failures: &[Failure],
+    cases: &mut [CaseResult],
+    keep: bool,
+) {
     let kinds = by_kind(fuzzed, failures);
     for kind in &kinds {
         for (n, failure) in kind.iter().enumerate() {
@@ -120,6 +139,9 @@ fn settle(opts: &DiffOptions, fuzzed: &Fuzzed, failures: &[Failure], cases: &mut
                 fuzz.same_as = same_as;
             }
         }
+    }
+    if !keep {
+        return;
     }
     if !opts.shrink {
         for failure in failures {

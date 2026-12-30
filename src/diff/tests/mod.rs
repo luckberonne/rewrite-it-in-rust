@@ -754,6 +754,7 @@ fn junit_counts_escapes_and_splits_fuzz() {
             args: None,
             generator: None,
         }),
+        never_ran: Vec::new(),
         parallel: None,
     };
     let x = junit(&r);
