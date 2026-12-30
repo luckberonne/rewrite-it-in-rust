@@ -42,6 +42,9 @@ fn featured(ctx: &Context) -> Check {
         Err(check) => return *check,
     };
     if r.failed == 0 && r.known == 0 && r.partial.is_none() {
+        if let Some(check) = written_not_compared(r, "") {
+            return check;
+        }
         let fuzz = r.fuzz.as_ref().map_or(0, |f| f.generated);
         return Check::pass(
             "diff",
@@ -140,8 +143,33 @@ fn example(c: &CaseResult) -> Example {
     }
 }
 
-/// Cases where both programs hit a limit are no difference, and nothing was compared in them: a
-/// pass must not be silent about that.
+/// A case that a person wrote and in which both programs hit the same limit: nothing holds the port
+/// there, so it fails. A generated input can do that by chance, and is only listed.
+pub(super) fn written_not_compared(r: &DiffReport, of: &str) -> Option<Check> {
+    let cases: Vec<&CaseResult> = r
+        .cases
+        .iter()
+        .filter(|c| c.limit.is_some() && c.fuzz.is_none())
+        .collect();
+    let limit = |c: &CaseResult| c.limit.clone().unwrap_or_default();
+    let first = cases.first()?;
+    let check = Check::fail(
+        "diff",
+        format!(
+            "{of}{} written case(s) were not compared, both programs hit the same limit: {} ({})",
+            cases.len(),
+            first.input,
+            limit(first)
+        ),
+    )
+    .fix("give the case an input that ends, or raise `timeout` in riir.toml, in the commit that pins the cases")
+    .facts(cases.iter().map(|c| format!("{of}not compared {}", c.input)))
+    .details(cases.iter().map(|c| format!("{of}{} ({})", c.input, limit(c))));
+    Some(check)
+}
+
+/// Every case where both programs hit a limit, the generated ones too: a pass must not be silent
+/// about that.
 pub(super) fn not_compared(r: &DiffReport, of: &str) -> Option<String> {
     r.limited_text().map(|text| format!("{of}{text}"))
 }

@@ -307,9 +307,9 @@ output; with `old_recorded` nothing can be fuzzed, so it is `not checked` unless
 so a loop can tell it is stuck. `--jobs N` runs N cases of `diff` at a time, as `diff --jobs` does (same default of one, same warnings, listed under `diff`); the verdict is the same. With `--unit` there is one more check, `inputs`: a run that passes a unit has no `--seed` and at least 100 `--fuzz`, because inputs known before the port can be fitted by it. Exit 0 pass, 1 fail, 2 could not judge (no such base, not in the history of `HEAD`, no contract).
 
 When `diff` fails, the report shows the shortest case of each of the four most common ways: the input after shrinking and the file that keeps it,
-what differs, and the first line as each program prints it (`examples` of the check in `--json`, one for each of `details`). When it passes, it
-names the cases that were not compared because both programs hit the same limit. Those do not fail the gate, while `cargo riir diff` alone exits 3
-for them: read that line, and raise `timeout` or give the case an input that ends.
+what differs, and the first line as each program prints it (`examples` of the check in `--json`, one for each of `details`). A written case (of the corpus
+or the contract) that was not compared because both programs hit the same limit fails `diff` too: give it an input that ends, or raise `timeout`,
+in the commit that pins the cases. A generated input that does so is only named, while `cargo riir diff` alone exits 3 for both.
 A check that does not apply is declared in `riir.toml` with a reason, and `guard` fails a declaration that the base did not have:
 
 ```toml

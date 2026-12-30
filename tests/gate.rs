@@ -831,35 +831,52 @@ fn a_program_that_is_missing_is_never_a_match() {
     }
 }
 
-/// Neither program ends on one case, so nothing is compared there: the gate says which.
+/// Neither program ends on an input that starts with `stuck`, so nothing is compared there. In a
+/// written case that fails; in a generated one it is said next to the pass.
 #[test]
-fn a_case_that_was_not_compared_is_said_next_to_the_pass() {
+fn a_written_case_that_was_not_compared_fails_and_a_generated_one_is_said() {
     let contract = "[diff]\nold = \"sh legacy/slow.sh {}\"\nnew = \"./target/debug/port {}\"\ninputs = [\"corpus\"]\nruns = 1\ntimeout = 3\n";
+    let stuck = RIGHT.replace(
+        "Ok(bytes) => ",
+        "Ok(bytes) if bytes.starts_with(b\"stuck\") => std::thread::sleep(std::time::Duration::from_secs(60)),\n        Ok(bytes) => ",
+    );
+    let slow = "if grep -q '^stuck' \"$1\"; then exec sleep 60; fi\nexec cat \"$1\"\n";
+
     let (dir, _) = pinned_with("limited", contract);
-    std::fs::write(
-        dir.join("legacy/slow.sh"),
-        "if grep -q '^stuck' \"$1\"; then exec sleep 60; fi\nexec cat \"$1\"\n",
-    )
-    .unwrap();
+    std::fs::write(dir.join("legacy/slow.sh"), slow).unwrap();
     std::fs::write(dir.join("corpus/s.txt"), "stuck\n").unwrap();
     let base = commit(&dir, "a case that neither ends");
-    port(
-        &dir,
-        &RIGHT.replace(
-            "Ok(bytes) => ",
-            "Ok(bytes) if bytes.starts_with(b\"stuck\") => std::thread::sleep(std::time::Duration::from_secs(60)),\n        Ok(bytes) => ",
-        ),
-    );
-    let (_, r) = gate(&dir, &base, &[]);
-    let listed = check(&r, "diff")["listed"].to_string();
-    assert!(
-        listed.contains("not compared") && listed.contains("corpus/s.txt"),
-        "{r:#}"
-    );
+    port(&dir, &stuck);
+    let (code, r) = gate(&dir, &base, &[]);
+    assert_eq!(code, 1, "{r:#}");
+    let diff = check(&r, "diff");
+    assert_eq!(status(&r, "diff"), "fail", "{r:#}");
+    for part in ["reason", "details", "listed"] {
+        assert!(diff[part].to_string().contains("corpus/s.txt"), "{r:#}");
+    }
     let (_, text) = gate_text(&dir, &base);
     assert!(
-        text.contains("not compared: both programs hit the same limit"),
+        text.contains("1 written case(s) were not compared"),
         "{text}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+
+    let generated = format!("{contract}\n[diff.fuzz]\ngenerator = \"sh legacy/make.sh\"\n");
+    let (dir, _) = pinned_with("limited-generated", &generated);
+    std::fs::write(dir.join("legacy/slow.sh"), slow).unwrap();
+    std::fs::write(
+        dir.join("legacy/make.sh"),
+        "case $RIIR_SEED in *[02468]) echo stuck $RIIR_SEED;; *) echo n $RIIR_SEED;; esac\n",
+    )
+    .unwrap();
+    let base = commit(&dir, "a generator of inputs that neither ends");
+    port(&dir, &stuck);
+    let (_, r) = gate(&dir, &base, &[]);
+    assert_eq!(status(&r, "diff"), "pass", "{r:#}");
+    let listed = check(&r, "diff")["listed"].to_string();
+    assert!(
+        listed.contains("not compared: both programs hit the same limit"),
+        "{r:#}"
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
