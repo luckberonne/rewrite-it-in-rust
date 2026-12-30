@@ -1,0 +1,204 @@
+//! `cargo riir init`: the first contract of a program, and what a new user meets before the gate.
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+fn run(dir: &Path, program: &str, args: &[&str]) -> (i32, String) {
+    let out = Command::new(program)
+        .args(args)
+        .current_dir(dir)
+        .env("NO_COLOR", "1")
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_SYSTEM", "/dev/null")
+        .env_remove("CARGO_TARGET_DIR")
+        .output()
+        .unwrap();
+    let text = [out.stdout, out.stderr].concat();
+    (
+        out.status.code().unwrap_or(-1),
+        String::from_utf8_lossy(&text).into_owned(),
+    )
+}
+
+fn riir(dir: &Path, args: &[&str]) -> (i32, String) {
+    let all = [&["riir"], args].concat();
+    run(dir, env!("CARGO_BIN_EXE_cargo-riir"), &all)
+}
+
+fn project(name: &str, files: &[(&str, &str)]) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("riir-init-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    for (path, text) in files {
+        let path = dir.join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+    dir
+}
+
+fn read(dir: &Path, file: &str) -> String {
+    std::fs::read_to_string(dir.join(file)).unwrap()
+}
+
+/// A program of some length, which a port does not contain.
+const ORIGINAL: &str = "import sys\n\n\ndef show(path):\n    with open(path) as handle:\n        for number, line in enumerate(handle):\n            sys.stdout.write(line)\n\n\nshow(sys.argv[1])\n";
+
+#[test]
+fn writes_a_contract_and_the_lines_of_gitignore() {
+    let dir = project(
+        "writes",
+        &[
+            ("word-count.py", ORIGINAL),
+            (".gitignore", "/target\nnotes"),
+        ],
+    );
+    let (code, out) = riir(&dir, &["init", "./word-count.py"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("cargo riir unit pin word-count"), "{out}");
+    let contract = dir.join("riir.toml");
+    let loaded = cargo_riir::contract::load(&contract).unwrap();
+    let python = if cfg!(windows) { "python" } else { "python3" };
+    assert_eq!(loaded.old, format!("{python} word-count.py {{}}"));
+    assert_eq!(loaded.new, "./target/release/word-count {}");
+    assert!(read(&dir, "riir.toml").contains("original = \"word-count.py\""));
+    assert_eq!(
+        read(&dir, ".gitignore"),
+        "/target\nnotes\n.riir/\n__pycache__/\n"
+    );
+
+    // A second run changes nothing.
+    let before = read(&dir, "riir.toml");
+    let (code, out) = riir(&dir, &["init", "word-count.py", "--old", "cat {}"]);
+    assert_eq!(code, 2, "{out}");
+    assert!(out.contains("never replaces"), "{out}");
+    assert_eq!(read(&dir, "riir.toml"), before);
+}
+
+#[test]
+fn takes_the_binary_from_cargo_toml_and_the_command_from_old() {
+    let dir = project(
+        "old",
+        &[
+            ("legacy/tool.c", "int main(void) { return 0; }\n"),
+            (
+                "Cargo.toml",
+                "[package]\nname = \"fresh\"\nversion = \"0.1.0\"\n",
+            ),
+        ],
+    );
+    let (code, out) = riir(&dir, &["init", "legacy/tool.c"]);
+    assert_eq!(code, 2, "{out}");
+    assert!(out.contains("--old"), "{out}");
+    assert!(!dir.join("riir.toml").exists());
+
+    let (code, out) = riir(&dir, &["init", "legacy", "--old", "./legacy/tool \"{}\""]);
+    assert_eq!(code, 0, "{out}");
+    let loaded = cargo_riir::contract::load(&dir.join("riir.toml")).unwrap();
+    assert_eq!(loaded.old, "./legacy/tool \"{}\"");
+    assert_eq!(loaded.new, "./target/release/fresh {}");
+}
+
+#[test]
+fn refuses_what_is_not_in_the_project() {
+    let dir = project("outside", &[("in/a.py", ORIGINAL), ("b.py", ORIGINAL)]);
+    let inner = dir.join("in");
+    for original in ["../b.py", "none.py", "."] {
+        let (code, out) = riir(&inner, &["init", original]);
+        assert_eq!(code, 2, "{original}: {out}");
+        assert!(!inner.join("riir.toml").exists(), "{original}");
+    }
+}
+
+#[test]
+fn says_that_init_writes_the_contract() {
+    let dir = project("hints", &[("a.py", ORIGINAL)]);
+    for args in [&["diff"][..], &["diff", "--self-check"], &["next"]] {
+        let (_, out) = riir(&dir, args);
+        assert!(out.contains("cargo riir init"), "{args:?}: {out}");
+    }
+    std::fs::write(
+        dir.join("riir.toml"),
+        "[diff]\nold = \"python3 a.py {}\"\nnew = \"./target/release/a {}\"\n",
+    )
+    .unwrap();
+    let (_, out) = riir(&dir, &["next"]);
+    assert!(out.contains("no `original` in [gate]"), "{out}");
+}
+
+#[cfg(unix)]
+fn commit(dir: &Path) {
+    for args in [
+        &["add", "-A"][..],
+        &["commit", "-q", "--allow-empty", "-m", "c"],
+    ] {
+        let identity = [
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@example.com",
+            "-c",
+            "commit.gpgsign=false",
+        ];
+        let (code, out) = run(dir, "git", &[&identity[..], args].concat());
+        assert_eq!(code, 0, "{out}");
+    }
+}
+
+/// From `init` to a pass, with nothing written by hand but the cases and the port.
+#[cfg(unix)]
+#[test]
+fn the_contract_it_writes_passes_the_gate_with_a_right_port() {
+    let text = "a line long enough to be looked for in the port\nand a second one\n";
+    let dir = project("gate", &[("show.py", ORIGINAL), ("tests/parity/a", text)]);
+    assert_eq!(run(&dir, "git", &["init", "-q"]).0, 0);
+    let (code, out) = riir(&dir, &["init", "show.py", "--old", "cat {}"]);
+    assert_eq!(code, 0, "{out}");
+    commit(&dir);
+    let (code, out) = riir(&dir, &["unit", "pin", "show"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(!out.contains("Warning"), "{out}");
+
+    std::fs::create_dir(dir.join("src")).unwrap();
+    std::fs::write(
+        dir.join("Cargo.toml"),
+        "[package]\nname = \"show\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("src/main.rs"),
+        "use std::io::Write;\n\nfn main() {\n    let path = std::env::args().nth(1).unwrap_or_default();\n    match std::fs::read(path) {\n        Ok(bytes) => std::io::stdout().write_all(&bytes).unwrap(),\n        Err(_) => std::process::exit(1),\n    }\n}\n",
+    )
+    .unwrap();
+    let (code, out) = riir(&dir, &["gate", "--unit", "show", "--fuzz", "100"]);
+    assert_eq!(code, 0, "{out}");
+
+    // What the runs left in `.riir/` is not work to commit.
+    std::fs::create_dir_all(dir.join(".riir")).unwrap();
+    std::fs::write(dir.join(".riir/failed.json"), "{}").unwrap();
+    std::fs::write(dir.join(".gitignore"), "target/\n").unwrap();
+    let (_, out) = riir(&dir, &["next", "--resume", "--json"]);
+    assert!(out.contains("src/main.rs"), "{out}");
+    assert!(!out.contains(".riir/"), "{out}");
+}
+
+#[cfg(unix)]
+#[test]
+fn pin_warns_of_a_contract_that_the_gate_cannot_pass() {
+    let dir = project(
+        "warns",
+        &[
+            ("show.py", ORIGINAL),
+            ("tests/parity/a", "x\n"),
+            (
+                "riir.toml",
+                "[diff]\nold = \"cat {}\"\nnew = \"./target/release/show {}\"\ninputs = [\"tests/parity\"]\n",
+            ),
+        ],
+    );
+    assert_eq!(run(&dir, "git", &["init", "-q"]).0, 0);
+    commit(&dir);
+    let (code, out) = riir(&dir, &["unit", "pin", "show"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("Warning") && out.contains("[gate]"), "{out}");
+}

@@ -71,8 +71,8 @@ there is one round, and it is not split for its size. Say that a single round ov
 fails harder than unit by unit.
 
 **2. Pin.** A role that will not port writes the cases (in Claude Code: the `case-pinner` agent; elsewhere, a
-fresh session told to read only the original and the skill `rust-parity-testing`). It writes `riir.toml` if
-missing and the cases, then proves them on the original alone:
+fresh session told to read only the original and the skill `rust-parity-testing`). If `riir.toml`
+is missing, `cargo riir init <the original program>` writes a first one to correct. It writes the cases, then proves them on the original alone:
 
 ```console
 $ cargo riir diff --self-check

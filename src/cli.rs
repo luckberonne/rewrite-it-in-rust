@@ -102,6 +102,20 @@ pub enum Command {
         #[arg(long, value_enum, default_value_t = Format::Text)]
         format: Format,
     },
+    /// Write a first riir.toml for a program: the command of the original, the port's binary and where the cases go.
+    #[command(
+        after_help = "  cargo riir init report.py\n  cargo riir init src/tool.c --old './build/tool {}'\n\nThe command of the original is told from the file for Python, JavaScript, Ruby, Perl, PHP, Lua and shell;\nfor the rest give --old. Also adds target/ and .riir/ to .gitignore. It never replaces a riir.toml."
+    )]
+    Init {
+        /// The original program's file, or its folder with --old. From the project's folder.
+        original: PathBuf,
+        /// The command that runs the original; `{}` = input file path.
+        #[arg(long)]
+        old: Option<String>,
+        /// Project folder, where riir.toml is written.
+        #[arg(long, default_value = ".")]
+        dir: PathBuf,
+    },
     /// Differential testing: run old and new on the same inputs and compare the outputs.
     #[command(
         after_help = "Exit status:\n  0  every case ran, and none differs (accepted differences and known failures aside)\n  1  a case differs\n  2  the comparison could not run\n  3  no case that ran differs, but --case or --failed left some out\n  4  no new failure, but the list of known failures has cases that no longer fail\n\nThe first day of a port, when most cases fail:\n  cargo riir diff --update-known --allow-new   (writes riir-known.toml: commit it)\n  cargo riir diff                              (fails on anything that is not on the list)\n  cargo riir diff --update-known               (takes out what you fixed; the list only shrinks)"
@@ -833,6 +847,10 @@ pub fn run(cmd: Command) -> Result<ExitCode> {
                 command,
             })?;
             Ok(ExitCode::from(u8::from(!sent)))
+        }
+        Command::Init { original, old, dir } => {
+            crate::init::run(&crate::init::Request { dir, original, old })?;
+            Ok(ExitCode::SUCCESS)
         }
         Command::Unit { dir, action } => crate::next::unit(&dir, action),
         Command::Hooks {

@@ -79,7 +79,8 @@ pub fn all(dir: &Path) -> Vec<String> {
         .split('\0')
         .filter_map(|l| l.get(3..))
         .map(|p| p.strip_prefix(&top).unwrap_or(p))
-        .filter(|p| *p != super::FILE && !p.contains("__pycache__"))
+        // `.riir/` is what this machine measured: it is never committed.
+        .filter(|p| *p != super::FILE && !p.contains("__pycache__") && !p.starts_with(".riir/"))
         .map(String::from)
         .collect()
 }

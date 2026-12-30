@@ -33,7 +33,7 @@ It's a meme on the outside and a migration playbook on the inside.
 - **It plans.** `cargo riir plan` writes the migration in waves, with the boundaries, the crates to use
   (more than 1,200 library names mapped) and a checklist.
 - **It checks each step.** `cargo riir diff` runs the old and the new program on the same inputs, plus generated
-  ones, and compares them.
+  ones, and compares them. `cargo riir init <program>` writes the first contract for it.
 - **It does not translate code.** Your agent, [c2rust](https://github.com/immunant/c2rust) or you do that. The 14
   skills say how, language by language.
 - **Green means "on what was run".** Same exit code and stdout on those inputs is evidence, not a proof, and the

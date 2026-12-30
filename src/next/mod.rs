@@ -137,10 +137,13 @@ fn missing(dir: &Path, plan: &Path, r: &ScanReport) -> Vec<String> {
     }
     if !dir.join(crate::contract::FILE).is_file() {
         out.push(format!(
-            "no {}: the cases cannot be pinned or gated without a parity contract (skills/rust-parity-testing)",
+            "no {}: the cases cannot be pinned or gated without a parity contract. `cargo riir init <the original program>` writes a first one",
             crate::contract::FILE
         ));
     }
+    out.extend(crate::contract::no_original(
+        &dir.join(crate::contract::FILE),
+    ));
     if r.units.is_empty() && r.not_analyzed.is_empty() {
         out.push(
             "the scan found no import graph for these languages: units cannot be ordered".into(),

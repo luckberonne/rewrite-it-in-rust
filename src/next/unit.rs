@@ -358,6 +358,9 @@ fn pin(dir: &Path, id: &str, typed: &str, whole: Option<&[String]>) -> Result<()
         format!(" again: the contract is no weaker than at its pin {had}")
     });
     println!("Pinned {lead} at {short}{again}. Port it, then `cargo riir gate --unit {lead}`.");
+    if let Some(warning) = crate::contract::no_original(&dir.join(crate::contract::FILE)) {
+        println!("Warning: {warning}.");
+    }
     if !left.is_empty() {
         println!("Left out of {lead}, and not ported by it: show this to the person.");
         for file in &left {

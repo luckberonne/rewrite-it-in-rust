@@ -23,6 +23,12 @@ $ cargo riir audit --fail-under 75    # "螃蟹纯度"评分
 头文件之后；[`examples/js-to-rust-semver`](../examples/js-to-rust-semver) 把 npm 的 `semver` 与同名 crate 对比：
 后者每十个是非题就答错一个，而手写的移植版本一个也没错。
 
+`cargo riir init legacy/wordfreq.py` 会写出第一份有待修改的 `riir.toml`：原程序的命令、位于
+`./target/release/` 的 `new`、放在 `tests/parity/` 的输入，以及 `[gate] original`（缺少它，gate 的 `audit`
+就无从检查）。它还会把 `target/` 和 `.riir/`（以及 `__pycache__/`）加入 `.gitignore`。Python、JavaScript、Ruby、
+Perl、PHP、Lua 和 shell 的命令可从文件推断；其他语言请给出 `--old './build/tool {}'`。它从不覆盖已有的契约，
+也不编写用例。
+
 把检查写进代码旁边的 `riir.toml`：命令、语料、带参数 / stdin / 环境变量的用例、用来屏蔽时间戳和临时路径的
 正则、浮点容差，以及有意保留的差异（每条都要写明原因）。这样 CI、PR 和每台机器运行的都是同一个
 `cargo riir diff`。`--markdown` 生成 PR 摘要，`--record` 记录每次运行，`cargo riir status` 显示一致性随时间

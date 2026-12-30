@@ -31,7 +31,7 @@ Es un meme por fuera y un manual de migración por dentro.
 
 - **Decide.** `cargo riir scan` lee 36 lenguajes, encuentra los módulos hoja por donde empezar y da un veredicto de sí o no. Un servicio en Go prolijo y con tests **no** recibe luz verde solo por no estar en Rust.
 - **Planifica.** `cargo riir plan` escribe la migración en olas, con las fronteras, los crates a usar (más de 1.200 nombres de librerías mapeados) y un checklist.
-- **Verifica cada paso.** `cargo riir diff` corre el programa viejo y el nuevo con las mismas entradas, más otras generadas, y los compara.
+- **Verifica cada paso.** `cargo riir diff` corre el programa viejo y el nuevo con las mismas entradas, más otras generadas, y los compara. `cargo riir init <programa>` escribe el primer contrato.
 - **No traduce código.** Eso lo hacen tu agente, [c2rust](https://github.com/immunant/c2rust) o vos. Las 14 skills explican cómo, lenguaje por lenguaje.
 - **Verde significa "con lo que se corrió".** Mismo código de salida y stdout con esas entradas es evidencia, no una prueba, y el reporte lista lo que no comparó. Leé [Cuándo no usar esto](#cuándo-no-usar-esto).
 - **Sin conexión.** Sin red ni telemetría: lee archivos e imprime texto. `cargo riir http` habla con el servidor que él mismo arranca, en esta máquina.
