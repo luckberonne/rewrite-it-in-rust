@@ -1,5 +1,8 @@
 //! Shareable SVG card and badge, rendered locally: no image service, no network.
 
+use crate::scan::ScanReport;
+use crate::ui::thousands;
+
 /// The crab from `assets/icon.svg`.
 const CRAB: &str = include_str!("../assets/icon.svg");
 
@@ -10,6 +13,28 @@ pub struct Card<'a> {
     pub score: u8,
     pub title: &'a str,
     pub facts: Vec<String>,
+}
+
+impl<'a> Card<'a> {
+    pub fn of_scan(report: &'a ScanReport) -> Self {
+        let v = &report.verdict;
+        let lines = format!("{} lines of code", thousands(report.total_code));
+        let reasons = v.pros.iter().chain(&v.cons).map(|reason| {
+            // The headline of each reason; the advice after it does not fit.
+            reason
+                .split([':', '.'])
+                .next()
+                .unwrap_or(reason)
+                .to_string()
+        });
+        Card {
+            project: &report.project,
+            label: "Crab score",
+            score: v.score,
+            title: &v.title,
+            facts: std::iter::once(lines).chain(reasons).collect(),
+        }
+    }
 }
 
 fn escape(s: &str) -> String {

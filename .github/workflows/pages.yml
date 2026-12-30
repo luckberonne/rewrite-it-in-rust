@@ -5,6 +5,9 @@ on:
     branches: [main]
     paths:
       - "site/**"
+      - "web/**"
+      - "src/**"
+      - "data/**"
       - "assets/**"
       - "Cargo.toml"
       - "Cargo.lock"
@@ -29,9 +32,14 @@ jobs:
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
         with:
           toolchain: stable
+          targets: wasm32-wasip1
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Build the scan for the browser
+        env:
+          CARGO_PROFILE_RELEASE_OPT_LEVEL: z
+        run: cargo build --locked --release -p riir-web --target wasm32-wasip1
       - name: Generate the static site
-        run: cargo run --locked -p riir-site -- --out site/dist
+        run: cargo run --locked -p riir-site -- --out site/dist --wasm target/wasm32-wasip1/release/riir-web.wasm
       - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:

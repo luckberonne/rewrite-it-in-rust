@@ -34,7 +34,7 @@ It's a meme on the outside and a migration playbook on the inside.
   (more than 1,200 library names mapped) and a checklist.
 - **It checks each step.** `cargo riir diff` runs the old and the new program on the same inputs, plus generated
   ones, and compares them.
-- **It does not translate code.** Your agent, [c2rust](https://github.com/immunant/c2rust) or you do that. The 13
+- **It does not translate code.** Your agent, [c2rust](https://github.com/immunant/c2rust) or you do that. The 14
   skills say how, language by language.
 - **Green means "on what was run".** Same exit code and stdout on those inputs is evidence, not a proof, and the
   report lists what it did not compare. Read [When not to use this](#when-not-to-use-this).
@@ -71,6 +71,8 @@ Binaries for Linux, macOS (Apple Silicon) and Windows, checksum and attestation 
 install are in [docs/install.md](https://github.com/luckberonne/rewrite-it-in-rust/blob/main/docs/install.md).
 
 ## First command
+
+To see a verdict without installing anything, paste a GitHub repository in [the web version](https://luckberonne.github.io/rewrite-it-in-rust/#try): the same scan, in your browser.
 
 Point it at a codebase. This is [jq](https://github.com/jqlang/jq), a C project (shortened with `…`):
 

@@ -31,6 +31,7 @@ pub struct Page {
     pub description: &'static str,
     pub nav: Nav,
     pub hero: Hero,
+    pub try_it: Try,
     pub stats: &'static [Stat],
     pub meme: Meme,
     pub tour: Tour,
@@ -65,13 +66,34 @@ pub struct Hero {
     pub lede: &'static str,
     pub body: &'static str,
     pub cta_primary: &'static str,
-    pub cta_secondary: &'static str,
     pub github: &'static str,
     pub copy: &'static str,
     pub copied: &'static str,
     pub card_alt: &'static str,
     pub card_caption: &'static str,
 }
+
+/// The scan in the browser.
+pub struct Try {
+    pub nav: &'static str,
+    pub cta: &'static str,
+    pub title: &'static str,
+    pub intro: &'static str,
+    pub label: &'static str,
+    pub button: &'static str,
+    pub examples: &'static str,
+    pub no_script: &'static str,
+    pub note: &'static str,
+    /// What `try.js` says, by key.
+    pub words: &'static [(&'static str, &'static str)],
+}
+
+pub const TRY_EXAMPLES: [&str; 4] = [
+    "expressjs/express",
+    "jqlang/jq",
+    "pallets/flask",
+    "BurntSushi/ripgrep",
+];
 
 pub struct Stat {
     pub value: &'static str,
@@ -730,12 +752,80 @@ pub static EN: Page = Page {
         lede: "It does not translate your code. It tells you whether a rewrite is worth it, plans it one module at a time, and checks the Rust port against the original on the inputs you run.",
         body: "Point <code>cargo riir</code> at a codebase in C, C++, Python, JavaScript/TypeScript, Go, Java/Kotlin, C#, Ruby, PHP, Elixir, shell or COBOL. It scores the case for Rust and picks the first modules to port. Then it runs the old and the new program on the same inputs and fails the build when they differ. You, or your coding agent, write the Rust. And it tells you when not to.",
         cta_primary: "Install in 60 seconds",
-        cta_secondary: "See it scan jq",
         github: "Star on GitHub",
         copy: "Copy",
         copied: "Copied",
         card_alt: "Crab score card for jq: 94 out of 100, blazingly justified",
         card_caption: r##"<code>cargo riir scan ./jq --card crab.svg</code> — drawn on your machine, no image service."##,
+    },
+    try_it: Try {
+        nav: "Try it",
+        cta: "Try it on a repository",
+        title: "Try it on a repository",
+        intro: "Paste a public GitHub repository and get its crab score. Nothing to install.",
+        label: "GitHub repository",
+        button: "Scan",
+        examples: "Or try:",
+        no_script: "This needs JavaScript. In a terminal: <code>npx cargo-riir scan FOLDER</code>",
+        note: "The same <code>cargo riir scan</code>, running in your browser. The code comes straight from GitHub and is not sent anywhere else.",
+        words: &[
+            ("listing", "Asking GitHub for the list of files…"),
+            ("loading", "Downloading {done} of {total} files…"),
+            ("scanning", "Scanning…"),
+            (
+                "bad",
+                "That does not look like a GitHub repository. Use a link such as https://github.com/owner/repo",
+            ),
+            ("missing", "GitHub has no public repository called {repo}."),
+            (
+                "limit",
+                "GitHub allows a limited number of requests per connection. Try again in a while, or scan it in a terminal:",
+            ),
+            (
+                "big",
+                "{repo} is too big for the browser. It can be scanned in a terminal:",
+            ),
+            ("failed", "It could not be scanned: {error}. In a terminal:"),
+            (
+                "lines",
+                "{code} lines of code, {tests} of tests, {files} files",
+            ),
+            ("why", "Why"),
+            ("first", "Where to start"),
+            ("unit", "{lines} lines"),
+            ("leaf", "{lines} lines, depends on no other module"),
+            (
+                "later",
+                "{lines} lines, once the modules it uses are ported",
+            ),
+            ("english", ""),
+            ("card", "Download the card"),
+            ("link", "Copy a link to this result"),
+            ("copy", "Copy"),
+            ("copied", "Copied"),
+            ("next", "Next: the whole plan, in a terminal"),
+            ("star", "Star it on GitHub"),
+            ("alt", "Crab score of {repo}: {score} out of 100"),
+            ("at", "commit {sha}"),
+            (
+                "blazingly_justified",
+                "Strong case for Rust. Go one module at a time anyway.",
+            ),
+            (
+                "approved",
+                "Worth it with a plan: fix the cons first, then start with the modules that depend on nothing.",
+            ),
+            (
+                "hot_paths_only",
+                "Do not rewrite everything. Profile, then move the slow or risky parts.",
+            ),
+            ("please_dont", "A rewrite would cost more than it fixes."),
+            ("already_rust", "It is already in Rust."),
+            (
+                "nothing_to_scan",
+                "There is no source code here that it can judge.",
+            ),
+        ],
     },
     stats: &[
         Stat {
@@ -743,7 +833,7 @@ pub static EN: Page = Page {
             label: "agent skills",
         },
         Stat {
-            value: "9",
+            value: "11",
             label: "slash commands",
         },
         Stat {
@@ -1116,12 +1206,89 @@ pub static ES: Page = Page {
         lede: "No traduce tu código. Te dice si vale la pena reescribirlo, lo planifica módulo a módulo y compara el port en Rust con el original con las entradas que corrés.",
         body: "Apuntá <code>cargo riir</code> a un código en C, C++, Python, JavaScript/TypeScript, Go, Java/Kotlin, C#, Ruby, PHP, Elixir, shell o COBOL. Puntúa el caso para Rust y elige los primeros módulos a portar. Después corre el programa viejo y el nuevo con las mismas entradas y rompe el build si difieren. El Rust lo escribís vos, o tu agente de código. Y te dice cuándo no hacerlo.",
         cta_primary: "Instalar en 60 segundos",
-        cta_secondary: "Verlo escanear jq",
         github: "Estrella en GitHub",
         copy: "Copiar",
         copied: "Copiado",
         card_alt: "Tarjeta de puntaje para jq: 94 sobre 100, blazingly justified",
         card_caption: r##"<code>cargo riir scan ./jq --card crab.svg</code> — se dibuja en tu máquina, sin servicios de imágenes."##,
+    },
+    try_it: Try {
+        nav: "Probar",
+        cta: "Probarlo con un repo",
+        title: "Probalo con un repo",
+        intro: "Pegá un repositorio público de GitHub y mirá su puntaje de cangrejos. No hay que instalar nada.",
+        label: "Repositorio de GitHub",
+        button: "Analizar",
+        examples: "O probá con:",
+        no_script: "Hace falta JavaScript. En una terminal: <code>npx cargo-riir scan CARPETA</code>",
+        note: "Es el mismo <code>cargo riir scan</code>, corriendo en tu navegador. El código llega directo de GitHub y no se manda a ningún otro lado.",
+        words: &[
+            ("listing", "Pidiendo a GitHub la lista de archivos…"),
+            ("loading", "Bajando {done} de {total} archivos…"),
+            ("scanning", "Analizando…"),
+            (
+                "bad",
+                "Eso no parece un repositorio de GitHub. Usá un enlace como https://github.com/owner/repo",
+            ),
+            (
+                "missing",
+                "GitHub no tiene un repositorio público llamado {repo}.",
+            ),
+            (
+                "limit",
+                "GitHub permite una cantidad limitada de pedidos por conexión. Probá de nuevo en un rato, o analizalo en una terminal:",
+            ),
+            (
+                "big",
+                "{repo} es demasiado grande para el navegador. Se puede analizar en una terminal:",
+            ),
+            ("failed", "No se pudo analizar: {error}. En una terminal:"),
+            (
+                "lines",
+                "{code} líneas de código, {tests} de tests, {files} archivos",
+            ),
+            ("why", "Por qué"),
+            ("first", "Por dónde empezar"),
+            ("unit", "{lines} líneas"),
+            ("leaf", "{lines} líneas, no depende de otro módulo"),
+            (
+                "later",
+                "{lines} líneas, cuando estén portados los módulos que usa",
+            ),
+            (
+                "english",
+                "Los motivos están en inglés, como en la terminal.",
+            ),
+            ("card", "Descargar la tarjeta"),
+            ("link", "Copiar enlace al resultado"),
+            ("copy", "Copiar"),
+            ("copied", "Copiado"),
+            ("next", "Lo que sigue: el plan completo, en una terminal"),
+            ("star", "Estrella en GitHub"),
+            ("alt", "Puntaje de {repo}: {score} de 100"),
+            ("at", "commit {sha}"),
+            (
+                "blazingly_justified",
+                "Hay buenos motivos para pasarlo a Rust. Igual, de a un módulo por vez.",
+            ),
+            (
+                "approved",
+                "Vale la pena con un plan: primero resolvé los contras y después empezá por los módulos que no dependen de nada.",
+            ),
+            (
+                "hot_paths_only",
+                "No reescribas todo. Medí primero y pasá a Rust solo las partes lentas o riesgosas.",
+            ),
+            (
+                "please_dont",
+                "Reescribirlo costaría más de lo que arregla.",
+            ),
+            ("already_rust", "Ya está en Rust."),
+            (
+                "nothing_to_scan",
+                "Acá no hay código fuente que pueda evaluar.",
+            ),
+        ],
     },
     stats: &[
         Stat {
@@ -1129,7 +1296,7 @@ pub static ES: Page = Page {
             label: "agent skills",
         },
         Stat {
-            value: "9",
+            value: "11",
             label: "comandos slash",
         },
         Stat {
@@ -1502,12 +1669,68 @@ pub static ZH: Page = Page {
         lede: "它不翻译你的代码。它判断重写是否值得，一次一个模块地做计划，并在你运行的输入上对照检查 Rust 版本与原版。",
         body: "把 <code>cargo riir</code> 指向 C、C++、Python、JavaScript/TypeScript、Go、Java/Kotlin、C#、Ruby、PHP、Elixir、shell 或 COBOL 的代码库。它评估用 Rust 重写的理由，并挑出最先该移植的模块；然后用相同的输入运行旧程序和新程序，输出不一致就让构建失败。Rust 由你或你的编码代理来写。它也会告诉你什么时候不该做。",
         cta_primary: "60 秒安装",
-        cta_secondary: "看它扫描 jq",
         github: "在 GitHub 上加星",
         copy: "复制",
         copied: "已复制",
         card_alt: "jq 的评分卡：94 分（满分 100），blazingly justified",
         card_caption: r##"<code>cargo riir scan ./jq --card crab.svg</code> —— 在你自己的机器上绘制，不依赖图片服务。"##,
+    },
+    try_it: Try {
+        nav: "试一试",
+        cta: "用一个仓库试试",
+        title: "用一个仓库试试",
+        intro: "粘贴一个公开的 GitHub 仓库，查看它的螃蟹评分。无需安装。",
+        label: "GitHub 仓库",
+        button: "扫描",
+        examples: "或者试试：",
+        no_script: "此功能需要 JavaScript。在终端中：<code>npx cargo-riir scan 文件夹</code>",
+        note: "与 <code>cargo riir scan</code> 相同，在你的浏览器中运行。代码直接来自 GitHub，不会发送到其他任何地方。",
+        words: &[
+            ("listing", "正在向 GitHub 获取文件列表…"),
+            ("loading", "正在下载文件：{done} / {total}…"),
+            ("scanning", "正在扫描…"),
+            (
+                "bad",
+                "这不像是 GitHub 仓库。请使用类似 https://github.com/owner/repo 的链接",
+            ),
+            ("missing", "GitHub 上没有名为 {repo} 的公开仓库。"),
+            (
+                "limit",
+                "GitHub 限制每个连接的请求次数。请稍后再试，或在终端中扫描：",
+            ),
+            ("big", "{repo} 对浏览器来说太大了。可以在终端中扫描："),
+            ("failed", "无法扫描：{error}。在终端中："),
+            ("lines", "{code} 行代码，{tests} 行测试，{files} 个文件"),
+            ("why", "理由"),
+            ("first", "从哪里开始"),
+            ("unit", "{lines} 行"),
+            ("leaf", "{lines} 行，不依赖其他模块"),
+            ("later", "{lines} 行，需先迁移它所用的模块"),
+            ("english", "理由为英文，与终端中一致。"),
+            ("card", "下载评分卡"),
+            ("link", "复制结果链接"),
+            ("copy", "复制"),
+            ("copied", "已复制"),
+            ("next", "下一步：在终端中生成完整计划"),
+            ("star", "在 GitHub 上加星"),
+            ("alt", "{repo} 的评分：{score}（满分 100）"),
+            ("at", "提交 {sha}"),
+            (
+                "blazingly_justified",
+                "有充分的理由使用 Rust。但仍要一次迁移一个模块。",
+            ),
+            (
+                "approved",
+                "有计划的迁移值得做：先解决缺点，再从不依赖其他模块的部分开始。",
+            ),
+            (
+                "hot_paths_only",
+                "不要全部重写。先做性能分析，再迁移缓慢或高风险的部分。",
+            ),
+            ("please_dont", "重写的代价高于收益。"),
+            ("already_rust", "它已经是 Rust 了。"),
+            ("nothing_to_scan", "这里没有可以评估的源代码。"),
+        ],
     },
     stats: &[
         Stat {
@@ -1515,7 +1738,7 @@ pub static ZH: Page = Page {
             label: "个 agent skills",
         },
         Stat {
-            value: "9",
+            value: "11",
             label: "个斜杠命令",
         },
         Stat {
