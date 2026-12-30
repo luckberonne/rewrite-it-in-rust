@@ -12,6 +12,7 @@ const pick = form.querySelector(".try-folder:not(.try-zip)");
 const zipRow = form.querySelector(".try-zip");
 const status = section.querySelector(".try-status");
 const result = section.querySelector(".try-result");
+const spoken = section.querySelector(".try-say");
 const words = JSON.parse(section.dataset.words);
 const lang = document.documentElement.lang;
 const HOME = "https://github.com/luckberonne/rewrite-it-in-rust";
@@ -57,6 +58,18 @@ const canUnzip = (() => {
 
 /** The key of the message about the order: nothing is promised when an import was not followed. */
 const when = (unit) => (unit.wave > 0 ? "later" : unit.certain ? "leaf" : "unit");
+
+/**
+ * What a screen reader says: that a scan started, and how it ended. Not the progress.
+ * The region is emptied first and filled a moment later, so the same message is said again, and it
+ * is not lost to the move of the focus.
+ */
+let speaking;
+const announce = (text) => {
+  clearTimeout(speaking);
+  spoken.textContent = "";
+  speaking = setTimeout(() => (spoken.textContent = text), 100);
+};
 
 const show = (...nodes) => {
   status.replaceChildren(...nodes);
@@ -302,10 +315,23 @@ function render(source, data) {
   );
   result.hidden = false;
   left.querySelector("h3").focus({ preventScroll: true });
+  announce(say("alt", { repo: source.repo ?? source.name, score: verdict.score }));
 }
 
 const submit = form.querySelector('[type="submit"]');
 const controls = form.querySelectorAll("button");
+/**
+ * While a scan runs, the buttons are not `disabled`: that would take the focus from the one that
+ * started it. They say so with `aria-disabled`, and nothing starts another one.
+ */
+let busy = false;
+const setBusy = (value) => {
+  busy = value;
+  for (const control of controls) {
+    if (value) control.setAttribute("aria-disabled", "true");
+    else control.removeAttribute("aria-disabled");
+  }
+};
 
 /** What to do when GitHub's API is not enough: its ZIP asks nothing of it. */
 function zipInstead(repo, name) {
@@ -324,13 +350,14 @@ function zipInstead(repo, name) {
 /** Runs the scan over what `read` gives, and says how it goes. `source` is a repository or a folder. */
 async function scan(source, read) {
   result.hidden = true;
-  for (const control of controls) control.disabled = true;
+  setBusy(true);
+  // The button that opens a ZIP after a failure is about to go.
+  if (status.contains(document.activeElement)) submit.focus();
   const message = el("p");
   const bar = el("progress", { max: 1, "aria-label": submit.textContent });
-  // The count would be read aloud for each file.
-  status.setAttribute("aria-live", "off");
   show(message, bar);
-  const { name, repo } = source;
+  const { name, repo, label = name } = source;
+  announce(say("started", { repo: repo ?? label }));
   try {
     // `read` may only now know what the folder is called, and at which commit it is.
     const [module, { files, ...found }] = await Promise.all([load(), read(message, bar)]);
@@ -348,8 +375,8 @@ async function scan(source, read) {
     let kind = e instanceof Refused || e instanceof BadZip ? e.kind : "failed";
     const time = e.until && new Date(e.until).toLocaleTimeString(lang, { timeStyle: "short" });
     if (time) kind = "limit_until";
-    status.setAttribute("aria-live", "polite");
-    const nodes = [el("p", {}, say(kind, { repo: repo ?? name, error: e.message, time }))];
+    const why = say(kind, { repo: repo ?? name, error: e.message, time });
+    const nodes = [el("p", {}, why)];
     // A ZIP that cannot be read says nothing about a folder to scan.
     if (kind !== "missing" && kind !== "zip") {
       nodes.push(terminal(`${repo ? `${clone(repo)} && ` : ""}npx cargo-riir scan ${name ?? "."}`));
@@ -359,17 +386,20 @@ async function scan(source, read) {
       nodes.push(...zipInstead(repo, name));
     }
     show(...nodes);
+    announce(why);
   } finally {
-    for (const control of controls) control.disabled = false;
+    setBusy(false);
   }
 }
 
 /** `ready` takes the list that the site has of an example. What is typed is asked to GitHub. */
 function scanRepo(text, ready = false) {
+  if (busy) return;
   const repo = repoOf(text);
   if (!repo) {
     result.hidden = true;
     show(el("p", {}, say("bad")));
+    announce(say("bad"));
     return;
   }
   input.value = `https://github.com/${repo}`;
@@ -408,6 +438,7 @@ async function readLocal(all, tooBig, message) {
 
 /** The files of a folder of this computer. The first part of each path is the folder itself. */
 function scanFolder(chosen) {
+  if (busy) return;
   const name = chosen[0].webkitRelativePath.split("/")[0];
   input.value = "";
   scan({ name }, async (message) => {
@@ -422,8 +453,9 @@ function scanFolder(chosen) {
 
 /** A ZIP of this computer. `expected` is the repository that was asked for before, if any. */
 function scanZip(file, expected) {
+  if (busy) return;
   input.value = "";
-  scan({ name: expected }, async (message) => {
+  scan({ name: expected, label: expected ?? file.name }, async (message) => {
     const { name, sha, files } = await unzip(file, file.name, expected);
     return { name, sha, zip: true, files: await readLocal(files, "big_zip", message) };
   });
@@ -442,6 +474,7 @@ for (const example of form.querySelectorAll("[data-repo]")) {
 const zipChooser = zipRow.querySelector("input");
 let expected;
 const pickZip = (name) => {
+  if (busy) return;
   expected = name;
   zipChooser.click();
 };
@@ -456,7 +489,9 @@ zipChooser.addEventListener("change", () => {
 // Phones have no folders to choose.
 const chooser = pick.querySelector("input");
 pick.hidden = !("webkitdirectory" in chooser) || matchMedia("(pointer: coarse)").matches;
-pick.querySelector("button").addEventListener("click", () => chooser.click());
+pick.querySelector("button").addEventListener("click", () => {
+  if (!busy) chooser.click();
+});
 chooser.addEventListener("change", () => {
   if (chooser.files.length) scanFolder(chooser.files);
 });

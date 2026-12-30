@@ -901,7 +901,8 @@ html:not(.js) .try-form {
   cursor: pointer;
 }
 
-.try .btn:disabled {
+.try .btn[aria-disabled="true"],
+.try-examples button[aria-disabled="true"] {
   opacity: 0.55;
   cursor: progress;
 }
@@ -930,6 +931,17 @@ html:not(.js) .try-form {
 .try-examples button:hover {
   border-color: var(--orange);
   color: var(--fg);
+}
+
+/* Only for screen readers. */
+.try-say {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 .try-status {
@@ -1772,6 +1784,18 @@ td a:hover {
   }
   body {
     font-size: 16px;
+  }
+  /* The buttons, and with them "Try it", come before the long paragraph: on the first screen. */
+  .hero-copy {
+    display: flex;
+    flex-direction: column;
+  }
+  .hero-copy > .body {
+    order: 1;
+    margin-top: 24px;
+  }
+  .hero-copy > .stats {
+    order: 2;
   }
   .compare-head {
     display: none;
