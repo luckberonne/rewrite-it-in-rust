@@ -66,12 +66,37 @@ pub(super) fn is_tooling_manifest(rel: &str) -> bool {
         dir.split('/')
             .any(|s| matches!(s, "hack" | "tools" | "scripts") || GRADLE_BUILD_DIRS.contains(&s))
     });
-    // `utils/` is often product code, but a requirements file in it is for a helper.
+    // `utils/` is often product code, but a requirements file in it is for a helper, and so is
+    // one kept with the build or CI files.
     let helper_requirements = rel.ends_with(".txt")
-        && rel
-            .rsplit_once('/')
-            .is_some_and(|(dir, _)| dir.split('/').any(|s| s == "utils"));
+        && rel.rsplit_once('/').is_some_and(|(dir, _)| {
+            dir.split('/')
+                .any(|s| matches!(s, "utils" | "cmake" | "ci" | ".ci"))
+        });
     tooling_dir || helper_requirements || is_aux_path(rel) || lang::is_test_path(rel)
+}
+
+/// The website or playground of a project, next to the program itself.
+pub(super) fn is_site_manifest(rel: &str) -> bool {
+    rel.starts_with("website/") || rel.starts_with("playground/")
+}
+
+/// Code that is in the repository to help with it: scripts, tools, the website, an example app.
+/// It stays in the plan, but it is no place to start. `tools/` or `scripts/` deeper down is often
+/// part of the program, so only the top-level ones count.
+pub(super) fn is_helper_file(rel: &str) -> bool {
+    let dirs: Vec<&str> = rel.split('/').take(lang::layout_depth(rel)).collect();
+    matches!(
+        dirs.first(),
+        Some(&("scripts" | "tools" | "hack" | "ci" | "cmake" | "website" | "playground"))
+    ) || dirs.iter().any(|d| {
+        ["_example", "-example", "_examples", "-examples"]
+            .iter()
+            .any(|e| d.ends_with(e))
+    })
+        // Java documentation and module declarations: nothing in them to port.
+        || rel.ends_with("package-info.java")
+        || rel.ends_with("module-info.java")
 }
 
 /// More than any program, even all of SQLite in one file: past this it is data in disguise.
@@ -84,6 +109,7 @@ pub(super) const LARGE_FILE_BYTES: u64 = 1_500_000;
 const AUX_DIRS: &[&str] = &[
     "docs",
     "doc",
+    "docs_src",
     "examples",
     "example",
     "samples",
