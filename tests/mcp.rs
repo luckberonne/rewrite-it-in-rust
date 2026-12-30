@@ -106,6 +106,39 @@ fn scan_plan_crates_and_audit_over_stdio() {
 }
 
 #[test]
+fn a_large_scan_fits_one_result_unless_units_are_asked_for() {
+    let dir = std::env::temp_dir().join(format!("riir-mcp-fit-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    for i in 0..60 {
+        std::fs::write(
+            dir.join(format!("module_{i:02}.py")),
+            "def f():\n    return 1\n",
+        )
+        .unwrap();
+    }
+    let mut msgs = init();
+    msgs.push(call(1, "scan", json!({})));
+    msgs.push(call(2, "scan", json!({ "max_units": 60 })));
+    let replies = session(&dir, &["--max-output", "8000"], &msgs);
+
+    let fitted = &replies[1]["result"];
+    let text = fitted["content"][0]["text"].as_str().unwrap();
+    assert!(text.len() <= 8000, "{}", text.len());
+    let report = &fitted["structuredContent"];
+    let listed = report["units"].as_array().unwrap().len();
+    assert!(listed > 0 && listed < 60, "{listed}");
+    assert_eq!(report["units_omitted"], 60 - listed);
+
+    // Asked for by number: all of them, in pages as before.
+    let paged = &replies[2]["result"];
+    assert!(paged.get("structuredContent").is_none());
+    let page = paged["content"][0]["text"].as_str().unwrap();
+    assert!(page.contains("\"offset\": 8000"), "{page}");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
 fn diff_runs_the_contract_only_when_allowed() {
     let dir = std::env::temp_dir().join(format!("riir-mcp-diff-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
