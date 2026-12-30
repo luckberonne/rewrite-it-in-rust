@@ -161,6 +161,7 @@ fn section(base: &Section, cur: &Section, out: &mut Verdict) {
         compare_stderr,
         stderr,
         expected_crashes,
+        broken_output,
         ignore_trailing_whitespace,
         ignore_crlf,
         timeout,
@@ -242,6 +243,14 @@ fn section(base: &Section, cur: &Section, out: &mut Verdict) {
             KEY,
             format!("`expected_crashes` has `{text}` now: `diff --self-check` says nothing of it"),
         );
+    }
+    for how in &base.broken_output {
+        if !broken_output.contains(how) {
+            out.loosened(
+                KEY,
+                format!("`broken_output` no longer tries `{}`", how.name()),
+            );
+        }
     }
     flag(
         out,

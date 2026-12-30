@@ -255,7 +255,11 @@ pub(super) fn run_one(
         } else {
             Stdio::null()
         })
-        .stdout(Stdio::piped())
+        .stdout(match opts.stdout.map(super::Broken::stdout) {
+            None => Stdio::piped(),
+            Some(Ok(broken)) => broken,
+            Some(Err(e)) => return RunOutput::failed(format!("cannot break the output: {e}")),
+        })
         .stderr(Stdio::piped());
 
     let timeout = limit.time;

@@ -112,6 +112,10 @@ pub struct DiffOptions {
     pub(crate) expected_crashes: Vec<String>,
     /// Both sides are the original, and `--self-check` reads what else it says.
     pub(crate) self_check: bool,
+    /// Ways of breaking the output to try at the end (`broken_output`).
+    pub broken_output: Vec<Broken>,
+    /// The programs write there, and not to us: for that trial.
+    pub(crate) stdout: Option<Broken>,
     /// What the command line replaced of the contract (`inputs`, `old`, `new`).
     pub replaced: Vec<&'static str>,
 }
@@ -143,6 +147,8 @@ impl Default for DiffOptions {
             dir: None,
             expected_crashes: Vec::new(),
             self_check: false,
+            broken_output: Vec::new(),
+            stdout: None,
             fuzz: 0,
             fuzz_args: Vec::new(),
             help: None,

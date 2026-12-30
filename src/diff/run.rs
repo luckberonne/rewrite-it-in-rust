@@ -5,30 +5,10 @@ use super::*;
 
 fn never_written(output: &files::Output<'_>) -> CaseResult {
     CaseResult {
-        input: "[diff.files]".to_string(),
-        ok: false,
-        accepted: None,
-        difference: None,
-        pinned: false,
         failure: Some(Failure::of_the_run(
             "a file under comparison is never written",
         )),
-        known: None,
-        limit: None,
-        limit_args: None,
-        problems: vec![output.never_written()],
-        unstable: false,
-        only_exit_code: false,
-        first_diff: None,
-        files: Vec::new(),
-        stderr_diff: None,
-        by_name: None,
-        old_ms: 0.0,
-        new_ms: 0.0,
-        fuzz: None,
-        crash: None,
-        own_path: None,
-        warned: None,
+        ..CaseResult::failing("[diff.files]".to_string(), vec![output.never_written()])
     }
 }
 
@@ -82,6 +62,7 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
     let mut failures = Failures::default();
     let mut watching = never_ran::Watching::default();
     let mut slower_cases = Vec::new();
+    let mut broken_output = broken_output::Candidate::default();
 
     let seed_of = |index: usize| {
         fuzzed
@@ -181,6 +162,9 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
                 .map(|(_, old, new)| (&old[..], &new[..]))
                 .collect();
             evidence.matched(&case.name, &streams, Some(&written), seed);
+        }
+        if ok && !generated {
+            broken_output.saw(index, case, &ran);
         }
         // An accepted difference says nothing about the cases that match.
         printed |= ok && !(leaves_nothing(old, opts) && leaves_nothing(new, opts));
@@ -403,6 +387,17 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
     if partial.is_none() && cases.iter().any(|c| !c.fails()) {
         cases.splice(corpus..corpus, unwritten.iter().map(never_written));
     }
+    let broken_output = if opts.broken_output.is_empty()
+        || opts.self_check
+        || partial.is_some()
+        || !never_ran.is_empty()
+    {
+        None
+    } else {
+        let (tried, failing) = broken_output.run(opts, &specs)?;
+        cases.splice(corpus..corpus, failing);
+        Some(tried)
+    };
     let reported = cases.len();
     let matched = cases.iter().filter(|c| c.ok).count();
     if matched == 0 {
@@ -476,6 +471,7 @@ pub fn run(opts: &DiffOptions) -> Result<DiffReport> {
         speed_note,
         fuzz,
         never_ran,
+        broken_output,
         parallel: (opts.jobs > 1).then(|| Parallel::of(&plan, &specs, rechecked, timed)),
     })
 }

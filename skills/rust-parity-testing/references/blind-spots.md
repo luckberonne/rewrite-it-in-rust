@@ -16,6 +16,7 @@ docs tell you to write it, noticed, and what to add when it did not. Check the r
 | Wrong on a big input | Not seen, but the report prints `largest input` and hints when every input is under 64 KiB | Add one input as big as production's (a file of a few MiB) |
 | State lost or kept in the wrong file between runs | Seen, if a case runs two steps and `cwd = "fresh"` compares the files | `steps`, with the same list of tasks read back at the end |
 | Wrong exit code on a write that fails | Seen only by a case that makes it fail (a directory that does not exist) | One case per way the program can fail |
+| A panic in `tool \| head`, or exit 0 when the output did not fit on the disk | Not seen: the output always arrives | `broken_output = ["closed", "full"]` in `[diff]`, or `--broken-output` once |
 | A different error message, same exit code and stdout | Seen with `stderr = "strict"`; with the default (`warn`) the run is green and the report prints the first line that differs | Choose `strict` or `ignore` in the contract: someone decides |
 | A file with other permissions | Seen: with `cwd = "fresh"` or `{out}` the modes are compared | |
 | A race, or an order that depends on a `HashMap` | Seen when the answer changes between the runs (`--runs` 3 by default) or the file differs; not seen if it happens once in a thousand | Use `IndexMap`, sort, and run `--fuzz` more than once with other `--seed`s |
