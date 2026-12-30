@@ -115,7 +115,7 @@ Contents: [Python (PyPI)](#python-pypi) · [JavaScript / TypeScript (npm)](#java
 
 | Original | Rust | Notes |
 |---|---|---|
-| express, koa, fastify, hapi, @hapi/hapi, @nestjs/core, restify, hono, polka | `axum`, `actix-web` |  |
+| express, koa, fastify, hapi, @hapi/hapi, @nestjs/core, restify, hono, polka, @koa/router, @koa/cors, koa-body, koa-compose, koa-compress, koa-session, koa-static, koa-helmet, @nestjs/common, @nestjs/platform-express, @nestjs/platform-fastify | `axum`, `actix-web` |  |
 | axios, node-fetch, got, superagent, undici, ky, request | `reqwest`, `ureq` |  |
 | left-pad, pad-left, pad-start, is-odd, is-even, is-number, isarray, repeat-string, object-assign, array-flatten, array-uniq, string.prototype.trim, is-positive-integer, is-plain-object | `std` | no crate needed: the standard library or the type system already does this |
 | lodash, underscore, ramda, lodash-es | `itertools`, `std::iter` | most helpers are iterator adapters already |
@@ -123,28 +123,28 @@ Contents: [Python (PyPI)](#python-pypi) · [JavaScript / TypeScript (npm)](#java
 | zod, yup, joi, class-validator, io-ts, valibot, superstruct | `serde`, `validator`, `garde` | parse, don't validate: types + #[derive(Deserialize)] |
 | ajv, jsonschema | `jsonschema` |  |
 | typeorm, prisma, @prisma/client, sequelize, knex, drizzle-orm, mikro-orm, kysely, objection | `sqlx`, `diesel`, `sea-orm` |  |
-| pg, postgres, pg-promise | `tokio-postgres`, `sqlx` |  |
+| pg, postgres, pg-promise, pg-cursor, pg-connection-string | `tokio-postgres`, `sqlx` |  |
 | mysql, mysql2 | `sqlx`, `mysql_async` |  |
 | sqlite3, better-sqlite3 | `rusqlite`, `sqlx` |  |
 | mongoose, mongodb | `mongodb` |  |
 | redis, ioredis | `redis`, `fred` |  |
-| commander, yargs, minimist, oclif, meow, cac, citty | `clap` |  |
-| chalk, kleur, picocolors, colors, ansi-colors | `owo-colors`, `anstream` |  |
+| commander, yargs, minimist, oclif, meow, cac, citty, nopt, arg | `clap` |  |
+| chalk, kleur, picocolors, colors, ansi-colors, ansis, yoctocolors, colorette | `owo-colors`, `anstream` |  |
 | ora, cli-progress, listr2, progress | `indicatif` |  |
-| inquirer, prompts, enquirer, @clack/prompts | `inquire`, `dialoguer`, `cliclack` |  |
+| inquirer, prompts, enquirer, @clack/prompts, prompt, read, @inquirer/prompts | `inquire`, `dialoguer`, `cliclack` |  |
 | dotenv | `dotenvy` |  |
 | winston, pino, bunyan, debug, loglevel | `tracing`, `tracing-subscriber` |  |
-| jest, mocha, vitest, ava, jasmine, tap, uvu | `built-in #[test]`, `rstest`, `insta` | jest snapshots -> insta |
+| jest, mocha, vitest, ava, jasmine, tap, uvu, chai, should, chai-as-promised | `built-in #[test]`, `rstest`, `insta` | jest snapshots -> insta |
 | fast-check | `proptest`, `quickcheck` |  |
 | sinon, testdouble | `mockall` |  |
 | ws, socket.io, isomorphic-ws | `tokio-tungstenite`, `axum`, `socketioxide` | axum has a ws feature; socketioxide speaks the socket.io protocol |
-| uuid, nanoid, cuid | `uuid`, `nanoid` |  |
+| uuid, nanoid, cuid, uid, @paralleldrive/cuid2 | `uuid`, `nanoid` |  |
 | jsonwebtoken, jose, passport-jwt | `jsonwebtoken` |  |
 | bcrypt, bcryptjs, argon2 | `bcrypt`, `argon2` | use bcrypt to verify existing bcrypt hashes; argon2 only as a deliberate migration |
 | sharp, jimp | `image`, `fast_image_resize` |  |
 | marked, markdown-it, remark, showdown, micromark | `pulldown-cmark`, `comrak`, `markdown` |  |
-| handlebars, ejs, pug, nunjucks, mustache, eta, liquidjs | `minijinja`, `askama`, `tera`, `handlebars` |  |
-| cheerio, jsdom, htmlparser2, parse5 | `scraper`, `html5ever`, `lol_html` | lol_html for streaming HTML rewriting |
+| handlebars, ejs, pug, nunjucks, mustache, eta, liquidjs, express-handlebars | `minijinja`, `askama`, `tera`, `handlebars` |  |
+| cheerio, jsdom, htmlparser2, parse5, linkedom | `scraper`, `html5ever`, `lol_html` | lol_html for streaming HTML rewriting |
 | puppeteer, playwright, @playwright/test, selenium-webdriver | `chromiumoxide`, `fantoccini`, `headless_chrome` |  |
 | graphql, apollo-server, @apollo/server, graphql-yoga, type-graphql | `async-graphql`, `juniper` |  |
 | @grpc/grpc-js, grpc | `tonic` |  |
@@ -153,13 +153,13 @@ Contents: [Python (PyPI)](#python-pypi) · [JavaScript / TypeScript (npm)](#java
 | electron | `tauri` | tauri keeps your web UI and swaps the Node backend for Rust |
 | react, react-dom, vue, svelte, @angular/core, solid-js, preact, next, nuxt | `leptos`, `dioxus`, `yew` | honest take: frontends usually stay in TS; move logic to Rust/WASM only where it pays |
 | webpack, esbuild, rollup, vite, parcel, babel, @babel/core, terser, eslint, prettier, typescript, tsc | — | build tooling, not runtime code: don't port it (Rust-based options exist: rspack, rolldown, oxc, biome, swc) |
-| csv-parse, papaparse, fast-csv, csv-parser | `csv` |  |
+| csv-parse, papaparse, fast-csv, csv-parser, csv-stringify, @json2csv/node | `csv` |  |
 | js-yaml, yaml | `serde_norway`, `serde_yaml_ng` | serde_yaml is archived; check lib.rs for the maintained fork |
-| xml2js, fast-xml-parser, xmldom, sax | `quick-xml`, `roxmltree` |  |
+| xml2js, fast-xml-parser, xmldom, sax, @xmldom/xmldom, xmlbuilder, xmlbuilder2, xml | `quick-xml`, `roxmltree` |  |
 | nodemailer | `lettre` |  |
 | node-cron, cron, node-schedule, agenda | `tokio-cron-scheduler` |  |
-| chokidar | `notify` |  |
-| glob, fast-glob, globby, minimatch, micromatch | `glob`, `globset`, `ignore` |  |
+| chokidar, watchpack, @parcel/watcher | `notify` |  |
+| glob, fast-glob, globby, minimatch, micromatch, ignore, anymatch | `glob`, `globset`, `ignore` |  |
 | semver | `semver`, `nodejs-semver` | semver is Cargo's flavour, not npm's: no \|\|, hyphen ranges or v prefix, and comparators need commas. nodejs-semver is closer, still not identical: diff it against node-semver's fixtures |
 | bullmq, bull, bee-queue | `apalis` |  |
 | kafkajs, node-rdkafka | `rdkafka` |  |
@@ -169,24 +169,129 @@ Contents: [Python (PyPI)](#python-pypi) · [JavaScript / TypeScript (npm)](#java
 | three, babylonjs, pixi.js | `wgpu`, `bevy`, `three-d` |  |
 | immutable, immer | `imbl`, `rpds` | ownership often removes the need for immutable collections |
 | lru-cache, node-cache, keyv | `moka`, `lru` |  |
-| p-limit, p-queue, async, bluebird | `tokio`, `futures` | tokio::sync::Semaphore, futures::stream::buffer_unordered |
+| p-limit, p-queue, async, bluebird, p-map | `tokio`, `futures` | tokio::sync::Semaphore, futures::stream::buffer_unordered |
 | big.js, decimal.js, bignumber.js, bn.js | `rust_decimal`, `num-bigint` |  |
 | crypto-js, node-forge, tweetnacl, @noble/hashes, @noble/curves | `sha2`, `aes-gcm`, `ed25519-dalek`, `ring` |  |
-| @opentelemetry/api, @opentelemetry/sdk-node, prom-client | `opentelemetry`, `prometheus`, `metrics` |  |
+| @opentelemetry/api, @opentelemetry/sdk-node, prom-client, @opentelemetry/* | `opentelemetry`, `prometheus`, `metrics` |  |
 | @napi-rs/cli, neon-cli, node-gyp, node-addon-api, nan | `napi`, `napi-derive` | native addons -> napi-rs; see the js-ts-to-rust skill |
 | @types/* | — | type stubs: not needed, Rust types are the source of truth |
-| nodemon, ts-node, tsx, husky, lint-staged, concurrently, cross-env, rimraf, npm-run-all, dotenv-cli, ts-jest, @swc/core, tsup, turbo, lerna, nx, changesets, @changesets/cli, typescript-eslint, @typescript-eslint/parser, @typescript-eslint/eslint-plugin, eslint-config-prettier, eslint-plugin-import | — | dev tooling: cargo, cargo-watch/bacon and just replace it; nothing to port |
-| supertest, nock, msw | `axum-test`, `wiremock`, `httpmock` |  |
+| nodemon, ts-node, tsx, husky, lint-staged, concurrently, cross-env, rimraf, npm-run-all, dotenv-cli, ts-jest, @swc/core, tsup, turbo, lerna, nx, changesets, @changesets/cli, typescript-eslint, @typescript-eslint/parser, @typescript-eslint/eslint-plugin, eslint-config-prettier, eslint-plugin-import, @babel/preset-env, @babel/preset-typescript, @babel/preset-react, @rollup/*, @eslint/*, @commitlint/*, @semantic-release/*, semantic-release, release-it, auto-changelog, globals, eslint-plugin-jest, eslint-plugin-prettier, eslint-plugin-react, eslint-plugin-n, eslint-plugin-node, eslint-plugin-unicorn, babel-loader, ts-loader, typedoc, jsdoc, xo, standard, neostandard | — | dev tooling: cargo, cargo-watch/bacon and just replace it; nothing to port |
+| supertest, nock, msw, light-my-request | `axum-test`, `wiremock`, `httpmock` |  |
 | nyc, c8, istanbul | `cargo-llvm-cov` |  |
-| body-parser, cors, helmet, morgan, compression, cookie-parser, express-session, multer, express-rate-limit | `axum`, `tower-http`, `tower-sessions`, `tower_governor` | Express middleware maps to axum extractors + tower-http layers |
-| passport, passport-local, next-auth, @auth/core | `axum-login`, `oauth2`, `openidconnect` |  |
+| body-parser, cors, helmet, morgan, compression, cookie-parser, express-session, multer, express-rate-limit, serve-favicon, express-basic-auth, express-static-gzip, connect-flash, @fastify/cors, @fastify/helmet, @fastify/compress, @fastify/cookie, @fastify/static, @fastify/session, @fastify/rate-limit | `axum`, `tower-http`, `tower-sessions`, `tower_governor` | Express middleware maps to axum extractors + tower-http layers |
+| passport, passport-local, next-auth, @auth/core, openid-client | `axum-login`, `oauth2`, `openidconnect` |  |
 | uuidv4, short-uuid | `uuid` |  |
 | fs-extra, graceful-fs, mkdirp, del, tmp, tempy | `std::fs`, `tempfile`, `walkdir` |  |
 | execa, cross-spawn, shelljs, zx | `std::process`, `duct`, `xshell` |  |
 | eventemitter3, events, mitt | `tokio::sync::broadcast`, `crossbeam-channel` |  |
 | openai, langchain, @langchain/core, ai | `reqwest`, `serde_json` | LLM SDKs: check lib.rs for current community clients, or call the HTTP API with reqwest |
-| accepts, content-disposition, content-type, cookie, cookie-signature, encodeurl, escape-html, etag, finalhandler, fresh, http-errors, mime, mime-types, on-finished, parseurl, proxy-addr, qs, range-parser, router, send, serve-static, statuses, type-is, vary, raw-body, negotiator, path-to-regexp, querystring | `http`, `headers`, `tower-http`, `mime_guess`, `serde_urlencoded`, `cookie` | HTTP plumbing micro-packages: typed headers, ServeDir, status codes and routing ship with the axum/tower stack |
+| accepts, content-disposition, content-type, cookie, cookie-signature, encodeurl, escape-html, etag, finalhandler, fresh, http-errors, mime, mime-types, on-finished, parseurl, proxy-addr, qs, range-parser, router, send, serve-static, statuses, type-is, vary, raw-body, negotiator, path-to-regexp, querystring, mime-db | `http`, `headers`, `tower-http`, `mime_guess`, `serde_urlencoded`, `cookie` | HTTP plumbing micro-packages: typed headers, ServeDir, status codes and routing ship with the axum/tower stack |
 | once, inherits, safe-buffer, setprototypeof, merge-descriptors, depd, ee-first, destroy, unpipe, util-deprecate, object-assign, core-js, regenerator-runtime, tslib, @babel/runtime, es6-promise, util | — | JavaScript language shims/polyfills: not needed in Rust (#[deprecated] replaces depd) |
+| https-proxy-agent, http-proxy-agent, proxy-from-env, global-agent, socks-proxy-agent | `reqwest` | built in: reqwest reads HTTP_PROXY/HTTPS_PROXY by default; SOCKS needs its `socks` feature |
+| follow-redirects | `reqwest` | built in: reqwest follows up to 10 redirects by default (follow-redirects: 21) |
+| form-data | `reqwest` | client side: reqwest's `multipart` feature |
+| multer-storage-s3, formidable, busboy, @fastify/busboy, @fastify/multipart | `multer`, `axum` | server-side uploads: axum's `multipart` feature is built on the multer crate |
+| tough-cookie, fetch-cookie, http-cookie-agent | `cookie_store`, `reqwest` | reqwest's `cookies` feature keeps a jar; cookie_store to save and load it |
+| file-type | `infer`, `file-format` | by magic numbers; each knows a different set of formats |
+| ms | `jiff` | jiff reads `2d` or `1h 30m` as a duration, but not a bare number, which ms takes as milliseconds |
+| open | `open`, `opener` |  |
+| archiver, adm-zip, jszip, unzipper, yazl, yauzl | `zip`, `tar` |  |
+| tar, tar-stream, tar-fs | `tar` |  |
+| fflate, pako | `flate2`, `zip` |  |
+| ci-info, is-ci | `is_ci` | is_ci only says whether it runs in CI, not on which service |
+| croner, cron-parser | `croner`, `cron` | check the fields and the time zone: cron dialects differ |
+| diff, fast-diff, diff-match-patch | `similar` | similar finds differences; it does not apply fuzzy patches |
+| strip-ansi | `strip-ansi-escapes`, `anstream` |  |
+| string-width, wcwidth, wcwidth.js | `unicode-width` | unicode-width counts escape codes as text: strip them first |
+| compare-versions | `semver` | semver rejects versions without three parts, such as 1.2 |
+| escape-string-regexp | `regex` | built in: regex::escape |
+| fast-json-patch, rfc6902 | `json-patch` |  |
+| fast-json-stringify, fast-safe-stringify, json-stringify-safe, json-stable-stringify | `serde_json` | serde_json has no circular references to guard against; its maps sort keys unless `preserve_order` is on |
+| fastest-levenshtein, leven, js-levenshtein | `strsim` |  |
+| filesize, pretty-bytes, bytes | `bytesize` | the units and rounding of the text differ |
+| pretty-ms | `jiff` | jiff's friendly duration format: the text differs |
+| chardet, jschardet | `chardetng` | detects the encodings of web pages, fewer than chardet |
+| iconv-lite, iconv | `encoding_rs` | only the encodings of the web standard: no UTF-32 or most DOS code pages |
+| mqtt | `rumqttc` |  |
+| sanitize-html, dompurify, isomorphic-dompurify, xss | `ammonia` | the default allow-list differs: write yours down and test it |
+| validator | `validator` | the crate has only a few of the checks of the npm package |
+| web-push | `web-push` |  |
+| lightningcss, postcss, autoprefixer, clean-css, cssnano, csso | `lightningcss` | covers prefixes and minifying, but runs no PostCSS plugins |
+| sass, node-sass, sass-embedded | `grass` | grass follows an older dart-sass: compare the CSS |
+| entities, html-entities, he, html-escaper | `html-escape` |  |
+| toml, @iarna/toml, smol-toml | `toml` |  |
+| ini | `rust-ini` |  |
+| bson | `bson` |  |
+| @msgpack/msgpack, msgpackr, msgpack-lite | `rmp-serde` |  |
+| cbor, cbor-x | `ciborium` |  |
+| which, command-exists | `which` |  |
+| ssh2, node-ssh | `russh`, `ssh2` | russh is async Rust; ssh2 binds libssh2 |
+| ssh2-sftp-client | `russh-sftp`, `ssh2` |  |
+| simple-git, isomorphic-git, nodegit | `gix`, `git2` | simple-git runs the git program, hooks included; these libraries don't run hooks |
+| chroma-js, color, tinycolor2 | `palette` |  |
+| turndown | `htmd` | the Markdown differs in details; no turndown plugins |
+| html-to-text | `html2text` |  |
+| highlight.js, prismjs, shiki | `syntect` | other grammars and themes: the HTML differs |
+| i18next | `fluent-bundle`, `rust-i18n` | another message format: translations need converting |
+| pdfkit, pdf-lib | `printpdf`, `lopdf` | no automatic text flow; lopdf to edit existing files |
+| pdf-parse, pdfjs-dist | `pdf-extract`, `lopdf` | text extraction only, not rendering |
+| qrcode, qrcode-generator, qrcode-terminal | `qrcode` |  |
+| zxcvbn, @zxcvbn-ts/core | `zxcvbn` | scores can differ: dictionaries and version differ |
+| pbkdf2 | `pbkdf2` |  |
+| otpauth, otplib, speakeasy | `totp-rs` |  |
+| @simplewebauthn/server, @passwordless-id/webauthn | `webauthn-rs` |  |
+| samlify, @node-saml/node-saml, passport-saml | `samael` | young crate: signatures need its `xmlsec` feature and the C library |
+| @modelcontextprotocol/sdk, @modelcontextprotocol/server, @modelcontextprotocol/client, @modelcontextprotocol/node | `rmcp` | the official Rust SDK of the Model Context Protocol |
+| @babel/parser, acorn, espree, esprima, meriyah, flow-parser, oxc-parser | `oxc_parser`, `swc_ecma_parser` | the syntax tree is not ESTree: code that walks it must be rewritten |
+| mdast-util-from-markdown, mdast-util-gfm, mdast-util-math, remark-parse, unified | `markdown` | gives an mdast tree; there are no unified plugins |
+| @mozilla/readability | `dom_smoothie` |  |
+| @resvg/resvg-js, @resvg/resvg-wasm | `resvg` |  |
+| source-map | `sourcemap` |  |
+| source-map-support | — | not needed: Rust backtraces already name the source lines |
+| reflect-metadata | — | no runtime reflection in Rust: use derive macros |
+| class-transformer | `serde` |  |
+| ssh-config, shell-quote, string-argv | `shlex`, `shell-words` | only splits and quotes words: no variables or operators |
+| spdx-expression-parse, spdx-satisfies | `spdx` |  |
+| cacache | `cacache` | the Rust crate by the author of the npm one |
+| ssri | `ssri` |  |
+| write-file-atomic | `tempfile` | write a NamedTempFile in the same folder and `persist` it |
+| proper-lockfile | `fd-lock`, `fs4` | file locks of the OS, not lock directories: no stale locks to clean |
+| signal-exit, exit-hook, death | `tokio`, `ctrlc` | Drop does not run on signals or process::exit |
+| retry, p-retry, async-retry, exponential-backoff | `backon` |  |
+| toad-cache, @isaacs/ttlcache | `moka`, `lru` |  |
+| memoizee, moize, memoize, mem, p-memoize | `cached` |  |
+| ipaddr.js, is-cidr, ip-cidr | `ipnet` | std::net parses single addresses; ipnet adds ranges |
+| psl, tldts | `psl` | the list of suffixes is compiled in: update the crate |
+| rss, feed | `rss`, `atom_syndication` |  |
+| mailparser | `mail-parser` |  |
+| imapflow, imap, node-imap | `async-imap` |  |
+| ldapts, ldapjs | `ldap3` | client only: no LDAP server |
+| mssql, tedious | `tiberius` |  |
+| oracledb | `oracle` | needs the Oracle client libraries, as the npm driver's thick mode does |
+| nostr-tools | `nostr` |  |
+| yjs | `yrs` | the Rust port of Yjs, with the same update format |
+| systeminformation, pidusage, ps-list | `sysinfo` |  |
+| cli-table3, cli-table, text-table, fast-text-table | `comfy-table`, `tabled` |  |
+| supports-color | `supports-color` |  |
+| terminal-link, supports-hyperlinks | `supports-hyperlinks` |  |
+| configstore, conf | `confy` | another file location and format: old settings are not read |
+| config, convict, nconf, rc, cosmiconfig | `config`, `figment` | neither runs JavaScript config files |
+| camelcase, change-case, decamelize, dashify | `heck` | acronyms and digits may split differently |
+| @sentry/node | `sentry` |  |
+| @google-cloud/storage | `google-cloud-storage`, `object_store` |  |
+| @azure/storage-blob | `azure_storage_blob`, `object_store` |  |
+| @azure/storage-queue | `azure_storage_queue` |  |
+| @azure/identity | `azure_identity` | not every credential type of the JavaScript library |
+| @azure/keyvault-secrets | `azure_security_keyvault_secrets` |  |
+| @qdrant/js-client-rest | `qdrant-client` | the Rust client speaks gRPC: another port on the server |
+| @elastic/elasticsearch | `elasticsearch` | official client, still published as alpha |
+| meilisearch | `meilisearch-sdk` |  |
+| connect-redis | `tower-sessions-redis-store` | sessions stored by connect-redis are not read |
+| connect-pg-simple | `tower-sessions-sqlx-store` | another table layout: existing sessions are not read |
+| http-graceful-shutdown | `axum` | built in: serve(..).with_graceful_shutdown(..) |
+| get-port, detect-port, portfinder | — | not needed: bind to port 0 and read the address |
+| rfdc, clone-deep, lodash.clonedeep, fast-deep-equal, deep-equal, lodash.isequal | — | not needed: derive Clone and PartialEq |
+| type-fest, safer-buffer, buffer, readable-stream, string-decoder, get-stdin | `std` | std covers it: types, byte slices, std::io |
 
 ## Go
 
@@ -263,26 +368,117 @@ Contents: [Python (PyPI)](#python-pypi) · [JavaScript / TypeScript (npm)](#java
 | jedis, lettuce-core, redisson | `redis`, `fred` |  |
 | elasticsearch-java, elasticsearch-rest-high-level-client | `elasticsearch` |  |
 | resilience4j-core, resilience4j-retry, failsafe | `tower`, `backon` | tower middleware: retry, timeout, rate limit |
+| spring-boot-starter-actuator, micrometer-core, micrometer-registry-prometheus | `metrics`, `metrics-exporter-prometheus` | health and info endpoints are routes of your own |
+| commons-codec | `base64`, `hex`, `sha2` |  |
+| commons-collections | `std`, `itertools` |  |
+| h2 | `rusqlite` | another SQL dialect: queries need checking |
+| jackson-annotations, jackson-datatype-jsr310, jackson-datatype-jdk8, jackson-module-parameter-names, jackson-module-kotlin | `serde` | Option and serde attributes; dates need the serde feature of jiff or time |
+| javax.annotation-api, jakarta.annotation-api, jsr305, checker-qual, spotbugs-annotations, jcip-annotations, error_prone_annotations, spring-boot-configuration-processor | — | not needed in Rust |
+| jcl-over-slf4j, jul-to-slf4j, log4j-over-slf4j, commons-logging, jboss-logging, log4j, slf4j-simple, log4j-slf4j-impl, spring-boot-starter-logging, spring-boot-starter-log4j2 | `tracing`, `tracing-log` | tracing-log takes the records of the `log` crate |
+| spring-boot-starter-thymeleaf, thymeleaf, freemarker | `askama`, `minijinja` | templates must be rewritten |
+| spring-boot-starter-validation, hibernate-validator, jakarta.validation-api | `validator`, `garde` |  |
+| spring-boot-starter-webmvc | `axum`, `actix-web` |  |
+| spring-boot-starter-websocket | `axum`, `tokio-tungstenite` | no STOMP broker |
+| spring-boot-starter-cache | `moka` |  |
+| spring-boot-starter-security, spring-security-web, shiro-core, shiro-spring, shiro-web | `axum-login`, `casbin` | no equivalent of the whole framework: authentication and rules apart |
+| spring-security-crypto | `argon2`, `bcrypt` |  |
+| mariadb-java-client | `sqlx`, `mysql_async` |  |
+| ojdbc8, ojdbc11 | `oracle` | needs the Oracle client libraries |
+| mssql-jdbc | `tiberius` |  |
+| sqlite-jdbc | `rusqlite`, `sqlx` |  |
+| hikaricp | `deadpool`, `bb8` | sqlx has its own pool |
+| antlr4-runtime | `pest`, `lalrpop` | the grammar must be rewritten |
+| args4j | `clap` |  |
+| guice, dagger | — | not needed: pass dependencies as arguments, behind a trait if they vary |
+| snakeyaml | `serde_norway`, `serde_yaml_ng` | YAML 1.1 and 1.2 read values such as `yes` differently |
+| fastjson, fastjson2 | `serde_json` |  |
+| jansi | `anstream`, `owo-colors` |  |
+| jline | `rustyline`, `reedline` |  |
+| jna | `libloading` |  |
+| re2j | `regex` |  |
+| jakarta.mail-api, angus-mail, javax.mail | `lettre`, `async-imap` | lettre sends, async-imap reads |
+| logging-interceptor | `reqwest`, `tracing` | log around the calls, or use a tower layer |
+| reactor-netty-core, reactor-netty-http, tomcat-embed-core | `hyper`, `tokio` | not needed with axum, which is its own server |
+| springdoc-openapi-starter-webmvc-ui | `utoipa`, `utoipa-swagger-ui` |  |
+| owasp-java-html-sanitizer | `ammonia` | the policy must be written again |
+| oshi-core | `sysinfo` |  |
+| client-java | `kube` |  |
+| jfreechart | `plotters` | charts to images; no interactive Swing view |
+| webauthn4j-core | `webauthn-rs` |  |
 
 ## C# / .NET (NuGet)
 
 | Original | Rust | Notes |
 |---|---|---|
-| newtonsoft.json, system.text.json | `serde`, `serde_json` |  |
+| newtonsoft.json, system.text.json, microsoft.aspnetcore.mvc.newtonsoftjson | `serde`, `serde_json` |  |
 | microsoft.aspnetcore.app, microsoft.aspnetcore.mvc, microsoft.aspnetcore.openapi, swashbuckle.aspnetcore | `axum`, `utoipa` | utoipa generates OpenAPI from Rust types |
-| microsoft.entityframeworkcore, microsoft.entityframeworkcore.sqlserver, npgsql.entityframeworkcore.postgresql, dapper, npgsql | `sqlx`, `diesel`, `sea-orm`, `tiberius` | tiberius for SQL Server |
-| serilog, nlog, microsoft.extensions.logging, log4net | `tracing`, `tracing-subscriber` |  |
+| microsoft.entityframeworkcore, microsoft.entityframeworkcore.sqlserver, npgsql.entityframeworkcore.postgresql, dapper, npgsql, microsoft.entityframeworkcore.relational, aspire.npgsql.entityframeworkcore.postgresql, pgvector.entityframeworkcore | `sqlx`, `diesel`, `sea-orm`, `tiberius` | tiberius for SQL Server |
+| serilog, nlog, microsoft.extensions.logging, log4net, serilog.enrichers.thread, serilog.expressions, nlog.layouts.clefjsonlayout | `tracing`, `tracing-subscriber` |  |
 | xunit, nunit, mstest.testframework, fluentassertions | `built-in #[test]`, `rstest` |  |
 | moq, nsubstitute, fakeiteasy | `mockall` |  |
-| automapper, mapster | `From/Into impls` | explicit From impls are idiomatic |
+| automapper, mapster, automapper.extensions.microsoft.dependencyinjection | `From/Into impls` | explicit From impls are idiomatic |
 | polly | `tower`, `backon` |  |
 | commandlineparser, system.commandline, spectre.console.cli | `clap` |  |
 | grpc.net.client, grpc.aspnetcore, google.protobuf | `tonic`, `prost` |  |
 | avalonia, microsoft.maui.controls, wpf, winforms | `slint`, `egui`, `iced`, `tauri` |  |
-| hangfire.core, quartz | `apalis`, `tokio-cron-scheduler` |  |
+| hangfire.core, quartz, quartz.extensions.hosting, quartz.extensions.dependencyinjection | `apalis`, `tokio-cron-scheduler` |  |
 | stackexchange.redis | `redis`, `fred` |  |
-| fluentvalidation | `validator`, `garde` |  |
+| fluentvalidation, fluentvalidation.dependencyinjectionextensions | `validator`, `garde` |  |
 | mediatr | — | not needed: plain traits and functions |
+| mailkit, mimekit | `lettre`, `async-imap`, `mail-parser` | lettre sends, async-imap reads, mail-parser parses |
+| microsoft.extensions.dependencyinjection, microsoft.extensions.dependencyinjection.abstractions, autofac, autofac.extensions.dependencyinjection, dryioc.dll | — | not needed: pass dependencies as arguments, behind a trait if they vary |
+| microsoft.data.sqlclient, system.data.sqlclient | `tiberius` |  |
+| microsoft.data.sqlite, system.data.sqlite, microsoft.entityframeworkcore.sqlite | `rusqlite`, `sqlx` |  |
+| mysqlconnector, mysql.data, pomelo.entityframeworkcore.mysql | `sqlx`, `mysql_async` |  |
+| fluentmigrator, fluentmigrator.runner, fluentmigrator.runner.core, fluentmigrator.runner.postgres, fluentmigrator.runner.mysql, fluentmigrator.runner.sqlite, dbup-core | `refinery`, `sqlx` | migrations are SQL files: C# ones must be rewritten |
+| microsoft.aspnetcore.authentication.jwtbearer, system.identitymodel.tokens.jwt | `jsonwebtoken` | no key discovery from an authority: fetch and refresh the keys yourself |
+| microsoft.aspnetcore.cryptography.keyderivation | `pbkdf2`, `argon2` |  |
+| microsoft.extensions.caching.stackexchangeredis | `redis`, `fred` |  |
+| microsoft.extensions.caching.memory, bitfaster.caching, lazycache.aspnetcore, ziggycreatures.fusioncache | `moka` | in memory only: no second level or backplane |
+| microsoft.extensions.configuration, microsoft.extensions.configuration.commandline, microsoft.extensions.configuration.environmentvariables, microsoft.extensions.configuration.usersecrets, microsoft.extensions.configuration.json | `config`, `figment` | no user secrets store |
+| microsoft.extensions.options, microsoft.extensions.options.configurationextensions | `serde` | not needed: deserialize the settings into a struct |
+| microsoft.extensions.http | `reqwest` | share one Client: it pools connections |
+| microsoft.extensions.hosting, microsoft.extensions.hosting.abstractions | `tokio` |  |
+| microsoft.extensions.hosting.windowsservices, system.serviceprocess.servicecontroller | `windows-service` |  |
+| serilog.aspnetcore, serilog.settings.configuration, serilog.sinks.console, serilog.sinks.file, serilog.sinks.async, serilog.extensions.logging, nlog.extensions.logging, microsoft.extensions.logging.console, microsoft.extensions.logging.debug | `tracing-subscriber`, `tracing-appender` | no log settings file: set them up in code |
+| sixlabors.imagesharp, skiasharp | `image`, `tiny-skia` | image for files and pixels, tiny-skia for 2D drawing; no text layout |
+| svg.skia, svg | `resvg` |  |
+| system.collections.immutable | `imbl`, `rpds` |  |
+| system.text.encodings.web | `html-escape` |  |
+| system.diagnostics.process | `std::process` |  |
+| system.threading.tasks.extensions, system.linq.queryable, system.componentmodel.annotations, jetbrains.annotations | — | not needed in Rust |
+| awssdk.s3 | `aws-sdk-s3`, `aws-config` |  |
+| awssdk.sqs | `aws-sdk-sqs`, `aws-config` |  |
+| awssdk.simpleemail, awssdk.simpleemailv2 | `aws-sdk-sesv2`, `aws-config` | SES API v2 |
+| azure.storage.blobs | `azure_storage_blob`, `object_store` |  |
+| azure.storage.queues | `azure_storage_queue` |  |
+| azure.identity | `azure_identity` | not every credential type of the .NET library |
+| microsoft.azure.cosmos | `azure_data_cosmos` |  |
+| rabbitmq.client | `lapin` | AMQP 0-9-1; no automatic topology recovery by default |
+| csvhelper | `csv` |  |
+| markdig | `pulldown-cmark`, `comrak` | the HTML differs in details; extensions must be turned on |
+| htmlsanitizer | `ammonia` | the default allow-list differs: write yours down and test it |
+| handlebars.net, morestachio | `handlebars`, `minijinja` |  |
+| closedxml, epplus, documentformat.openxml | `calamine`, `rust_xlsxwriter` | one reads and one writes: no editing in place |
+| sharpziplib, sharpcompress, dotnetzip | `zip`, `tar`, `flate2` |  |
+| stripe.net | `async-stripe` |  |
+| sentry, sentry.aspnetcore | `sentry` |  |
+| prometheus-net, prometheus-net.aspnetcore | `metrics`, `metrics-exporter-prometheus` |  |
+| maxmind.geoip2 | `maxminddb` |  |
+| otp.net | `totp-rs` |  |
+| fido2, fido2.aspnet | `webauthn-rs` |  |
+| dnsclient | `hickory-resolver` |  |
+| dotnet.glob | `globset` |  |
+| ignore | `ignore` |  |
+| ncrontab, cronos | `croner`, `cron` | check the fields and the time zone: cron dialects differ |
+| diacritical.net | `deunicode` |  |
+| ipaddressrange | `ipnet` |  |
+| monotorrent | `librqbit` |  |
+| aspnetcoreratelimit | `tower_governor` |  |
+| swashbuckle.aspnetcore.redoc | `utoipa-redoc` |  |
+| microsoft.aspnetcore.spaservices.extensions | `tower-http` | serves the built files; no dev-server proxy |
+| linq2db | `sea-orm`, `diesel`, `sqlx` | no LINQ: queries are rewritten |
+| pgvector | `pgvector` |  |
 
 ## Ruby (gems)
 
@@ -401,6 +597,93 @@ Contents: [Python (PyPI)](#python-pypi) · [JavaScript / TypeScript (npm)](#java
 | symfony/console | `clap` |  |
 | firebase/php-jwt, lcobucci/jwt | `jsonwebtoken` |  |
 | predis/predis, phpredis | `redis` |  |
+| psr/log | `tracing`, `log` | a logging facade: pick the subscriber at the top of the program |
+| psr/http-message, psr/http-factory, fig/http-message-util | `http` |  |
+| psr/container, psr/event-dispatcher, psr/clock, psr/cache, psr/simple-cache, psr/link, psr/http-client, psr/http-server-handler, psr/http-server-middleware, psr/http-server-factory | — | not needed: these are interfaces; declare a trait where you need one |
+| symfony/polyfill-ctype, symfony/polyfill-iconv, symfony/polyfill-intl-grapheme, symfony/polyfill-intl-icu, symfony/polyfill-intl-idn, symfony/polyfill-intl-normalizer, symfony/polyfill-intl-messageformatter, symfony/polyfill-mbstring, symfony/polyfill-php73, symfony/polyfill-php80, symfony/polyfill-php81, symfony/polyfill-php82, symfony/polyfill-php83, symfony/polyfill-php84, symfony/polyfill-php85, symfony/polyfill-php86, symfony/polyfill-uuid, paragonie/random_compat | — | not needed: they add functions of newer PHP versions |
+| symfony/process | `std::process`, `duct` | std::process has no timeout of its own |
+| composer/semver | `semver` | Composer constraints (^, ~, \|\|, stability flags) are not read the same way |
+| intervention/image | `image`, `fast_image_resize` |  |
+| league/flysystem, league/flysystem-local, league/flysystem-aws-s3-v3, league/flysystem-memory | `object_store` | local, memory, S3, GCS and Azure behind one trait; no permissions or visibility |
+| aws/aws-sdk-php | `aws-sdk-s3`, `aws-config` | one crate per service |
+| symfony/event-dispatcher | — | usually plain function calls; tokio::sync::broadcast if listeners are unknown |
+| symfony/http-foundation | `http`, `axum` |  |
+| symfony/routing, nikic/fast-route | `axum`, `matchit` |  |
+| symfony/mailer, phpmailer/phpmailer, swiftmailer/swiftmailer, symfony/mime, symfony/mailgun-mailer, symfony/postmark-mailer | `lettre` | SMTP and MIME; for a provider's HTTP API use reqwest |
+| bacon/bacon-qr-code, endroid/qr-code | `qrcode` |  |
+| composer/ca-bundle | `rustls-platform-verifier`, `webpki-roots` | not a file: TLS clients use the system's or Mozilla's roots |
+| egulias/email-validator | `email_address` | syntax only: no DNS checks |
+| ezyang/htmlpurifier, stevebauman/purify, mews/purifier, xemlock/htmlpurifier-html5 | `ammonia` | the default allow-list differs: write yours down and test it |
+| justinrainbow/json-schema, opis/json-schema | `jsonschema` |  |
+| laravel/socialite, league/oauth2-client, socialiteproviders/discord, socialiteproviders/gitlab, socialiteproviders/microsoft-azure, socialiteproviders/okta, socialiteproviders/openidconnect, socialiteproviders/twitch | `oauth2`, `openidconnect` | no ready-made providers: set each one's URLs |
+| laravel/tinker, psy/psysh | — | no REPL in Rust: write a test or a small binary |
+| league/commonmark, erusev/parsedown, michelf/php-markdown | `pulldown-cmark`, `comrak` | the HTML differs in details; extensions must be turned on |
+| ramsey/uuid, symfony/uid | `uuid`, `ulid` |  |
+| symfony/finder, symfony/filesystem | `walkdir`, `globset`, `std::fs` |  |
+| symfony/yaml, mustangostang/spyc | `serde_norway`, `serde_yaml_ng` | YAML 1.1 and 1.2 read values such as `yes` differently |
+| dragonmantank/cron-expression | `croner`, `cron` | check the fields and the time zone: cron dialects differ |
+| fakerphp/faker | `fake` |  |
+| giggsey/libphonenumber-for-php, giggsey/libphonenumber-for-php-lite | `phonenumber` | no geocoding or carrier names |
+| guzzlehttp/psr7, slim/psr7, nyholm/psr7, laminas/laminas-diactoros | `http` |  |
+| guzzlehttp/promises, react/promise | `futures` | async/await replaces most of it |
+| nesbot/carbon, cakephp/chronos | `jiff`, `time` | format strings differ from PHP's date() |
+| pragmarx/google2fa, robthree/twofactorauth, spomky-labs/otphp, pragmarx/google2fa-laravel, jc5/google2fa-laravel | `totp-rs` |  |
+| vlucas/phpdotenv, symfony/dotenv | `dotenvy` |  |
+| webmozart/assert, beberlei/assert | — | not needed: assert! and types |
+| symfony/dependency-injection, php-di/php-di, pimple/pimple | — | not needed: pass dependencies as arguments, behind a trait if they vary |
+| symfony/config | `config`, `figment` |  |
+| symfony/expression-language | `cel`, `rhai` | another syntax: stored expressions need converting |
+| symfony/translation | `fluent-bundle`, `rust-i18n` | another message format: translations need converting |
+| voku/portable-ascii | `deunicode` | transliterations differ and there are no per-language rules |
+| sentry/sentry, sentry/sentry-laravel, sentry/sentry-symfony | `sentry` |  |
+| php-amqplib/php-amqplib | `lapin` |  |
+| meilisearch/meilisearch-php | `meilisearch-sdk` |  |
+| elasticsearch/elasticsearch | `elasticsearch` | official client, still published as alpha |
+| opensearch-project/opensearch-php | `opensearch` |  |
+| brick/math, moneyphp/money | `rust_decimal`, `num-bigint` | rust_decimal holds about 28 digits; no currencies |
+| dompdf/dompdf, tecnickcom/tcpdf, mpdf/mpdf, knplabs/knp-snappy | `chromiumoxide`, `printpdf` | no HTML-to-PDF library of the same kind: print with Chrome, or build the PDF |
+| geoip2/geoip2, maxmind-db/reader | `maxminddb` |  |
+| james-heinrich/getid3, wapmorgan/mp3info | `lofty`, `symphonia` | audio tags only, not video |
+| league/csv | `csv` |  |
+| league/html-to-markdown | `htmd` |  |
+| league/uri | `url` | url follows the WHATWG standard, not RFC 3986 |
+| deepdiver/zipstreamer, maennchen/zipstream-php | `zip`, `async_zip` |  |
+| pear/archive_tar | `tar` |  |
+| spatie/laravel-permission | `casbin` | roles and permissions; the database tables are yours |
+| web-auth/webauthn-lib, laravel/passkeys | `webauthn-rs` |  |
+| webonyx/graphql-php | `async-graphql`, `juniper` |  |
+| sabre/dav | `dav-server` | WebDAV only: no CalDAV or CardDAV server |
+| onelogin/php-saml | `samael` | young crate: signatures need its `xmlsec` feature and the C library |
+| matthiasmullie/minify, tubalmartin/cssmin, tedivm/jshrink | `lightningcss`, `oxc_minifier` | lightningcss for CSS, oxc_minifier for JavaScript |
+| mck89/peast | `oxc_parser` |  |
+| sebastian/diff | `similar` |  |
+| seld/jsonlint | `serde_json` | serde_json errors give line and column |
+| filp/whoops, spatie/laravel-ignition, nunomaduro/collision, symfony/error-handler | `anyhow`, `color-eyre` | reports in the terminal, no error page |
+| symfony/var-dumper | — | not needed: dbg! and {:#?} |
+| laravel/prompts | `inquire`, `dialoguer` |  |
+| nunomaduro/termwind | `owo-colors` |  |
+| symfony/serializer, league/fractal, jms/serializer | `serde` |  |
+| symfony/validator, illuminate/validation | `validator`, `garde` |  |
+| symfony/cache, illuminate/cache | `moka`, `redis` |  |
+| illuminate/console | `clap` |  |
+| illuminate/mail | `lettre` |  |
+| illuminate/queue | `apalis` |  |
+| illuminate/session | `tower-sessions` |  |
+| illuminate/hashing | `argon2`, `bcrypt` | Laravel's hashes are bcrypt or argon2: both crates verify them |
+| illuminate/container, illuminate/contracts | — | mostly not needed: std, traits and arguments |
+| symfony/monolog-bridge | `tracing` |  |
+| laravel/cashier, stripe/stripe-php | `async-stripe` |  |
+| laminas/laminas-escaper | `html-escape` | no escaping for JavaScript or CSS contexts |
+| masterminds/html5 | `html5ever`, `scraper` |  |
+| pelago/emogrifier, tijsverkoyen/css-to-inline-styles | `css-inline` |  |
+| saloonphp/saloon | `reqwest` |  |
+| mockery/mockery | `mockall` |  |
+| phpstan/phpstan, vimeo/psalm, friendsofphp/php-cs-fixer, squizlabs/php_codesniffer, laravel/pint, rector/rector, larastan/larastan | — | tooling: cargo clippy and rustfmt |
+| mlocati/ip-lib | `ipnet` | std::net parses single addresses; ipnet adds ranges |
+| laravel/serializable-closure, laminas/laminas-httphandlerrunner | — | not needed: no closures to serialize, and the server sends the response |
+| asm89/stack-cors, fruitcake/php-cors | `tower-http` | its `cors` feature |
+| illuminate/filesystem | `std::fs`, `object_store` |  |
+| illuminate/config | `config`, `figment` |  |
 
 ## C / C++ libraries
 

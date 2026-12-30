@@ -616,7 +616,7 @@ note = "docs tooling: keep it, or use rustdoc + mdBook"
 
 [[entry]]
 from = "npm"
-names = ["express", "koa", "fastify", "hapi", "@hapi/hapi", "@nestjs/core", "restify", "hono", "polka"]
+names = ["express", "koa", "fastify", "hapi", "@hapi/hapi", "@nestjs/core", "restify", "hono", "polka", "@koa/router", "@koa/cors", "koa-body", "koa-compose", "koa-compress", "koa-session", "koa-static", "koa-helmet", "@nestjs/common", "@nestjs/platform-express", "@nestjs/platform-fastify"]
 crates = ["axum", "actix-web"]
 note = ""
 
@@ -664,7 +664,7 @@ note = ""
 
 [[entry]]
 from = "npm"
-names = ["pg", "postgres", "pg-promise"]
+names = ["pg", "postgres", "pg-promise", "pg-cursor", "pg-connection-string"]
 crates = ["tokio-postgres", "sqlx"]
 note = ""
 
@@ -694,13 +694,13 @@ note = ""
 
 [[entry]]
 from = "npm"
-names = ["commander", "yargs", "minimist", "oclif", "meow", "cac", "citty"]
+names = ["commander", "yargs", "minimist", "oclif", "meow", "cac", "citty", "nopt", "arg"]
 crates = ["clap"]
 note = ""
 
 [[entry]]
 from = "npm"
-names = ["chalk", "kleur", "picocolors", "colors", "ansi-colors"]
+names = ["chalk", "kleur", "picocolors", "colors", "ansi-colors", "ansis", "yoctocolors", "colorette"]
 crates = ["owo-colors", "anstream"]
 note = ""
 
@@ -712,7 +712,7 @@ note = ""
 
 [[entry]]
 from = "npm"
-names = ["inquirer", "prompts", "enquirer", "@clack/prompts"]
+names = ["inquirer", "prompts", "enquirer", "@clack/prompts", "prompt", "read", "@inquirer/prompts"]
 crates = ["inquire", "dialoguer", "cliclack"]
 note = ""
 
@@ -730,7 +730,7 @@ note = ""
 
 [[entry]]
 from = "npm"
-names = ["jest", "mocha", "vitest", "ava", "jasmine", "tap", "uvu"]
+names = ["jest", "mocha", "vitest", "ava", "jasmine", "tap", "uvu", "chai", "should", "chai-as-promised"]
 crates = ["built-in #[test]", "rstest", "insta"]
 note = "jest snapshots -> insta"
 
@@ -754,7 +754,7 @@ note = "axum has a ws feature; socketioxide speaks the socket.io protocol"
 
 [[entry]]
 from = "npm"
-names = ["uuid", "nanoid", "cuid"]
+names = ["uuid", "nanoid", "cuid", "uid", "@paralleldrive/cuid2"]
 crates = ["uuid", "nanoid"]
 note = ""
 
@@ -784,13 +784,13 @@ note = ""
 
 [[entry]]
 from = "npm"
-names = ["handlebars", "ejs", "pug", "nunjucks", "mustache", "eta", "liquidjs"]
+names = ["handlebars", "ejs", "pug", "nunjucks", "mustache", "eta", "liquidjs", "express-handlebars"]
 crates = ["minijinja", "askama", "tera", "handlebars"]
 note = ""
 
 [[entry]]
 from = "npm"
-names = ["cheerio", "jsdom", "htmlparser2", "parse5"]
+names = ["cheerio", "jsdom", "htmlparser2", "parse5", "linkedom"]
 crates = ["scraper", "html5ever", "lol_html"]
 note = "lol_html for streaming HTML rewriting"
 
@@ -844,7 +844,7 @@ note = "build tooling, not runtime code: don't port it (Rust-based options exist
 
 [[entry]]
 from = "npm"
-names = ["csv-parse", "papaparse", "fast-csv", "csv-parser"]
+names = ["csv-parse", "papaparse", "fast-csv", "csv-parser", "csv-stringify", "@json2csv/node"]
 crates = ["csv"]
 note = ""
 
@@ -856,7 +856,7 @@ note = "serde_yaml is archived; check lib.rs for the maintained fork"
 
 [[entry]]
 from = "npm"
-names = ["xml2js", "fast-xml-parser", "xmldom", "sax"]
+names = ["xml2js", "fast-xml-parser", "xmldom", "sax", "@xmldom/xmldom", "xmlbuilder", "xmlbuilder2", "xml"]
 crates = ["quick-xml", "roxmltree"]
 note = ""
 
@@ -874,13 +874,13 @@ note = ""
 
 [[entry]]
 from = "npm"
-names = ["chokidar"]
+names = ["chokidar", "watchpack", "@parcel/watcher"]
 crates = ["notify"]
 note = ""
 
 [[entry]]
 from = "npm"
-names = ["glob", "fast-glob", "globby", "minimatch", "micromatch"]
+names = ["glob", "fast-glob", "globby", "minimatch", "micromatch", "ignore", "anymatch"]
 crates = ["glob", "globset", "ignore"]
 note = ""
 
@@ -940,7 +940,7 @@ note = ""
 
 [[entry]]
 from = "npm"
-names = ["p-limit", "p-queue", "async", "bluebird"]
+names = ["p-limit", "p-queue", "async", "bluebird", "p-map"]
 crates = ["tokio", "futures"]
 note = "tokio::sync::Semaphore, futures::stream::buffer_unordered"
 
@@ -958,7 +958,7 @@ note = ""
 
 [[entry]]
 from = "npm"
-names = ["@opentelemetry/api", "@opentelemetry/sdk-node", "prom-client"]
+names = ["@opentelemetry/api", "@opentelemetry/sdk-node", "prom-client", "@opentelemetry/*"]
 crates = ["opentelemetry", "prometheus", "metrics"]
 note = ""
 
@@ -976,13 +976,13 @@ note = "type stubs: not needed, Rust types are the source of truth"
 
 [[entry]]
 from = "npm"
-names = ["nodemon", "ts-node", "tsx", "husky", "lint-staged", "concurrently", "cross-env", "rimraf", "npm-run-all", "dotenv-cli", "ts-jest", "@swc/core", "tsup", "turbo", "lerna", "nx", "changesets", "@changesets/cli", "typescript-eslint", "@typescript-eslint/parser", "@typescript-eslint/eslint-plugin", "eslint-config-prettier", "eslint-plugin-import"]
+names = ["nodemon", "ts-node", "tsx", "husky", "lint-staged", "concurrently", "cross-env", "rimraf", "npm-run-all", "dotenv-cli", "ts-jest", "@swc/core", "tsup", "turbo", "lerna", "nx", "changesets", "@changesets/cli", "typescript-eslint", "@typescript-eslint/parser", "@typescript-eslint/eslint-plugin", "eslint-config-prettier", "eslint-plugin-import", "@babel/preset-env", "@babel/preset-typescript", "@babel/preset-react", "@rollup/*", "@eslint/*", "@commitlint/*", "@semantic-release/*", "semantic-release", "release-it", "auto-changelog", "globals", "eslint-plugin-jest", "eslint-plugin-prettier", "eslint-plugin-react", "eslint-plugin-n", "eslint-plugin-node", "eslint-plugin-unicorn", "babel-loader", "ts-loader", "typedoc", "jsdoc", "xo", "standard", "neostandard"]
 crates = []
 note = "dev tooling: cargo, cargo-watch/bacon and just replace it; nothing to port"
 
 [[entry]]
 from = "npm"
-names = ["supertest", "nock", "msw"]
+names = ["supertest", "nock", "msw", "light-my-request"]
 crates = ["axum-test", "wiremock", "httpmock"]
 note = ""
 
@@ -994,13 +994,13 @@ note = ""
 
 [[entry]]
 from = "npm"
-names = ["body-parser", "cors", "helmet", "morgan", "compression", "cookie-parser", "express-session", "multer", "express-rate-limit"]
+names = ["body-parser", "cors", "helmet", "morgan", "compression", "cookie-parser", "express-session", "multer", "express-rate-limit", "serve-favicon", "express-basic-auth", "express-static-gzip", "connect-flash", "@fastify/cors", "@fastify/helmet", "@fastify/compress", "@fastify/cookie", "@fastify/static", "@fastify/session", "@fastify/rate-limit"]
 crates = ["axum", "tower-http", "tower-sessions", "tower_governor"]
 note = "Express middleware maps to axum extractors + tower-http layers"
 
 [[entry]]
 from = "npm"
-names = ["passport", "passport-local", "next-auth", "@auth/core"]
+names = ["passport", "passport-local", "next-auth", "@auth/core", "openid-client"]
 crates = ["axum-login", "oauth2", "openidconnect"]
 note = ""
 
@@ -1036,7 +1036,7 @@ note = "LLM SDKs: check lib.rs for current community clients, or call the HTTP A
 
 [[entry]]
 from = "npm"
-names = ["accepts", "content-disposition", "content-type", "cookie", "cookie-signature", "encodeurl", "escape-html", "etag", "finalhandler", "fresh", "http-errors", "mime", "mime-types", "on-finished", "parseurl", "proxy-addr", "qs", "range-parser", "router", "send", "serve-static", "statuses", "type-is", "vary", "raw-body", "negotiator", "path-to-regexp", "querystring"]
+names = ["accepts", "content-disposition", "content-type", "cookie", "cookie-signature", "encodeurl", "escape-html", "etag", "finalhandler", "fresh", "http-errors", "mime", "mime-types", "on-finished", "parseurl", "proxy-addr", "qs", "range-parser", "router", "send", "serve-static", "statuses", "type-is", "vary", "raw-body", "negotiator", "path-to-regexp", "querystring", "mime-db"]
 crates = ["http", "headers", "tower-http", "mime_guess", "serde_urlencoded", "cookie"]
 note = "HTTP plumbing micro-packages: typed headers, ServeDir, status codes and routing ship with the axum/tower stack"
 
@@ -1045,6 +1045,636 @@ from = "npm"
 names = ["once", "inherits", "safe-buffer", "setprototypeof", "merge-descriptors", "depd", "ee-first", "destroy", "unpipe", "util-deprecate", "object-assign", "core-js", "regenerator-runtime", "tslib", "@babel/runtime", "es6-promise", "util"]
 crates = []
 note = "JavaScript language shims/polyfills: not needed in Rust (#[deprecated] replaces depd)"
+
+[[entry]]
+from = "npm"
+names = ["https-proxy-agent", "http-proxy-agent", "proxy-from-env", "global-agent", "socks-proxy-agent"]
+crates = ["reqwest"]
+note = "built in: reqwest reads HTTP_PROXY/HTTPS_PROXY by default; SOCKS needs its `socks` feature"
+
+[[entry]]
+from = "npm"
+names = ["follow-redirects"]
+crates = ["reqwest"]
+note = "built in: reqwest follows up to 10 redirects by default (follow-redirects: 21)"
+
+[[entry]]
+from = "npm"
+names = ["form-data"]
+crates = ["reqwest"]
+note = "client side: reqwest's `multipart` feature"
+
+[[entry]]
+from = "npm"
+names = ["multer-storage-s3", "formidable", "busboy", "@fastify/busboy", "@fastify/multipart"]
+crates = ["multer", "axum"]
+note = "server-side uploads: axum's `multipart` feature is built on the multer crate"
+
+[[entry]]
+from = "npm"
+names = ["tough-cookie", "fetch-cookie", "http-cookie-agent"]
+crates = ["cookie_store", "reqwest"]
+note = "reqwest's `cookies` feature keeps a jar; cookie_store to save and load it"
+
+[[entry]]
+from = "npm"
+names = ["file-type"]
+crates = ["infer", "file-format"]
+note = "by magic numbers; each knows a different set of formats"
+
+[[entry]]
+from = "npm"
+names = ["ms"]
+crates = ["jiff"]
+note = "jiff reads `2d` or `1h 30m` as a duration, but not a bare number, which ms takes as milliseconds"
+
+[[entry]]
+from = "npm"
+names = ["open"]
+crates = ["open", "opener"]
+note = ""
+
+[[entry]]
+from = "npm"
+names = ["archiver", "adm-zip", "jszip", "unzipper", "yazl", "yauzl"]
+crates = ["zip", "tar"]
+note = ""
+
+[[entry]]
+from = "npm"
+names = ["tar", "tar-stream", "tar-fs"]
+crates = ["tar"]
+note = ""
+
+[[entry]]
+from = "npm"
+names = ["fflate", "pako"]
+crates = ["flate2", "zip"]
+note = ""
+
+[[entry]]
+from = "npm"
+names = ["ci-info", "is-ci"]
+crates = ["is_ci"]
+note = "is_ci only says whether it runs in CI, not on which service"
+
+[[entry]]
+from = "npm"
+names = ["croner", "cron-parser"]
+crates = ["croner", "cron"]
+note = "check the fields and the time zone: cron dialects differ"
+
+[[entry]]
+from = "npm"
+names = ["diff", "fast-diff", "diff-match-patch"]
+crates = ["similar"]
+note = "similar finds differences; it does not apply fuzzy patches"
+
+[[entry]]
+from = "npm"
+names = ["strip-ansi"]
+crates = ["strip-ansi-escapes", "anstream"]
+note = ""
+
+[[entry]]
+from = "npm"
+names = ["string-width", "wcwidth", "wcwidth.js"]
+crates = ["unicode-width"]
+note = "unicode-width counts escape codes as text: strip them first"
+
+[[entry]]
+from = "npm"
+names = ["compare-versions"]
+crates = ["semver"]
+note = "semver rejects versions without three parts, such as 1.2"
+
+[[entry]]
+from = "npm"
+names = ["escape-string-regexp"]
+crates = ["regex"]
+note = "built in: regex::escape"
+
+[[entry]]
+from = "npm"
+names = ["fast-json-patch", "rfc6902"]
+crates = ["json-patch"]
+note = ""
+
+[[entry]]
+from = "npm"
+names = ["fast-json-stringify", "fast-safe-stringify", "json-stringify-safe", "json-stable-stringify"]
+crates = ["serde_json"]
+note = "serde_json has no circular references to guard against; its maps sort keys unless `preserve_order` is on"
+
+[[entry]]
+from = "npm"
+names = ["fastest-levenshtein", "leven", "js-levenshtein"]
+crates = ["strsim"]
+note = ""
+
+[[entry]]
+from = "npm"
+names = ["filesize", "pretty-bytes", "bytes"]
+crates = ["bytesize"]
+note = "the units and rounding of the text differ"
+
+[[entry]]
+from = "npm"
+names = ["pretty-ms"]
+crates = ["jiff"]
+note = "jiff's friendly duration format: the text differs"
+
+[[entry]]
+from = "npm"
+names = ["chardet", "jschardet"]
+crates = ["chardetng"]
+note = "detects the encodings of web pages, fewer than chardet"
+
+[[entry]]
+from = "npm"
+names = ["iconv-lite", "iconv"]
+crates = ["encoding_rs"]
+note = "only the encodings of the web standard: no UTF-32 or most DOS code pages"
+
+[[entry]]
+from = "npm"
+names = ["mqtt"]
+crates = ["rumqttc"]
+note = ""
+
+[[entry]]
+from = "npm"
+names = ["sanitize-html", "dompurify", "isomorphic-dompurify", "xss"]
+crates = ["ammonia"]
+note = "the default allow-list differs: write yours down and test it"
+
+[[entry]]
+from = "npm"
+names = ["validator"]
+crates = ["validator"]
+note = "the crate has only a few of the checks of the npm package"
+
+[[entry]]
+from = "npm"
+names = ["web-push"]
+crates = ["web-push"]
+note = ""
+
+[[entry]]
+from = "npm"
+names = ["lightningcss", "postcss", "autoprefixer", "clean-css", "cssnano", "csso"]
+crates = ["lightningcss"]
+note = "covers prefixes and minifying, but runs no PostCSS plugins"
+
+[[entry]]
+from = "npm"
+names = ["sass", "node-sass", "sass-embedded"]
+crates = ["grass"]
+note = "grass follows an older dart-sass: compare the CSS"
+
+[[entry]]
+from = "npm"
+names = ["entities", "html-entities", "he", "html-escaper"]
+crates = ["html-escape"]
+note = ""
+
+[[entry]]
+from = "npm"
+names = ["toml", "@iarna/toml", "smol-toml"]
+crates = ["toml"]
+note = ""
+
+[[entry]]
+from = "npm"
+names = ["ini"]
+crates = ["rust-ini"]
+note = ""
+
+[[entry]]
+from = "npm"
+names = ["bson"]
+crates = ["bson"]
+note = ""
+
+[[entry]]
+from = "npm"
+names = ["@msgpack/msgpack", "msgpackr", "msgpack-lite"]
+crates = ["rmp-serde"]
+note = ""
+
+[[entry]]
+from = "npm"
+names = ["cbor", "cbor-x"]
+crates = ["ciborium"]
+note = ""
+
+[[entry]]
+from = "npm"
+names = ["which", "command-exists"]
+crates = ["which"]
+note = ""
+
+[[entry]]
+from = "npm"
+names = ["ssh2", "node-ssh"]
+crates = ["russh", "ssh2"]
+note = "russh is async Rust; ssh2 binds libssh2"
+
+[[entry]]
+from = "npm"
+names = ["ssh2-sftp-client"]
+crates = ["russh-sftp", "ssh2"]
+note = ""
+
+[[entry]]
+from = "npm"
+names = ["simple-git", "isomorphic-git", "nodegit"]
+crates = ["gix", "git2"]
+note = "simple-git runs the git program, hooks included; these libraries don't run hooks"
+
+[[entry]]
+from = "npm"
+names = ["chroma-js", "color", "tinycolor2"]
+crates = ["palette"]
+note = ""
+
+[[entry]]
+from = "npm"
+names = ["turndown"]
+crates = ["htmd"]
+note = "the Markdown differs in details; no turndown plugins"
+
+[[entry]]
+from = "npm"
+names = ["html-to-text"]
+crates = ["html2text"]
+note = ""
+
+[[entry]]
+from = "npm"
+names = ["highlight.js", "prismjs", "shiki"]
+crates = ["syntect"]
+note = "other grammars and themes: the HTML differs"
+
+[[entry]]
+from = "npm"
+names = ["i18next"]
+crates = ["fluent-bundle", "rust-i18n"]
+note = "another message format: translations need converting"
+
+[[entry]]
+from = "npm"
+names = ["pdfkit", "pdf-lib"]
+crates = ["printpdf", "lopdf"]
+note = "no automatic text flow; lopdf to edit existing files"
+
+[[entry]]
+from = "npm"
+names = ["pdf-parse", "pdfjs-dist"]
+crates = ["pdf-extract", "lopdf"]
+note = "text extraction only, not rendering"
+
+[[entry]]
+from = "npm"
+names = ["qrcode", "qrcode-generator", "qrcode-terminal"]
+crates = ["qrcode"]
+note = ""
+
+[[entry]]
+from = "npm"
+names = ["zxcvbn", "@zxcvbn-ts/core"]
+crates = ["zxcvbn"]
+note = "scores can differ: dictionaries and version differ"
+
+[[entry]]
+from = "npm"
+names = ["pbkdf2"]
+crates = ["pbkdf2"]
+note = ""
+
+[[entry]]
+from = "npm"
+names = ["otpauth", "otplib", "speakeasy"]
+crates = ["totp-rs"]
+note = ""
+
+[[entry]]
+from = "npm"
+names = ["@simplewebauthn/server", "@passwordless-id/webauthn"]
+crates = ["webauthn-rs"]
+note = ""
+
+[[entry]]
+from = "npm"
+names = ["samlify", "@node-saml/node-saml", "passport-saml"]
+crates = ["samael"]
+note = "young crate: signatures need its `xmlsec` feature and the C library"
+
+[[entry]]
+from = "npm"
+names = ["@modelcontextprotocol/sdk", "@modelcontextprotocol/server", "@modelcontextprotocol/client", "@modelcontextprotocol/node"]
+crates = ["rmcp"]
+note = "the official Rust SDK of the Model Context Protocol"
+
+[[entry]]
+from = "npm"
+names = ["@babel/parser", "acorn", "espree", "esprima", "meriyah", "flow-parser", "oxc-parser"]
+crates = ["oxc_parser", "swc_ecma_parser"]
+note = "the syntax tree is not ESTree: code that walks it must be rewritten"
+
+[[entry]]
+from = "npm"
+names = ["mdast-util-from-markdown", "mdast-util-gfm", "mdast-util-math", "remark-parse", "unified"]
+crates = ["markdown"]
+note = "gives an mdast tree; there are no unified plugins"
+
+[[entry]]
+from = "npm"
+names = ["@mozilla/readability"]
+crates = ["dom_smoothie"]
+note = ""
+
+[[entry]]
+from = "npm"
+names = ["@resvg/resvg-js", "@resvg/resvg-wasm"]
+crates = ["resvg"]
+note = ""
+
+[[entry]]
+from = "npm"
+names = ["source-map"]
+crates = ["sourcemap"]
+note = ""
+
+[[entry]]
+from = "npm"
+names = ["source-map-support"]
+crates = []
+note = "not needed: Rust backtraces already name the source lines"
+
+[[entry]]
+from = "npm"
+names = ["reflect-metadata"]
+crates = []
+note = "no runtime reflection in Rust: use derive macros"
+
+[[entry]]
+from = "npm"
+names = ["class-transformer"]
+crates = ["serde"]
+note = ""
+
+[[entry]]
+from = "npm"
+names = ["ssh-config", "shell-quote", "string-argv"]
+crates = ["shlex", "shell-words"]
+note = "only splits and quotes words: no variables or operators"
+
+[[entry]]
+from = "npm"
+names = ["spdx-expression-parse", "spdx-satisfies"]
+crates = ["spdx"]
+note = ""
+
+[[entry]]
+from = "npm"
+names = ["cacache"]
+crates = ["cacache"]
+note = "the Rust crate by the author of the npm one"
+
+[[entry]]
+from = "npm"
+names = ["ssri"]
+crates = ["ssri"]
+note = ""
+
+[[entry]]
+from = "npm"
+names = ["write-file-atomic"]
+crates = ["tempfile"]
+note = "write a NamedTempFile in the same folder and `persist` it"
+
+[[entry]]
+from = "npm"
+names = ["proper-lockfile"]
+crates = ["fd-lock", "fs4"]
+note = "file locks of the OS, not lock directories: no stale locks to clean"
+
+[[entry]]
+from = "npm"
+names = ["signal-exit", "exit-hook", "death"]
+crates = ["tokio", "ctrlc"]
+note = "Drop does not run on signals or process::exit"
+
+[[entry]]
+from = "npm"
+names = ["retry", "p-retry", "async-retry", "exponential-backoff"]
+crates = ["backon"]
+note = ""
+
+[[entry]]
+from = "npm"
+names = ["toad-cache", "@isaacs/ttlcache"]
+crates = ["moka", "lru"]
+note = ""
+
+[[entry]]
+from = "npm"
+names = ["memoizee", "moize", "memoize", "mem", "p-memoize"]
+crates = ["cached"]
+note = ""
+
+[[entry]]
+from = "npm"
+names = ["ipaddr.js", "is-cidr", "ip-cidr"]
+crates = ["ipnet"]
+note = "std::net parses single addresses; ipnet adds ranges"
+
+[[entry]]
+from = "npm"
+names = ["psl", "tldts"]
+crates = ["psl"]
+note = "the list of suffixes is compiled in: update the crate"
+
+[[entry]]
+from = "npm"
+names = ["rss", "feed"]
+crates = ["rss", "atom_syndication"]
+note = ""
+
+[[entry]]
+from = "npm"
+names = ["mailparser"]
+crates = ["mail-parser"]
+note = ""
+
+[[entry]]
+from = "npm"
+names = ["imapflow", "imap", "node-imap"]
+crates = ["async-imap"]
+note = ""
+
+[[entry]]
+from = "npm"
+names = ["ldapts", "ldapjs"]
+crates = ["ldap3"]
+note = "client only: no LDAP server"
+
+[[entry]]
+from = "npm"
+names = ["mssql", "tedious"]
+crates = ["tiberius"]
+note = ""
+
+[[entry]]
+from = "npm"
+names = ["oracledb"]
+crates = ["oracle"]
+note = "needs the Oracle client libraries, as the npm driver's thick mode does"
+
+[[entry]]
+from = "npm"
+names = ["nostr-tools"]
+crates = ["nostr"]
+note = ""
+
+[[entry]]
+from = "npm"
+names = ["yjs"]
+crates = ["yrs"]
+note = "the Rust port of Yjs, with the same update format"
+
+[[entry]]
+from = "npm"
+names = ["systeminformation", "pidusage", "ps-list"]
+crates = ["sysinfo"]
+note = ""
+
+[[entry]]
+from = "npm"
+names = ["cli-table3", "cli-table", "text-table", "fast-text-table"]
+crates = ["comfy-table", "tabled"]
+note = ""
+
+[[entry]]
+from = "npm"
+names = ["supports-color"]
+crates = ["supports-color"]
+note = ""
+
+[[entry]]
+from = "npm"
+names = ["terminal-link", "supports-hyperlinks"]
+crates = ["supports-hyperlinks"]
+note = ""
+
+[[entry]]
+from = "npm"
+names = ["configstore", "conf"]
+crates = ["confy"]
+note = "another file location and format: old settings are not read"
+
+[[entry]]
+from = "npm"
+names = ["config", "convict", "nconf", "rc", "cosmiconfig"]
+crates = ["config", "figment"]
+note = "neither runs JavaScript config files"
+
+[[entry]]
+from = "npm"
+names = ["camelcase", "change-case", "decamelize", "dashify"]
+crates = ["heck"]
+note = "acronyms and digits may split differently"
+
+[[entry]]
+from = "npm"
+names = ["@sentry/node"]
+crates = ["sentry"]
+note = ""
+
+[[entry]]
+from = "npm"
+names = ["@google-cloud/storage"]
+crates = ["google-cloud-storage", "object_store"]
+note = ""
+
+[[entry]]
+from = "npm"
+names = ["@azure/storage-blob"]
+crates = ["azure_storage_blob", "object_store"]
+note = ""
+
+[[entry]]
+from = "npm"
+names = ["@azure/storage-queue"]
+crates = ["azure_storage_queue"]
+note = ""
+
+[[entry]]
+from = "npm"
+names = ["@azure/identity"]
+crates = ["azure_identity"]
+note = "not every credential type of the JavaScript library"
+
+[[entry]]
+from = "npm"
+names = ["@azure/keyvault-secrets"]
+crates = ["azure_security_keyvault_secrets"]
+note = ""
+
+[[entry]]
+from = "npm"
+names = ["@qdrant/js-client-rest"]
+crates = ["qdrant-client"]
+note = "the Rust client speaks gRPC: another port on the server"
+
+[[entry]]
+from = "npm"
+names = ["@elastic/elasticsearch"]
+crates = ["elasticsearch"]
+note = "official client, still published as alpha"
+
+[[entry]]
+from = "npm"
+names = ["meilisearch"]
+crates = ["meilisearch-sdk"]
+note = ""
+
+[[entry]]
+from = "npm"
+names = ["connect-redis"]
+crates = ["tower-sessions-redis-store"]
+note = "sessions stored by connect-redis are not read"
+
+[[entry]]
+from = "npm"
+names = ["connect-pg-simple"]
+crates = ["tower-sessions-sqlx-store"]
+note = "another table layout: existing sessions are not read"
+
+[[entry]]
+from = "npm"
+names = ["http-graceful-shutdown"]
+crates = ["axum"]
+note = "built in: serve(..).with_graceful_shutdown(..)"
+
+[[entry]]
+from = "npm"
+names = ["get-port", "detect-port", "portfinder"]
+crates = []
+note = "not needed: bind to port 0 and read the address"
+
+[[entry]]
+from = "npm"
+names = ["rfdc", "clone-deep", "lodash.clonedeep", "fast-deep-equal", "deep-equal", "lodash.isequal"]
+crates = []
+note = "not needed: derive Clone and PartialEq"
+
+[[entry]]
+from = "npm"
+names = ["type-fest", "safer-buffer", "buffer", "readable-stream", "string-decoder", "get-stdin"]
+crates = ["std"]
+note = "std covers it: types, byte slices, std::io"
 
 # ───────────────────────────── Go ─────────────────────────────
 
@@ -1446,11 +2076,233 @@ names = ["resilience4j-core", "resilience4j-retry", "failsafe"]
 crates = ["tower", "backon"]
 note = "tower middleware: retry, timeout, rate limit"
 
+[[entry]]
+from = "maven"
+names = ["spring-boot-starter-actuator", "micrometer-core", "micrometer-registry-prometheus"]
+crates = ["metrics", "metrics-exporter-prometheus"]
+note = "health and info endpoints are routes of your own"
+
+[[entry]]
+from = "maven"
+names = ["commons-codec"]
+crates = ["base64", "hex", "sha2"]
+note = ""
+
+[[entry]]
+from = "maven"
+names = ["commons-collections"]
+crates = ["std", "itertools"]
+note = ""
+
+[[entry]]
+from = "maven"
+names = ["h2"]
+crates = ["rusqlite"]
+note = "another SQL dialect: queries need checking"
+
+[[entry]]
+from = "maven"
+names = ["jackson-annotations", "jackson-datatype-jsr310", "jackson-datatype-jdk8", "jackson-module-parameter-names", "jackson-module-kotlin"]
+crates = ["serde"]
+note = "Option and serde attributes; dates need the serde feature of jiff or time"
+
+[[entry]]
+from = "maven"
+names = ["javax.annotation-api", "jakarta.annotation-api", "jsr305", "checker-qual", "spotbugs-annotations", "jcip-annotations", "error_prone_annotations", "spring-boot-configuration-processor"]
+crates = []
+note = "not needed in Rust"
+
+[[entry]]
+from = "maven"
+names = ["jcl-over-slf4j", "jul-to-slf4j", "log4j-over-slf4j", "commons-logging", "jboss-logging", "log4j", "slf4j-simple", "log4j-slf4j-impl", "spring-boot-starter-logging", "spring-boot-starter-log4j2"]
+crates = ["tracing", "tracing-log"]
+note = "tracing-log takes the records of the `log` crate"
+
+[[entry]]
+from = "maven"
+names = ["spring-boot-starter-thymeleaf", "thymeleaf", "freemarker"]
+crates = ["askama", "minijinja"]
+note = "templates must be rewritten"
+
+[[entry]]
+from = "maven"
+names = ["spring-boot-starter-validation", "hibernate-validator", "jakarta.validation-api"]
+crates = ["validator", "garde"]
+note = ""
+
+[[entry]]
+from = "maven"
+names = ["spring-boot-starter-webmvc"]
+crates = ["axum", "actix-web"]
+note = ""
+
+[[entry]]
+from = "maven"
+names = ["spring-boot-starter-websocket"]
+crates = ["axum", "tokio-tungstenite"]
+note = "no STOMP broker"
+
+[[entry]]
+from = "maven"
+names = ["spring-boot-starter-cache"]
+crates = ["moka"]
+note = ""
+
+[[entry]]
+from = "maven"
+names = ["spring-boot-starter-security", "spring-security-web", "shiro-core", "shiro-spring", "shiro-web"]
+crates = ["axum-login", "casbin"]
+note = "no equivalent of the whole framework: authentication and rules apart"
+
+[[entry]]
+from = "maven"
+names = ["spring-security-crypto"]
+crates = ["argon2", "bcrypt"]
+note = ""
+
+[[entry]]
+from = "maven"
+names = ["mariadb-java-client"]
+crates = ["sqlx", "mysql_async"]
+note = ""
+
+[[entry]]
+from = "maven"
+names = ["ojdbc8", "ojdbc11"]
+crates = ["oracle"]
+note = "needs the Oracle client libraries"
+
+[[entry]]
+from = "maven"
+names = ["mssql-jdbc"]
+crates = ["tiberius"]
+note = ""
+
+[[entry]]
+from = "maven"
+names = ["sqlite-jdbc"]
+crates = ["rusqlite", "sqlx"]
+note = ""
+
+[[entry]]
+from = "maven"
+names = ["hikaricp"]
+crates = ["deadpool", "bb8"]
+note = "sqlx has its own pool"
+
+[[entry]]
+from = "maven"
+names = ["antlr4-runtime"]
+crates = ["pest", "lalrpop"]
+note = "the grammar must be rewritten"
+
+[[entry]]
+from = "maven"
+names = ["args4j"]
+crates = ["clap"]
+note = ""
+
+[[entry]]
+from = "maven"
+names = ["guice", "dagger"]
+crates = []
+note = "not needed: pass dependencies as arguments, behind a trait if they vary"
+
+[[entry]]
+from = "maven"
+names = ["snakeyaml"]
+crates = ["serde_norway", "serde_yaml_ng"]
+note = "YAML 1.1 and 1.2 read values such as `yes` differently"
+
+[[entry]]
+from = "maven"
+names = ["fastjson", "fastjson2"]
+crates = ["serde_json"]
+note = ""
+
+[[entry]]
+from = "maven"
+names = ["jansi"]
+crates = ["anstream", "owo-colors"]
+note = ""
+
+[[entry]]
+from = "maven"
+names = ["jline"]
+crates = ["rustyline", "reedline"]
+note = ""
+
+[[entry]]
+from = "maven"
+names = ["jna"]
+crates = ["libloading"]
+note = ""
+
+[[entry]]
+from = "maven"
+names = ["re2j"]
+crates = ["regex"]
+note = ""
+
+[[entry]]
+from = "maven"
+names = ["jakarta.mail-api", "angus-mail", "javax.mail"]
+crates = ["lettre", "async-imap"]
+note = "lettre sends, async-imap reads"
+
+[[entry]]
+from = "maven"
+names = ["logging-interceptor"]
+crates = ["reqwest", "tracing"]
+note = "log around the calls, or use a tower layer"
+
+[[entry]]
+from = "maven"
+names = ["reactor-netty-core", "reactor-netty-http", "tomcat-embed-core"]
+crates = ["hyper", "tokio"]
+note = "not needed with axum, which is its own server"
+
+[[entry]]
+from = "maven"
+names = ["springdoc-openapi-starter-webmvc-ui"]
+crates = ["utoipa", "utoipa-swagger-ui"]
+note = ""
+
+[[entry]]
+from = "maven"
+names = ["owasp-java-html-sanitizer"]
+crates = ["ammonia"]
+note = "the policy must be written again"
+
+[[entry]]
+from = "maven"
+names = ["oshi-core"]
+crates = ["sysinfo"]
+note = ""
+
+[[entry]]
+from = "maven"
+names = ["client-java"]
+crates = ["kube"]
+note = ""
+
+[[entry]]
+from = "maven"
+names = ["jfreechart"]
+crates = ["plotters"]
+note = "charts to images; no interactive Swing view"
+
+[[entry]]
+from = "maven"
+names = ["webauthn4j-core"]
+crates = ["webauthn-rs"]
+note = ""
+
 # ───────────────────────────── C# / .NET (NuGet) ─────────────────────────────
 
 [[entry]]
 from = "nuget"
-names = ["newtonsoft.json", "system.text.json"]
+names = ["newtonsoft.json", "system.text.json", "microsoft.aspnetcore.mvc.newtonsoftjson"]
 crates = ["serde", "serde_json"]
 note = ""
 
@@ -1462,13 +2314,13 @@ note = "utoipa generates OpenAPI from Rust types"
 
 [[entry]]
 from = "nuget"
-names = ["microsoft.entityframeworkcore", "microsoft.entityframeworkcore.sqlserver", "npgsql.entityframeworkcore.postgresql", "dapper", "npgsql"]
+names = ["microsoft.entityframeworkcore", "microsoft.entityframeworkcore.sqlserver", "npgsql.entityframeworkcore.postgresql", "dapper", "npgsql", "microsoft.entityframeworkcore.relational", "aspire.npgsql.entityframeworkcore.postgresql", "pgvector.entityframeworkcore"]
 crates = ["sqlx", "diesel", "sea-orm", "tiberius"]
 note = "tiberius for SQL Server"
 
 [[entry]]
 from = "nuget"
-names = ["serilog", "nlog", "microsoft.extensions.logging", "log4net"]
+names = ["serilog", "nlog", "microsoft.extensions.logging", "log4net", "serilog.enrichers.thread", "serilog.expressions", "nlog.layouts.clefjsonlayout"]
 crates = ["tracing", "tracing-subscriber"]
 note = ""
 
@@ -1486,7 +2338,7 @@ note = ""
 
 [[entry]]
 from = "nuget"
-names = ["automapper", "mapster"]
+names = ["automapper", "mapster", "automapper.extensions.microsoft.dependencyinjection"]
 crates = ["From/Into impls"]
 note = "explicit From impls are idiomatic"
 
@@ -1516,7 +2368,7 @@ note = ""
 
 [[entry]]
 from = "nuget"
-names = ["hangfire.core", "quartz"]
+names = ["hangfire.core", "quartz", "quartz.extensions.hosting", "quartz.extensions.dependencyinjection"]
 crates = ["apalis", "tokio-cron-scheduler"]
 note = ""
 
@@ -1528,7 +2380,7 @@ note = ""
 
 [[entry]]
 from = "nuget"
-names = ["fluentvalidation"]
+names = ["fluentvalidation", "fluentvalidation.dependencyinjectionextensions"]
 crates = ["validator", "garde"]
 note = ""
 
@@ -1537,6 +2389,330 @@ from = "nuget"
 names = ["mediatr"]
 crates = []
 note = "not needed: plain traits and functions"
+
+[[entry]]
+from = "nuget"
+names = ["mailkit", "mimekit"]
+crates = ["lettre", "async-imap", "mail-parser"]
+note = "lettre sends, async-imap reads, mail-parser parses"
+
+[[entry]]
+from = "nuget"
+names = ["microsoft.extensions.dependencyinjection", "microsoft.extensions.dependencyinjection.abstractions", "autofac", "autofac.extensions.dependencyinjection", "dryioc.dll"]
+crates = []
+note = "not needed: pass dependencies as arguments, behind a trait if they vary"
+
+[[entry]]
+from = "nuget"
+names = ["microsoft.data.sqlclient", "system.data.sqlclient"]
+crates = ["tiberius"]
+note = ""
+
+[[entry]]
+from = "nuget"
+names = ["microsoft.data.sqlite", "system.data.sqlite", "microsoft.entityframeworkcore.sqlite"]
+crates = ["rusqlite", "sqlx"]
+note = ""
+
+[[entry]]
+from = "nuget"
+names = ["mysqlconnector", "mysql.data", "pomelo.entityframeworkcore.mysql"]
+crates = ["sqlx", "mysql_async"]
+note = ""
+
+[[entry]]
+from = "nuget"
+names = ["fluentmigrator", "fluentmigrator.runner", "fluentmigrator.runner.core", "fluentmigrator.runner.postgres", "fluentmigrator.runner.mysql", "fluentmigrator.runner.sqlite", "dbup-core"]
+crates = ["refinery", "sqlx"]
+note = "migrations are SQL files: C# ones must be rewritten"
+
+[[entry]]
+from = "nuget"
+names = ["microsoft.aspnetcore.authentication.jwtbearer", "system.identitymodel.tokens.jwt"]
+crates = ["jsonwebtoken"]
+note = "no key discovery from an authority: fetch and refresh the keys yourself"
+
+[[entry]]
+from = "nuget"
+names = ["microsoft.aspnetcore.cryptography.keyderivation"]
+crates = ["pbkdf2", "argon2"]
+note = ""
+
+[[entry]]
+from = "nuget"
+names = ["microsoft.extensions.caching.stackexchangeredis"]
+crates = ["redis", "fred"]
+note = ""
+
+[[entry]]
+from = "nuget"
+names = ["microsoft.extensions.caching.memory", "bitfaster.caching", "lazycache.aspnetcore", "ziggycreatures.fusioncache"]
+crates = ["moka"]
+note = "in memory only: no second level or backplane"
+
+[[entry]]
+from = "nuget"
+names = ["microsoft.extensions.configuration", "microsoft.extensions.configuration.commandline", "microsoft.extensions.configuration.environmentvariables", "microsoft.extensions.configuration.usersecrets", "microsoft.extensions.configuration.json"]
+crates = ["config", "figment"]
+note = "no user secrets store"
+
+[[entry]]
+from = "nuget"
+names = ["microsoft.extensions.options", "microsoft.extensions.options.configurationextensions"]
+crates = ["serde"]
+note = "not needed: deserialize the settings into a struct"
+
+[[entry]]
+from = "nuget"
+names = ["microsoft.extensions.http"]
+crates = ["reqwest"]
+note = "share one Client: it pools connections"
+
+[[entry]]
+from = "nuget"
+names = ["microsoft.extensions.hosting", "microsoft.extensions.hosting.abstractions"]
+crates = ["tokio"]
+note = ""
+
+[[entry]]
+from = "nuget"
+names = ["microsoft.extensions.hosting.windowsservices", "system.serviceprocess.servicecontroller"]
+crates = ["windows-service"]
+note = ""
+
+[[entry]]
+from = "nuget"
+names = ["serilog.aspnetcore", "serilog.settings.configuration", "serilog.sinks.console", "serilog.sinks.file", "serilog.sinks.async", "serilog.extensions.logging", "nlog.extensions.logging", "microsoft.extensions.logging.console", "microsoft.extensions.logging.debug"]
+crates = ["tracing-subscriber", "tracing-appender"]
+note = "no log settings file: set them up in code"
+
+[[entry]]
+from = "nuget"
+names = ["sixlabors.imagesharp", "skiasharp"]
+crates = ["image", "tiny-skia"]
+note = "image for files and pixels, tiny-skia for 2D drawing; no text layout"
+
+[[entry]]
+from = "nuget"
+names = ["svg.skia", "svg"]
+crates = ["resvg"]
+note = ""
+
+[[entry]]
+from = "nuget"
+names = ["system.collections.immutable"]
+crates = ["imbl", "rpds"]
+note = ""
+
+[[entry]]
+from = "nuget"
+names = ["system.text.encodings.web"]
+crates = ["html-escape"]
+note = ""
+
+[[entry]]
+from = "nuget"
+names = ["system.diagnostics.process"]
+crates = ["std::process"]
+note = ""
+
+[[entry]]
+from = "nuget"
+names = ["system.threading.tasks.extensions", "system.linq.queryable", "system.componentmodel.annotations", "jetbrains.annotations"]
+crates = []
+note = "not needed in Rust"
+
+[[entry]]
+from = "nuget"
+names = ["awssdk.s3"]
+crates = ["aws-sdk-s3", "aws-config"]
+note = ""
+
+[[entry]]
+from = "nuget"
+names = ["awssdk.sqs"]
+crates = ["aws-sdk-sqs", "aws-config"]
+note = ""
+
+[[entry]]
+from = "nuget"
+names = ["awssdk.simpleemail", "awssdk.simpleemailv2"]
+crates = ["aws-sdk-sesv2", "aws-config"]
+note = "SES API v2"
+
+[[entry]]
+from = "nuget"
+names = ["azure.storage.blobs"]
+crates = ["azure_storage_blob", "object_store"]
+note = ""
+
+[[entry]]
+from = "nuget"
+names = ["azure.storage.queues"]
+crates = ["azure_storage_queue"]
+note = ""
+
+[[entry]]
+from = "nuget"
+names = ["azure.identity"]
+crates = ["azure_identity"]
+note = "not every credential type of the .NET library"
+
+[[entry]]
+from = "nuget"
+names = ["microsoft.azure.cosmos"]
+crates = ["azure_data_cosmos"]
+note = ""
+
+[[entry]]
+from = "nuget"
+names = ["rabbitmq.client"]
+crates = ["lapin"]
+note = "AMQP 0-9-1; no automatic topology recovery by default"
+
+[[entry]]
+from = "nuget"
+names = ["csvhelper"]
+crates = ["csv"]
+note = ""
+
+[[entry]]
+from = "nuget"
+names = ["markdig"]
+crates = ["pulldown-cmark", "comrak"]
+note = "the HTML differs in details; extensions must be turned on"
+
+[[entry]]
+from = "nuget"
+names = ["htmlsanitizer"]
+crates = ["ammonia"]
+note = "the default allow-list differs: write yours down and test it"
+
+[[entry]]
+from = "nuget"
+names = ["handlebars.net", "morestachio"]
+crates = ["handlebars", "minijinja"]
+note = ""
+
+[[entry]]
+from = "nuget"
+names = ["closedxml", "epplus", "documentformat.openxml"]
+crates = ["calamine", "rust_xlsxwriter"]
+note = "one reads and one writes: no editing in place"
+
+[[entry]]
+from = "nuget"
+names = ["sharpziplib", "sharpcompress", "dotnetzip"]
+crates = ["zip", "tar", "flate2"]
+note = ""
+
+[[entry]]
+from = "nuget"
+names = ["stripe.net"]
+crates = ["async-stripe"]
+note = ""
+
+[[entry]]
+from = "nuget"
+names = ["sentry", "sentry.aspnetcore"]
+crates = ["sentry"]
+note = ""
+
+[[entry]]
+from = "nuget"
+names = ["prometheus-net", "prometheus-net.aspnetcore"]
+crates = ["metrics", "metrics-exporter-prometheus"]
+note = ""
+
+[[entry]]
+from = "nuget"
+names = ["maxmind.geoip2"]
+crates = ["maxminddb"]
+note = ""
+
+[[entry]]
+from = "nuget"
+names = ["otp.net"]
+crates = ["totp-rs"]
+note = ""
+
+[[entry]]
+from = "nuget"
+names = ["fido2", "fido2.aspnet"]
+crates = ["webauthn-rs"]
+note = ""
+
+[[entry]]
+from = "nuget"
+names = ["dnsclient"]
+crates = ["hickory-resolver"]
+note = ""
+
+[[entry]]
+from = "nuget"
+names = ["dotnet.glob"]
+crates = ["globset"]
+note = ""
+
+[[entry]]
+from = "nuget"
+names = ["ignore"]
+crates = ["ignore"]
+note = ""
+
+[[entry]]
+from = "nuget"
+names = ["ncrontab", "cronos"]
+crates = ["croner", "cron"]
+note = "check the fields and the time zone: cron dialects differ"
+
+[[entry]]
+from = "nuget"
+names = ["diacritical.net"]
+crates = ["deunicode"]
+note = ""
+
+[[entry]]
+from = "nuget"
+names = ["ipaddressrange"]
+crates = ["ipnet"]
+note = ""
+
+[[entry]]
+from = "nuget"
+names = ["monotorrent"]
+crates = ["librqbit"]
+note = ""
+
+[[entry]]
+from = "nuget"
+names = ["aspnetcoreratelimit"]
+crates = ["tower_governor"]
+note = ""
+
+[[entry]]
+from = "nuget"
+names = ["swashbuckle.aspnetcore.redoc"]
+crates = ["utoipa-redoc"]
+note = ""
+
+[[entry]]
+from = "nuget"
+names = ["microsoft.aspnetcore.spaservices.extensions"]
+crates = ["tower-http"]
+note = "serves the built files; no dev-server proxy"
+
+[[entry]]
+from = "nuget"
+names = ["linq2db"]
+crates = ["sea-orm", "diesel", "sqlx"]
+note = "no LINQ: queries are rewritten"
+
+[[entry]]
+from = "nuget"
+names = ["pgvector"]
+crates = ["pgvector"]
+note = ""
 
 # ───────────────────────────── Ruby ─────────────────────────────
 
@@ -2188,6 +3364,528 @@ note = ""
 from = "php"
 names = ["predis/predis", "phpredis"]
 crates = ["redis"]
+note = ""
+
+[[entry]]
+from = "php"
+names = ["psr/log"]
+crates = ["tracing", "log"]
+note = "a logging facade: pick the subscriber at the top of the program"
+
+[[entry]]
+from = "php"
+names = ["psr/http-message", "psr/http-factory", "fig/http-message-util"]
+crates = ["http"]
+note = ""
+
+[[entry]]
+from = "php"
+names = ["psr/container", "psr/event-dispatcher", "psr/clock", "psr/cache", "psr/simple-cache", "psr/link", "psr/http-client", "psr/http-server-handler", "psr/http-server-middleware", "psr/http-server-factory"]
+crates = []
+note = "not needed: these are interfaces; declare a trait where you need one"
+
+[[entry]]
+from = "php"
+names = ["symfony/polyfill-ctype", "symfony/polyfill-iconv", "symfony/polyfill-intl-grapheme", "symfony/polyfill-intl-icu", "symfony/polyfill-intl-idn", "symfony/polyfill-intl-normalizer", "symfony/polyfill-intl-messageformatter", "symfony/polyfill-mbstring", "symfony/polyfill-php73", "symfony/polyfill-php80", "symfony/polyfill-php81", "symfony/polyfill-php82", "symfony/polyfill-php83", "symfony/polyfill-php84", "symfony/polyfill-php85", "symfony/polyfill-php86", "symfony/polyfill-uuid", "paragonie/random_compat"]
+crates = []
+note = "not needed: they add functions of newer PHP versions"
+
+[[entry]]
+from = "php"
+names = ["symfony/process"]
+crates = ["std::process", "duct"]
+note = "std::process has no timeout of its own"
+
+[[entry]]
+from = "php"
+names = ["composer/semver"]
+crates = ["semver"]
+note = "Composer constraints (^, ~, ||, stability flags) are not read the same way"
+
+[[entry]]
+from = "php"
+names = ["intervention/image"]
+crates = ["image", "fast_image_resize"]
+note = ""
+
+[[entry]]
+from = "php"
+names = ["league/flysystem", "league/flysystem-local", "league/flysystem-aws-s3-v3", "league/flysystem-memory"]
+crates = ["object_store"]
+note = "local, memory, S3, GCS and Azure behind one trait; no permissions or visibility"
+
+[[entry]]
+from = "php"
+names = ["aws/aws-sdk-php"]
+crates = ["aws-sdk-s3", "aws-config"]
+note = "one crate per service"
+
+[[entry]]
+from = "php"
+names = ["symfony/event-dispatcher"]
+crates = []
+note = "usually plain function calls; tokio::sync::broadcast if listeners are unknown"
+
+[[entry]]
+from = "php"
+names = ["symfony/http-foundation"]
+crates = ["http", "axum"]
+note = ""
+
+[[entry]]
+from = "php"
+names = ["symfony/routing", "nikic/fast-route"]
+crates = ["axum", "matchit"]
+note = ""
+
+[[entry]]
+from = "php"
+names = ["symfony/mailer", "phpmailer/phpmailer", "swiftmailer/swiftmailer", "symfony/mime", "symfony/mailgun-mailer", "symfony/postmark-mailer"]
+crates = ["lettre"]
+note = "SMTP and MIME; for a provider's HTTP API use reqwest"
+
+[[entry]]
+from = "php"
+names = ["bacon/bacon-qr-code", "endroid/qr-code"]
+crates = ["qrcode"]
+note = ""
+
+[[entry]]
+from = "php"
+names = ["composer/ca-bundle"]
+crates = ["rustls-platform-verifier", "webpki-roots"]
+note = "not a file: TLS clients use the system's or Mozilla's roots"
+
+[[entry]]
+from = "php"
+names = ["egulias/email-validator"]
+crates = ["email_address"]
+note = "syntax only: no DNS checks"
+
+[[entry]]
+from = "php"
+names = ["ezyang/htmlpurifier", "stevebauman/purify", "mews/purifier", "xemlock/htmlpurifier-html5"]
+crates = ["ammonia"]
+note = "the default allow-list differs: write yours down and test it"
+
+[[entry]]
+from = "php"
+names = ["justinrainbow/json-schema", "opis/json-schema"]
+crates = ["jsonschema"]
+note = ""
+
+[[entry]]
+from = "php"
+names = ["laravel/socialite", "league/oauth2-client", "socialiteproviders/discord", "socialiteproviders/gitlab", "socialiteproviders/microsoft-azure", "socialiteproviders/okta", "socialiteproviders/openidconnect", "socialiteproviders/twitch"]
+crates = ["oauth2", "openidconnect"]
+note = "no ready-made providers: set each one's URLs"
+
+[[entry]]
+from = "php"
+names = ["laravel/tinker", "psy/psysh"]
+crates = []
+note = "no REPL in Rust: write a test or a small binary"
+
+[[entry]]
+from = "php"
+names = ["league/commonmark", "erusev/parsedown", "michelf/php-markdown"]
+crates = ["pulldown-cmark", "comrak"]
+note = "the HTML differs in details; extensions must be turned on"
+
+[[entry]]
+from = "php"
+names = ["ramsey/uuid", "symfony/uid"]
+crates = ["uuid", "ulid"]
+note = ""
+
+[[entry]]
+from = "php"
+names = ["symfony/finder", "symfony/filesystem"]
+crates = ["walkdir", "globset", "std::fs"]
+note = ""
+
+[[entry]]
+from = "php"
+names = ["symfony/yaml", "mustangostang/spyc"]
+crates = ["serde_norway", "serde_yaml_ng"]
+note = "YAML 1.1 and 1.2 read values such as `yes` differently"
+
+[[entry]]
+from = "php"
+names = ["dragonmantank/cron-expression"]
+crates = ["croner", "cron"]
+note = "check the fields and the time zone: cron dialects differ"
+
+[[entry]]
+from = "php"
+names = ["fakerphp/faker"]
+crates = ["fake"]
+note = ""
+
+[[entry]]
+from = "php"
+names = ["giggsey/libphonenumber-for-php", "giggsey/libphonenumber-for-php-lite"]
+crates = ["phonenumber"]
+note = "no geocoding or carrier names"
+
+[[entry]]
+from = "php"
+names = ["guzzlehttp/psr7", "slim/psr7", "nyholm/psr7", "laminas/laminas-diactoros"]
+crates = ["http"]
+note = ""
+
+[[entry]]
+from = "php"
+names = ["guzzlehttp/promises", "react/promise"]
+crates = ["futures"]
+note = "async/await replaces most of it"
+
+[[entry]]
+from = "php"
+names = ["nesbot/carbon", "cakephp/chronos"]
+crates = ["jiff", "time"]
+note = "format strings differ from PHP's date()"
+
+[[entry]]
+from = "php"
+names = ["pragmarx/google2fa", "robthree/twofactorauth", "spomky-labs/otphp", "pragmarx/google2fa-laravel", "jc5/google2fa-laravel"]
+crates = ["totp-rs"]
+note = ""
+
+[[entry]]
+from = "php"
+names = ["vlucas/phpdotenv", "symfony/dotenv"]
+crates = ["dotenvy"]
+note = ""
+
+[[entry]]
+from = "php"
+names = ["webmozart/assert", "beberlei/assert"]
+crates = []
+note = "not needed: assert! and types"
+
+[[entry]]
+from = "php"
+names = ["symfony/dependency-injection", "php-di/php-di", "pimple/pimple"]
+crates = []
+note = "not needed: pass dependencies as arguments, behind a trait if they vary"
+
+[[entry]]
+from = "php"
+names = ["symfony/config"]
+crates = ["config", "figment"]
+note = ""
+
+[[entry]]
+from = "php"
+names = ["symfony/expression-language"]
+crates = ["cel", "rhai"]
+note = "another syntax: stored expressions need converting"
+
+[[entry]]
+from = "php"
+names = ["symfony/translation"]
+crates = ["fluent-bundle", "rust-i18n"]
+note = "another message format: translations need converting"
+
+[[entry]]
+from = "php"
+names = ["voku/portable-ascii"]
+crates = ["deunicode"]
+note = "transliterations differ and there are no per-language rules"
+
+[[entry]]
+from = "php"
+names = ["sentry/sentry", "sentry/sentry-laravel", "sentry/sentry-symfony"]
+crates = ["sentry"]
+note = ""
+
+[[entry]]
+from = "php"
+names = ["php-amqplib/php-amqplib"]
+crates = ["lapin"]
+note = ""
+
+[[entry]]
+from = "php"
+names = ["meilisearch/meilisearch-php"]
+crates = ["meilisearch-sdk"]
+note = ""
+
+[[entry]]
+from = "php"
+names = ["elasticsearch/elasticsearch"]
+crates = ["elasticsearch"]
+note = "official client, still published as alpha"
+
+[[entry]]
+from = "php"
+names = ["opensearch-project/opensearch-php"]
+crates = ["opensearch"]
+note = ""
+
+[[entry]]
+from = "php"
+names = ["brick/math", "moneyphp/money"]
+crates = ["rust_decimal", "num-bigint"]
+note = "rust_decimal holds about 28 digits; no currencies"
+
+[[entry]]
+from = "php"
+names = ["dompdf/dompdf", "tecnickcom/tcpdf", "mpdf/mpdf", "knplabs/knp-snappy"]
+crates = ["chromiumoxide", "printpdf"]
+note = "no HTML-to-PDF library of the same kind: print with Chrome, or build the PDF"
+
+[[entry]]
+from = "php"
+names = ["geoip2/geoip2", "maxmind-db/reader"]
+crates = ["maxminddb"]
+note = ""
+
+[[entry]]
+from = "php"
+names = ["james-heinrich/getid3", "wapmorgan/mp3info"]
+crates = ["lofty", "symphonia"]
+note = "audio tags only, not video"
+
+[[entry]]
+from = "php"
+names = ["league/csv"]
+crates = ["csv"]
+note = ""
+
+[[entry]]
+from = "php"
+names = ["league/html-to-markdown"]
+crates = ["htmd"]
+note = ""
+
+[[entry]]
+from = "php"
+names = ["league/uri"]
+crates = ["url"]
+note = "url follows the WHATWG standard, not RFC 3986"
+
+[[entry]]
+from = "php"
+names = ["deepdiver/zipstreamer", "maennchen/zipstream-php"]
+crates = ["zip", "async_zip"]
+note = ""
+
+[[entry]]
+from = "php"
+names = ["pear/archive_tar"]
+crates = ["tar"]
+note = ""
+
+[[entry]]
+from = "php"
+names = ["spatie/laravel-permission"]
+crates = ["casbin"]
+note = "roles and permissions; the database tables are yours"
+
+[[entry]]
+from = "php"
+names = ["web-auth/webauthn-lib", "laravel/passkeys"]
+crates = ["webauthn-rs"]
+note = ""
+
+[[entry]]
+from = "php"
+names = ["webonyx/graphql-php"]
+crates = ["async-graphql", "juniper"]
+note = ""
+
+[[entry]]
+from = "php"
+names = ["sabre/dav"]
+crates = ["dav-server"]
+note = "WebDAV only: no CalDAV or CardDAV server"
+
+[[entry]]
+from = "php"
+names = ["onelogin/php-saml"]
+crates = ["samael"]
+note = "young crate: signatures need its `xmlsec` feature and the C library"
+
+[[entry]]
+from = "php"
+names = ["matthiasmullie/minify", "tubalmartin/cssmin", "tedivm/jshrink"]
+crates = ["lightningcss", "oxc_minifier"]
+note = "lightningcss for CSS, oxc_minifier for JavaScript"
+
+[[entry]]
+from = "php"
+names = ["mck89/peast"]
+crates = ["oxc_parser"]
+note = ""
+
+[[entry]]
+from = "php"
+names = ["sebastian/diff"]
+crates = ["similar"]
+note = ""
+
+[[entry]]
+from = "php"
+names = ["seld/jsonlint"]
+crates = ["serde_json"]
+note = "serde_json errors give line and column"
+
+[[entry]]
+from = "php"
+names = ["filp/whoops", "spatie/laravel-ignition", "nunomaduro/collision", "symfony/error-handler"]
+crates = ["anyhow", "color-eyre"]
+note = "reports in the terminal, no error page"
+
+[[entry]]
+from = "php"
+names = ["symfony/var-dumper"]
+crates = []
+note = "not needed: dbg! and {:#?}"
+
+[[entry]]
+from = "php"
+names = ["laravel/prompts"]
+crates = ["inquire", "dialoguer"]
+note = ""
+
+[[entry]]
+from = "php"
+names = ["nunomaduro/termwind"]
+crates = ["owo-colors"]
+note = ""
+
+[[entry]]
+from = "php"
+names = ["symfony/serializer", "league/fractal", "jms/serializer"]
+crates = ["serde"]
+note = ""
+
+[[entry]]
+from = "php"
+names = ["symfony/validator", "illuminate/validation"]
+crates = ["validator", "garde"]
+note = ""
+
+[[entry]]
+from = "php"
+names = ["symfony/cache", "illuminate/cache"]
+crates = ["moka", "redis"]
+note = ""
+
+[[entry]]
+from = "php"
+names = ["illuminate/console"]
+crates = ["clap"]
+note = ""
+
+[[entry]]
+from = "php"
+names = ["illuminate/mail"]
+crates = ["lettre"]
+note = ""
+
+[[entry]]
+from = "php"
+names = ["illuminate/queue"]
+crates = ["apalis"]
+note = ""
+
+[[entry]]
+from = "php"
+names = ["illuminate/session"]
+crates = ["tower-sessions"]
+note = ""
+
+[[entry]]
+from = "php"
+names = ["illuminate/hashing"]
+crates = ["argon2", "bcrypt"]
+note = "Laravel's hashes are bcrypt or argon2: both crates verify them"
+
+[[entry]]
+from = "php"
+names = ["illuminate/container", "illuminate/contracts"]
+crates = []
+note = "mostly not needed: std, traits and arguments"
+
+[[entry]]
+from = "php"
+names = ["symfony/monolog-bridge"]
+crates = ["tracing"]
+note = ""
+
+[[entry]]
+from = "php"
+names = ["laravel/cashier", "stripe/stripe-php"]
+crates = ["async-stripe"]
+note = ""
+
+[[entry]]
+from = "php"
+names = ["laminas/laminas-escaper"]
+crates = ["html-escape"]
+note = "no escaping for JavaScript or CSS contexts"
+
+[[entry]]
+from = "php"
+names = ["masterminds/html5"]
+crates = ["html5ever", "scraper"]
+note = ""
+
+[[entry]]
+from = "php"
+names = ["pelago/emogrifier", "tijsverkoyen/css-to-inline-styles"]
+crates = ["css-inline"]
+note = ""
+
+[[entry]]
+from = "php"
+names = ["saloonphp/saloon"]
+crates = ["reqwest"]
+note = ""
+
+[[entry]]
+from = "php"
+names = ["mockery/mockery"]
+crates = ["mockall"]
+note = ""
+
+[[entry]]
+from = "php"
+names = ["phpstan/phpstan", "vimeo/psalm", "friendsofphp/php-cs-fixer", "squizlabs/php_codesniffer", "laravel/pint", "rector/rector", "larastan/larastan"]
+crates = []
+note = "tooling: cargo clippy and rustfmt"
+
+[[entry]]
+from = "php"
+names = ["mlocati/ip-lib"]
+crates = ["ipnet"]
+note = "std::net parses single addresses; ipnet adds ranges"
+
+[[entry]]
+from = "php"
+names = ["laravel/serializable-closure", "laminas/laminas-httphandlerrunner"]
+crates = []
+note = "not needed: no closures to serialize, and the server sends the response"
+
+[[entry]]
+from = "php"
+names = ["asm89/stack-cors", "fruitcake/php-cors"]
+crates = ["tower-http"]
+note = "its `cors` feature"
+
+[[entry]]
+from = "php"
+names = ["illuminate/filesystem"]
+crates = ["std::fs", "object_store"]
+note = ""
+
+[[entry]]
+from = "php"
+names = ["illuminate/config"]
+crates = ["config", "figment"]
 note = ""
 
 # ───────────────────────────── C / C++ libraries (headers, CMake packages, link names) ─────────────────────────────

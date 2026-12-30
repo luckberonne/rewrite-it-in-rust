@@ -692,3 +692,22 @@ fn the_polish_round_names_the_original_and_tests_before_moving_code() {
         assert!(polish.contains(said), "{said}");
     }
 }
+
+/// What well-known projects depend on has to be in the map: these are the runtime dependencies of
+/// axios, and one of each other kind of answer.
+#[test]
+fn crate_map_knows_common_dependencies() {
+    let map = cargo_riir::cratemap::map();
+    for (ecosystem, name) in [
+        ("npm", "follow-redirects"),
+        ("npm", "form-data"),
+        ("npm", "https-proxy-agent"),
+        ("npm", "@rollup/plugin-json"),
+        ("php", "psr/log"),
+        ("php", "symfony/polyfill-mbstring"),
+        ("nuget", "MailKit"),
+        ("maven", "micrometer-registry-prometheus"),
+    ] {
+        assert!(map.lookup(ecosystem, name).is_some(), "{ecosystem}: {name}");
+    }
+}
