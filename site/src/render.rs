@@ -847,14 +847,14 @@ mod tests {
 
     fn build_sample() -> (PathBuf, usize) {
         let out = scratch("build");
-        let files = build(&out, &assets(), "https://example.test/riir/").expect("build");
+        let files = build(&out, &assets(), None, "https://example.test/riir/").expect("build");
         (out, files)
     }
 
     #[test]
     fn writes_every_page_and_asset() {
         let (out, files) = build_sample();
-        assert_eq!(files, 11);
+        assert_eq!(files, 15);
         for page in content::PAGES {
             let html = fs::read_to_string(out.join(page.dir).join("index.html")).expect("page");
             assert!(html.contains(&format!("<html lang=\"{}\">", page.html_lang)));
