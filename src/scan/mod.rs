@@ -175,7 +175,8 @@ impl ScanReport {
     /// Units to port first, in plan order: never part of a cycle, and never waiting on one,
     /// even through other units. Ranking a later wave ahead of an unbroken cycle it depends on
     /// would suggest porting code whose dependencies can't be ported yet. Units whose imports were
-    /// not all followed go last: they may be waiting on something nobody sees.
+    /// not all followed go last: they may be waiting on something nobody sees. Scripts, tools and
+    /// example apps that the program does not use come after the program itself.
     pub fn first_targets(&self, n: usize) -> Vec<&Unit> {
         // Units come in wave order, and a unit outside a cycle only depends on lower waves,
         // so one pass sees every dependency before the units that need it.
@@ -189,7 +190,18 @@ impl ScanReport {
             }
         }
         // A unit that is only headers has little to port on its own: the modules come first.
-        out.sort_by_key(|u| (!u.certain, score::header_only(&u.files)));
+        let helper = |u: &Unit| u.files.iter().all(|f| classify::is_helper_file(f));
+        // What the program imports is part of it, wherever it is kept.
+        let imported: HashSet<&str> = self
+            .units
+            .iter()
+            .filter(|u| !helper(u))
+            .flat_map(|u| u.depends_on.iter().map(String::as_str))
+            .collect();
+        out.sort_by_key(|u| {
+            let aside = helper(u) && !imported.contains(u.id.as_str());
+            (aside, !u.certain, score::header_only(&u.files))
+        });
         out.truncate(n);
         out
     }
@@ -366,6 +378,15 @@ pub fn scan(root: &Path, opts: &ScanOptions) -> Result<ScanReport> {
     hits.extend(requirements.resolve(&root));
     for hit in &mut hits {
         hit.dev |= on_rust_side(&hit.source);
+    }
+
+    // The website of a program is not the program. A repository whose own manifest declares
+    // nothing may well be the website itself.
+    let root_declares = hits
+        .iter()
+        .any(|h| h.declared && !h.dev && !h.source.contains('/'));
+    for hit in &mut hits {
+        hit.dev |= root_declares && classify::is_site_manifest(&hit.source);
     }
 
     // A codebase with C++ and no .c files: its .h headers are C++.
