@@ -117,12 +117,18 @@ pub fn card(c: &Card) -> String {
 /// A flat two-part badge, like the ones at the top of a README.
 pub fn badge(label: &str, score: u8, title: &str) -> String {
     let value = format!("{score} · {}", plain(title));
+    flat(label, &value, color(score), None)
+}
+
+/// The same with any text. `about` is what a reader sees on it, or hears.
+pub fn flat(label: &str, value: &str, color: &str, about: Option<&str>) -> String {
+    let about = about.map_or(String::new(), |a| format!("<title>{}</title>\n", escape(a)));
     let width = |s: &str| s.chars().count() * 7 + 16;
-    let (left, right) = (width(label), width(&value));
+    let (left, right) = (width(label), width(value));
     let total = left + right;
     format!(
         r##"<svg xmlns="http://www.w3.org/2000/svg" width="{total}" height="20" role="img" aria-label="{label}: {value}" font-family="Verdana, DejaVu Sans, sans-serif" font-size="11">
-<rect width="{left}" height="20" fill="#555"/>
+{about}<rect width="{left}" height="20" fill="#555"/>
 <rect x="{left}" width="{right}" height="20" fill="{color}"/>
 <g fill="#fff" text-anchor="middle">
 <text x="{lx}" y="14">{label}</text>
@@ -131,8 +137,7 @@ pub fn badge(label: &str, score: u8, title: &str) -> String {
 </svg>
 "##,
         label = escape(label),
-        value = escape(&value),
-        color = color(score),
+        value = escape(value),
         lx = left / 2,
         rx = left + right / 2,
     )

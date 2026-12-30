@@ -259,6 +259,65 @@ pub fn speed(r: &Record) -> String {
     speed_text(r.speedup, r.speed).unwrap_or_else(|| "—".to_string())
 }
 
+/// What `status --badge` draws: how much is ported, and how the last recorded run went.
+pub struct Progress {
+    pub value: String,
+    /// Which commit and which run it speaks of: the image does not change by itself.
+    pub about: String,
+    pub color: &'static str,
+}
+
+/// `counts` are those of `next`; `None` when the project has no units to count.
+pub fn progress(dir: &Path, counts: Option<&crate::next::Counts>) -> Result<Progress> {
+    let mut value = Vec::new();
+    let mut about = vec![format!("Drawn by cargo riir on {}", &utc(now())[..10])];
+    if let Some(commit) = git(dir, &["rev-parse", "--short", "HEAD"]) {
+        about.push(format!("at {commit}"));
+    }
+    let mut finished = true;
+    if let Some(c) = counts.filter(|c| c.total > 0) {
+        // One that the program does not use yet still runs the original.
+        let ported = (c.passed + c.done_elsewhere).saturating_sub(c.not_in_use);
+        value.push(format!("{ported}/{} ported", c.total));
+        finished = ported == c.total;
+    }
+    let mut differs = false;
+    if dir.join(HISTORY).is_file() {
+        let runs = load(&dir.join(HISTORY))?;
+        if let Some(run) = runs.last() {
+            value.push(match standing(&runs) {
+                Standing::Holds => format!("parity {}/{}", run.matched, run.total),
+                Standing::Unverified(_) => "parity unverified".to_string(),
+                Standing::Differs(_) => {
+                    differs = true;
+                    format!("{} of {} differ", run.differing(), run.total)
+                }
+            });
+            finished &= standing(&runs) == Standing::Holds;
+            let commit = run.commit.as_deref().unwrap_or("an unknown commit");
+            about.push(format!(
+                "with the comparison of {} at {commit}",
+                &utc(run.time)[..10]
+            ));
+        }
+    }
+    if value.is_empty() {
+        bail!(
+            "nothing to draw: no units found in {} and no recorded run (`cargo riir diff --record`)",
+            dir.display()
+        );
+    }
+    Ok(Progress {
+        value: value.join(" · "),
+        about: about.join(", "),
+        color: match (differs, finished) {
+            (true, _) => "#d29922",
+            (_, true) => "#2ea043",
+            _ => "#1f6feb",
+        },
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
