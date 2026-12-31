@@ -89,7 +89,11 @@ const BATCH: usize = 32;
 
 pub(super) fn read_all(root: &Path, paths: &[PathBuf], opts: &ScanOptions) -> Project {
     let read = |path: &PathBuf| {
-        let rel = path.strip_prefix(root).ok()?;
+        let mut rel = path.strip_prefix(root).ok()?;
+        // The scan of one file: its name is all the path there is.
+        if rel.as_os_str().is_empty() {
+            rel = Path::new(path.file_name()?);
+        }
         let rel = rel.to_string_lossy().replace('\\', "/");
         Some(read_one(path, rel, opts))
     };

@@ -638,3 +638,20 @@ fn the_badge_says_how_much_is_ported_and_how_the_last_run_went() {
     let (_, text) = riir(&d.0, &["status", "--badge", "port.svg"]);
     assert!(text.contains("1 of 4 differ"), "{text}");
 }
+
+#[test]
+fn an_empty_module_is_not_offered_and_nothing_waits_for_it() {
+    let d = Dir::new();
+    d.write("pkg/__init__.py", "");
+    d.write(
+        "pkg/a.py",
+        "from pkg import b\n\ndef a():\n    return b.b()\n",
+    );
+    d.write("pkg/b.py", "import pkg\n\ndef b():\n    return 1\n");
+    let (code, out) = riir(&d.0, &["next", "--json"]);
+    assert_eq!(code, 0, "{out}");
+    let v: serde_json::Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(v["counts"]["total"], 2, "{out}");
+    assert_eq!(v["counts"]["done_elsewhere"], 0, "{out}");
+    assert_eq!(v["brief"]["unit"], "pkg/b", "{out}");
+}

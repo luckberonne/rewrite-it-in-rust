@@ -107,6 +107,56 @@ fn helpers_are_not_the_first_targets_nor_runtime_dependencies() {
 }
 
 #[test]
+fn what_checks_a_ruby_or_python_project_is_no_place_to_start() {
+    let report = scanned(
+        "checks",
+        &[
+            ("lib/a.rb", "module A\n  X = 1\nend\n"),
+            ("yard/ext.rb", "module Ext\n  Y = 1\nend\n"),
+            ("typecheck/t.rb", "module T\n  Z = 1\nend\n"),
+            ("typing_tests/check.py", "x = 1\n"),
+            ("pkg/__init__.py", ""),
+            ("pkg/yard.py", "y = 1\n"),
+            (
+                "Gemfile",
+                "group :typecheck do\n  gem 'steep'\nend\ngem 'rack'\n",
+            ),
+            ("composer.json", r#"{"require":{"monolog/monolog":"3"}}"#),
+            (
+                "vendor-bin/cs/composer.json",
+                r#"{"require":{"friendsofphp/php-cs-fixer":"3"}}"#,
+            ),
+        ],
+    );
+    let mut runtime: Vec<&str> = report.runtime_deps().map(|d| d.name.as_str()).collect();
+    runtime.sort_unstable();
+    assert_eq!(runtime, ["monolog/monolog", "rack"]);
+    let first: Vec<&str> = report
+        .first_targets(10)
+        .iter()
+        .map(|u| u.id.as_str())
+        .collect();
+    assert_eq!(first.len(), 4, "{first:?}");
+    assert!(first[..2].contains(&"pkg/yard"), "{first:?}");
+    assert!(
+        first[..2].iter().any(|u| u.starts_with("lib/a")),
+        "{first:?}"
+    );
+}
+
+#[test]
+fn a_file_scanned_alone_has_its_name() {
+    let dir = std::env::temp_dir().join(format!("riir-alone-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("one.py");
+    std::fs::write(&file, "def a():\n    return 1\n").unwrap();
+    let report = scan(&file, &ScanOptions { all_dirs: false }).unwrap();
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert_eq!(report.units[0].id, "one");
+    assert_eq!(report.units[0].files, ["one.py"]);
+}
+
+#[test]
 fn a_website_on_its_own_keeps_its_dependencies() {
     let report = scanned(
         "site-only",

@@ -58,7 +58,7 @@
 npx skills add luckberonne/rewrite-it-in-rust               # 任何能读取 SKILL.md 的 Agent（仅技能）
 npm install -g cargo-riir                                   # 命令行工具：预编译二进制，不需要 Rust 工具链
 cargo binstall cargo-riir                                   # 同一个二进制；或 `cargo install --locked --git https://github.com/luckberonne/rewrite-it-in-rust cargo-riir`
-cargo riir --help
+cargo riir --help                                           # 没有安装 Rust 就没有 `cargo`：请用 `cargo-riir --help`
 ```
 
 没有命令行工具技能也能用，有它会更快。插件包含 14 个技能、11 个 `/riir:*` 命令、4 个 Agent，以及只在迁移期间生效的 hooks（从 `/riir:scan` 开始）；`npx skills add` 只安装技能。预编译二进制、checksum 与签名校验、MCP 服务器和手动安装见 [docs/install.zh-CN.md](https://github.com/luckberonne/rewrite-it-in-rust/blob/main/docs/install.zh-CN.md)（最新的英文版是 [docs/install.md](https://github.com/luckberonne/rewrite-it-in-rust/blob/main/docs/install.md)）。

@@ -57,7 +57,30 @@ fn python(text: &str) -> Vec<String> {
             out.push(clip(&joined(&lines, i)));
         }
     }
+    // After the functions: when there are too many to show, those say more.
+    out.extend(lines.iter().filter(|l| is_public_value(l)).map(|l| clip(l)));
     out
+}
+
+/// `Json: TypeAlias = ...`, `type Json = ...` or `LIMIT = 10`: callers import these too. A name in
+/// lower case is usually a logger or a working value, unless it says that it is a type.
+fn is_public_value(line: &str) -> bool {
+    if let Some(rest) = line.strip_prefix("type ") {
+        return rest.starts_with(|c: char| c.is_alphabetic()) && rest.contains('=');
+    }
+    let end = line
+        .find(|c: char| !c.is_alphanumeric() && c != '_')
+        .unwrap_or(line.len());
+    let (name, rest) = line.split_at(end);
+    let rest = rest.trim_start();
+    let assigned = rest.starts_with('=') && !rest.starts_with("==")
+        || rest.starts_with(':') && rest.contains('=');
+    let alias = rest.starts_with(':') && rest.contains("TypeAlias");
+    let variable = ["TypeVar(", "ParamSpec(", "TypeVarTuple("]
+        .iter()
+        .any(|v| rest.contains(v));
+    let named = name.starts_with(|c: char| c.is_uppercase());
+    assigned && !variable && (named || alias && name.starts_with(|c: char| c.is_alphabetic()))
 }
 
 fn javascript(text: &str) -> Vec<String> {
@@ -156,6 +179,22 @@ mod tests {
         assert_eq!(
             one(Lang::Python, "a.py", text),
             ["def keep(a, b=1)", "class Tok", "async def go(x)"]
+        );
+    }
+
+    #[test]
+    fn python_gives_its_types_and_constants_after_its_functions() {
+        let text = "Json: TypeAlias = dict[str, int]\ntype Pair = tuple[int, int]\nLIMIT = 10\nWait: float = 1.5\n_Hidden = int\nT = TypeVar(\"T\")\nlogger = get()\n__all__ = []\nX == 1\nD[\"a\"] = 1\nif LIMIT: pass\n    INNER = 1\ndef f(): pass\nmessage: str\nÑandú = 1\n";
+        assert_eq!(
+            one(Lang::Python, "a.py", text),
+            [
+                "def f(): pass",
+                "Json: TypeAlias = dict[str, int]",
+                "type Pair = tuple[int, int]",
+                "LIMIT = 10",
+                "Wait: float = 1.5",
+                "Ñandú = 1"
+            ]
         );
     }
 

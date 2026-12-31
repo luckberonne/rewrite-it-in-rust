@@ -31,8 +31,9 @@ static GEMSPEC_DEP: LazyLock<Regex> = LazyLock::new(|| {
 });
 static RUBY_BLOCK: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?:\bdo\s*(?:\|[^|]*\|)?|\{)\s*$").unwrap());
-static RUBY_DEV: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"[:\[ ](development|tests?|ci|lint|docs?|rubocop)\b").unwrap());
+static RUBY_DEV: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"[:\[ ](development|tests?|ci|lint|docs?|rubocop|typecheck|typing)\b").unwrap()
+});
 
 fn json(content: &str) -> Option<Value> {
     serde_json::from_str(content).ok()

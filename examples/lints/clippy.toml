@@ -2,6 +2,8 @@
 disallowed-methods = [
     { path = "f64::round", reason = "it rounds .5 away from zero: Python's round() goes to the even one (round_ties_even), JavaScript's Math.round() goes up" },
     { path = "f32::round", reason = "it rounds .5 away from zero: Python's round() goes to the even one (round_ties_even), JavaScript's Math.round() goes up" },
+    { path = "std::env::args", reason = "it panics on an argument that is not UTF-8, such as a file name: std::env::args_os() takes any" },
+    { path = "alloc::string::String::from_utf8_lossy", reason = "it changes the bytes that are not UTF-8 without a word: keep the bytes, or fail as the original does" },
 ]
 allow-unwrap-in-tests = true
 allow-expect-in-tests = true

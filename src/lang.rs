@@ -332,7 +332,7 @@ impl Lang {
             },
             Lang::Python => Interop {
                 strategy: "Extension module: move hot or risky modules into a PyO3 crate built with maturin; Python stays the shell until the core is Rust.",
-                tools: &["pyo3", "maturin", "numpy (crate)"],
+                tools: &["pyo3", "maturin", "numpy (crate, for NumPy arrays)"],
                 skill: "python-to-rust",
             },
             Lang::JavaScript | Lang::TypeScript => Interop {
@@ -514,6 +514,7 @@ pub fn is_test_path(rel: &str) -> bool {
                 | "specs"
                 | "__tests__"
                 | "testdata"
+                | "typing_tests"
                 | "e2e"
                 | "benches"
         )
