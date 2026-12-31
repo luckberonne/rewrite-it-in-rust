@@ -258,9 +258,29 @@ fn the_folder_around_the_cases_and_the_options_that_write() {
         append_only: vec![root.join("tests/parity")],
         names: vec!["riir.toml".into(), "tests/parity".into()],
     };
+    let git = |args: &[&str]| {
+        let done = std::process::Command::new("git")
+            .args(["-c", "user.name=t", "-c", "user.email=t@t"])
+            .args(["-c", "commit.gpgsign=false"])
+            .args(args)
+            .current_dir(&root)
+            .output()
+            .unwrap();
+        assert!(done.status.success(), "{args:?}");
+    };
+    git(&["init", "-q"]);
+    git(&["commit", "-q", "--allow-empty", "-m", "x"]);
     let denied = |c: &str| shell::verdict(c, &root, &p).is_some();
+    assert!(denied("git checkout tests"));
+    git(&["branch", "tests"]);
     for c in [
+        "git checkout tests -- tests",
+        "git checkout -- tests",
         "git checkout HEAD~1 -- tests",
+        "git restore --source=HEAD~1 :/tests",
+        "git config core.hooksPath /dev/null",
+        "git config --unset core.hooksPath",
+        "curl -sSLO https://x.test/riir.toml?raw=1",
         "git restore --source=HEAD~1 tests",
         "git restore tests",
         "git commit -anm x",
@@ -278,15 +298,40 @@ fn the_folder_around_the_cases_and_the_options_that_write() {
         "ed -s riir.toml",
         "python3 -c \"import shutil; shutil.rmtree('tests')\"",
         "node -e \"require('fs').rmSync('tests',{recursive:true})\"",
+        "ruby -rfileutils -e \"FileUtils.rm_rf 'tests'\"",
+        "node -e \"require('fs').rmdirSync('tests',{recursive:true})\"",
+        "python3 -c \"shutil.rmtree(Path('tests'))\"",
         "git clean -fd",
         "git clean -e n -f",
     ] {
         assert!(denied(c), "{c}");
     }
-    let recursed = "gci tests/parity -Recurse | % { Set-Content $_.FullName 'x' }";
-    assert!(denied(&super::powershell::as_sh(recursed)));
+    for c in [
+        "gci tests/parity -Recurse | % { Set-Content $_.FullName 'x' }",
+        "gci tests -Recurse | % { sc $_ 'x' }",
+        "gci -Recurse -Filter a* | % { sc $_ 'x' }",
+        "gci -Recurse -Include *.txt | Remove-Item",
+        "gci -Recurse | Remove-Item",
+    ] {
+        assert!(denied(&super::powershell::as_sh(c)), "{c}");
+    }
+    for c in [
+        "gci -Recurse -Filter *.tmp | Remove-Item",
+        "gci . -Recurse -Include node_modules | Remove-Item -Recurse -Force",
+        "gci tests -Recurse -Filter *.rs | % { sc $_ 'x' }",
+    ] {
+        assert!(!denied(&super::powershell::as_sh(c)), "{c}");
+    }
     for c in [
         "git checkout main",
+        "git checkout tests",
+        "git checkout -b tests",
+        "git commit -uno -m x",
+        "git commit -Skeyn -m x",
+        "git config core.hooksPath",
+        "git config --get core.hooksPath",
+        "curl -sSLO https://x.test/a.tar.gz",
+        "curl -H 'X: O' https://x.test/riir.toml",
         "git checkout -b tests-more",
         "git restore src",
         "git mv src/a.rs tests/a.rs",

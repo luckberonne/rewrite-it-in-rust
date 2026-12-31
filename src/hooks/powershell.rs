@@ -532,19 +532,23 @@ fn listed(words: &[Word]) -> Vec<String> {
     match name(first).as_str() {
         "get-childitem" | "gci" | "ls" | "dir" => {
             let given = args.targets();
+            let deep = if args.recurse { "**/" } else { "" };
             let inside = |filter: &str| match given.as_slice() {
-                [] => vec![filter.to_string()],
-                some => some.iter().map(|dir| format!("{dir}/{filter}")).collect(),
+                [] => vec![format!("{deep}{filter}")],
+                some => some
+                    .iter()
+                    .map(|dir| format!("{dir}/{deep}{filter}"))
+                    .collect(),
             };
             let files: Vec<String> = match args.filter.as_slice() {
                 [] => inside("*"),
                 some => some.iter().flat_map(|f| inside(f)).collect(),
             };
-            // What it lists in folders below is not known: the folder stands for it too.
+            // Without a filter it is all that is in the folder: the folder stands for it too.
             let folders = match given.as_slice() {
+                _ if !args.filter.is_empty() => Vec::new(),
                 [] if args.recurse => vec![".".to_string()],
-                some if args.recurse || args.filter.is_empty() => some.to_vec(),
-                _ => Vec::new(),
+                some => some.to_vec(),
             };
             [folders, files].concat()
         }
@@ -912,7 +916,7 @@ mod tests {
             ("gci -Filter *.tmp | Remove-Item", "rm *.tmp"),
             (
                 "gci corpus -Recurse | % { Remove-Item $_.FullName }",
-                "rm $_.FullName corpus corpus/*",
+                "rm $_.FullName corpus corpus/**/*",
             ),
             ("gci a | ? { $_.Length } | ri", "rm a a/*"),
             ("(Get-Item riir.toml).Delete()", "rm riir.toml"),

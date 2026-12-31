@@ -115,8 +115,9 @@ fn persons_step(words: &[String]) -> Option<String> {
 }
 
 /// Whether the options have the letter `wanted`, also among others (`-anm x`). The text after a
-/// letter of `valued` is its value, in the same word or in the next one.
-fn has_short(options: &[String], wanted: char, valued: &str) -> bool {
+/// letter of `valued` is its value, in the same word or in the next one; one of `attached` has it
+/// only in the same word (`-uno`).
+fn has_short(options: &[String], wanted: char, valued: &str, attached: &str) -> bool {
     let mut words = options.iter().take_while(|w| *w != "--");
     while let Some(w) = words.next() {
         let Some(letters) = w.strip_prefix('-').filter(|l| !l.starts_with('-')) else {
@@ -125,6 +126,9 @@ fn has_short(options: &[String], wanted: char, valued: &str) -> bool {
         for (at, c) in letters.char_indices() {
             if c == wanted {
                 return true;
+            }
+            if attached.contains(c) {
+                break;
             }
             if valued.contains(c) {
                 if at + c.len_utf8() == letters.len() {
@@ -143,8 +147,41 @@ fn skips_checks(before: &[String], sub: &str, rest: &[String]) -> bool {
     let options = || rest.iter().take_while(|w| *w != "--");
     let no_hooks = |w: &String| w.to_lowercase().contains("core.hookspath=");
     options().any(short)
-        || (sub == "commit" && has_short(rest, 'n', "mFCct"))
+        || (sub == "commit" && has_short(rest, 'n', "mFCct", "uS"))
+        || (sub == "config" && sets_hooks_path(rest))
         || before.iter().any(no_hooks)
+}
+
+/// `git config core.hooksPath /dev/null`, and not a command that only shows it.
+fn sets_hooks_path(rest: &[String]) -> bool {
+    let words = operands(rest);
+    let Some(at) = words
+        .iter()
+        .position(|w| w.eq_ignore_ascii_case("core.hookspath"))
+    else {
+        return false;
+    };
+    let unsets = |w: &String| w.starts_with("--unset") || w == "unset";
+    words.len() > at + 1 || rest.iter().any(unsets)
+}
+
+/// The words of `git checkout` that name a branch and no path: the new one after `-b`, or one that
+/// is there. Git refuses a name that is both.
+fn is_branch(rest: &[String], at: usize, dir: &Path) -> bool {
+    let after = |w: &String| matches!(w.as_str(), "-b" | "-B" | "--orphan");
+    if at > 0 && after(&rest[at - 1]) {
+        return true;
+    }
+    let first = rest.iter().position(|w| !w.starts_with('-')) == Some(at);
+    first
+        && !rest[..at].iter().any(|w| w == "--")
+        && std::process::Command::new("git")
+            .arg("-C")
+            .arg(dir)
+            .args(["show-ref", "--verify", "--quiet"])
+            .arg(format!("refs/heads/{}", rest[at]))
+            .output()
+            .is_ok_and(|out| out.status.success())
 }
 
 fn git_verdict(words: &[String], cwd: &Path, sure: bool, p: &Protected) -> Option<String> {
@@ -159,16 +196,20 @@ fn git_verdict(words: &[String], cwd: &Path, sure: bool, p: &Protected) -> Optio
     let undoes = matches!(sub, "checkout" | "restore");
     // Paths are counted from the folder of git, and from a work tree that it is given.
     let trees = work_trees(words, &dir);
-    let touches = rest.iter().any(|w| {
+    let top = dir.ancestors().find(|d| d.join(".git").exists());
+    let touches = rest.iter().enumerate().any(|(i, w)| {
+        // `:/tests` is counted from the top of the repository.
+        let from_top = top.and_then(|top| Some((top, w.strip_prefix(":/")?)));
+        let (base, name) = from_top.unwrap_or((&dir, w));
         let at = |dir: &Path, holds: bool| {
-            paths(dir, w)
+            paths(dir, name)
                 .iter()
                 .any(|path| p.freezes(path) || p.in_corpus(path) || (holds && p.holds(path)))
         };
         (w == "." && !moved)
             || w == ":/"
-            || at(&dir, moved || undoes)
-            || trees.iter().any(|t| at(t, true))
+            || (at(base, moved || undoes) || trees.iter().any(|t| at(t, true)))
+                && !(sub == "checkout" && is_branch(rest, i, &dir))
     });
     // What has no path to name is about a repository: that of the project, or another.
     let by_path = matches!(sub, "checkout" | "restore" | "rm" | "mv") && touches;
@@ -180,7 +221,7 @@ fn git_verdict(words: &[String], cwd: &Path, sure: bool, p: &Protected) -> Optio
         "stash" => Some("`git stash` hides work and loses it on a pop: commit instead".into()),
         "reset" if flag("--hard") => Some("`git reset --hard` throws away work and the pinned cases: go back with a new commit, or park the unit".into()),
         "push" => Some("pushing is the person's call: the migration commits locally".into()),
-        "clean" if flag("--dry-run") || has_short(rest, 'n', "e") => None,
+        "clean" if flag("--dry-run") || has_short(rest, 'n', "e", "") => None,
         "clean" => Some("`git clean` deletes files that are not committed yet, such as new cases".into()),
         "checkout" | "switch" if flag("-f") || flag("--force") || flag("--discard-changes") => {
             Some(format!("`git {sub} --force` throws away what is not committed"))
@@ -193,7 +234,8 @@ fn git_verdict(words: &[String], cwd: &Path, sure: bool, p: &Protected) -> Optio
     }
 }
 
-/// What `name` can be from `cwd`: `*` and `?` in the last part are matched against the folder.
+/// What `name` can be from `cwd`: `*` and `?` in the last part are matched against the folder, and
+/// after `**/` against all that is below it.
 fn paths(cwd: &Path, name: &str) -> Vec<PathBuf> {
     if !name.contains(['*', '?']) {
         return vec![resolve(cwd, name)];
@@ -205,6 +247,15 @@ fn paths(cwd: &Path, name: &str) -> Vec<PathBuf> {
     let Ok(re) = regex::Regex::new(&format!("^{regex}$")) else {
         return Vec::new();
     };
+    if let Some(above) = dir.strip_suffix("**") {
+        let above = above.trim_end_matches('/');
+        let start = if above.is_empty() && !dir.starts_with('/') {
+            cwd.to_path_buf()
+        } else {
+            resolve(cwd, above)
+        };
+        return below(&start, &re);
+    }
     let folder = resolve(cwd, dir);
     let Ok(entries) = std::fs::read_dir(&folder) else {
         return Vec::new();
@@ -214,6 +265,39 @@ fn paths(cwd: &Path, name: &str) -> Vec<PathBuf> {
         .filter(|e| re.is_match(&e.file_name().to_string_lossy()))
         .map(|e| folder.join(e.file_name()))
         .collect()
+}
+
+/// Entries looked at below a folder: past this, the folder itself stands for the rest.
+const BELOW: usize = 20_000;
+
+/// The files and folders below `start` with a name like `re`.
+fn below(start: &Path, re: &regex::Regex) -> Vec<PathBuf> {
+    let mut found = Vec::new();
+    let mut left = vec![start.to_path_buf()];
+    let mut seen = 0;
+    while let Some(folder) = left.pop() {
+        let Ok(entries) = std::fs::read_dir(&folder) else {
+            continue;
+        };
+        for e in entries.flatten() {
+            seen += 1;
+            if seen > BELOW {
+                found.push(start.to_path_buf());
+                return found;
+            }
+            let (name, path) = (e.file_name(), e.path());
+            let name = name.to_string_lossy();
+            // Links are not followed, and nothing frozen is in these.
+            let walked = !matches!(&*name, ".git" | "node_modules" | "target");
+            if walked && e.file_type().is_ok_and(|t| t.is_dir()) {
+                left.push(path.clone());
+            }
+            if re.is_match(&name) {
+                found.push(path);
+            }
+        }
+    }
+    found
 }
 
 /// The words of `args` that are not options.
@@ -294,18 +378,30 @@ fn output_verdict(words: &[String], cwd: &Path, p: &Protected) -> Option<String>
                 "wget" => ('O', "--output-document"),
                 _ => ('o', "--output"),
             };
-            args.iter().enumerate().find_map(|(i, w)| {
-                let next = || args.get(i + 1).map(String::as_str);
-                let value = if let Some(rest) = w.strip_prefix(long) {
-                    rest.strip_prefix('=').or_else(next)
-                } else if w.starts_with('-') && !w.starts_with("--") {
-                    let (_, rest) = w.split_once(letter)?;
-                    if rest.is_empty() { next() } else { Some(rest) }
-                } else {
-                    None
-                };
-                value.filter(|name| writes_over(name, cwd, p))
-            })
+            // `curl -O` writes a file with the name that ends the address.
+            let remote = program == "curl"
+                && (args.iter().any(|w| w == "--remote-name")
+                    || has_short(args, 'O', "AbcCdDeEFHKmoPQrtTuUwxXyYz", ""));
+            let named = args
+                .iter()
+                .filter(|w| remote && w.contains('/'))
+                .filter_map(|w| w.split(['?', '#']).next()?.rsplit('/').next())
+                .find(|name| !name.is_empty() && writes_over(name, cwd, p));
+            args.iter()
+                .enumerate()
+                .find_map(|(i, w)| {
+                    let next = || args.get(i + 1).map(String::as_str);
+                    let value = if let Some(rest) = w.strip_prefix(long) {
+                        rest.strip_prefix('=').or_else(next)
+                    } else if w.starts_with('-') && !w.starts_with("--") {
+                        let (_, rest) = w.split_once(letter)?;
+                        if rest.is_empty() { next() } else { Some(rest) }
+                    } else {
+                        None
+                    };
+                    value.filter(|name| writes_over(name, cwd, p))
+                })
+                .or(named)
         }
         "sponge" | "ed" | "ex" => operands(args)
             .into_iter()

@@ -19,7 +19,7 @@ pub(super) fn writes(text: &str, cwd: &Path, p: &Protected) -> bool {
 
 /// The folder, written out, that the script deletes with all that is frozen in it.
 pub(super) fn removes(text: &str, cwd: &Path, p: &Protected) -> Option<String> {
-    let call = Regex::new(r#"\b(?:rmtree|rmSync|rm_rf|rm_r)\(\s*['"]([^'"\\$]+)['"]"#).ok()?;
+    let call = Regex::new(r#"\b(?:rmtree|rmSync|rmdirSync|rm_rf|rm_r)(?:\s*\(\s*|\s+)(?:Path\(\s*)?['"]([^'"\\$]+)['"]"#).ok()?;
     call.captures_iter(text)
         .map(|found| found[1].to_string())
         .find(|name| p.holds(&resolve(cwd, name)))
