@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The hooks refuse more of what undoes the frozen files: in PowerShell, `$_` after another command or an `if` in the same block (`gci corpus | % { (gc $_) -replace 'a','b' | sc $_ }`), writes to what `-Recurse` lists, `$out=git stash` without spaces and `$pwd` in any case; in any shell, `git restore` or `checkout` of a folder that holds the cases, `git commit -anm`, `--no-verif` and `-c core.hooksPath=`, `curl -o`, `wget -O`, `sort -o`, `sponge`, `ed`, and a script that deletes the folder of the cases. They no longer refuse `git clean --dry-run`.
 - The badge of `cargo riir status --badge` counts the differences that a person accepted, and says how many: `parity 47/47, 2 accepted`. It said `45/47` in green.
 - When the hooks refuse to write a frozen file, they say `writing riir.toml` instead of naming `tee`, which the agent had not run if it used `Set-Content`.
 

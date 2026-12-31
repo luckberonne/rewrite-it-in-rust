@@ -8,13 +8,21 @@ use std::path::Path;
 /// What a script that writes a file says, whatever the language.
 const WRITES: &[&str] = &[
     "write", "unlink", "remove", "rename", "replace", "rmtree", "copy", "move", "truncate", "'w",
-    "\"w", "'a'", "\"a\"", "sed -i", "tee ", "inplace",
+    "\"w", "'a'", "\"a\"", "sed -i", "tee ", "inplace", "rmSync",
 ];
 
 /// Whether `text` may write, run from `cwd`.
 pub(super) fn writes(text: &str, cwd: &Path, p: &Protected) -> bool {
     let text = without_text_replacements(&without_other_files(text, cwd, p));
     WRITES.iter().any(|w| text.contains(w))
+}
+
+/// The folder, written out, that the script deletes with all that is frozen in it.
+pub(super) fn removes(text: &str, cwd: &Path, p: &Protected) -> Option<String> {
+    let call = Regex::new(r#"\b(?:rmtree|rmSync|rm_rf|rm_r)\(\s*['"]([^'"\\$]+)['"]"#).ok()?;
+    call.captures_iter(text)
+        .map(|found| found[1].to_string())
+        .find(|name| p.holds(&resolve(cwd, name)))
 }
 
 /// A file named in the text that is none of the frozen ones.
