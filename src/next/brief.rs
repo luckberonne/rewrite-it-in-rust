@@ -160,6 +160,11 @@ pub fn build(
         names: Vec::new(),
         more: 0,
     });
+    let empty = |id: &String| {
+        r.units
+            .iter()
+            .any(|u| u.id == *id && super::pick::has_no_code(u))
+    };
     let known = read_names(&[]).is_some();
     let unresolved: Vec<String> = g
         .members
@@ -185,7 +190,13 @@ pub fn build(
         used_by_count,
         interface: known.then_some(names),
         interface_more: more,
-        depends_on: outside(g.members.iter().flat_map(|u| &u.depends_on).collect()),
+        depends_on: outside(
+            g.members
+                .iter()
+                .flat_map(|u| &u.depends_on)
+                .filter(|id| !empty(id))
+                .collect(),
+        ),
         crates: lang.map_or_else(Vec::new, |l| crates(l, r, &read)),
         vendored: outside(g.members.iter().flat_map(|u| &u.vendored).collect()),
         unresolved,

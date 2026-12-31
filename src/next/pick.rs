@@ -40,7 +40,7 @@ impl Group<'_> {
 
     /// An `__init__.py` with nothing in it: no code to port, so nothing waits for it.
     pub fn has_no_code(&self) -> bool {
-        self.code() == 0 && !self.members.iter().any(|u| crate::plan::is_by_hand(u))
+        self.members.iter().all(|u| has_no_code(u))
     }
 
     pub fn ids(&self) -> Vec<String> {
@@ -50,6 +50,10 @@ impl Group<'_> {
     pub fn includes(&self, id: &str) -> bool {
         self.members.iter().any(|u| u.id == id)
     }
+}
+
+pub fn has_no_code(u: &Unit) -> bool {
+    u.code == 0 && !crate::plan::is_by_hand(u)
 }
 
 /// Every unit of the scan, with the modules of each cycle together.

@@ -654,4 +654,5 @@ fn an_empty_module_is_not_offered_and_nothing_waits_for_it() {
     assert_eq!(v["counts"]["total"], 2, "{out}");
     assert_eq!(v["counts"]["done_elsewhere"], 0, "{out}");
     assert_eq!(v["brief"]["unit"], "pkg/b", "{out}");
+    assert_eq!(v["brief"]["depends_on"], serde_json::json!([]), "{out}");
 }

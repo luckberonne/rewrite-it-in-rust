@@ -148,12 +148,12 @@ fn what_checks_a_ruby_or_python_project_is_no_place_to_start() {
 fn a_file_scanned_alone_has_its_name() {
     let dir = std::env::temp_dir().join(format!("riir-alone-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
-    let file = dir.join("one.py");
+    let file = dir.join("test_one.py");
     std::fs::write(&file, "def a():\n    return 1\n").unwrap();
     let report = scan(&file, &ScanOptions { all_dirs: false }).unwrap();
     std::fs::remove_dir_all(&dir).unwrap();
-    assert_eq!(report.units[0].id, "one");
-    assert_eq!(report.units[0].files, ["one.py"]);
+    assert_eq!(report.units[0].id, "test_one");
+    assert_eq!(report.units[0].files, ["test_one.py"]);
 }
 
 #[test]

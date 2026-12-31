@@ -58,8 +58,35 @@ fn python(text: &str) -> Vec<String> {
         }
     }
     // After the functions: when there are too many to show, those say more.
-    out.extend(lines.iter().filter(|l| is_public_value(l)).map(|l| clip(l)));
+    let mut quote = None;
+    for line in &lines {
+        let text = quote.is_some();
+        in_text(line, &mut quote);
+        if !text && is_public_value(line) {
+            out.push(clip(line));
+        }
+    }
     out
+}
+
+/// Follow the text in triple quotes that `line` opens or closes: `Note: a=1` in it is no value.
+fn in_text(line: &str, quote: &mut Option<&'static str>) {
+    let mut rest = line;
+    loop {
+        let next = match *quote {
+            Some(q) => rest.find(q).map(|at| (at, q)),
+            None => ["\"\"\"", "'''"]
+                .into_iter()
+                .filter_map(|q| Some((rest.find(q)?, q)))
+                .min(),
+        };
+        let Some((at, q)) = next else { return };
+        if quote.is_none() && rest[..at].contains('#') {
+            return;
+        }
+        *quote = if quote.is_some() { None } else { Some(q) };
+        rest = &rest[at + q.len()..];
+    }
 }
 
 /// `Json: TypeAlias = ...`, `type Json = ...` or `LIMIT = 10`: callers import these too. A name in
@@ -195,6 +222,15 @@ mod tests {
                 "Wait: float = 1.5",
                 "Ñandú = 1"
             ]
+        );
+    }
+
+    #[test]
+    fn python_text_in_triple_quotes_gives_no_names() {
+        let text = "\"\"\"One line.\"\"\"\nA = 1\n\"\"\"\nUsage: b.py [--level=3]\nIt's '''so'''.\nNote: with debug=True\n\"\"\"\nHELP = '''\nLimit: x=2\n'''\n# \"\"\"\nB = 2\n";
+        assert_eq!(
+            one(Lang::Python, "a.py", text),
+            ["A = 1", "HELP = '''", "B = 2"]
         );
     }
 
