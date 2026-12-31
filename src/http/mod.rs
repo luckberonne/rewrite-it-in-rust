@@ -55,6 +55,11 @@ pub fn run(opts: &Options) -> Result<bool> {
         }
     }
     let requests = request::parse(&input);
+    if let Some((line, request)) = unseparated(&input) {
+        eprintln!(
+            "warning: line {line}, `{request}`, is sent as a part of the request before it: put a line `###` above it"
+        );
+    }
     if requests.iter().all(|r| r.refused.is_some()) {
         eprintln!("the input has no request to send, such as `GET /`");
         for why in requests.iter().filter_map(|r| r.refused.as_ref()) {
@@ -92,6 +97,13 @@ pub(crate) fn why_nothing(code: Option<i32>, stderr: &[u8]) -> Option<String> {
     let why = first.strip_prefix(SAID_BY_US.as_bytes())?;
     (code == Some(NOTHING)).then(|| String::from_utf8_lossy(why).into_owned())
 }
+
+/// Whether a command goes through this.
+pub(crate) fn is_command(command: &str) -> bool {
+    command.contains("riir http ")
+}
+
+pub(crate) use request::unseparated;
 
 /// End in the way that no comparison takes for an answer.
 fn stop(error: &anyhow::Error, server: Option<&Server>) -> ! {

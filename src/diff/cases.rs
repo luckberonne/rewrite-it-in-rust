@@ -114,6 +114,9 @@ pub(super) fn build_cases(opts: &DiffOptions) -> Result<Vec<CaseSpec>> {
         );
     }
 
+    let web = [&opts.old, &opts.new]
+        .iter()
+        .any(|command| crate::http::is_command(command));
     let mut seen = HashSet::new();
     for case in &cases {
         if !seen.insert(clean(&case.name)) {
@@ -132,12 +135,30 @@ pub(super) fn build_cases(opts: &DiffOptions) -> Result<Vec<CaseSpec>> {
             bail!("case `{}` uses {{}} but has no input", case.name);
         }
         for path in case.input.iter().chain(&case.stdin) {
-            if !at(dir, path).is_file() {
+            let path_here = at(dir, path);
+            if !path_here.is_file() {
                 bail!("case `{}`: file not found: {}", case.name, path.display());
+            }
+            if web
+                && let Ok(text) = std::fs::read(&path_here)
+                && let Some((line, request)) = crate::http::unseparated(&text)
+            {
+                bail!(
+                    "case `{}`: {}:{line}: `{request}` would be sent as a part of the request before it: put a line `###` above it",
+                    case.name,
+                    path.display()
+                );
             }
         }
     }
     Ok(cases)
+}
+
+/// The names of the cases that have an input to mutate.
+pub(crate) fn mutable(opts: &DiffOptions) -> Result<Vec<String>> {
+    let cases = build_cases(opts)?.into_iter();
+    let with_input = cases.filter(|c| c.input.is_some() || c.stdin.is_some());
+    Ok(with_input.map(|c| clean(&c.name)).collect())
 }
 
 /// Where failing generated inputs are kept, inside the project.
@@ -245,7 +266,9 @@ pub(super) fn fuzz_cases(opts: &DiffOptions, corpus: &[CaseSpec]) -> Result<Fuzz
     let mut contents = Vec::new();
     let mut accepted_skipped = 0;
     let steps_skipped = corpus.iter().filter(|c| !c.steps.is_empty()).count();
-    for case in corpus {
+    let from = opts.fuzz_from.as_ref();
+    let picked = |c: &&CaseSpec| from.is_none_or(|f| f.contains(&clean(&c.name)));
+    for case in corpus.iter().filter(picked) {
         let Some(path) = case.input.as_ref().or(case.stdin.as_ref()) else {
             continue;
         };

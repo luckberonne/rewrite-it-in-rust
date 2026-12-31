@@ -206,7 +206,7 @@ impl Snapshot {
     }
 
     /// The files under the contract's folder, without those of submodules.
-    pub(super) fn own_files(&self) -> Result<Vec<String>> {
+    pub(crate) fn own_files(&self) -> Result<Vec<String>> {
         let rev = format!("{}:{}", self.commit, self.prefix);
         let out = git(&self.top, &["ls-tree", "-r", "--name-only", "-z", &rev])?;
         Ok(text_of(&out.stdout))

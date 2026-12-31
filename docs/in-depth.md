@@ -218,7 +218,7 @@ For inputs with a format that mutations rarely keep valid, give a program that p
 generator = "python3 tests/gen.py"   # prints one input; the seed is in $RIIR_SEED (%RIIR_SEED% on Windows)
 ```
 
-When `[diff.fuzz]` is not the one of the base, `gate` runs the generated inputs with both.
+When `[diff.fuzz]` is not the one of the base, or there are more files and cases to mutate, `gate` runs the generated inputs with both.
 
 With a generator, `--fuzz N` is N inputs in all: half from the generator, half mutated (all from the generator if the
 corpus has nothing to mutate), and the report counts both. The same seed gives the same inputs if the generator is
@@ -312,8 +312,8 @@ When a word names a folder that has `src`, `tests`, `benches` or `examples` in i
 `cargo riir gate --base <commit> --original legacy` answers "is this ported unit good?" for an agent in a loop and for CI. `<commit>` is
 where the cases were pinned, before the port: the gate compares with that commit, not with the working tree, so editing the rules does not
 help. It runs every check, even when one fails, and each is `pass`, `fail`, `not checked` (which fails) or `n/a`:
-`sources` (the original's files, with no new file in its folder, `riir.ported.toml`, `build.rs`, `.cargo/config.toml`, `rust-toolchain*`, `clippy.toml`, the `build.rs`, build script and `clippy.toml` of every other crate of the workspace or path dependency inside the project, patched ones too, and the `clippy.toml` of the folders above them, `[lints]` and what decides the tests in `Cargo.toml` (`[[test]]`, `harness`, `test = false`, `required-features`, `build`, `[patch]`, panic and overflow profile keys) are as at the base; `--original` must be the contract's),
-`guard`, `build`, `diff` (the whole contract plus `--fuzz`, default 200, a new seed each time, printed), `compared` (a complete run that compared real
+`sources` (the original's files, with no new file in its folder, and what they import when the contract names a file and not a folder, `riir.ported.toml`, `build.rs`, `.cargo/config.toml`, `rust-toolchain*`, `clippy.toml`, the `build.rs`, build script and `clippy.toml` of every other crate of the workspace or path dependency inside the project, patched ones too, and the `clippy.toml` of the folders above them, `[lints]` and what decides the tests in `Cargo.toml` (`[[test]]`, `harness`, `test = false`, `required-features`, `build`, `[patch]`, panic and overflow profile keys) are as at the base; `--original` must be the contract's),
+`guard`, `build` (each profile and platform that the contract runs from `target/`), `diff` (the whole contract plus `--fuzz`, default 200, a new seed each time, printed), `compared` (a complete run that compared real
 output; with `old_recorded` nothing can be fuzzed, so it is `not checked` unless declared `n/a`), `audit` (no code of the original, no copied answers, no runtimes or processes the base lacked), `gaps` (see below), `clippy` (also: no new `#[allow]`),
 `tests` (they pass, as many run as at the base, none newly ignored), `assertions` (the text of the base's tests, see below) and `original_tests`. A `tests` or `assertions` that passed with no test to hold the port says `NOTHING WAS PROTECTED`, has `protected: false` in `--json` and is counted next to `PASS`. `--json` adds a `fingerprint`: the same problem gives the same text at the next attempt,
 so a loop can tell it is stuck. `--jobs N` runs N cases of `diff` at a time, as `diff --jobs` does (same default of one, same warnings, listed under `diff`); the verdict is the same. With `--unit` there is one more check, `inputs`: a run that passes a unit has no `--seed` and at least 100 `--fuzz`, because inputs known before the port can be fitted by it. Exit 0 pass, 1 fail, 2 could not judge (no such base, not in the history of `HEAD`, no contract).
@@ -356,6 +356,7 @@ Code behind a feature that nothing turns on is never compiled, so it is never li
 `Cargo.toml` that they left out. With it, `build` uses them, and `clippy` and `tests` run twice, without and with them (code for `not(feature = …)` leaves the second build),
 so the counts of `tests` add both runs, and each is held against the same run of the base.
 `diff` runs the whole contract on the default build too, with the same generated inputs, and fails if either differs: `cargo install` ships the default one.
+`new` has to name the program (`target/debug/port`): `cargo run` builds it again without the features.
 When the unit only exists behind a feature (a PyO3 extension), a person declares `[[gate.skip]] check = "default_build"` with the reason in the commit that pins
 the cases, and the `diff` line says that the default build was not compared. In a workspace, write `package/feature`. `guard` fails a feature that was taken away, and, like any change to the contract,
 one added after the pin is for a person to commit.
@@ -377,6 +378,8 @@ base: while git's index has the base's version of such a file, and the file has 
 and is not staged passes. A file written since (even a `touch`) fails as not comparable; `git status` records it again if it holds the same. `assertions` counts an assertion only where something runs it: in a test, in a helper whose name is used elsewhere, or in a closure that is called. A helper that only another
 uncalled helper uses still counts, and an assertion inside a macro the gate cannot expand is not read. `sources` also watches the script that `original_tests` names, but not what that
 script calls or the folders it names. A file added to the original's folder is not a change of the original.
+Imports are read as text, so `sources` does not see one that is put together while the original runs, nor what a Makefile or a submodule adds: name the folder in `original` when you can.
+A file that the original imports and that calls the port now is listed: there the port is compared with itself, so keep a frozen copy as the original.
 An original or cases in a git submodule are compared with the commit of the submodule that the base names; when that commit is not here, the check says so and does not pass (`git submodule update --init`).
 
 #### What a pass proves, and what it does not
@@ -421,7 +424,7 @@ Content-Type: application/json
 GET /items
 ```
 
-`@name = value` before a request gives `{{name}}` its value from there on. The host of a request is left out, since the server is the one that was started. A request with a variable that has no value, a body from a file (`< ./a.json`) or a script of the editor is not sent, and its place says so: look at what
+`@name = value` before a request gives `{{name}}` its value from there on. The host of a request is left out, since the server is the one that was started. Without the `###`, a request is a part of the one above it: `diff` stops at such a file and `http` warns. A request with a variable that has no value, a body from a file (`< ./a.json`) or a script of the editor is not sent, and its place says so: look at what
 `cargo riir http --file FILE -- COMMAND` prints before trusting a new file.
 
 The server takes its port from `{port}` or from the variable `PORT`, on `127.0.0.1` or `localhost`, and stays in the foreground. It lives for one file, so what the requests of a file leave behind

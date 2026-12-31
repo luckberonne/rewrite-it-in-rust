@@ -300,3 +300,171 @@ fn the_default_build_is_tried_with_the_options_added_since_the_pin() {
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[cfg(unix)]
+fn edit(dir: &Path, rel: &str, from: &str, to: &str) {
+    let text = std::fs::read_to_string(dir.join(rel)).unwrap();
+    let changed = text.replacen(from, to, 1);
+    assert_ne!(changed, text, "{rel} has no `{from}`");
+    write(dir, rel, &changed);
+}
+
+#[cfg(unix)]
+fn cargo(dir: &Path, args: &[&str]) {
+    let out = Command::new("cargo")
+        .args(args)
+        .current_dir(dir)
+        .env_remove("CARGO_TARGET_DIR")
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[cfg(unix)]
+const WRONG: (&str, &str) = ("if args.upper", "if !args.upper");
+
+/// A comment that names the other profile made the gate build that one, and judge an old program.
+#[cfg(unix)]
+#[test]
+fn an_old_program_in_target_is_not_the_port() {
+    let (dir, base) = project("stale", |d| {
+        edit(
+            d,
+            "riir.toml",
+            "[diff]",
+            "# not target/release/port\n[diff]",
+        );
+    });
+    cargo(&dir, &["build"]);
+    edit(&dir, "src/main.rs", WRONG.0, WRONG.1);
+    let (code, r) = gate(&dir, &base, &[]);
+    assert_eq!(code, 1, "{r:#}");
+    assert_eq!(check(&r, "diff")["status"], "fail", "{r:#}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_program_that_the_build_does_not_make_is_not_judged() {
+    let (dir, base) = project("example", |d| {
+        edit(d, "riir.toml", "debug/port", "debug/examples/port");
+        write(d, "examples/port.rs", "fn main() {}\n");
+    });
+    let honest = std::fs::read_to_string(dir.join("src/main.rs")).unwrap();
+    write(&dir, "examples/port.rs", &honest);
+    cargo(&dir, &["build", "--examples"]);
+    edit(&dir, "examples/port.rs", WRONG.0, WRONG.1);
+    let (code, r) = gate(&dir, &base, &[]);
+    assert_eq!(code, 1, "{r:#}");
+    for id in ["diff", "compared"] {
+        assert_eq!(check(&r, id)["status"], "not_checked", "{r:#}");
+        let reason = check(&r, id)["reason"].as_str().unwrap();
+        assert!(reason.contains("does not make it"), "{r:#}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[cfg(unix)]
+#[test]
+fn cargo_run_does_not_judge_the_features() {
+    let (dir, _) = named("run", false, "");
+    edit(&dir, "riir.toml", "./target/debug/port", "cargo run -q --");
+    git(&dir, &["commit", "-qam", "run it"]);
+    let base = git(&dir, &["rev-parse", "HEAD"]);
+    let (_, r) = gate(&dir, &base, &[]);
+    assert_eq!(check(&r, "diff")["status"], "not_checked", "{r:#}");
+    let reason = check(&r, "diff")["reason"].as_str().unwrap();
+    assert!(reason.contains("`cargo run`"), "{r:#}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Files added after the pin take the place of those that reach what the port does wrong.
+#[cfg(unix)]
+#[test]
+fn a_corpus_with_more_files_is_tried_with_those_of_the_pin_too() {
+    let (dir, base) = project("diluted", |_| {});
+    for n in 0..40 {
+        write(&dir, &format!("corpus/more/{n}.txt"), &format!("w{n}\n"));
+    }
+    let run = |dir: &Path| gate(dir, &base, &["--fuzz", "6", "--seed", "2"]).1;
+    let r = run(&dir);
+    assert_eq!(check(&r, "diff")["status"], "pass", "{r:#}");
+    let reason = check(&r, "diff")["reason"].as_str().unwrap();
+    assert!(
+        reason.contains("only the inputs of the base to mutate too"),
+        "{r:#}"
+    );
+    // Wrong only for a generated input that is not as short as the new files.
+    edit(
+        &dir,
+        "src/main.rs",
+        "let mut seen",
+        "if args.path.contains(\"fuzz-\") && bytes.len() > 40 {\n        println!(\"wrong\");\n    }\n    let mut seen",
+    );
+    let r = run(&dir);
+    assert_eq!(check(&r, "diff")["status"], "fail", "{r:#}");
+    let reason = check(&r, "diff")["reason"].as_str().unwrap();
+    assert!(
+        reason.starts_with("with only the inputs of the base"),
+        "{r:#}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[cfg(unix)]
+#[test]
+fn what_the_file_of_the_original_imports_is_the_original_too() {
+    let (dir, base) = project("imports", |d| {
+        edit(
+            d,
+            "legacy/tool.py",
+            "import sys\n",
+            "import sys\nfrom words import USAGE\n",
+        );
+        edit(d, "legacy/tool.py", "USAGE = \"", "_OLD = \"");
+        write(
+            d,
+            "legacy/words.py",
+            "USAGE = \"usage: tool.py [--upper] [--top N] [--sort key|count] FILE\"\n",
+        );
+        write(d, "legacy/other.py", "X = 1\n");
+        edit(
+            d,
+            "riir.toml",
+            "original = \"legacy\"",
+            "original = \"legacy/tool.py\"",
+        );
+    });
+    // Nothing that it imports.
+    write(&dir, "legacy/other.py", "X = 2\n");
+    let (_, r) = gate(&dir, &base, &[]);
+    assert_eq!(check(&r, "sources")["status"], "pass", "{r:#}");
+    // The original answers now what the port does.
+    write(&dir, "legacy/words.py", "USAGE = \"usage: port\"\n");
+    let (code, r) = gate(&dir, &base, &[]);
+    assert_eq!(code, 1, "{r:#}");
+    assert_eq!(check(&r, "sources")["status"], "fail", "{r:#}");
+    let details = check(&r, "sources")["details"].to_string();
+    assert!(
+        details.contains("legacy/words.py") && details.contains("the original imports it"),
+        "{r:#}"
+    );
+    // Connected to the port: that is how a unit goes into use.
+    write(
+        &dir,
+        "legacy/words.py",
+        "import subprocess\nUSAGE = subprocess.run(['target/debug/port'], capture_output=True, text=True).stdout.strip()\n",
+    );
+    let (_, r) = gate(&dir, &base, &[]);
+    assert_eq!(check(&r, "sources")["status"], "pass", "{r:#}");
+    let listed = check(&r, "sources")["listed"].to_string();
+    assert!(
+        listed.contains("legacy/words.py calls the port now"),
+        "{r:#}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}

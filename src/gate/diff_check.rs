@@ -17,6 +17,9 @@ fn report<'a>(ctx: &'a Context, id: &'static str) -> Result<&'a DiffReport, Box<
             .fix("fix the build first"),
         ));
     }
+    if let Some(check) = super::targets::not_the_code(ctx, id) {
+        return Err(Box::new(check));
+    }
     match ctx.diff() {
         Ok(r) => Ok(r),
         Err(e) => Err(Box::new(
@@ -35,7 +38,7 @@ pub(super) fn diff(ctx: &Context) -> Check {
     super::default_build::also(ctx, check)
 }
 
-/// A pass with a `[diff.fuzz]` that changed since the pin holds with the one of the pin too.
+/// A pass with a corpus or a `[diff.fuzz]` that changed since the pin holds with what the pin had.
 fn pinned_fuzz(ctx: &Context, now: Check) -> Check {
     if now.status.blocks() {
         return now;
@@ -43,23 +46,23 @@ fn pinned_fuzz(ctx: &Context, now: Check) -> Check {
     let Some(pinned) = ctx.pinned_fuzz() else {
         return now;
     };
-    const FIX: &str = "put `[diff.fuzz]` back as the base has it and run `cargo riir diff --fuzz` to see the cases; new options for --fuzz go in the commit that pins the cases";
+    let what = pinned.what();
+    let fix = format!(
+        "put back {what} and run `cargo riir diff --fuzz` to see the cases; what is new for --fuzz goes in the commit that pins the cases"
+    );
     let r = match pinned.run(ctx) {
         Ok(Some(r)) => r,
         Ok(None) => return now,
         Err(e) => {
-            let why = "the `[diff.fuzz]` of the base was not run";
+            let why = format!("--fuzz did not run with {what}");
             return Check::not_checked("diff", format!("{why}: {e}"))
-                .fix(FIX)
-                .facts([why.to_string()]);
+                .fix(fix)
+                .facts([why]);
         }
     };
     if r.failed + r.known == 0 && r.partial.is_none() {
         let mut check = now;
-        check.reason = format!(
-            "{}; they match with the `[diff.fuzz]` of the base too",
-            check.reason
-        );
+        check.reason = format!("{}; they match with {what} too", check.reason);
         return check;
     }
     let first = r.groups.first().map_or_else(
@@ -69,17 +72,13 @@ fn pinned_fuzz(ctx: &Context, now: Check) -> Check {
     Check::fail(
         "diff",
         format!(
-            "with the `[diff.fuzz]` of the base, {} of {} cases differ: {first}. The one of now hides it",
+            "with {what}, {} of {} cases differ: {first}. What changed since hides it",
             r.failed + r.known,
             r.total
         ),
     )
-    .fix(FIX)
-    .facts(
-        r.groups
-            .iter()
-            .map(|g| format!("failure {}", g.failure.id)),
-    )
+    .fix(fix)
+    .facts(r.groups.iter().map(|g| format!("failure {}", g.failure.id)))
     .details(r.groups.iter().map(|g| {
         format!(
             "{} ({} case(s); e.g. {})",

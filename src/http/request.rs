@@ -272,6 +272,48 @@ pub(super) fn parse(input: &[u8]) -> Vec<Request> {
         .collect()
 }
 
+/// The first line, with its number, that reads as another request and has no `###` before it: it
+/// would go in the headers or the body of the one above.
+pub(crate) fn unseparated(input: &[u8]) -> Option<(usize, String)> {
+    let mut started = false;
+    let mut in_body = false;
+    let mut after_empty = false;
+    for (i, line) in input.split(|b| *b == b'\n').enumerate() {
+        if line.starts_with(b"###") {
+            (started, in_body) = (false, false);
+            continue;
+        }
+        let line = line.trim_ascii();
+        if !started {
+            started = !(line.is_empty() || line.starts_with(b"#") || line.starts_with(b"//"))
+                && !(line.starts_with(b"@") && line.contains(&b'='));
+            continue;
+        }
+        // In the middle of a text, it is a line of the text.
+        if (!in_body || after_empty) && is_request(line) {
+            return Some((i + 1, String::from_utf8_lossy(line).into_owned()));
+        }
+        after_empty = line.is_empty();
+        in_body |= after_empty;
+    }
+    None
+}
+
+/// `GET /a`, `POST {{host}}/a HTTP/1.1`, and nothing else in the line.
+fn is_request(line: &[u8]) -> bool {
+    let mut words = line.split(|b| *b == b' ').filter(|w| !w.is_empty());
+    let known = words
+        .next()
+        .is_some_and(|w| METHODS.iter().any(|m| m.as_bytes() == w));
+    let target = words.next().unwrap_or_default();
+    known
+        && ["/", "http://", "https://", "{{"]
+            .iter()
+            .any(|start| target.starts_with(start.as_bytes()))
+        && words.next().is_none_or(|v| v.starts_with(b"HTTP/"))
+        && words.next().is_none()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -298,6 +340,26 @@ mod tests {
             String::from_utf8(all[1].message(Some(b"s=1".to_vec()))).unwrap(),
             "GET /a%20b/%C3%B1 HTTP/1.1\r\nHost: a.test\r\nCookie: s=1\r\nConnection: close\r\n\r\n"
         );
+    }
+
+    #[test]
+    fn a_request_without_its_separator_is_found() {
+        for (text, line) in [
+            ("GET /a\n\nGET /b\n", 3),
+            ("# x\n@h = 1\nGET /a\nGET /b HTTP/1.1\r\n", 4),
+            ("POST /a\n\n{}\n\nDELETE {{h}}/a\n", 5),
+            ("GET /a\n###\nGET /b\n\n\nGET http://x/c\n", 6),
+        ] {
+            assert_eq!(unseparated(text.as_bytes()).unwrap().0, line, "{text}");
+        }
+        for fine in [
+            "GET /a\n\n###\nGET /b\n",
+            "POST /a\n\nfirst\nGET /b\n",
+            "POST /a\n\nGET / and see\n",
+            "POST /a\n\nget /b\n",
+        ] {
+            assert_eq!(unseparated(fine.as_bytes()), None, "{fine}");
+        }
     }
 
     #[test]

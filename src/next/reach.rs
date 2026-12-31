@@ -206,6 +206,70 @@ fn git_list(dir: &Path, args: &[&str]) -> Option<Vec<String>> {
     )
 }
 
+/// The files that git has or would take.
+fn project_files(dir: &Path) -> Vec<String> {
+    let list = [
+        "ls-files",
+        "-z",
+        "--cached",
+        "--others",
+        "--exclude-standard",
+    ];
+    git_list(dir, &list).unwrap_or_default()
+}
+
+fn crate_folders(files: &[String]) -> Vec<String> {
+    files
+        .iter()
+        .filter_map(|f| f.strip_suffix("/Cargo.toml").map(String::from))
+        .collect()
+}
+
+/// The names of the port, to tell the files that call it.
+pub(crate) struct Ports {
+    names: BTreeSet<String>,
+    crates: Vec<String>,
+    files: Vec<String>,
+}
+
+impl Ports {
+    pub(crate) fn of(dir: &Path) -> Self {
+        let files = project_files(dir);
+        let mut names = port_names(dir, &files);
+        // A name that a file of the original has too says nothing.
+        for file in files.iter().filter(|f| IMPORTED.contains(&ending(f))) {
+            for part in named_imports::without_ending(file).split('/') {
+                names.remove(part);
+            }
+        }
+        Self {
+            names,
+            crates: crate_folders(&files),
+            files,
+        }
+    }
+
+    /// Whether the code of `file` names the port, or imports a file that does.
+    pub(crate) fn called_by(&self, dir: &Path, file: &str) -> bool {
+        let code = |f: &str| {
+            let text = std::fs::read(dir.join(f)).ok()?;
+            Some(named_imports::code(&text, f))
+        };
+        let names = |c: &str, f: &str| !port_signs(c, f, &self.names, &self.crates).is_empty();
+        let Some(own) = code(file) else {
+            return false;
+        };
+        if names(&own, file) {
+            return true;
+        }
+        let targets = named_imports::targets(&own, file);
+        self.files
+            .iter()
+            .filter(|f| *f != file && targets.iter().any(|t| named_imports::names(t, f)))
+            .any(|f| code(f).is_some_and(|c| names(&c, f)))
+    }
+}
+
 /// The files of the project that differ from the commit, as they are on disk.
 fn changed_since(dir: &Path, pin: &str) -> Option<Vec<String>> {
     let args = ["diff", "--no-ext-diff", "--no-textconv", "--no-renames"];
@@ -332,14 +396,7 @@ impl<'a> Project<'a> {
         let line = |l: Option<&String>| l.cloned().unwrap_or_default();
         let old = line(file.as_ref().and_then(|f| f.diff.old.as_ref()));
         let new = line(file.as_ref().and_then(|f| f.diff.new.as_ref()));
-        let list = [
-            "ls-files",
-            "-z",
-            "--cached",
-            "--others",
-            "--exclude-standard",
-        ];
-        let files = git_list(dir, &list).unwrap_or_default();
+        let files = project_files(dir);
         let mut ports = port_names(dir, &files);
         // A name that the original has too says nothing: a crate called after the package.
         for file in r.units.iter().flat_map(|u| &u.files) {
@@ -365,10 +422,7 @@ impl<'a> Project<'a> {
             original,
             old,
             new,
-            crates: files
-                .iter()
-                .filter_map(|f| f.strip_suffix("/Cargo.toml").map(String::from))
-                .collect(),
+            crates: crate_folders(&files),
             files,
             ports,
         }

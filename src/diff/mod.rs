@@ -125,6 +125,7 @@ pub use written::{FileDiff, FileProblem};
 use crate::evidence::{Collector, Comparison};
 use accept::Judged;
 use anyhow::{Result, bail};
+pub(crate) use cases::mutable;
 use cases::{build_cases, fuzz_cases};
 use compare::{leaves_nothing, silent_failure};
 use compare_as::Notes;

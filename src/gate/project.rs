@@ -3,6 +3,7 @@
 use super::Check;
 use super::context::Context;
 use super::features;
+use super::targets::{self, Profile};
 use std::path::Path;
 use std::process::{Command, Stdio};
 
@@ -52,23 +53,26 @@ pub(super) enum Built {
     Failed(Check),
 }
 
-/// The contract runs `target/release/...` when it says so: build what it runs.
-fn release(ctx: &Context) -> bool {
-    std::fs::read_to_string(&ctx.contract).is_ok_and(|t| t.contains("target/release"))
-}
-
-/// `cargo build` as the gate runs it, with `features` as flags.
-pub(super) fn build_args<'a>(
-    ctx: &Context,
-    format: &'a str,
-    features: &'a [String],
-) -> Vec<&'a str> {
-    let mut args = vec!["build", "--message-format", format];
-    if release(ctx) {
-        args.push("--release");
+/// `cargo build` for each profile and platform that the contract runs, with `features` as flags,
+/// until one fails. The output of all of them is together.
+pub(super) fn build_all(ctx: &Context, format: &str, features: &[String]) -> Output {
+    let mut all = Output {
+        ok: true,
+        text: String::new(),
+        error: None,
+    };
+    for Profile { flags } in targets::built(ctx) {
+        let mut args = vec!["build", "--message-format", format];
+        args.extend(flags.iter().chain(features).map(String::as_str));
+        let out = cargo(&ctx.dir, &args, None);
+        all.text.push_str(&out.text);
+        all.ok = out.ok;
+        all.error = out.error;
+        if !all.ok {
+            break;
+        }
     }
-    args.extend(features.iter().map(String::as_str));
-    args
+    all
 }
 
 pub(super) fn compile(ctx: &Context) -> Built {
@@ -79,7 +83,7 @@ pub(super) fn compile(ctx: &Context) -> Built {
         );
     }
     let features = features::flags(&ctx.keys.features);
-    let out = cargo(&ctx.dir, &build_args(ctx, "short", &features), None);
+    let out = build_all(ctx, "short", &features);
     if let Some(e) = out.error {
         return Built::Failed(Check::not_checked("build", e));
     }
