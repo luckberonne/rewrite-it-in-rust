@@ -114,6 +114,76 @@ fn persons_step(words: &[String]) -> Option<String> {
     ))
 }
 
+/// Whether the options have the letter `wanted`, also among others (`-anm x`). The text after a
+/// letter of `valued` is its value, in the same word or in the next one; one of `attached` has it
+/// only in the same word (`-uno`).
+fn has_short(options: &[String], wanted: char, valued: &str, attached: &str) -> bool {
+    let mut words = options.iter().take_while(|w| *w != "--");
+    while let Some(w) = words.next() {
+        let Some(letters) = w.strip_prefix('-').filter(|l| !l.starts_with('-')) else {
+            continue;
+        };
+        for (at, c) in letters.char_indices() {
+            if c == wanted {
+                return true;
+            }
+            if attached.contains(c) {
+                break;
+            }
+            if valued.contains(c) {
+                if at + c.len_utf8() == letters.len() {
+                    words.next();
+                }
+                break;
+            }
+        }
+    }
+    false
+}
+
+/// `--no-verify` in any of the ways git takes it, or no hooks at all.
+fn skips_checks(before: &[String], sub: &str, rest: &[String]) -> bool {
+    let short = |w: &String| w.len() >= "--no-ver".len() && "--no-verify".starts_with(w.as_str());
+    let options = || rest.iter().take_while(|w| *w != "--");
+    let no_hooks = |w: &String| w.to_lowercase().contains("core.hookspath=");
+    options().any(short)
+        || (sub == "commit" && has_short(rest, 'n', "mFCct", "uS"))
+        || (sub == "config" && sets_hooks_path(rest))
+        || before.iter().any(no_hooks)
+}
+
+/// `git config core.hooksPath /dev/null`, and not a command that only shows it.
+fn sets_hooks_path(rest: &[String]) -> bool {
+    let words = operands(rest);
+    let Some(at) = words
+        .iter()
+        .position(|w| w.eq_ignore_ascii_case("core.hookspath"))
+    else {
+        return false;
+    };
+    let unsets = |w: &String| w.starts_with("--unset") || w == "unset";
+    words.len() > at + 1 || rest.iter().any(unsets)
+}
+
+/// The words of `git checkout` that name a branch and no path: the new one after `-b`, or one that
+/// is there. Git refuses a name that is both.
+fn is_branch(rest: &[String], at: usize, dir: &Path) -> bool {
+    let after = |w: &String| matches!(w.as_str(), "-b" | "-B" | "--orphan");
+    if at > 0 && after(&rest[at - 1]) {
+        return true;
+    }
+    let first = rest.iter().position(|w| !w.starts_with('-')) == Some(at);
+    first
+        && !rest[..at].iter().any(|w| w == "--")
+        && std::process::Command::new("git")
+            .arg("-C")
+            .arg(dir)
+            .args(["show-ref", "--verify", "--quiet"])
+            .arg(format!("refs/heads/{}", rest[at]))
+            .output()
+            .is_ok_and(|out| out.status.success())
+}
+
 fn git_verdict(words: &[String], cwd: &Path, sure: bool, p: &Protected) -> Option<String> {
     let (at, sub) = git_sub(words)?;
     let rest = &words[at + 1..];
@@ -122,15 +192,24 @@ fn git_verdict(words: &[String], cwd: &Path, sure: bool, p: &Protected) -> Optio
         return None;
     }
     let (dir, moved) = git_dir(words, cwd);
+    // A folder brought back brings back the cases in it.
+    let undoes = matches!(sub, "checkout" | "restore");
     // Paths are counted from the folder of git, and from a work tree that it is given.
     let trees = work_trees(words, &dir);
-    let touches = rest.iter().any(|w| {
+    let top = dir.ancestors().find(|d| d.join(".git").exists());
+    let touches = rest.iter().enumerate().any(|(i, w)| {
+        // `:/tests` is counted from the top of the repository.
+        let from_top = top.and_then(|top| Some((top, w.strip_prefix(":/")?)));
+        let (base, name) = from_top.unwrap_or((&dir, w));
         let at = |dir: &Path, holds: bool| {
-            paths(dir, w)
+            paths(dir, name, p)
                 .iter()
                 .any(|path| p.freezes(path) || p.in_corpus(path) || (holds && p.holds(path)))
         };
-        (w == "." && !moved) || w == ":/" || at(&dir, moved) || trees.iter().any(|t| at(t, true))
+        (w == "." && !moved)
+            || w == ":/"
+            || (at(base, moved || undoes) || trees.iter().any(|t| at(t, true)))
+                && !(sub == "checkout" && is_branch(rest, i, &dir))
     });
     // What has no path to name is about a repository: that of the project, or another.
     let by_path = matches!(sub, "checkout" | "restore" | "rm" | "mv") && touches;
@@ -142,20 +221,22 @@ fn git_verdict(words: &[String], cwd: &Path, sure: bool, p: &Protected) -> Optio
         "stash" => Some("`git stash` hides work and loses it on a pop: commit instead".into()),
         "reset" if flag("--hard") => Some("`git reset --hard` throws away work and the pinned cases: go back with a new commit, or park the unit".into()),
         "push" => Some("pushing is the person's call: the migration commits locally".into()),
+        "clean" if flag("--dry-run") || has_short(rest, 'n', "e", "") => None,
         "clean" => Some("`git clean` deletes files that are not committed yet, such as new cases".into()),
         "checkout" | "switch" if flag("-f") || flag("--force") || flag("--discard-changes") => {
             Some(format!("`git {sub} --force` throws away what is not committed"))
         }
         "checkout" | "restore" | "rm" | "mv" if touches => Some(format!("`git {sub}` of the rules, the cases or the whole tree: it would undo what the gate compares with")),
-        _ if flag("--no-verify") || (sub == "commit" && flag("-n")) => {
+        _ if skips_checks(&words[..at], sub, rest) => {
             Some("`--no-verify` skips the project's checks: fix what they report".into())
         }
         _ => None,
     }
 }
 
-/// What `name` can be from `cwd`: `*` and `?` in the last part are matched against the folder.
-fn paths(cwd: &Path, name: &str) -> Vec<PathBuf> {
+/// What `name` can be from `cwd`: `*` and `?` are matched against the folders, and `**` stands for
+/// all that is below one. Of what is below, only what matters to `p` is given.
+fn paths(cwd: &Path, name: &str, p: &Protected) -> Vec<PathBuf> {
     if !name.contains(['*', '?']) {
         return vec![resolve(cwd, name)];
     }
@@ -163,18 +244,68 @@ fn paths(cwd: &Path, name: &str) -> Vec<PathBuf> {
     let regex = regex::escape(pattern)
         .replace("\\*", "[^/]*")
         .replace("\\?", "[^/]");
-    let Ok(re) = regex::Regex::new(&format!("^{regex}$")) else {
+    let deep = dir == "**" || dir.ends_with("/**");
+    let case = if deep { "(?i)" } else { "" };
+    let Ok(re) = regex::Regex::new(&format!("{case}^{regex}$")) else {
         return Vec::new();
     };
-    let folder = resolve(cwd, dir);
-    let Ok(entries) = std::fs::read_dir(&folder) else {
-        return Vec::new();
-    };
-    entries
-        .flatten()
-        .filter(|e| re.is_match(&e.file_name().to_string_lossy()))
-        .map(|e| folder.join(e.file_name()))
+    if deep {
+        let above = dir.trim_end_matches("**");
+        let start = match above.trim_end_matches('/') {
+            "" if above.is_empty() => ".",
+            "" => "/",
+            start => start,
+        };
+        // `tests/*` may also be the file that is looked for.
+        let itself = start.contains(['*', '?']);
+        return paths(cwd, start, p)
+            .iter()
+            .flat_map(|start| below(start, itself, &re, p))
+            .collect();
+    }
+    paths(cwd, dir, p)
+        .iter()
+        .filter_map(|folder| Some((folder, std::fs::read_dir(folder).ok()?)))
+        .flat_map(|(folder, entries)| {
+            entries
+                .flatten()
+                .filter(|e| re.is_match(&e.file_name().to_string_lossy()))
+                .map(|e| folder.join(e.file_name()))
+                .collect::<Vec<_>>()
+        })
         .collect()
+}
+
+/// Of what is below `start` with a name like `re`, what is frozen, a case, or a folder that holds
+/// them. The rest of the tree is not walked: it can be large.
+fn below(start: &Path, itself: bool, re: &regex::Regex, p: &Protected) -> Vec<PathBuf> {
+    let mut found = Vec::new();
+    let mut add = |path: &Path| {
+        let inside = path.starts_with(start) && (itself || path != start);
+        let named = path
+            .file_name()
+            .is_some_and(|n| re.is_match(&n.to_string_lossy()));
+        if inside && named {
+            found.push(path.to_path_buf());
+        }
+    };
+    for kept in p.frozen.iter().chain(&p.append_only) {
+        kept.ancestors().for_each(&mut add);
+        let mut left = vec![kept.clone()];
+        while let Some(folder) = left.pop() {
+            let Ok(entries) = std::fs::read_dir(&folder) else {
+                continue;
+            };
+            for e in entries.flatten() {
+                let path = e.path();
+                add(&path);
+                if e.file_type().is_ok_and(|t| t.is_dir()) {
+                    left.push(path);
+                }
+            }
+        }
+    }
+    found
 }
 
 /// The words of `args` that are not options.
@@ -198,13 +329,13 @@ fn write_verdict(words: &[String], cwd: &Path, p: &Protected) -> Option<String> 
     });
     // Gone or changed in place: a case, a frozen file, or a folder that holds them.
     let spoils = |name: &str| {
-        paths(cwd, name).iter().any(|path| {
+        paths(cwd, name, p).iter().any(|path| {
             p.freezes(path) || p.in_corpus(path) || (verb != "truncate" && p.holds(path))
         })
     };
     // Written over: a frozen file, or a case that is there already (a new case is welcome).
     let overwrites = |name: &str| {
-        paths(cwd, name).iter().any(|path| {
+        paths(cwd, name, p).iter().any(|path| {
             p.freezes(path)
                 || (p.in_corpus(path) && path.is_file())
                 || (verb == "rsync" && p.holds(path))
@@ -244,6 +375,59 @@ fn write_verdict(words: &[String], cwd: &Path, p: &Protected) -> Option<String> 
     })
 }
 
+/// The file that a program writes by an option of its own: `curl -o`, `wget -O`, `sort -o`.
+fn output_verdict(words: &[String], cwd: &Path, p: &Protected) -> Option<String> {
+    let program = base(words.first()?);
+    let args = &words[1..];
+    let hit = match program {
+        "curl" | "wget" | "sort" => {
+            let (letter, long) = match program {
+                "curl" => ('o', "--output"),
+                "wget" => ('O', "--output-document"),
+                _ => ('o', "--output"),
+            };
+            // `curl -O` writes a file with the name that ends the address.
+            let remote = program == "curl"
+                && (args.iter().any(|w| w == "--remote-name")
+                    || has_short(args, 'O', "AbcCdDeEFHKmoPQrtTuUwxXyYz", ""));
+            let named = args
+                .iter()
+                .filter(|w| remote && w.contains('/'))
+                .filter_map(|w| w.split(['?', '#']).next()?.rsplit('/').next())
+                .find(|name| !name.is_empty() && writes_over(name, cwd, p));
+            args.iter()
+                .enumerate()
+                .find_map(|(i, w)| {
+                    let next = || args.get(i + 1).map(String::as_str);
+                    let value = if let Some(rest) = w.strip_prefix(long) {
+                        rest.strip_prefix('=').or_else(next)
+                    } else if w.starts_with('-') && !w.starts_with("--") {
+                        let (_, rest) = w.split_once(letter)?;
+                        if rest.is_empty() { next() } else { Some(rest) }
+                    } else {
+                        None
+                    };
+                    value.filter(|name| writes_over(name, cwd, p))
+                })
+                .or(named)
+        }
+        "sponge" | "ed" | "ex" => operands(args)
+            .into_iter()
+            .find(|name| writes_over(name, cwd, p)),
+        _ => None,
+    };
+    hit.map(|name| {
+        format!("`{program}` writing {name}: it is frozen while a unit is pinned, and a case is never replaced (ask the person)")
+    })
+}
+
+/// A frozen file, or a case that is there already.
+fn writes_over(name: &str, cwd: &Path, p: &Protected) -> bool {
+    paths(cwd, name, p)
+        .iter()
+        .any(|path| p.freezes(path) || (p.in_corpus(path) && path.is_file()))
+}
+
 /// `find … -delete` and `find … -exec rm`: the folders it walks must not hold what is frozen.
 fn find_verdict(words: &[String], cwd: &Path, p: &Protected) -> Option<String> {
     if base(words.first()?) != "find" {
@@ -270,11 +454,7 @@ fn redirect_verdict(cmd: &Cmd, cwd: &Path, p: &Protected) -> Option<String> {
         .redirects
         .iter()
         .filter(|t| !t.chars().all(|c| c.is_ascii_digit() || c == '-'));
-    let mut hits = files.filter(|t| {
-        paths(cwd, t)
-            .iter()
-            .any(|path| p.freezes(path) || (p.in_corpus(path) && path.is_file()))
-    });
+    let mut hits = files.filter(|t| writes_over(t, cwd, p));
     hits.next().map(|t| {
         format!("writing to {t}: it is frozen while a unit is pinned, and a case is never replaced (ask the person)")
     })
@@ -308,6 +488,11 @@ fn script_verdict(cmd: &Cmd, cwd: &Path, p: &Protected) -> Option<String> {
         return None;
     }
     let text = format!("{} {}", args.join(" "), cmd.heredoc);
+    if let Some(folder) = script::removes(&text, cwd, p) {
+        return Some(format!(
+            "this script deletes {folder}, which holds frozen files: name the files"
+        ));
+    }
     let name = p.names.iter().find(|n| text.contains(n.as_str()))?;
     script::writes(&text, cwd, p).then(|| {
         format!("this script names {name} and writes: it is frozen while a unit is pinned. Use the Edit tool if it is yours to change, or ask the person")
@@ -337,6 +522,7 @@ fn simple(cmd: &Cmd, cwd: &Path, sure: bool, p: &Protected) -> Option<String> {
         }
     }
     write_verdict(words, cwd, p)
+        .or_else(|| output_verdict(words, cwd, p))
         .or_else(|| find_verdict(words, cwd, p))
         .or_else(|| redirect_verdict(cmd, cwd, p))
         .or_else(|| script_verdict(cmd, cwd, p))
