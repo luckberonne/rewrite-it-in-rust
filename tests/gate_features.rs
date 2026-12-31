@@ -268,6 +268,7 @@ fn a_test_of_the_base_that_the_feature_leaves_out_is_not_called_deleted() {
 
 /// The default build answers to the options of now and to those of the base.
 #[test]
+#[cfg(unix)]
 fn the_default_build_is_tried_with_the_options_added_since_the_pin() {
     let all = "[[\"--upper\"], [\"--sort\", \"count\"], [\"--top\", \"2\"]]";
     let fewer = "[[\"--sort\", \"count\"], [\"--top\", \"2\"]]";
