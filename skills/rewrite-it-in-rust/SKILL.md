@@ -122,7 +122,10 @@ Repeat per unit, one unit per PR:
    NaN, overflow, ordering, locale, time zone).
 3. **Model data first**: Rust types (structs/enums) for what the unit manipulates, then functions.
 4. **Port the tests first or alongside**, then the code. Bug-for-bug: if the original has a quirk,
-   keep it and leave a `// PARITY:` comment; open an issue to fix it later.
+   keep it and leave a `// PARITY:` comment; open an issue to fix it later. A translated test asserts
+   what the original asserts: same values, same cases, no wider tolerance. If it fails, the port is wrong.
+   Arguments, file names and input can be bytes that are not UTF-8: `args_os` and `&[u8]`, not `args` and
+   `from_utf8_lossy`, unless the original fails or replaces them too.
 5. **Prove parity**: ported tests + differential run on the corpus (`cargo riir diff` or an
    in-process proptest comparing old and new). Fuzz parsers (`cargo fuzz`).
 6. **Switch callers** (behind a flag when possible), then **delete** the old implementation once

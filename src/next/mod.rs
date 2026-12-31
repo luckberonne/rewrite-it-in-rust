@@ -30,6 +30,7 @@ use crate::scan::{self, ScanOptions, ScanReport};
 use anyhow::Result;
 use pick::{Block, Pick, Progress};
 use serde::Serialize;
+use std::collections::HashSet;
 use std::path::Path;
 use std::process::ExitCode;
 
@@ -238,7 +239,16 @@ pub fn answer(
     let (r, by_hand) = survey(path, plan_text.as_deref(), &st, all_dirs)?;
     let mut p = progress(&st, plan_text.as_deref());
     mark_ported(&mut p, &st, &r, dir);
-    let groups = pick::groups(&r);
+    let mut groups = pick::groups(&r);
+    let empty: HashSet<String> = groups
+        .iter()
+        .filter(|g| g.has_no_code() && !st.unit.contains_key(&g.lead))
+        .map(|g| g.lead.clone())
+        .collect();
+    groups.retain(|g| !empty.contains(&g.lead));
+    for g in &empty {
+        p.done.insert(g.clone());
+    }
     let mut notes = missing(dir, &plan_path, &r);
     notes.extend(by_hand);
     let (mut counts, current) = resume::count(&st, &groups, &p);

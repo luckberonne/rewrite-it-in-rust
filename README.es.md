@@ -60,7 +60,7 @@ Es un meme por fuera y un manual de migración por dentro.
 npx skills add luckberonne/rewrite-it-in-rust               # cualquier agente que lea SKILL.md (solo las skills)
 npm install -g cargo-riir                                   # la CLI: binario precompilado, sin toolchain de Rust
 cargo binstall cargo-riir                                   # el mismo binario; o `cargo install --locked --git https://github.com/luckberonne/rewrite-it-in-rust cargo-riir`
-cargo riir --help
+cargo riir --help                                           # sin Rust no hay `cargo`: escribí `cargo-riir --help`
 ```
 
 Las skills funcionan sin la CLI; con ella van más rápido. El plugin trae 14 skills, 11 comandos `/riir:*`, 4 agentes y hooks que solo actúan durante una migración (empezá con `/riir:scan`); `npx skills add` instala solo las skills. Binarios, verificación de checksums y firmas, servidor MCP e instalación a mano: [docs/install.es.md](https://github.com/luckberonne/rewrite-it-in-rust/blob/main/docs/install.es.md) (la versión al día, en inglés, es [docs/install.md](https://github.com/luckberonne/rewrite-it-in-rust/blob/main/docs/install.md)).

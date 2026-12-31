@@ -63,8 +63,10 @@ pub(super) fn is_skipped_dir(path: &Path, name: &str, root: &Path) -> bool {
 /// Manifests here describe docs, examples, tests or internal tooling, not the product.
 pub(super) fn is_tooling_manifest(rel: &str) -> bool {
     let tooling_dir = rel.rsplit_once('/').is_some_and(|(dir, _)| {
-        dir.split('/')
-            .any(|s| matches!(s, "hack" | "tools" | "scripts") || GRADLE_BUILD_DIRS.contains(&s))
+        dir.split('/').any(|s| {
+            matches!(s, "hack" | "tools" | "scripts" | "vendor-bin")
+                || GRADLE_BUILD_DIRS.contains(&s)
+        })
     });
     // `utils/` is often product code, but a requirements file in it is for a helper, and so is
     // one kept with the build or CI files.
@@ -89,7 +91,9 @@ pub(super) fn is_helper_file(rel: &str) -> bool {
     matches!(
         dirs.first(),
         Some(&("scripts" | "tools" | "hack" | "ci" | "cmake" | "website" | "playground"))
-    ) || dirs.iter().any(|d| {
+    ) || matches!(dirs.first(), Some(&("yard" | "typecheck"))) && rel.ends_with(".rb")
+        // Ruby keeps the extensions of its documentation and its type checks there.
+        || dirs.iter().any(|d| {
         ["_example", "-example", "_examples", "-examples"]
             .iter()
             .any(|e| d.ends_with(e))

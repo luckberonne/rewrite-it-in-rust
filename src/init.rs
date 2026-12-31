@@ -62,7 +62,8 @@ pub fn run(req: &Request) -> Result<()> {
          1. put real inputs in {INPUTS}/, one per file, at least one of 40 characters or more\n  \
          2. cargo riir diff --self-check   (the original against itself)\n  \
          3. commit riir.toml, .gitignore and the inputs\n  \
-         4. cargo riir unit pin {unit}   (`cargo riir next` says what to port)"
+         4. cargo riir unit pin {unit}   (`cargo riir next` says what to port)\n\
+         Without `cargo` on this machine, write `cargo-riir` instead of `cargo riir`."
     );
     Ok(())
 }

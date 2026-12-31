@@ -63,7 +63,7 @@ It's a meme on the outside and a migration playbook on the inside.
 npx skills add luckberonne/rewrite-it-in-rust               # any agent that reads SKILL.md (skills only)
 npm install -g cargo-riir                                   # the CLI: prebuilt binary, no Rust toolchain
 cargo binstall cargo-riir                                   # same binary; or `cargo install --locked --git https://github.com/luckberonne/rewrite-it-in-rust cargo-riir`
-cargo riir --help
+cargo riir --help                                           # without Rust there is no `cargo`: write `cargo-riir --help`
 ```
 
 The skills work without the CLI; they are just faster with it. The plugin adds 14 skills, 11 `/riir:*` commands, 4 agents and hooks that only act during a migration (start with `/riir:scan`); `npx skills add` installs the skills only.

@@ -596,6 +596,7 @@ Contents: [Python (PyPI)](#python-pypi) · [JavaScript / TypeScript (npm)](#java
 | spring-boot-starter-web, spring-webmvc, spring-boot-starter-webflux, spring-boot, quarkus-resteasy, micronaut-http-server, jakarta.servlet-api, javax.servlet-api, javalin, ktor-server-core, ktor-server-netty, spark-core | `axum`, `actix-web` | no DI container needed: pass state explicitly (axum State) |
 | jackson-databind, jackson-core, gson, moshi, kotlinx-serialization-json | `serde`, `serde_json` |  |
 | hibernate-core, spring-boot-starter-data-jpa, jakarta.persistence-api, mybatis, jooq, exposed-core, postgresql, mysql-connector-java, mysql-connector-j | `sqlx`, `diesel`, `sea-orm` |  |
+| org.eclipse.jgit | `gix`, `git2` | git2 binds libgit2 |
 | slf4j-api, logback-classic, log4j-core, log4j-api, kotlin-logging, kotlin-logging-jvm | `tracing`, `tracing-subscriber` |  |
 | junit, junit-jupiter, junit-jupiter-api, testng, kotest-runner-junit5, assertj-core, hamcrest | `built-in #[test]`, `rstest`, `pretty_assertions` |  |
 | mockito-core, mockk, mockito-kotlin | `mockall` |  |

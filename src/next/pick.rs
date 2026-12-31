@@ -38,6 +38,11 @@ impl Group<'_> {
         self.members.iter().all(|u| u.certain)
     }
 
+    /// An `__init__.py` with nothing in it: no code to port, so nothing waits for it.
+    pub fn has_no_code(&self) -> bool {
+        self.members.iter().all(|u| has_no_code(u))
+    }
+
     pub fn ids(&self) -> Vec<String> {
         self.members.iter().map(|u| u.id.clone()).collect()
     }
@@ -45,6 +50,10 @@ impl Group<'_> {
     pub fn includes(&self, id: &str) -> bool {
         self.members.iter().any(|u| u.id == id)
     }
+}
+
+pub fn has_no_code(u: &Unit) -> bool {
+    u.code == 0 && !crate::plan::is_by_hand(u)
 }
 
 /// Every unit of the scan, with the modules of each cycle together.
@@ -125,10 +134,11 @@ fn blocked(g: &Group, all: &[Group], p: &Progress) -> Option<Block> {
         if let Some(why) = p.parked.get(dep) {
             return Some(Block::Parked(dep.clone(), why.clone()));
         }
-        let lead = all
-            .iter()
-            .find(|o| o.includes(dep))
-            .map_or(dep.as_str(), |o| o.lead.as_str());
+        let group = all.iter().find(|o| o.includes(dep));
+        if group.is_some_and(Group::has_no_code) {
+            continue;
+        }
+        let lead = group.map_or(dep.as_str(), |o| o.lead.as_str());
         if !waits.iter().any(|w| w == lead) {
             waits.push(lead.to_string());
         }

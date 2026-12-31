@@ -192,7 +192,7 @@ impl ScanReport {
         for u in &self.units {
             if u.tangled || u.depends_on.iter().any(|d| blocked.contains(d.as_str())) {
                 blocked.insert(&u.id);
-            } else {
+            } else if u.code > 0 {
                 out.push(u);
             }
         }

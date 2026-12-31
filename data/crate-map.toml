@@ -3446,6 +3446,12 @@ note = ""
 
 [[entry]]
 from = "maven"
+names = ["org.eclipse.jgit"]
+crates = ["gix", "git2"]
+note = "git2 binds libgit2"
+
+[[entry]]
+from = "maven"
 names = ["slf4j-api", "logback-classic", "log4j-core", "log4j-api", "kotlin-logging", "kotlin-logging-jvm"]
 crates = ["tracing", "tracing-subscriber"]
 note = ""

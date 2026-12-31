@@ -89,9 +89,18 @@ const BATCH: usize = 32;
 
 pub(super) fn read_all(root: &Path, paths: &[PathBuf], opts: &ScanOptions) -> Project {
     let read = |path: &PathBuf| {
-        let rel = path.strip_prefix(root).ok()?;
+        let mut rel = path.strip_prefix(root).ok()?;
+        // The scan of one file: its name is all the path there is, and a test is what was asked for.
+        let alone = rel.as_os_str().is_empty();
+        if alone {
+            rel = Path::new(path.file_name()?);
+        }
         let rel = rel.to_string_lossy().replace('\\', "/");
-        Some(read_one(path, rel, opts))
+        let mut seen = read_one(path, rel, opts);
+        if alone && let Some(source) = &mut seen.source {
+            source.is_test = false;
+        }
+        Some(seen)
     };
     let threads = std::thread::available_parallelism().map_or(1, |n| n.get().min(8));
     let seen = if paths.len() < PARALLEL_FROM || threads == 1 {

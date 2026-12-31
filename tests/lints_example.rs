@@ -52,6 +52,14 @@ const MISTAKES: &[(&str, &str)] = &[
         "disallowed_methods",
         "pub fn s(x: f32) -> f32 { x.round() }",
     ),
+    (
+        "disallowed_methods",
+        "pub fn t() -> usize { std::env::args().count() }",
+    ),
+    (
+        "disallowed_methods",
+        "pub fn u(b: &[u8]) -> usize { String::from_utf8_lossy(b).len() }",
+    ),
 ];
 
 #[test]

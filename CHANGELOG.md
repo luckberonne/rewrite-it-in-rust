@@ -10,6 +10,12 @@
 - The hooks refuse more of what undoes the frozen files: in PowerShell, `$_` after another command or an `if` in the same block (`gci corpus | % { (gc $_) -replace 'a','b' | sc $_ }`), writes to what `-Recurse` lists, `$out=git stash` without spaces and `$pwd` in any case; in any shell, `git restore` or `checkout` of a folder that holds the cases, `git commit -anm`, `--no-verif` and `-c core.hooksPath=`, `curl -o`, `wget -O`, `sort -o`, `sponge`, `ed`, and a script that deletes the folder of the cases. They no longer refuse `git clean --dry-run`.
 - The badge of `cargo riir status --badge` counts the differences that a person accepted, and says how many: `parity 47/47, 2 accepted`. It said `45/47` in green.
 - When the hooks refuse to write a frozen file, they say `writing riir.toml` instead of naming `tee`, which the agent had not run if it used `Set-Content`.
+- `scan` of a single file names it: the module came with an empty name, in `--json` and over MCP too.
+- `scan` and `plan` read more of what is around a program: `typing_tests/` counts as tests, a Ruby project's top-level `yard/` and `typecheck/` come after the program in the first targets, and the packages of PHP's `vendor-bin/` and of a Gemfile's `group :typecheck` are development ones. A module with no code, such as an empty `__init__.py`, is no longer a first target, and `next` neither offers it nor counts it.
+- `next` shows a Python module's public constants and type aliases, after its functions and classes.
+- The commands `/riir:scan`, `/riir:plan` and `/riir:audit` and the README say what to run where there is no `cargo`: `cargo-riir`, from npm.
+- `examples/lints/clippy.toml` refuses `std::env::args` and `String::from_utf8_lossy`, which panic on or change bytes that are not UTF-8. The skill says so too, and that a translated test asserts what the original asserts.
+- The crate map knows JGit.
 
 ## 0.13.0 — 2026-12-30
 
