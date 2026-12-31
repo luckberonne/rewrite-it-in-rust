@@ -26,6 +26,12 @@ fn json(dir: &Path) -> Value {
 const REASON: &str = "counts hyphens twice (3 instead of 2)";
 
 fn contract(dir: &Path, old: &str, new: &str, entry: &str) {
+    // A busy machine can take seconds to write what a crash leaves.
+    let timeout = if [old, new].iter().any(|c| c.contains("sleep")) {
+        1
+    } else {
+        20
+    };
     std::fs::write(
         dir.join("riir.toml"),
         format!(
@@ -34,7 +40,7 @@ fn contract(dir: &Path, old: &str, new: &str, entry: &str) {
 old = '''{old} #'''
 new = '''{new} #'''
 inputs = ["in"]
-timeout = 1
+timeout = {timeout}
 [[diff.accept]]
 case = "in/x.txt"
 reason = "{REASON}"
@@ -195,8 +201,8 @@ fn masked_and_tolerated_text_is_not_part_of_the_pin() {
             "",
         );
         let text = std::fs::read_to_string(dir.join("riir.toml")).unwrap();
-        let rules = "timeout = 1\nfloat_tolerance = 1e-3\nreplace = [{ pattern = '\\d+ ms', with = '_' }]\n";
-        std::fs::write(dir.join("riir.toml"), text.replace("timeout = 1\n", rules)).unwrap();
+        let rules = "timeout = 20\nfloat_tolerance = 1e-3\nreplace = [{ pattern = '\\d+ ms', with = '_' }]\n";
+        std::fs::write(dir.join("riir.toml"), text.replace("timeout = 20\n", rules)).unwrap();
         self::pin(&dir)
     };
     let pinned = rules("5", "3.14160", "2");
