@@ -93,7 +93,13 @@ pub(super) fn build_cases(opts: &DiffOptions) -> Result<Vec<CaseSpec>> {
     if !opts.inputs.is_empty() {
         let roots: Vec<PathBuf> = opts.inputs.iter().map(|p| at(dir, p)).collect();
         let here = dir.map_or_else(|| std::env::current_dir().ok(), |d| Some(d.to_path_buf()));
-        for file in collect_inputs(&roots)? {
+        let files = collect_inputs(&roots).map_err(|e| match opts.cases.len() {
+            0 => e,
+            n => anyhow::anyhow!(
+                "{e:#}: `inputs` of riir.toml names it. Put a file there, or take `inputs` out if the {n} [[diff.case]] are all there is"
+            ),
+        })?;
+        for file in files {
             // Relative to where the commands run, so names and paths stay short and portable.
             let rel = dir
                 .and_then(|d| file.strip_prefix(d).ok())

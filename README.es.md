@@ -59,7 +59,7 @@ Es un meme por fuera y un manual de migración por dentro.
 ```bash
 npx skills add luckberonne/rewrite-it-in-rust               # cualquier agente que lea SKILL.md (solo las skills)
 npm install -g cargo-riir                                   # la CLI: binario precompilado, sin toolchain de Rust
-cargo binstall cargo-riir                                   # el mismo binario; o `cargo install --locked --git https://github.com/luckberonne/rewrite-it-in-rust cargo-riir`
+cargo binstall cargo-riir                                   # el mismo binario; o `cargo install --locked cargo-riir`
 cargo riir --help                                           # sin Rust no hay `cargo`: escribí `cargo-riir --help`
 ```
 

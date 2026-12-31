@@ -34,7 +34,7 @@ runs:
           Linux/ARM64) targets="aarch64-unknown-linux-musl aarch64-unknown-linux-gnu" ;;
           macOS/ARM64) targets=aarch64-apple-darwin ;;
           *)
-            echo "::error::No prebuilt cargo-riir for $RIIR_OS/$RIIR_ARCH. Use: cargo install --locked --git https://github.com/luckberonne/rewrite-it-in-rust cargo-riir"
+            echo "::error::No prebuilt cargo-riir for $RIIR_OS/$RIIR_ARCH. Use: cargo install --locked cargo-riir"
             exit 1
             ;;
         esac

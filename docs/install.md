@@ -29,7 +29,7 @@ cp -r rewrite-it-in-rust/skills/* ~/.claude/skills/      # or your agent's skill
 ```bash
 npm install -g cargo-riir           # prebuilt binary, no Rust toolchain needed
 cargo binstall cargo-riir           # same binary, through cargo-binstall
-cargo install --locked --git https://github.com/luckberonne/rewrite-it-in-rust cargo-riir   # from source
+cargo install --locked cargo-riir   # from source
 nix run github:luckberonne/rewrite-it-in-rust -- --help   # with Nix flakes; or `nix profile install` it
 cargo riir --help                   # or cargo-riir --help
 ```

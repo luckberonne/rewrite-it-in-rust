@@ -16,7 +16,7 @@ const PACKAGES = {
 function fail(message) {
   console.error(
     `cargo-riir: ${message}\n` +
-      "Build it instead: cargo install --locked --git https://github.com/luckberonne/rewrite-it-in-rust cargo-riir",
+      "Build it instead: cargo install --locked cargo-riir",
   );
   process.exit(1);
 }

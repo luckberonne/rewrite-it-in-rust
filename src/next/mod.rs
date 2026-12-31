@@ -210,6 +210,26 @@ pub(crate) fn survey(
     Ok((r, notes))
 }
 
+/// The contract runs a program, and what is to be ported now (`ids`) is another part of it: the
+/// cases judge that part only as far as the program shows it, and `new` would have to be the rest.
+pub(crate) fn runs_the_program(dir: &Path, r: &ScanReport, ids: &[String]) -> Option<String> {
+    let text = std::fs::read_to_string(dir.join(crate::contract::FILE)).ok()?;
+    let old = crate::contract::raw(&text).ok()?.diff.old?;
+    let named = scan::named_files(dir, &old);
+    let of = |file: &String| r.units.iter().find(|u| u.files.contains(file));
+    let units: Vec<&scan::Unit> = named.iter().filter_map(of).collect();
+    let first = units.first()?;
+    if units.iter().any(|u| ids.contains(&u.id)) {
+        return None;
+    }
+    Some(format!(
+        "`old` in {} runs {}, not {}: to judge one unit, `old` and `new` have to call it alone (`cargo riir driver` prints a program for that); to port the program as one, `cargo riir unit pin <name> --whole`",
+        crate::contract::FILE,
+        first.id,
+        ids.join(", ")
+    ))
+}
+
 /// A whole program is not split: the size that says so is of a unit.
 fn whole_brief(mut b: brief::Brief, st: &state::State) -> brief::Brief {
     if st.unit.get(&b.unit).is_some_and(whole::is_one) {
@@ -287,6 +307,15 @@ pub fn answer(
         notes.push(format!(
             "{id} is in {FILE} but the scan no longer finds it (renamed or split?): `cargo riir unit forget {id}`"
         ));
+    }
+    if let Some(b) = brief.as_ref().filter(|b| b.status == Status::Pending) {
+        let ids: Vec<String> = r
+            .cycles
+            .iter()
+            .find(|c| c.contains(&b.unit))
+            .cloned()
+            .unwrap_or_else(|| vec![b.unit.clone()]);
+        notes.extend(runs_the_program(dir, &r, &ids));
     }
     let uncommitted = uncommitted::passed_not_committed(dir, &st);
     let resume = want_resume.then(|| resume::build(&st, in_progress.as_deref()));

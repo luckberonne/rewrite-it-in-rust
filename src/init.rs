@@ -55,14 +55,14 @@ pub fn run(req: &Request) -> Result<()> {
             "CARGO_TARGET_DIR is set: `cargo build` puts the binary there and `diff` will not find it at {new}. Unset it for this project (the gate builds into ./target whatever it says)."
         );
     }
-    let unit = unit_of(&req.dir, &shown).unwrap_or_else(|| "<unit>".to_string());
+    let pin = first_pin(&req.dir, &name);
     println!(
         "\nRead it: it is a guess. If the program takes arguments instead of a file, write them in [[diff.case]] entries (riir.toml shows one).\n\
          Next, before writing any Rust:\n  \
          1. put real inputs in {INPUTS}/, one per file, at least one of 40 characters or more\n  \
          2. cargo riir diff --self-check   (the original against itself)\n  \
          3. commit riir.toml, .gitignore and the inputs\n  \
-         4. cargo riir unit pin {unit}   (`cargo riir next` says what to port)\n\
+         4. {pin}\n\
          Without `cargo` on this machine, write `cargo-riir` instead of `cargo riir`."
     );
     Ok(())
@@ -178,6 +178,8 @@ fn contract_text(old: &str, name: &str, original: &str) -> String {
          #   [[diff.case]]\n\
          #   name = \"two options\"\n\
          #   args = \"--count 2 sample.txt\"\n\
+         # Does it write files? `cwd = \"fresh\"` runs each case in an empty folder and compares them:\n\
+         # then the paths of `old` and `new` start with {{root}}/, which is this folder.\n\
          inputs = [\"{INPUTS}\"]\n\
          \n\
          [gate]\n\
@@ -222,12 +224,24 @@ fn ignore(dir: &Path, python: bool) -> Result<Vec<&'static str>> {
     Ok(wanted)
 }
 
-/// The unit of `next` that has the file, when the scan finds one.
-fn unit_of(dir: &Path, file: &str) -> Option<String> {
-    let report = crate::scan::scan(dir, &crate::scan::ScanOptions { all_dirs: false }).ok()?;
-    let unit = report
-        .units
-        .into_iter()
-        .find(|u| u.files.iter().any(|f| f == file))?;
-    Some(unit.id)
+/// The command that pins what this contract compares: the whole program. The only unit there is, or
+/// all of them as one, as a part of the program needs commands that call only it.
+fn first_pin(dir: &Path, name: &str) -> String {
+    let units = crate::scan::scan(dir, &crate::scan::ScanOptions { all_dirs: false })
+        .map_or_else(|_| Vec::new(), |r| r.units);
+    if let [only] = units.as_slice() {
+        return format!(
+            "cargo riir unit pin {}   (`cargo riir next` says what to port)",
+            only.id
+        );
+    }
+    let taken = |n: &str| units.iter().any(|u| u.id == n);
+    let mut whole = name.to_string();
+    while taken(&whole) {
+        whole.push_str("-program");
+    }
+    format!(
+        "cargo riir unit pin {whole} --whole   (the program as one unit, which is what this riir.toml compares)\n     \
+         or unit by unit: `cargo riir next` says which is first, and `old` and `new` have to call that unit alone (`cargo riir driver` prints a program for that)"
+    )
 }

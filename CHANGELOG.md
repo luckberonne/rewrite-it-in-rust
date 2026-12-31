@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- The first steps have fewer dead ends:
+  - `init` says to pin the whole program as one unit when it has more than one, which is what the `riir.toml` it writes compares. It named the unit of the file you gave, which can't be pinned before the ones it needs. The file it writes tells about `cwd = "fresh"`.
+  - `next` and `unit pin` say so when `old` runs the program and the unit is another part of it: each unit needs commands that call it alone.
+  - `unit pin` refuses a contract with nothing that `--fuzz` can change, such as one with only `steps`: `gate --unit` could never pass, and after the pin only a person can correct it.
+  - `status` in a migration where no run of `diff` was recorded says how many units are ported, instead of an error.
+  - With `inputs` missing or empty and `[[diff.case]]` entries, `diff` says what to do.
+  - `--help` groups the commands by what they are for and starts with `scan`.
+  - `next` gives the reason that several units are not in use only once.
+- The guides install from crates.io with `cargo install --locked cargo-riir`.
+
 ## 0.14.0 — 2026-12-31
 
 Every step of a case is judged, the hooks refuse more ways around the frozen files, and the guides say how to start without Rust.

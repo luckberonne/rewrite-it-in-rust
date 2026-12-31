@@ -264,8 +264,13 @@ fn unused_text(out: &mut String, a: &Answer) {
         "\nPassed, not in use yet ({}):\n",
         a.not_in_use.len()
     ));
-    for u in &a.not_in_use {
-        out.push_str(&format!("  {}: {}\n", u.unit, u.why));
+    // The reason is long, and mostly the same for all.
+    let mut left: Vec<&super::NotInUse> = a.not_in_use.iter().collect();
+    while let Some(first) = left.first().copied() {
+        let (same, others): (Vec<_>, Vec<_>) = left.into_iter().partition(|u| u.why == first.why);
+        let units: Vec<&str> = same.iter().map(|u| u.unit.as_str()).collect();
+        out.push_str(&format!("  {}: {}\n", units.join(", "), first.why));
+        left = others;
     }
     if a.connect.is_none() {
         out.push_str("Ask the person, once for the project: connect each unit as it passes (`connect = \"each\"` in [gate] of riir.toml), or switch at the end (`connect = \"end\"`).\n");

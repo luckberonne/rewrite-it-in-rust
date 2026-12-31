@@ -62,7 +62,7 @@ It's a meme on the outside and a migration playbook on the inside.
 ```bash
 npx skills add luckberonne/rewrite-it-in-rust               # any agent that reads SKILL.md (skills only)
 npm install -g cargo-riir                                   # the CLI: prebuilt binary, no Rust toolchain
-cargo binstall cargo-riir                                   # same binary; or `cargo install --locked --git https://github.com/luckberonne/rewrite-it-in-rust cargo-riir`
+cargo binstall cargo-riir                                   # same binary; or `cargo install --locked cargo-riir`
 cargo riir --help                                           # without Rust there is no `cargo`: write `cargo-riir --help`
 ```
 

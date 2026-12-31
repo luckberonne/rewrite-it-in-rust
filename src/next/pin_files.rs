@@ -17,6 +17,26 @@ const CACHES: &[&str] = &[
     "node_modules",
 ];
 
+/// The gate that passes a unit generates inputs: with nothing to make them from it can never pass,
+/// and after the pin only a person can add it.
+pub fn can_be_fuzzed(dir: &Path) -> Result<()> {
+    let Ok(opts) = contract::load(&dir.join(contract::FILE)) else {
+        return Ok(());
+    };
+    let has_input = !opts.inputs.is_empty()
+        || opts
+            .cases
+            .iter()
+            .any(|c| c.input.is_some() || c.stdin.is_some());
+    if has_input || opts.fuzz_generator.is_some() || opts.old_recorded.is_some() {
+        return Ok(());
+    }
+    bail!(
+        "{} has nothing that `--fuzz` can change, so `gate --unit` could not pass: before the pin, add files to `inputs`, a [[diff.case]] with `input` or `stdin`, or a `generator` in [diff.fuzz]",
+        contract::FILE
+    )
+}
+
 /// What the contract names besides itself: the corpus, the recording, the known failures, the
 /// originals' files the recording leans on, the fixture. Only what exists: a path that a
 /// generator or `before` makes on each run is not in any commit, and is not a case to pin.

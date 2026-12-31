@@ -22,7 +22,7 @@ npx skills add luckberonne/rewrite-it-in-rust
 ```bash
 npm install -g cargo-riir           # 预编译二进制，不需要 Rust 工具链
 cargo binstall cargo-riir           # 同一个二进制，通过 cargo-binstall 安装
-cargo install --locked --git https://github.com/luckberonne/rewrite-it-in-rust cargo-riir   # 从源码编译
+cargo install --locked cargo-riir   # 从源码编译
 nix run github:luckberonne/rewrite-it-in-rust -- --help   # 使用 Nix flakes；也可以用 `nix profile install` 安装
 ```
 

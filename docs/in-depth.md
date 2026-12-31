@@ -1,6 +1,6 @@
 # cargo riir in depth
 
-Everything the README leaves out about `scan`, `plan`, `crates`, `diff`, `status` and `audit`. Every command was run against 0.8.0 (see the README for the short version).
+Everything the README leaves out about `scan`, `plan`, `crates`, `diff`, `status` and `audit`. The README has the short version.
 
 `scan` and `plan` also state the licence of the original (from LICENSE/COPYING files, package manifests or
 SPDX headers): a port may count as a derivative work, so settle that before starting.

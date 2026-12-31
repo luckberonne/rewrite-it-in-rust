@@ -57,7 +57,7 @@
 ```bash
 npx skills add luckberonne/rewrite-it-in-rust               # 任何能读取 SKILL.md 的 Agent（仅技能）
 npm install -g cargo-riir                                   # 命令行工具：预编译二进制，不需要 Rust 工具链
-cargo binstall cargo-riir                                   # 同一个二进制；或 `cargo install --locked --git https://github.com/luckberonne/rewrite-it-in-rust cargo-riir`
+cargo binstall cargo-riir                                   # 同一个二进制；或 `cargo install --locked cargo-riir`
 cargo riir --help                                           # 没有安装 Rust 就没有 `cargo`：请用 `cargo-riir --help`
 ```
 

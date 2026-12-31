@@ -22,7 +22,7 @@ use std::process::ExitCode;
     bin_name = "cargo riir",
     version,
     about = "🦀 Have you considered rewriting it in Rust? Scan, plan, map crates, diff and audit a migration to Rust.",
-    after_help = "Examples:\n  cargo riir scan ./legacy-app\n  cargo riir plan ./legacy-app -o RIIR_PLAN.md\n  cargo riir crates requests numpy express\n  cargo riir diff --old 'python3 old.py {}' --new './target/release/new {}' --inputs tests/parity\n  cargo riir diff --record   (reads ./riir.toml)\n  cargo riir diff --fuzz 200 (plus 200 mutated inputs)\n  cargo riir diff --self-check (the original against itself)\n  cargo riir diff --save-old tests/original.jsonl\n  cargo riir status\n  cargo riir audit --fail-under 75"
+    after_help = "By what they are for:\n  look at a codebase    scan, plan, crates\n  compare two programs  init, diff, status, options, coverage, http, driver\n  port with an agent    next, unit, gate, guard, hooks, ported, audit\n  connect the agent     setup, mcp\n\nExamples:\n  cargo riir scan ./legacy-app      (start here: is it worth it, and where to begin)\n  cargo riir plan ./legacy-app -o RIIR_PLAN.md\n  cargo riir init tool.py           (writes riir.toml: what to compare)\n  cargo riir diff                   (reads riir.toml)\n  cargo riir diff --self-check      (the original against itself)\n  cargo riir diff --fuzz 200        (plus 200 mutated inputs)\n  cargo riir diff --record          (and `cargo riir status` shows the runs)\n  cargo riir diff --old 'python3 old.py {}' --new './target/release/new {}' --inputs tests/parity\n  cargo riir crates requests numpy express\n  cargo riir audit --fail-under 75\n\nWithout `cargo` on this machine, write `cargo-riir` instead of `cargo riir`."
 )]
 pub struct Cli {
     /// Disable colored output (also honours NO_COLOR).
@@ -205,6 +205,7 @@ pub enum Command {
         /// How many failing cases to print. First comes the shortest example of each way to fail.
         #[arg(long, default_value_t = 5)]
         show: usize,
+        /// Machine-readable output for agents and scripts.
         #[arg(long, conflicts_with = "markdown")]
         json: bool,
         /// Print a Markdown summary to paste into a pull request.
@@ -273,6 +274,7 @@ pub enum Command {
         /// recorded run went, and print the Markdown to embed it. Draw it again when that changes.
         #[arg(long, value_name = "FILE.svg", conflicts_with_all = ["last", "check_old", "drift", "json"])]
         badge: Option<PathBuf>,
+        /// Machine-readable output for agents and scripts.
         #[arg(long)]
         json: bool,
     },
@@ -292,6 +294,7 @@ pub enum Command {
         /// Project folder.
         #[arg(default_value = ".")]
         path: PathBuf,
+        /// Machine-readable output for agents and scripts.
         #[arg(long)]
         json: bool,
         /// Also print where the work stands and the rules that hold, for a context that starts fresh.
@@ -379,6 +382,7 @@ pub enum Command {
         /// A copy of the base contract (its riir-known.toml is read from beside it).
         #[arg(long, value_name = "FILE")]
         base_file: Option<PathBuf>,
+        /// Machine-readable output for agents and scripts.
         #[arg(long)]
         json: bool,
     },
@@ -415,6 +419,7 @@ pub enum Command {
         /// Also look for these files, such as expected outputs, in the port.
         #[arg(long, value_name = "PATH")]
         corpus: Vec<PathBuf>,
+        /// Machine-readable output for agents and scripts.
         #[arg(long)]
         json: bool,
         /// When the gate passes, register the unit as ported from these original files.
@@ -453,6 +458,7 @@ pub enum Command {
         /// How many lines of each list to print.
         #[arg(long, default_value_t = 10)]
         top: usize,
+        /// Machine-readable output for agents and scripts.
         #[arg(long)]
         json: bool,
         /// Exit 1 when fewer than this percentage of the lines run.
@@ -470,6 +476,7 @@ pub enum Command {
         /// Contract to read, as `cargo riir diff --config` takes it. Replaces PATH.
         #[arg(long, value_name = "FILE")]
         config: Option<PathBuf>,
+        /// Machine-readable output for agents and scripts.
         #[arg(long)]
         json: bool,
         /// Exit 1 when an option of the original is run by no case and no `[diff.fuzz] args`.
@@ -480,6 +487,7 @@ pub enum Command {
     Audit {
         #[arg(default_value = ".")]
         path: PathBuf,
+        /// Machine-readable output for agents and scripts.
         #[arg(long)]
         json: bool,
         /// Exit with an error when the score is below this (CI gate).
@@ -932,7 +940,18 @@ pub fn run(cmd: Command) -> Result<ExitCode> {
         Command::Status {
             path, last, json, ..
         } => {
-            let records = status::load(&status::history_path(&path))?;
+            let history = status::history_path(&path);
+            let started = path.join(crate::next::FILE).is_file();
+            if started && !json && !history.exists() {
+                let c = crate::next::answer(&path, None, false, false)?.counts;
+                println!(
+                    "{} of {} units ported. No run of `diff` is recorded: `cargo riir diff --record` keeps one, and `cargo riir next` says what comes now.",
+                    c.passed + c.done_elsewhere,
+                    c.total
+                );
+                return Ok(ExitCode::SUCCESS);
+            }
+            let records = status::load(&history)?;
             if json {
                 let recent = &records[records.len().saturating_sub(last)..];
                 println!("{}", serde_json::to_string_pretty(recent)?);
