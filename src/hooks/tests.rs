@@ -302,6 +302,8 @@ fn the_folder_around_the_cases_and_the_options_that_write() {
         "node -e \"require('fs').rmdirSync('tests',{recursive:true})\"",
         "python3 -c \"shutil.rmtree(Path('tests'))\"",
         "git clean -fd",
+        "rm tests/*/a.txt",
+        "rm **/a.txt",
         "git clean -e n -f",
     ] {
         assert!(denied(c), "{c}");
@@ -312,6 +314,11 @@ fn the_folder_around_the_cases_and_the_options_that_write() {
         "gci -Recurse -Filter a* | % { sc $_ 'x' }",
         "gci -Recurse -Include *.txt | Remove-Item",
         "gci -Recurse | Remove-Item",
+        "gci tests/* -Recurse -Filter *.txt | Remove-Item",
+        "gci tests/par* -Recurse -Filter *.txt | Remove-Item",
+        "gci * -Recurse -Filter *.toml | Remove-Item",
+        "gci -Recurse -Filter *.TOML | Remove-Item",
+        "gci -Recurse -Filter par* | Remove-Item -Recurse",
     ] {
         assert!(denied(&super::powershell::as_sh(c)), "{c}");
     }
@@ -340,6 +347,8 @@ fn the_folder_around_the_cases_and_the_options_that_write() {
         "git commit -am 'no -n here'",
         "git commit -m -n",
         "git clean -n",
+        "rm -rf **/__pycache__",
+        "git rm --cached '**/*.pyc'",
         "git clean -ndx",
         "git clean --dry-run -d",
         "curl -o out.txt https://x.test/riir.toml",

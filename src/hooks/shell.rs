@@ -202,7 +202,7 @@ fn git_verdict(words: &[String], cwd: &Path, sure: bool, p: &Protected) -> Optio
         let from_top = top.and_then(|top| Some((top, w.strip_prefix(":/")?)));
         let (base, name) = from_top.unwrap_or((&dir, w));
         let at = |dir: &Path, holds: bool| {
-            paths(dir, name)
+            paths(dir, name, p)
                 .iter()
                 .any(|path| p.freezes(path) || p.in_corpus(path) || (holds && p.holds(path)))
         };
@@ -234,9 +234,9 @@ fn git_verdict(words: &[String], cwd: &Path, sure: bool, p: &Protected) -> Optio
     }
 }
 
-/// What `name` can be from `cwd`: `*` and `?` in the last part are matched against the folder, and
-/// after `**/` against all that is below it.
-fn paths(cwd: &Path, name: &str) -> Vec<PathBuf> {
+/// What `name` can be from `cwd`: `*` and `?` are matched against the folders, and `**` stands for
+/// all that is below one. Of what is below, only what matters to `p` is given.
+fn paths(cwd: &Path, name: &str, p: &Protected) -> Vec<PathBuf> {
     if !name.contains(['*', '?']) {
         return vec![resolve(cwd, name)];
     }
@@ -244,56 +244,64 @@ fn paths(cwd: &Path, name: &str) -> Vec<PathBuf> {
     let regex = regex::escape(pattern)
         .replace("\\*", "[^/]*")
         .replace("\\?", "[^/]");
-    let Ok(re) = regex::Regex::new(&format!("^{regex}$")) else {
+    let deep = dir == "**" || dir.ends_with("/**");
+    let case = if deep { "(?i)" } else { "" };
+    let Ok(re) = regex::Regex::new(&format!("{case}^{regex}$")) else {
         return Vec::new();
     };
-    if let Some(above) = dir.strip_suffix("**") {
-        let above = above.trim_end_matches('/');
-        let start = if above.is_empty() && !dir.starts_with('/') {
-            cwd.to_path_buf()
-        } else {
-            resolve(cwd, above)
+    if deep {
+        let above = dir.trim_end_matches("**");
+        let start = match above.trim_end_matches('/') {
+            "" if above.is_empty() => ".",
+            "" => "/",
+            start => start,
         };
-        return below(&start, &re);
+        // `tests/*` may also be the file that is looked for.
+        let itself = start.contains(['*', '?']);
+        return paths(cwd, start, p)
+            .iter()
+            .flat_map(|start| below(start, itself, &re, p))
+            .collect();
     }
-    let folder = resolve(cwd, dir);
-    let Ok(entries) = std::fs::read_dir(&folder) else {
-        return Vec::new();
-    };
-    entries
-        .flatten()
-        .filter(|e| re.is_match(&e.file_name().to_string_lossy()))
-        .map(|e| folder.join(e.file_name()))
+    paths(cwd, dir, p)
+        .iter()
+        .filter_map(|folder| Some((folder, std::fs::read_dir(folder).ok()?)))
+        .flat_map(|(folder, entries)| {
+            entries
+                .flatten()
+                .filter(|e| re.is_match(&e.file_name().to_string_lossy()))
+                .map(|e| folder.join(e.file_name()))
+                .collect::<Vec<_>>()
+        })
         .collect()
 }
 
-/// Entries looked at below a folder: past this, the folder itself stands for the rest.
-const BELOW: usize = 20_000;
-
-/// The files and folders below `start` with a name like `re`.
-fn below(start: &Path, re: &regex::Regex) -> Vec<PathBuf> {
+/// Of what is below `start` with a name like `re`, what is frozen, a case, or a folder that holds
+/// them. The rest of the tree is not walked: it can be large.
+fn below(start: &Path, itself: bool, re: &regex::Regex, p: &Protected) -> Vec<PathBuf> {
     let mut found = Vec::new();
-    let mut left = vec![start.to_path_buf()];
-    let mut seen = 0;
-    while let Some(folder) = left.pop() {
-        let Ok(entries) = std::fs::read_dir(&folder) else {
-            continue;
-        };
-        for e in entries.flatten() {
-            seen += 1;
-            if seen > BELOW {
-                found.push(start.to_path_buf());
-                return found;
-            }
-            let (name, path) = (e.file_name(), e.path());
-            let name = name.to_string_lossy();
-            // Links are not followed, and nothing frozen is in these.
-            let walked = !matches!(&*name, ".git" | "node_modules" | "target");
-            if walked && e.file_type().is_ok_and(|t| t.is_dir()) {
-                left.push(path.clone());
-            }
-            if re.is_match(&name) {
-                found.push(path);
+    let mut add = |path: &Path| {
+        let inside = path.starts_with(start) && (itself || path != start);
+        let named = path
+            .file_name()
+            .is_some_and(|n| re.is_match(&n.to_string_lossy()));
+        if inside && named {
+            found.push(path.to_path_buf());
+        }
+    };
+    for kept in p.frozen.iter().chain(&p.append_only) {
+        kept.ancestors().for_each(&mut add);
+        let mut left = vec![kept.clone()];
+        while let Some(folder) = left.pop() {
+            let Ok(entries) = std::fs::read_dir(&folder) else {
+                continue;
+            };
+            for e in entries.flatten() {
+                let path = e.path();
+                add(&path);
+                if e.file_type().is_ok_and(|t| t.is_dir()) {
+                    left.push(path);
+                }
             }
         }
     }
@@ -321,13 +329,13 @@ fn write_verdict(words: &[String], cwd: &Path, p: &Protected) -> Option<String> 
     });
     // Gone or changed in place: a case, a frozen file, or a folder that holds them.
     let spoils = |name: &str| {
-        paths(cwd, name).iter().any(|path| {
+        paths(cwd, name, p).iter().any(|path| {
             p.freezes(path) || p.in_corpus(path) || (verb != "truncate" && p.holds(path))
         })
     };
     // Written over: a frozen file, or a case that is there already (a new case is welcome).
     let overwrites = |name: &str| {
-        paths(cwd, name).iter().any(|path| {
+        paths(cwd, name, p).iter().any(|path| {
             p.freezes(path)
                 || (p.in_corpus(path) && path.is_file())
                 || (verb == "rsync" && p.holds(path))
@@ -415,7 +423,7 @@ fn output_verdict(words: &[String], cwd: &Path, p: &Protected) -> Option<String>
 
 /// A frozen file, or a case that is there already.
 fn writes_over(name: &str, cwd: &Path, p: &Protected) -> bool {
-    paths(cwd, name)
+    paths(cwd, name, p)
         .iter()
         .any(|path| p.freezes(path) || (p.in_corpus(path) && path.is_file()))
 }
