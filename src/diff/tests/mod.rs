@@ -219,6 +219,8 @@ fn a_version_or_the_number_of_a_file_is_no_decimal() {
         ("version.......1.10.0", "version.......1.1.0"),
         ("1.2.3-1.10.0", "1.2.3-1.1.0"),
         ("libz.so.1.10", "libz.so.1.1"),
+        ("libz.1.10.dylib", "libz.1.1.dylib"),
+        ("1.2.3-1.10", "1.2.3-1.1"),
     ] {
         assert!(!same(a, b), "{a}");
     }
