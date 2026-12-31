@@ -148,3 +148,36 @@ fn both_commands_on_the_line_leave_the_contract_unread() {
     let history = std::fs::read_to_string(dir.join(".riir/history.jsonl")).unwrap();
     assert!(history.contains("riir.toml (not read)"), "{history}");
 }
+
+/// Neither the trend nor the badge takes a run with looser rules, or of another port, for parity.
+#[test]
+fn a_run_with_looser_rules_or_another_port_is_not_parity() {
+    let dir = project("loose", "");
+    std::fs::write(
+        dir.join("riir.toml"),
+        "[diff]\nold = \"cat\"\nnew = \"sed 's/$/ /'\"\ninputs = [\"in\"]\n",
+    )
+    .unwrap();
+    let (text, code) = run(
+        &dir,
+        "C",
+        &["diff", "--record", "--ignore-trailing-whitespace"],
+    );
+    assert_eq!(code, 0, "{text}");
+    assert!(
+        text.contains("ignore_trailing_whitespace replaced on the command line"),
+        "{text}"
+    );
+    let (text, _) = run(&dir, "C", &["status"]);
+    assert!(
+        text.contains("No recorded run is one of the contract") && !text.contains("Parity holds"),
+        "{text}"
+    );
+    run(&dir, "C", &["diff", "--record"]);
+    run(&dir, "C", &["diff", "--record", "--new", "cat"]);
+    let (text, _) = run(&dir, "C", &["status"]);
+    assert!(
+        text.contains("Never fully matched yet") && !text.contains("Parity holds"),
+        "{text}"
+    );
+}

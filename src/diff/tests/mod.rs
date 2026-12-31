@@ -191,6 +191,42 @@ fn float_tolerance_is_for_decimals() {
 }
 
 #[test]
+fn a_version_or_the_number_of_a_file_is_no_decimal() {
+    let same = |a: &str, b: &str| same_line(a.as_bytes(), b.as_bytes(), Some(1e-6));
+    assert!(!same("dump.202612310000", "dump.202612310001"));
+    assert!(!same("1.2.3000001", "1.2.3000002"));
+    assert!(!same("v1.10.0", "v1.1.0"));
+    assert!(!same("1.20.3", "1.2.3"));
+    assert!(!same("10.50.0.1", "10.5.0.1"));
+    assert!(same("it is 0.50000001.", "it is 0.50000002."));
+    assert!(same("0.5..0.70000001", "0.5..0.70000002"));
+    assert!(same("x .50000001", "x .50000002"));
+    assert!(same("(.50000001)", "(.50000002)"));
+    for (a, b) in [
+        ("0.50000001-0.70000001", "0.50000002-0.70000002"),
+        ("0.5+0.70000001", "0.5+0.70000002"),
+        ("Rs.1.50000001", "Rs.1.50000002"),
+        ("approx.0.33333333", "approx.0.33333334"),
+        ("wait...0.50000001...", "wait...0.50000002..."),
+        ("2024-01-02 0.50000001", "2024-01-02 0.50000002"),
+        ("1.50000001e-3", "1.50000002e-3"),
+        ("0.50000001ms,0.70000001ms", "0.50000002ms,0.70000002ms"),
+    ] {
+        assert!(same(a, b), "{a}");
+    }
+    for (a, b) in [
+        ("1.10.0..1.11.0", "1.1.0..1.11.0"),
+        ("version.......1.10.0", "version.......1.1.0"),
+        ("1.2.3-1.10.0", "1.2.3-1.1.0"),
+        ("libz.so.1.10", "libz.so.1.1"),
+        ("libz.1.10.dylib", "libz.1.1.dylib"),
+        ("1.2.3-1.10", "1.2.3-1.1"),
+    ] {
+        assert!(!same(a, b), "{a}");
+    }
+}
+
+#[test]
 fn float_tolerance_ends_where_f64_does() {
     let same = |a: &str, b: &str| same_line(a.as_bytes(), b.as_bytes(), Some(1e-9));
     assert!(!same("total 5.25", "total 1e999"));

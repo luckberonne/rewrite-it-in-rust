@@ -109,7 +109,6 @@ impl CaseResult {
         }
     }
 
-    /// The case differs, and this is what the contract says about it.
     /// One that is no case of the contract: something the run found in the end.
     pub(super) fn failing(input: String, problems: Vec<String>) -> Self {
         CaseResult {
@@ -138,6 +137,7 @@ impl CaseResult {
         }
     }
 
+    /// The case differs, and this is what the contract says about it.
     pub(super) fn fail(&mut self, problems: Vec<String>, judged: Judged) {
         self.ok = false;
         self.only_exit_code = false;

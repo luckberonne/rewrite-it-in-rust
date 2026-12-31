@@ -8,6 +8,7 @@ use super::compare::{compared, counted, prepare, same_line};
 use super::compare_as::{self, file_output};
 use super::exec::{CaseRun, RunOutput, broken, exit_name};
 use super::mask::Side;
+use super::steps::{StepExit, step_exits};
 use super::tree::{Entry, Kind, show_path};
 use super::written::{FileProblem, Written};
 use super::{CaseResult, DiffOptions};
@@ -15,7 +16,7 @@ use std::fs::File;
 use std::io::{BufReader, Write};
 
 /// The exit code of a Rust program that panics.
-const PANIC: i32 = 101;
+pub(super) const PANIC: i32 = 101;
 
 /// What a shell exits with when something killed the program: most often, the system ran out of memory.
 pub(super) const KILLED: i32 = 128 + 9;
@@ -47,11 +48,12 @@ pub(super) fn judge(name: &str, run: &CaseRun, files: &Written<'_>, opts: &DiffO
             pin(&now)
         )),
         // Fixing a crash is a good reason, and also what a missing library looks like.
-        None if run.old.signal.is_some() => Some(format!(
-            "the original crashes ({}). If the port is right not to: {}",
-            exit_name(&run.old),
-            pin(&now)
-        )),
+        None => original_crashes(run).map(|how| {
+            format!(
+                "the original crashes ({how}). If the port is right not to: {}",
+                pin(&now)
+            )
+        }),
         _ => None,
     });
     let covering = entry.filter(|_| refused.is_none());
@@ -63,6 +65,17 @@ pub(super) fn judge(name: &str, run: &CaseRun, files: &Written<'_>, opts: &DiffO
     }
 }
 
+fn original_crashes(run: &CaseRun) -> Option<String> {
+    let earlier = || {
+        let step = step_exits(run).into_iter().find(StepExit::old_crashes)?;
+        Some(format!("{} in {}", step.old, step.label()))
+    };
+    match run.old.signal {
+        Some(_) => Some(exit_name(&run.old)),
+        None => earlier(),
+    }
+}
+
 /// Why no entry may cover this run, whatever its reason says.
 fn never(run: &CaseRun, files: &Written<'_>) -> Option<String> {
     let (old, new) = (&run.old, &run.new);
@@ -71,7 +84,9 @@ fn never(run: &CaseRun, files: &Written<'_>) -> Option<String> {
         .any(|(who, r)| broken(who, r).is_some())
     {
         Some("a program did not run to the end".to_string())
-    } else if let Some(crash) = crash(new, old) {
+    } else if let Some(crash) =
+        crash(new, old).or_else(|| step_exits(run).iter().find_map(StepExit::crash))
+    {
         Some(format!("the port {crash}"))
     } else if !run.changes.is_empty() {
         Some("a program changes its answer".to_string())
@@ -116,6 +131,12 @@ fn fingerprint(run: &CaseRun, files: &Written<'_>, opts: &DiffOptions) -> String
     let mut hash = Hash::new();
     hash.add(Some(exit_name(&run.old).as_bytes()));
     hash.add(Some(exit_name(&run.new).as_bytes()));
+    // Only what the lines below do not hold: these hashes are in people's contracts.
+    for step in step_exits(run).iter().filter(|s| s.hidden(opts)) {
+        hash.add(Some(step.label().as_bytes()));
+        hash.add(Some(step.old.as_bytes()));
+        hash.add(Some(step.new.as_bytes()));
+    }
     for (stream, old, new) in compared(run, opts) {
         hash.add_output(stream, stream, old, new, opts);
     }

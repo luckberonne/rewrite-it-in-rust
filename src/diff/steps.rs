@@ -7,6 +7,7 @@
 //! (repeated runs, recordings, accept pins) treats it as the output of the case. The report names
 //! the step.
 
+use super::accept::{KILLED, PANIC};
 use super::compare::{compared, difference, prepare};
 use super::exec::{CaseRun, MAX_OUTPUT, RunOutput, broken, exit_name, run_one};
 use super::files::Place;
@@ -319,14 +320,90 @@ pub(super) fn problems(run: &CaseRun, opts: &DiffOptions) -> (Vec<String>, Optio
     (problems, first)
 }
 
+/// The exit status of every step, from the output as it was printed.
+fn exits(out: &[u8]) -> Vec<String> {
+    out.split(|b| *b == b'\n')
+        .filter(|l| l.starts_with(MARK))
+        .map(exit_of)
+        .collect()
+}
+
+/// How both programs ended one step.
+pub(super) struct StepExit {
+    /// From 1.
+    n: usize,
+    step: String,
+    pub(super) old: String,
+    pub(super) new: String,
+}
+
+/// The steps that both programs ran. Empty for a case without steps: its exit status is the run's.
+pub(super) fn step_exits(run: &CaseRun) -> Vec<StepExit> {
+    if run.steps.is_empty() {
+        return Vec::new();
+    }
+    let pairs = exits(&run.old.stdout)
+        .into_iter()
+        .zip(exits(&run.new.stdout));
+    pairs
+        .zip(&run.steps)
+        .enumerate()
+        .map(|(i, ((old, new), step))| StepExit {
+            n: i + 1,
+            step: step.clone(),
+            old,
+            new,
+        })
+        .collect()
+}
+
+/// `exit_name` of a program that a signal ended, or an exception on Windows.
+fn is_signal(exit: &str) -> bool {
+    exit.starts_with("signal ") || exit.starts_with("0x")
+}
+
+impl StepExit {
+    pub(super) fn old_crashes(&self) -> bool {
+        is_signal(&self.old)
+    }
+
+    pub(super) fn both_crash(&self) -> bool {
+        is_signal(&self.old) && is_signal(&self.new)
+    }
+
+    /// How the port died in this step, as `accept` tells it of a whole case.
+    pub(super) fn crash(&self) -> Option<String> {
+        let only_new = |code: i32| self.new == code.to_string() && self.old != self.new;
+        let how = if is_signal(&self.new) {
+            format!("crashes ({})", self.new)
+        } else if only_new(PANIC) {
+            format!("panics (exit {PANIC})")
+        } else if only_new(KILLED) {
+            format!("was killed (exit {KILLED})")
+        } else {
+            return None;
+        };
+        Some(format!("{how} in {}", self.label()))
+    }
+
+    pub(super) fn label(&self) -> String {
+        format!("step {} `{}`", self.n, named(&self.step))
+    }
+
+    /// The step ends differently, and a mask of the contract covers one of the two exits: the lines
+    /// under comparison do not say which they were.
+    pub(super) fn hidden(&self, opts: &DiffOptions) -> bool {
+        let covered = |exit: &str, side: Side| {
+            let line = marker(self.n, &self.step, Some(exit));
+            let shown = prepare(line.as_bytes(), "stdout", side, opts);
+            shown.first().is_none_or(|l| exit_of(l) != exit)
+        };
+        self.old != self.new && (covered(&self.old, Side::Old) || covered(&self.new, Side::New))
+    }
+}
+
 /// The first step that exits differently in the two programs, from the output as it was printed.
 fn exit_difference(run: &CaseRun) -> Option<String> {
-    let exits = |out: &[u8]| -> Vec<String> {
-        out.split(|b| *b == b'\n')
-            .filter(|l| l.starts_with(MARK))
-            .map(exit_of)
-            .collect()
-    };
     let (old, new) = (exits(&run.old.stdout), exits(&run.new.stdout));
     let at = (0..old.len().max(new.len())).find(|i| old.get(*i) != new.get(*i))?;
     let name = run.steps.get(at).map_or("?", |s| named(s));

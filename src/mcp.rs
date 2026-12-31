@@ -841,7 +841,8 @@ fn status_tool(a: StatusArgs) -> Result<Output> {
     let recent = &records[records.len().saturating_sub(a.last)..];
     Ok(Output::Json(json!({
         "runs_recorded": records.len(),
-        "latest": records.last(),
+        // A run with another port or looser rules is among `recent`, and says so there.
+        "latest": status::of_the_contract(&records).last(),
         "broken_since": status::broken_since(&records),
         "recent": recent,
     })))

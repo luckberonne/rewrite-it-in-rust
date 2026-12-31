@@ -1921,7 +1921,7 @@ fn print_status(records: &[Record], last: usize) {
         println!(
             "  {}",
             dim(
-                "Runs with inputs or commands replaced on the command line are not runs of the contract."
+                "Runs with inputs, commands or rules replaced on the command line are not runs of the contract."
             )
         );
     }

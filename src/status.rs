@@ -202,13 +202,19 @@ pub fn changed(before: &Record, now: &Record) -> Option<String> {
     (!parts.is_empty()).then(|| parts.join("; "))
 }
 
+/// Without the runs that had other commands, inputs or rules: those say nothing of this port.
+pub fn of_the_contract(records: &[Record]) -> Vec<&Record> {
+    records.iter().filter(|r| r.replaced.is_empty()).collect()
+}
+
 /// The first failing run after the last passing one, when the latest run fails.
 pub fn broken_since(records: &[Record]) -> Option<&Record> {
+    let records = of_the_contract(records);
     let last_pass = records.iter().rposition(|r| r.differing() == 0);
     match last_pass {
         Some(i) if i + 1 == records.len() => None,
-        Some(i) => records.get(i + 1),
-        None => records.first(),
+        Some(i) => records.get(i + 1).copied(),
+        None => records.first().copied(),
     }
 }
 
@@ -223,8 +229,15 @@ pub enum Standing {
 }
 
 pub fn standing(records: &[Record]) -> Standing {
-    let Some(latest) = records.last() else {
-        return Standing::Holds;
+    let own = of_the_contract(records);
+    let Some(latest) = own.last() else {
+        return match records {
+            [] => Standing::Holds,
+            _ => Standing::Unverified(
+                "No recorded run is one of the contract as written: `cargo riir diff --record`."
+                    .to_string(),
+            ),
+        };
     };
     let Some(since) = broken_since(records) else {
         return match latest.unverified.as_slice() {
@@ -242,7 +255,7 @@ pub fn standing(records: &[Record]) -> Standing {
     };
     let commit = since.commit.as_deref().unwrap_or("an unknown commit");
     let when = utc(since.time);
-    let last_pass = records.iter().rev().find(|r| r.differing() == 0);
+    let last_pass = own.iter().rev().find(|r| r.differing() == 0);
     Standing::Differs(match last_pass {
         None => format!("Never fully matched yet: {still} input(s) still differ{known}."),
         Some(pass) if pass.unverified.is_empty() => {
@@ -283,10 +296,8 @@ pub fn progress(dir: &Path, counts: Option<&crate::next::Counts>) -> Result<Prog
     }
     let mut differs = false;
     if dir.join(HISTORY).is_file() {
-        let mut runs = load(&dir.join(HISTORY))?;
-        // One with other commands or inputs is no run of the contract.
-        runs.retain(|r| r.replaced.is_empty());
-        if let Some(run) = runs.last() {
+        let runs = load(&dir.join(HISTORY))?;
+        if let Some(run) = of_the_contract(&runs).last() {
             value.push(match standing(&runs) {
                 // An accepted difference breaks no parity, and it is no match either: say both.
                 Standing::Holds => {

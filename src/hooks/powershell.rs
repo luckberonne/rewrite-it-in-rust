@@ -31,6 +31,9 @@ struct Statement {
     before: Vec<char>,
 }
 
+/// Files that one statement hands to the next. Each `gci` of a `gci` makes the list longer.
+const FILES: usize = 64;
+
 /// Parentheses in parentheses that are followed. Nobody writes that many.
 const DEPTH: usize = 40;
 
@@ -175,6 +178,16 @@ impl Lexer {
                 } else {
                     self.written = true;
                 }
+            }
+            // `$out=git stash`: the command starts right after the sign.
+            '=' if self.cur.words.is_empty()
+                && !self.word.quoted
+                && self.word.text.starts_with('$') =>
+            {
+                self.at += 1;
+                self.end_word();
+                self.push('=');
+                self.end_word();
             }
             c if c.is_whitespace() => {
                 self.at += 1;
@@ -503,6 +516,14 @@ fn name(word: &Word) -> String {
 /// The files that a statement hands to the next one: what `Get-Item` or `Get-ChildItem` lists, or
 /// the texts it is made of.
 fn gives(words: &[Word]) -> Vec<String> {
+    let mut files = listed(words);
+    // What parentheses give when it is not known.
+    files.retain(|f| f != "$()");
+    files.truncate(FILES);
+    files
+}
+
+fn listed(words: &[Word]) -> Vec<String> {
     let words = command(words);
     let Some(first) = words.first() else {
         return Vec::new();
@@ -511,23 +532,25 @@ fn gives(words: &[Word]) -> Vec<String> {
     match name(first).as_str() {
         "get-childitem" | "gci" | "ls" | "dir" => {
             let given = args.targets();
-            // What it lists in folders below is not known: the folder stands for it.
-            if args.recurse {
-                return if given.is_empty() {
-                    vec![".".into()]
-                } else {
-                    given
-                };
-            }
+            let deep = if args.recurse { "**/" } else { "" };
             let inside = |filter: &str| match given.as_slice() {
-                [] => vec![filter.to_string()],
-                some => some.iter().map(|dir| format!("{dir}/{filter}")).collect(),
+                [] => vec![format!("{deep}{filter}")],
+                some => some
+                    .iter()
+                    .map(|dir| format!("{dir}/{deep}{filter}"))
+                    .collect(),
             };
-            if args.filter.is_empty() {
-                [given.clone(), inside("*")].concat()
-            } else {
-                args.filter.iter().flat_map(|f| inside(f)).collect()
-            }
+            let files: Vec<String> = match args.filter.as_slice() {
+                [] => inside("*"),
+                some => some.iter().flat_map(|f| inside(f)).collect(),
+            };
+            // Without a filter it is all that is in the folder: the folder stands for it too.
+            let folders = match given.as_slice() {
+                _ if !args.filter.is_empty() => Vec::new(),
+                [] if args.recurse => vec![".".to_string()],
+                some => some.to_vec(),
+            };
+            [folders, files].concat()
         }
         "get-item" | "gi" | "resolve-path" | "rvpa" => args.targets(),
         "join-path" => {
@@ -548,8 +571,9 @@ fn piped(name: &str) -> bool {
     )
 }
 
-/// The words of `sh` that are judged as this statement is. `from` are the files it is handed.
-fn as_words(words: &[Word], from: &[String]) -> Vec<Vec<String>> {
+/// The words of `sh` that are judged as this statement is. `from` are the files that the pipe hands
+/// it, and `item` those that `$_` may be.
+fn as_words(words: &[Word], from: &[String], item: &[String]) -> Vec<Vec<String>> {
     let words = command(words);
     let Some(first) = words.first() else {
         return Vec::new();
@@ -557,8 +581,10 @@ fn as_words(words: &[Word], from: &[String]) -> Vec<Vec<String>> {
     let rest = &words[1..];
     let mut args = Args::of(rest);
     let on = |given: Vec<String>| -> Vec<String> {
-        if given.is_empty() || given.iter().any(|n| piped(n)) {
-            [given, from.to_vec()].concat()
+        if given.is_empty() {
+            from.to_vec()
+        } else if given.iter().any(|n| piped(n)) {
+            [given, item.to_vec()].concat()
         } else {
             given
         }
@@ -589,7 +615,7 @@ fn as_words(words: &[Word], from: &[String]) -> Vec<Vec<String>> {
     }
     if let Some((_, method)) = command.split_once("$_.") {
         return match method {
-            "delete()" | "moveto()" => run("rm", from.to_vec()),
+            "delete()" | "moveto()" => run("rm", item.to_vec()),
             _ => Vec::new(),
         };
     }
@@ -646,7 +672,7 @@ fn as_words(words: &[Word], from: &[String]) -> Vec<Vec<String>> {
             }
             // What the pipe gives these is most often the text, and not the file.
             if given.iter().any(|n| piped(n)) {
-                given.extend(from.to_vec());
+                given.extend(item.to_vec());
             }
             run("tee", given)
         }
@@ -713,6 +739,11 @@ fn texts(words: &[Word], paths: bool) -> Vec<String> {
 }
 
 fn quoted(text: &str) -> String {
+    // Its variables have no case, and `resolve` knows this one in capitals.
+    let text = match text.get(..5) {
+        Some(start) if start.eq_ignore_ascii_case("$pwd/") => format!("$PWD/{}", &text[5..]),
+        _ => text.to_string(),
+    };
     format!("'{}'", text.replace('\'', r"'\''"))
 }
 
@@ -726,17 +757,25 @@ pub(super) fn as_sh(src: &str) -> String {
 fn write(statements: &[Statement], out: &mut String) {
     // What each pipe carries so far, one for each block that is open.
     let mut carried: Vec<Vec<String>> = vec![Vec::new()];
+    // The files of `$_` in each of those blocks: what was piped to it, or those of the one around.
+    let mut items: Vec<Vec<String>> = vec![Vec::new()];
     for s in statements {
         for sign in &s.before {
             match sign {
                 '{' => {
                     out.push_str(" ; { ;");
-                    carried.push(carried.last().cloned().unwrap_or_default());
+                    let given = carried.last().cloned().unwrap_or_default();
+                    items.push(match given.is_empty() {
+                        true => items.last().cloned().unwrap_or_default(),
+                        false => given.clone(),
+                    });
+                    carried.push(given);
                 }
                 '}' => {
                     out.push_str(" ; } ;");
                     if carried.len() > 1 {
                         carried.pop();
+                        items.pop();
                     }
                 }
                 '|' => out.push_str(" | "),
@@ -756,7 +795,10 @@ fn write(statements: &[Statement], out: &mut String) {
             out.push_str(" ; ");
         }
         let from = carried.last().cloned().unwrap_or_default();
-        let commands: Vec<String> = as_words(&s.words, &from)
+        let mut item = [items.last().cloned().unwrap_or_default(), from.clone()].concat();
+        item.sort();
+        item.dedup();
+        let commands: Vec<String> = as_words(&s.words, &from, &item)
             .iter()
             .map(|words| {
                 words
@@ -874,7 +916,7 @@ mod tests {
             ("gci -Filter *.tmp | Remove-Item", "rm *.tmp"),
             (
                 "gci corpus -Recurse | % { Remove-Item $_.FullName }",
-                "rm $_.FullName corpus",
+                "rm $_.FullName corpus corpus/**/*",
             ),
             ("gci a | ? { $_.Length } | ri", "rm a a/*"),
             ("(Get-Item riir.toml).Delete()", "rm riir.toml"),

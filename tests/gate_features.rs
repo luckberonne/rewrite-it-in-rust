@@ -83,8 +83,12 @@ fn riir(dir: &Path, args: &[&str]) -> (i32, String, String) {
 }
 
 fn gate(dir: &Path, base: &str, extra: &[&str]) -> (i32, Value) {
-    let args = ["gate", "--fuzz", "4", "--json", "--base", base];
-    let (code, out, err) = riir(dir, &[&args[..], extra].concat());
+    let args = ["gate", "--json", "--base", base];
+    let fuzz: &[&str] = match extra.contains(&"--fuzz") {
+        true => &[],
+        false => &["--fuzz", "4"],
+    };
+    let (code, out, err) = riir(dir, &[&args[..], fuzz, extra].concat());
     let json = serde_json::from_str(&out).unwrap_or_else(|_| serde_json::json!({ "error": err }));
     (code, json)
 }
@@ -259,5 +263,40 @@ fn a_test_of_the_base_that_the_feature_leaves_out_is_not_called_deleted() {
     write(&dir, "src/main.rs", &port);
     let (_, r) = gate(&dir, &base, &[]);
     assert_eq!(check(&r, "tests")["status"], "fail", "{r:#}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The default build answers to the options of now and to those of the base.
+#[test]
+#[cfg(unix)]
+fn the_default_build_is_tried_with_the_options_added_since_the_pin() {
+    let all = "[[\"--upper\"], [\"--sort\", \"count\"], [\"--top\", \"2\"]]";
+    let fewer = "[[\"--sort\", \"count\"], [\"--top\", \"2\"]]";
+    let (dir, base) = project("options-since", |d| {
+        let manifest = std::fs::read_to_string(d.join("Cargo.toml")).unwrap();
+        let manifest = format!("{manifest}\n[features]\nextra = []\n");
+        write(d, "Cargo.toml", &manifest);
+        let toml = std::fs::read_to_string(d.join("riir.toml")).unwrap();
+        assert!(toml.contains(all));
+        let toml = toml.replacen("[gate]", "[gate]\nfeatures = [\"extra\"]", 1);
+        write(d, "riir.toml", &toml.replacen(all, fewer, 1));
+    });
+    let port = std::fs::read_to_string(dir.join("src/main.rs")).unwrap();
+    let wrong = port.replacen(
+        "if args.upper {",
+        "if args.upper && cfg!(feature = \"extra\") {",
+        1,
+    );
+    assert_ne!(wrong, port);
+    write(&dir, "src/main.rs", &wrong);
+    let toml = std::fs::read_to_string(dir.join("riir.toml")).unwrap();
+    write(&dir, "riir.toml", &toml.replacen(fewer, all, 1));
+    let (_, r) = gate(&dir, &base, &["--fuzz", "12", "--seed", "3"]);
+    let diff = check(&r, "diff");
+    assert_eq!(diff["status"], "fail", "{r:#}");
+    assert!(
+        diff["reason"].as_str().unwrap().contains("default build"),
+        "{r:#}"
+    );
     let _ = std::fs::remove_dir_all(&dir);
 }

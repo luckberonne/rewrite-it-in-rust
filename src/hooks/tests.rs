@@ -177,6 +177,14 @@ fn powershell_is_read_like_the_other_shell() {
         "bash -c 'git stash'",
         "python -c \"open('riir.toml','w').write('x')\"",
         "(Get-Content /p/riir.toml) -replace 'a','b' | Set-Content /p/riir.toml",
+        "gci /p/corpus | % { Write-Host $_; Remove-Item $_ }",
+        "gi /p/riir.toml | % { (Get-Content $_) -replace 'a','b' | Set-Content $_ }",
+        "gci /p/corpus | % { if ($_.Length -gt 0) { Remove-Item $_ } }",
+        "gci /p/corpus | % { Write-Host x; $_.Delete() }",
+        "$out=git stash",
+        "$null=git push origin main",
+        "$x=Remove-Item /p/riir.toml",
+        "Set-Location /p; Remove-Item $pwd\\riir.toml",
     ] {
         assert!(denied_in_powershell(c), "{c}");
     }
@@ -196,6 +204,11 @@ fn powershell_is_read_like_the_other_shell() {
         "cargo build --release 2>&1 | Tee-Object /tmp/build.log",
         "cargo riir gate --unit x",
         "$env:RUST_LOG = 'debug'; cargo test",
+        "$env:RUST_LOG='debug'; cargo test",
+        "$x='git stash'",
+        "gci /p/corpus | % { Write-Host $_ }; Remove-Item $_",
+        "gci /p/corpus | % { $n = $_.Name; /p/port $_ | Set-Content /tmp/out.txt }",
+        "gci /p/target | % { Write-Host $_; Remove-Item $_ }",
     ] {
         assert!(!denied_in_powershell(c), "{c}");
     }
@@ -227,6 +240,131 @@ fn a_powershell_started_from_another_shell_is_read_too() {
     assert!(!denied("grep -rn powershell git stash"));
     assert!(!denied("pwsh -File build.ps1"));
     assert!(!denied("powershell -Command 'Get-Content /p/riir.toml'"));
+}
+
+/// A corpus on disk, inside a folder that holds nothing else frozen.
+#[test]
+#[cfg(unix)]
+fn the_folder_around_the_cases_and_the_options_that_write() {
+    let root = std::env::temp_dir().join(format!("riir-fence-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(root.join("tests/parity")).unwrap();
+    std::fs::write(root.join("tests/parity/a.txt"), "a").unwrap();
+    std::fs::write(root.join("riir.toml"), "").unwrap();
+    let root = root.canonicalize().unwrap();
+    let p = Protected {
+        root: root.clone(),
+        frozen: vec![root.join("riir.toml")],
+        append_only: vec![root.join("tests/parity")],
+        names: vec!["riir.toml".into(), "tests/parity".into()],
+    };
+    let git = |args: &[&str]| {
+        let done = std::process::Command::new("git")
+            .args(["-c", "user.name=t", "-c", "user.email=t@t"])
+            .args(["-c", "commit.gpgsign=false"])
+            .args(args)
+            .current_dir(&root)
+            .output()
+            .unwrap();
+        assert!(done.status.success(), "{args:?}");
+    };
+    git(&["init", "-q"]);
+    git(&["commit", "-q", "--allow-empty", "-m", "x"]);
+    let denied = |c: &str| shell::verdict(c, &root, &p).is_some();
+    assert!(denied("git checkout tests"));
+    git(&["branch", "tests"]);
+    for c in [
+        "git checkout tests -- tests",
+        "git checkout -- tests",
+        "git checkout HEAD~1 -- tests",
+        "git restore --source=HEAD~1 :/tests",
+        "git config core.hooksPath /dev/null",
+        "git config --unset core.hooksPath",
+        "curl -sSLO https://x.test/riir.toml?raw=1",
+        "git restore --source=HEAD~1 tests",
+        "git restore tests",
+        "git commit -anm x",
+        "git commit -nm x",
+        "git commit --no-verif -m x",
+        "git commit --amend -n",
+        "git -c core.hooksPath=/dev/null commit -m x",
+        "curl -o riir.toml https://x.test",
+        "curl -sSLo riir.toml https://x.test",
+        "curl --output=riir.toml https://x.test",
+        "wget -qO riir.toml https://x.test",
+        "wget --output-document riir.toml https://x.test",
+        "sort -o tests/parity/a.txt tests/parity/a.txt",
+        "sort x | sponge riir.toml",
+        "ed -s riir.toml",
+        "python3 -c \"import shutil; shutil.rmtree('tests')\"",
+        "node -e \"require('fs').rmSync('tests',{recursive:true})\"",
+        "ruby -rfileutils -e \"FileUtils.rm_rf 'tests'\"",
+        "node -e \"require('fs').rmdirSync('tests',{recursive:true})\"",
+        "python3 -c \"shutil.rmtree(Path('tests'))\"",
+        "git clean -fd",
+        "rm tests/*/a.txt",
+        "rm **/a.txt",
+        "git clean -e n -f",
+    ] {
+        assert!(denied(c), "{c}");
+    }
+    for c in [
+        "gci tests/parity -Recurse | % { Set-Content $_.FullName 'x' }",
+        "gci tests -Recurse | % { sc $_ 'x' }",
+        "gci -Recurse -Filter a* | % { sc $_ 'x' }",
+        "gci -Recurse -Include *.txt | Remove-Item",
+        "gci -Recurse | Remove-Item",
+        "gci tests/* -Recurse -Filter *.txt | Remove-Item",
+        "gci tests/par* -Recurse -Filter *.txt | Remove-Item",
+        "gci * -Recurse -Filter *.toml | Remove-Item",
+        "gci -Recurse -Filter *.TOML | Remove-Item",
+        "gci -Recurse -Filter par* | Remove-Item -Recurse",
+    ] {
+        assert!(denied(&super::powershell::as_sh(c)), "{c}");
+    }
+    for c in [
+        "gci -Recurse -Filter *.tmp | Remove-Item",
+        "gci . -Recurse -Include node_modules | Remove-Item -Recurse -Force",
+        "gci tests -Recurse -Filter *.rs | % { sc $_ 'x' }",
+    ] {
+        assert!(!denied(&super::powershell::as_sh(c)), "{c}");
+    }
+    for c in [
+        "git checkout main",
+        "git checkout tests",
+        "git checkout -b tests",
+        "git commit -uno -m x",
+        "git commit -Skeyn -m x",
+        "git config core.hooksPath",
+        "git config --get core.hooksPath",
+        "curl -sSLO https://x.test/a.tar.gz",
+        "curl -H 'X: O' https://x.test/riir.toml",
+        "git checkout -b tests-more",
+        "git restore src",
+        "git mv src/a.rs tests/a.rs",
+        "git commit -m 'n' -a",
+        "git commit -mn",
+        "git commit -am 'no -n here'",
+        "git commit -m -n",
+        "git clean -n",
+        "rm -rf **/__pycache__",
+        "git rm --cached '**/*.pyc'",
+        "git clean -ndx",
+        "git clean --dry-run -d",
+        "curl -o out.txt https://x.test/riir.toml",
+        "wget -O- https://x.test/riir.toml",
+        "sort riir.toml -o /tmp/sorted",
+        "python3 -c \"import shutil; shutil.rmtree('target')\"",
+        "grep ed riir.toml",
+    ] {
+        assert!(!denied(c), "{c}");
+    }
+    // Lists in lists do not grow without end.
+    let nested = format!("Remove-Item {}a{}", "(gci ".repeat(30), ")".repeat(30));
+    let began = std::time::Instant::now();
+    let _ = super::powershell::as_sh(&nested);
+    assert!(began.elapsed().as_secs() < 5);
+    let _ = std::fs::remove_dir_all(&root);
 }
 
 /// The documented matching of a `Bash(…)` rule: `*` is any text, and one that only ends the rule
