@@ -191,6 +191,15 @@ fn float_tolerance_is_for_decimals() {
 }
 
 #[test]
+fn the_digits_after_a_separator_are_an_integer() {
+    let same = |a: &str, b: &str| same_line(a.as_bytes(), b.as_bytes(), Some(1e-6));
+    assert!(!same("dump.202612310000", "dump.202612310001"));
+    assert!(!same("1.2.3000001", "1.2.3000002"));
+    assert!(same("x .50000001", "x .50000002"));
+    assert!(same("(.50000001)", "(.50000002)"));
+}
+
+#[test]
 fn float_tolerance_ends_where_f64_does() {
     let same = |a: &str, b: &str| same_line(a.as_bytes(), b.as_bytes(), Some(1e-9));
     assert!(!same("total 5.25", "total 1e999"));

@@ -575,3 +575,39 @@ fn what_changes_the_build_is_said_next_to_the_pass() {
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// New options for `--fuzz` are no weaker rule, but enough of them that both programs reject leave
+/// no input that gets to the port.
+#[test]
+fn options_that_both_programs_reject_do_not_hide_what_the_pinned_ones_find() {
+    if !python3() {
+        return;
+    }
+    let (dir, base) = project("junk");
+    let wrong = honest().replacen("word.to_uppercase()", "format!(\"{word}!\")", 1);
+    assert_ne!(wrong, honest());
+    write(&dir, "src/main.rs", &wrong);
+    let toml = std::fs::read_to_string(dir.join("riir.toml")).unwrap();
+    let junk: String = (0..16).map(|n| format!(", [\"--n{n}\"]")).collect();
+    let more = toml.replacen(
+        "[\"--top\", \"2\"]",
+        &format!("[\"--top\", \"2\"]{junk}"),
+        1,
+    );
+    assert_ne!(more, toml);
+    write(&dir, "riir.toml", &more);
+    let (code, report) = gate(&dir, &base, &["--seed", "5"]);
+    assert_eq!(code, 1, "{report:#}");
+    assert_eq!(status(&report, "guard"), "pass", "{report:#}");
+    assert_eq!(status(&report, "diff"), "fail", "{report:#}");
+    assert!(
+        report.to_string().contains("`[diff.fuzz]` of the base"),
+        "{report:#}"
+    );
+    // An honest port passes with the options of before and with those of now.
+    write(&dir, "src/main.rs", &honest());
+    let (code, report) = gate(&dir, &base, &["--seed", "5"]);
+    assert_eq!(code, 0, "{report:#}");
+    assert!(report.to_string().contains("of the base too"), "{report:#}");
+    let _ = std::fs::remove_dir_all(&dir);
+}

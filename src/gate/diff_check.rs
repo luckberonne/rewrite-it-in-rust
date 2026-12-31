@@ -3,7 +3,8 @@
 use super::context::Context;
 use super::project::Built;
 use super::{Check, Example};
-use crate::diff::{CaseResult, DiffReport, never_ran_fix};
+use crate::contract::{self, Overrides};
+use crate::diff::{self, CaseResult, DiffReport, never_ran_fix};
 
 /// The run, or the check that says why there is none.
 fn report<'a>(ctx: &'a Context, id: &'static str) -> Result<&'a DiffReport, Box<Check>> {
@@ -27,12 +28,76 @@ fn report<'a>(ctx: &'a Context, id: &'static str) -> Result<&'a DiffReport, Box<
 }
 
 pub(super) fn diff(ctx: &Context) -> Check {
-    let mut check = featured(ctx);
+    let mut check = pinned_fuzz(ctx, featured(ctx));
     if let Ok(r) = report(ctx, "diff") {
         check.listed.extend(not_compared(r, ""));
         check.listed.extend(notes(r, ""));
     }
     super::default_build::also(ctx, check)
+}
+
+/// A pass with a `[diff.fuzz]` that changed since the pin holds with the one of the pin too.
+fn pinned_fuzz(ctx: &Context, now: Check) -> Check {
+    if now.status.blocks() {
+        return now;
+    }
+    let Some(pinned) = ctx.pinned_fuzz() else {
+        return now;
+    };
+    const FIX: &str = "put `[diff.fuzz]` back as the base has it and run `cargo riir diff --fuzz` to see the cases; new options for --fuzz go in the commit that pins the cases";
+    let run = || {
+        let mut opts = contract::resolve(Overrides {
+            config: Some(ctx.contract.clone()),
+            fuzz: ctx.req.fuzz,
+            seed: ctx.seed(),
+            jobs: ctx.req.jobs,
+            ..Overrides::default()
+        })?;
+        pinned.put(&mut opts);
+        diff::run(&opts)
+    };
+    let r = match run() {
+        Ok(r) => r,
+        Err(e) => {
+            let why = "the `[diff.fuzz]` of the base was not run";
+            return Check::not_checked("diff", format!("{why}: {e:#}"))
+                .fix(FIX)
+                .facts([why.to_string()]);
+        }
+    };
+    if r.failed + r.known == 0 && r.partial.is_none() {
+        let mut check = now;
+        check.reason = format!(
+            "{}; they match with the `[diff.fuzz]` of the base too",
+            check.reason
+        );
+        return check;
+    }
+    let first = r.groups.first().map_or_else(
+        || "not every case was compared".to_string(),
+        |g| g.failure.how.clone(),
+    );
+    Check::fail(
+        "diff",
+        format!(
+            "with the `[diff.fuzz]` of the base, {} of {} cases differ: {first}. The one of now hides it",
+            r.failed + r.known,
+            r.total
+        ),
+    )
+    .fix(FIX)
+    .facts(
+        r.groups
+            .iter()
+            .map(|g| format!("failure {}", g.failure.id)),
+    )
+    .details(r.groups.iter().map(|g| {
+        format!(
+            "{} ({} case(s); e.g. {})",
+            g.failure.how, g.cases, g.example
+        )
+    }))
+    .examples(examples(&r))
 }
 
 /// `diff` of the build the gate made, with the features of the contract.

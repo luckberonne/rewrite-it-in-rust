@@ -61,7 +61,7 @@ fn compare(ctx: &Context) -> Result<DiffReport, String> {
 
 fn run(ctx: &Context) -> Result<DiffReport, String> {
     build(ctx, &[])?;
-    let opts = contract::resolve(Overrides {
+    let mut opts = contract::resolve(Overrides {
         config: Some(ctx.contract.clone()),
         fuzz: if ctx.recorded() { 0 } else { ctx.req.fuzz },
         // The inputs of the first run.
@@ -70,6 +70,9 @@ fn run(ctx: &Context) -> Result<DiffReport, String> {
         ..Overrides::default()
     })
     .map_err(|e| format!("{e:#}"))?;
+    if let Some(pinned) = ctx.pinned_fuzz() {
+        pinned.put(&mut opts);
+    }
     diff::run(&opts).map_err(|e| format!("{e:#}"))
 }
 

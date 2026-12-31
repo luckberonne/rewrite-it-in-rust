@@ -5,6 +5,7 @@ use super::exec::{CaseRun, RunOutput, broken, exit_name};
 use super::mask::{Side, apply_all};
 use super::quiet::last_error;
 use super::show::{clip, describe, visible};
+use super::steps::step_exits;
 use super::written::{self, FileProblem, Written, is_blank};
 use super::{DiffOptions, FirstDiff};
 use regex::bytes::{Match, Regex};
@@ -250,7 +251,21 @@ pub(super) fn same_line(a: &[u8], b: &[u8], tolerance: Option<f64>) -> bool {
         && nums_a
             .iter()
             .zip(&nums_b)
-            .all(|(x, y)| same_number(x.as_bytes(), y.as_bytes(), tolerance))
+            .all(|(x, y)| same_number(after_dot(a, x), after_dot(b, y), tolerance))
+}
+
+/// The number as text. In `dump.2026` and `1.2.3` the dot before the last digits is a separator:
+/// they are an integer, not a decimal below 1.
+fn after_dot<'a>(line: &[u8], m: &Match<'a>) -> &'a [u8] {
+    let text = m.as_bytes();
+    let joined = m
+        .start()
+        .checked_sub(1)
+        .is_some_and(|i| line[i].is_ascii_alphanumeric() || line[i] == b'.');
+    match text.strip_prefix(b".") {
+        Some(digits) if joined => digits,
+        _ => text,
+    }
 }
 
 /// Two integers match only as text. So do numbers too large for an `f64` (`1e309`): they would all
@@ -407,6 +422,8 @@ pub(super) fn problems(
     if problems.is_empty() {
         if old.signal.is_some() && new.signal.is_some() {
             problems.push(BOTH_CRASHED.to_string());
+        } else if let Some(step) = step_exits(run).iter().find(|s| s.both_crash()) {
+            problems.push(format!("{BOTH_CRASHED} in {}", step.label()));
         }
         if !run.steps.is_empty() {
             // Every step has its exit status in the output, so the step that differs is named.

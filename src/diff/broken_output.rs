@@ -190,6 +190,11 @@ impl Candidate {
             Some("the original is a recording (--run-old runs it)")
         } else if starts_container(&opts.old) || starts_container(&opts.new) {
             Some("a command starts a container, and it is the one that writes")
+        } else if [&opts.old, &opts.new]
+            .iter()
+            .any(|c| c.contains("riir http "))
+        {
+            Some("a command goes through `cargo riir http`, and it is the one that writes")
         } else if self.found.is_none() {
             Some("no case that matches prints anything (cases with steps are left out)")
         } else {

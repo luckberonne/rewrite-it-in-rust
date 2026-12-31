@@ -81,7 +81,7 @@ inputs = ["tests/parity"]
 stderr = "strict"                      # compare it too. "warn" (default) reports a difference, "ignore" allows it
 clean_env = true                       # the same environment on every machine, see below
 # ignore_trailing_whitespace = true    timeout = 10    runs = 3    timeout_factor = 10    broken_output = ["closed", "full"]
-float_tolerance = 1e-9                 # relative; absolute below 1. Only if the algorithm changed
+float_tolerance = 1e-9                 # relative; absolute below 1. Only if the algorithm changed. `12.` is a decimal
 
 [diff.env]                             # for every case; a case's own env wins
 TZ = "America/Argentina/Buenos_Aires"  # the zone production runs in
@@ -153,7 +153,7 @@ A mask written for one report can hide a bug in another, so give it the `case` a
 entry whose `case` or `output` covers nothing is reported as a typo. For ids that must stay ids, use
 `numbered = true`: each distinct match becomes `<id-1>`, `<id-2>` by order of first appearance in the case (stdout,
 then stderr, then files), the same across its outputs, so an id that repeats or crosses in the port and not in the
-original still fails. `with` is the name (`<id>` gives `<id-1>`), and `$1` has no meaning there. `cargo riir guard`
+original still fails. `with` is the name (`<id>` gives `<id-1>`), and `$1` has no meaning there. With `as = "json"` or `"sorted-lines"` a good port that prints in another order can get other numbers. `cargo riir guard`
 counts a narrower scope or `numbered = true` as tighter, and a wider one or dropping `numbered` as looser.
 
 When the contract has `replace` or `float_tolerance`, the report counts the matches that needed each rule,

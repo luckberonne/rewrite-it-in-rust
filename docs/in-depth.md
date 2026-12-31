@@ -218,6 +218,8 @@ For inputs with a format that mutations rarely keep valid, give a program that p
 generator = "python3 tests/gen.py"   # prints one input; the seed is in $RIIR_SEED (%RIIR_SEED% on Windows)
 ```
 
+When `[diff.fuzz]` is not the one of the base, `gate` runs the generated inputs with both.
+
 With a generator, `--fuzz N` is N inputs in all: half from the generator, half mutated (all from the generator if the
 corpus has nothing to mutate), and the report counts both. The same seed gives the same inputs if the generator is
 deterministic. A generator that repeats an input is asked for more seeds; with fewer inputs than asked, the run goes
@@ -641,7 +643,7 @@ Before the verdict, the report says what the run had: cases, largest input, opti
 parity over time and the commit where it broke. A run that left something
 uncompared is kept as such, and `status` does not call it parity. The report and the history also say the
 locale and time zone the run used (`LC_ALL`, `LANG`, `TZ`, and nothing else of the environment) and whether
-`--inputs`, `--old` or `--new` replaced the contract's. `status` ends the trend with `│` and says what changed
+`--inputs`, `--old`, `--new`, `--ignore-crlf` or `--ignore-trailing-whitespace` replaced the contract's: such a run says nothing of the parity in `status`, which ends the trend with `│` and says what changed
 when those differ between runs; `clean_env` or `[diff.env]` fix the three variables on every machine.
 
 Parity only proves as much as the tests notice (bugs that a contract written from the docs does not see, and the case that

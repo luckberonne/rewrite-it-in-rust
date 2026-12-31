@@ -355,3 +355,67 @@ fn before_sees_the_file_of_the_case() {
     let v = json(&dir, &[]);
     assert_eq!(v["failed"], 0, "{v}");
 }
+
+/// The port dies in a step that is not the last one: no entry and no list covers that.
+#[test]
+fn a_crash_in_an_earlier_step_cannot_be_accepted() {
+    let port = "case \"$1\" in save) kill -SEGV $$ ;; show) echo other ;; esac\n";
+    let old = "case \"$1\" in save) ;; show) echo text ;; esac\n";
+    let accept = "\n[[diff.accept]]\ncase = \"kv\"\nreason = \"other words\"\n";
+    let c = contract("steps = [\"save\", \"show\"]") + accept;
+    let dir = project("early-crash", &c);
+    std::fs::write(dir.join("old.sh"), old).unwrap();
+    // Without the crash, the entry covers it.
+    std::fs::write(dir.join("new.sh"), port.replace("kill -SEGV $$", "")).unwrap();
+    let out = json(&dir, &[]);
+    assert_eq!((&out["accepted"], &out["failed"]), (&1.into(), &0.into()));
+    let quiet = out["cases"][0]["difference"].clone();
+    std::fs::write(dir.join("new.sh"), port).unwrap();
+    let out = json(&dir, &[]);
+    assert_eq!(out["failed"], 1, "{out}");
+    let problems = out["cases"][0]["problems"].to_string();
+    assert!(problems.contains("in step 1 `save`"), "{problems}");
+    assert!(quiet.is_string());
+    // Nor is it the known failure of before.
+    std::fs::write(
+        dir.join("riir.toml"),
+        contract("steps = [\"save\", \"show\"]"),
+    )
+    .unwrap();
+    std::fs::write(dir.join("new.sh"), port.replace("kill -SEGV $$", "")).unwrap();
+    let update = riir(&dir, &["diff", "--update-known", "--allow-new"]);
+    assert!(dir.join("riir-known.toml").is_file(), "{}", text(&update));
+    assert!(riir(&dir, &["diff"]).status.success());
+    std::fs::write(dir.join("new.sh"), port).unwrap();
+    assert!(!riir(&dir, &["diff"]).status.success());
+    // Both of them dead is no match.
+    let _ = std::fs::remove_file(dir.join("riir-known.toml"));
+    std::fs::write(dir.join("old.sh"), port).unwrap();
+    let out = json(&dir, &[]);
+    assert_eq!(out["matched"], 0, "{out}");
+    assert!(
+        out["cases"][0]["problems"]
+            .to_string()
+            .contains("both programs crashed in step 1"),
+        "{out}"
+    );
+}
+
+/// The pin of an entry holds the exit of each step, also under a mask that hides it.
+#[test]
+fn a_pin_does_not_cover_an_exit_that_a_mask_hides() {
+    let c = contract("steps = [\"save\", \"show\"]").replace(
+        "cwd = \"fresh\"",
+        "cwd = \"fresh\"\nreplace = [{ pattern = '\\d+', with = \"N\" }]",
+    );
+    let dir = project("masked-exit", &c);
+    std::fs::write(dir.join("old.sh"), "[ \"$1\" = save ] || echo text\n").unwrap();
+    let port = |exit: u32| format!("[ \"$1\" = save ] && exit {exit}; echo other\n");
+    std::fs::write(dir.join("new.sh"), port(0)).unwrap();
+    let out = riir(&dir, &["diff", "--accept", "kv", "--reason", "other words"]);
+    assert!(out.status.success(), "{}", text(&out));
+    assert!(riir(&dir, &["diff"]).status.success());
+    std::fs::write(dir.join("new.sh"), port(3)).unwrap();
+    let out = json(&dir, &[]);
+    assert_eq!(out["failed"], 1, "{out}");
+}
