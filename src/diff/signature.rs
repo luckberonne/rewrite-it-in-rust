@@ -8,6 +8,7 @@
 use super::compare::{compared, counted, difference, first_difference, prepare};
 use super::exec::{CaseRun, RunOutput};
 use super::mask::Side;
+use super::steps::step_exits;
 use super::{DiffOptions, FileProblem, Written, panics};
 use std::borrow::Cow;
 use std::fmt;
@@ -26,6 +27,9 @@ pub(super) struct Signature {
     outputs: Vec<(&'static str, Change)>,
     /// How the first file that differs does, and its text.
     file: Option<(FileProblem, Option<Change>)>,
+    /// The steps before the last where the port died, or whose exit a mask hides: `step 1 `x`: old
+    /// 0, new 3`. The endings are those of the last step.
+    steps: Vec<String>,
 }
 
 /// How a program ended.
@@ -79,6 +83,7 @@ impl Signature {
         let (old, new) = (Ending::of(&run.old), Ending::of(&run.new));
         let mut outputs = Vec::new();
         let mut file = None;
+        let mut steps = Vec::new();
         if old.finished() && new.finished() {
             for (name, a, b) in compared(run, opts) {
                 // Its first line that differs may be one that the entry forgives.
@@ -97,6 +102,13 @@ impl Signature {
                     outputs.push((name, Change::at(&a, &b, at)));
                 }
             }
+            let exits = step_exits(run);
+            let last = exits.len().saturating_sub(1);
+            steps = exits[..last]
+                .iter()
+                .filter(|s| s.crash().is_some() || s.hidden(opts))
+                .map(|s| format!("{}: old {}, new {}", s.label(), s.old, s.new))
+                .collect();
             file = files.diffs.first().map(|d| {
                 let text = d.first_diff.as_ref();
                 let change = text.map(|t| Change::in_line(t.old.as_bytes(), t.new.as_bytes()));
@@ -109,12 +121,14 @@ impl Signature {
             || crashed
             || (run.old.code, run.old.signal) != (run.new.code, run.new.signal)
             || !outputs.is_empty()
-            || file.is_some();
+            || file.is_some()
+            || !steps.is_empty();
         fails.then_some(Signature {
             old,
             new,
             outputs,
             file,
+            steps,
         })
     }
 
@@ -354,6 +368,9 @@ impl fmt::Display for Signature {
             write!(f, "both: {}", self.old)?;
         } else {
             write!(f, "old: {}, new: {}", self.old, self.new)?;
+        }
+        for step in &self.steps {
+            write!(f, "; {step}")?;
         }
         for (name, change) in &self.outputs {
             write!(f, "; {name}: {change}")?;

@@ -13,7 +13,9 @@ use crate::ui::{bold, dim, green, orange, red, yellow};
 /// The report on the terminal, with the first `show` failing cases.
 pub fn print(r: &DiffReport, show: usize) {
     let generated = r.fuzz.as_ref().map_or(0, |f| f.generated);
-    let corpus = r.total - generated;
+    // What `broken_output` found is no input.
+    let tried = |c: &&super::CaseResult| c.input.starts_with(super::BROKEN_OUTPUT);
+    let corpus = r.total - generated - r.cases.iter().filter(tried).count();
     let mut header = match &r.partial {
         Some(p) => format!("— {} of {corpus} inputs", corpus - p.names.len()),
         None => format!("— {corpus} inputs"),

@@ -5,6 +5,7 @@ use super::exec::{CaseRun, RunOutput, broken, exit_name};
 use super::mask::{Side, apply_all};
 use super::quiet::last_error;
 use super::show::{clip, describe, visible};
+use super::steps::step_exits;
 use super::written::{self, FileProblem, Written, is_blank};
 use super::{DiffOptions, FirstDiff};
 use regex::bytes::{Match, Regex};
@@ -247,10 +248,57 @@ pub(super) fn same_line(a: &[u8], b: &[u8], tolerance: Option<f64>) -> bool {
     let ((gaps_a, nums_a), (gaps_b, nums_b)) = (split_numbers(a), split_numbers(b));
     nums_a.len() == nums_b.len()
         && same_text((&gaps_a, &nums_a), (&gaps_b, &nums_b))
-        && nums_a
-            .iter()
-            .zip(&nums_b)
-            .all(|(x, y)| same_number(x.as_bytes(), y.as_bytes(), tolerance))
+        && nums_a.iter().zip(&nums_b).all(|(x, y)| {
+            let named = in_a_name(a, x) || in_a_name(b, y);
+            x.as_bytes() == y.as_bytes()
+                || !named && same_number(x.as_bytes(), y.as_bytes(), tolerance)
+        })
+}
+
+/// Part of a version, an address or a file name, and no quantity: `1.2.3`, `10.0.0.1`,
+/// `dump.20261231`, `libz.so.1.10`. A range (`0.5..0.7`, `0.5-0.7`) has two quantities, and the dot
+/// of `approx.0.5` ends a word.
+fn in_a_name(line: &[u8], m: &Match<'_>) -> bool {
+    let of_number = |b: u8| b.is_ascii_digit() || b == b'.';
+    let two_dots = |at: usize| line[at..].starts_with(b"..");
+    // A sign is not part of the number before it.
+    let mut from = m.start() + usize::from(matches!(line[m.start()], b'+' | b'-'));
+    while from > 0 && of_number(line[from - 1]) && !two_dots(from - 1) {
+        from -= 1;
+    }
+    let mut to = m.end();
+    while to < line.len() && of_number(line[to]) && !two_dots(to) && !two_dots(to - 1) {
+        to += 1;
+    }
+    let mut run = &line[from..to];
+    while let [rest @ .., b'.'] = run {
+        run = rest;
+    }
+    let word = |b: &&u8| b.is_ascii_alphanumeric() || matches!(**b, b'.' | b'_' | b'-');
+    let before = &line[..from];
+    // `1.2.3-1.10`: what follows a version is part of it.
+    if let [earlier @ .., b'-' | b'+'] = before
+        && let from = earlier.len() - earlier.iter().rev().take_while(|b| of_number(**b)).count()
+        && dots(&earlier[from..]) > 1
+        && !earlier[from..].windows(2).any(|w| w == b"..")
+    {
+        return true;
+    }
+    let after_word = before.last().is_some_and(u8::is_ascii_alphabetic);
+    let Some(rest) = run.strip_prefix(b".") else {
+        return dots(run) > 1;
+    };
+    if !after_word {
+        return dots(rest) > 1;
+    }
+    // `libfoo.1.10.dylib`: the name goes on.
+    let goes_on = matches!(&line[from + run.len()..], [b'.', c, ..] if c.is_ascii_alphabetic());
+    // `dump.20261231` and `lib.so.1.10`, but not `Rs.1.50`.
+    goes_on || dots(rest) != 1 || before.iter().rev().take_while(word).any(|b| *b == b'.')
+}
+
+fn dots(run: &[u8]) -> usize {
+    run.iter().filter(|b| **b == b'.').count()
 }
 
 /// Two integers match only as text. So do numbers too large for an `f64` (`1e309`): they would all
@@ -407,6 +455,8 @@ pub(super) fn problems(
     if problems.is_empty() {
         if old.signal.is_some() && new.signal.is_some() {
             problems.push(BOTH_CRASHED.to_string());
+        } else if let Some(step) = step_exits(run).iter().find(|s| s.both_crash()) {
+            problems.push(format!("{BOTH_CRASHED} in {}", step.label()));
         }
         if !run.steps.is_empty() {
             // Every step has its exit status in the output, so the step that differs is named.

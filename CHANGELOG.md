@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **A case with steps can fail where it passed.** Only the exit of the last step was judged like that of any case. Now a port that crashes or panics in an earlier step can't be accepted nor stay under a known failure of another kind, and both programs crashing in the same step is no match. An accept entry without `difference` does not cover an original that crashes in an earlier step. When a `replace` hides the exit of a step (`\d+`), the `difference` of an entry and the list of known failures now hold it: if that exit differs, accept the case again. The list of known failures names a crash in an earlier step too: one that is already listed shows as new once (`--update-known --allow-new`).
+- `gate` also runs `--fuzz` with the `[diff.fuzz]` of the base when the contract has another one now. Options added after the pin that both programs reject left few inputs that reached the port, and a wrong one could pass.
+- `diff --ignore-trailing-whitespace` and `--ignore-crlf`, when the contract does not have them, are noted in the report and in the history like `--new` or `--inputs`. `status` (and `latest` in the one of MCP) no longer says that parity holds, or broke, because of a run with something replaced on the command line; the badge already left those out. If your CI records runs with one of these options, put it in `riir.toml`.
+- With `float_tolerance`, versions, addresses and the number of a file name (`1.10.0`, `10.0.0.1`, `dump.20261231`) must be equal: they are no decimals.
+- `--broken-output` says that it does not try a command that goes through `cargo riir http`, and what it finds is not counted among the inputs at the top of the report.
 - The badge of `cargo riir status --badge` counts the differences that a person accepted, and says how many: `parity 47/47, 2 accepted`. It said `45/47` in green.
 - When the hooks refuse to write a frozen file, they say `writing riir.toml` instead of naming `tee`, which the agent had not run if it used `Set-Content`.
 

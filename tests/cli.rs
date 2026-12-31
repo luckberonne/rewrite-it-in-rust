@@ -53,8 +53,11 @@ stdin = "corpus/a.txt"
     assert!(text(&out).contains("3 match"), "{}", text(&out));
     assert!(dir.join(".riir/history.jsonl").is_file());
 
-    // The command line overrides the contract: this port breaks one case.
-    let out = riir(&dir, &["diff", "--new", "sed s/two/2/ {}", "--record"]);
+    // The port changes, and breaks one case.
+    let contract = std::fs::read_to_string(dir.join("riir.toml")).unwrap();
+    let broken = contract.replace("new = \"cat {}\"", "new = \"sed s/two/2/ {}\"");
+    std::fs::write(dir.join("riir.toml"), broken).unwrap();
+    let out = riir(&dir, &["diff", "--record"]);
     assert_eq!(out.status.code(), Some(1), "{}", text(&out));
 
     let out = riir(&dir, &["status"]);

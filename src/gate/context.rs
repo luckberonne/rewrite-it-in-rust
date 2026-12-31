@@ -2,7 +2,7 @@
 
 use super::project::Built;
 use crate::contract::{self, GateKeys, Overrides};
-use crate::diff::{self, DiffReport};
+use crate::diff::{self, DiffOptions, DiffReport};
 use crate::guard::Snapshot;
 use anyhow::{Context as _, Result, bail};
 use std::cell::OnceCell;
@@ -90,6 +90,29 @@ impl Drop for Context {
         if let Some(lock) = self.lock.get() {
             let _ = std::fs::remove_file(lock);
         }
+    }
+}
+
+pub(super) struct PinnedFuzz {
+    args: Vec<Vec<String>>,
+    generator: Option<String>,
+}
+
+impl PinnedFuzz {
+    /// The run of the contract with the section of the base. `None` when that had neither options
+    /// nor a generator and there is nothing to mutate: it generated nothing then either.
+    pub fn run(self, ctx: &Context) -> Result<Option<DiffReport>, String> {
+        let bare = self.args.is_empty() && self.generator.is_none();
+        match ctx.run_diff(ctx.seed(), Some(self)) {
+            Ok(report) => Ok(Some(report)),
+            Err(_) if bare => Ok(None),
+            Err(e) => Err(e),
+        }
+    }
+
+    fn put(self, opts: &mut DiffOptions) {
+        opts.fuzz_args = self.args;
+        opts.fuzz_generator = self.generator;
     }
 }
 
@@ -218,16 +241,42 @@ impl Context {
 
     /// The contract's differential run, with `--fuzz`. It runs once, for the two checks that read it.
     pub fn diff(&self) -> &Result<DiffReport, String> {
-        self.diff.get_or_init(|| {
-            let opts = contract::resolve(Overrides {
-                config: Some(self.contract.clone()),
-                fuzz: if self.recorded() { 0 } else { self.req.fuzz },
-                seed: self.req.seed,
-                jobs: self.req.jobs,
-                ..Overrides::default()
-            })
-            .map_err(|e| format!("{e:#}"))?;
-            diff::run(&opts).map_err(|e| format!("{e:#}"))
+        self.diff.get_or_init(|| self.run_diff(self.req.seed, None))
+    }
+
+    /// One more run of the whole contract, of what is built now.
+    pub fn run_diff(
+        &self,
+        seed: Option<u64>,
+        fuzz: Option<PinnedFuzz>,
+    ) -> Result<DiffReport, String> {
+        let mut opts = contract::resolve(Overrides {
+            config: Some(self.contract.clone()),
+            fuzz: if self.recorded() { 0 } else { self.req.fuzz },
+            seed,
+            jobs: self.req.jobs,
+            ..Overrides::default()
+        })
+        .map_err(|e| format!("{e:#}"))?;
+        if let Some(fuzz) = fuzz {
+            fuzz.put(&mut opts);
+        }
+        diff::run(&opts).map_err(|e| format!("{e:#}"))
+    }
+
+    /// `[diff.fuzz]` as the base had it, when it is another one now. More options are allowed since
+    /// the pin, and enough of them that both programs reject leave no input that reaches the port.
+    pub fn pinned_fuzz(&self) -> Option<PinnedFuzz> {
+        if self.req.fuzz == 0 || self.recorded() {
+            return None;
+        }
+        let keys = |text: &str| Some(contract::raw(text).ok()?.diff.fuzz);
+        let base = self.base.read(Path::new(contract::FILE)).ok()??;
+        let was = keys(&String::from_utf8_lossy(&base))?;
+        let is = keys(&std::fs::read_to_string(&self.contract).ok()?)?;
+        (was.args != is.args || was.generator != is.generator).then_some(PinnedFuzz {
+            args: was.args,
+            generator: was.generator,
         })
     }
 

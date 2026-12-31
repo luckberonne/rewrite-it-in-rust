@@ -116,7 +116,8 @@ pub struct DiffOptions {
     pub broken_output: Vec<Broken>,
     /// The programs write there, and not to us: for that trial.
     pub(crate) stdout: Option<Broken>,
-    /// What the command line replaced of the contract (`inputs`, `old`, `new`).
+    /// What the command line replaced of the contract (`inputs`, `old`, `new`, and the rules it
+    /// loosened).
     pub replaced: Vec<&'static str>,
 }
 
