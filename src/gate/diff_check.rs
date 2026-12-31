@@ -3,8 +3,7 @@
 use super::context::Context;
 use super::project::Built;
 use super::{Check, Example};
-use crate::contract::{self, Overrides};
-use crate::diff::{self, CaseResult, DiffReport, never_ran_fix};
+use crate::diff::{CaseResult, DiffReport, never_ran_fix};
 
 /// The run, or the check that says why there is none.
 fn report<'a>(ctx: &'a Context, id: &'static str) -> Result<&'a DiffReport, Box<Check>> {
@@ -45,22 +44,12 @@ fn pinned_fuzz(ctx: &Context, now: Check) -> Check {
         return now;
     };
     const FIX: &str = "put `[diff.fuzz]` back as the base has it and run `cargo riir diff --fuzz` to see the cases; new options for --fuzz go in the commit that pins the cases";
-    let run = || {
-        let mut opts = contract::resolve(Overrides {
-            config: Some(ctx.contract.clone()),
-            fuzz: ctx.req.fuzz,
-            seed: ctx.seed(),
-            jobs: ctx.req.jobs,
-            ..Overrides::default()
-        })?;
-        pinned.put(&mut opts);
-        diff::run(&opts)
-    };
-    let r = match run() {
-        Ok(r) => r,
+    let r = match pinned.run(ctx) {
+        Ok(Some(r)) => r,
+        Ok(None) => return now,
         Err(e) => {
             let why = "the `[diff.fuzz]` of the base was not run";
-            return Check::not_checked("diff", format!("{why}: {e:#}"))
+            return Check::not_checked("diff", format!("{why}: {e}"))
                 .fix(FIX)
                 .facts([why.to_string()]);
         }

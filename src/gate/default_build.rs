@@ -6,8 +6,7 @@ use super::context::Context;
 use super::diff_check::{examples, not_compared, notes, written_not_compared};
 use super::features;
 use super::project::{build_args, cargo, problems};
-use crate::contract::{self, Overrides};
-use crate::diff::{self, DiffReport};
+use crate::diff::DiffReport;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 
@@ -61,19 +60,15 @@ fn compare(ctx: &Context) -> Result<DiffReport, String> {
 
 fn run(ctx: &Context) -> Result<DiffReport, String> {
     build(ctx, &[])?;
-    let mut opts = contract::resolve(Overrides {
-        config: Some(ctx.contract.clone()),
-        fuzz: if ctx.recorded() { 0 } else { ctx.req.fuzz },
-        // The inputs of the first run.
-        seed: ctx.seed(),
-        jobs: ctx.req.jobs,
-        ..Overrides::default()
-    })
-    .map_err(|e| format!("{e:#}"))?;
-    if let Some(pinned) = ctx.pinned_fuzz() {
-        pinned.put(&mut opts);
+    // The inputs of the first run.
+    let now = ctx.run_diff(ctx.seed(), None)?;
+    if now.failed + now.known > 0 || now.partial.is_some() {
+        return Ok(now);
     }
-    diff::run(&opts).map_err(|e| format!("{e:#}"))
+    let Some(pinned) = ctx.pinned_fuzz() else {
+        return Ok(now);
+    };
+    Ok(pinned.run(ctx)?.unwrap_or(now))
 }
 
 fn build(ctx: &Context, features: &[String]) -> Result<(), String> {

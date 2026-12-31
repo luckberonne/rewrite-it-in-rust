@@ -419,3 +419,22 @@ fn a_pin_does_not_cover_an_exit_that_a_mask_hides() {
     let out = json(&dir, &[]);
     assert_eq!(out["failed"], 1, "{out}");
 }
+
+/// One more step that dies is another failure, whatever the list has for the first one.
+#[test]
+fn a_known_crash_does_not_cover_the_crash_of_another_step() {
+    let dir = project(
+        "two-crashes",
+        &contract("steps = [\"save\", \"load\", \"show\"]"),
+    );
+    std::fs::write(dir.join("old.sh"), "echo ok\n").unwrap();
+    let port =
+        |load: &str| format!("case $1 in save) kill -SEGV $$ ;; load) {load} ;; esac; echo ok\n");
+    std::fs::write(dir.join("new.sh"), port(":")).unwrap();
+    riir(&dir, &["diff", "--update-known", "--allow-new"]);
+    assert!(riir(&dir, &["diff"]).status.success());
+    for worse in ["kill -ABRT $$", "exit 101"] {
+        std::fs::write(dir.join("new.sh"), port(worse)).unwrap();
+        assert!(!riir(&dir, &["diff"]).status.success(), "{worse}");
+    }
+}

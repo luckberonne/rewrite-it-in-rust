@@ -248,24 +248,28 @@ pub(super) fn same_line(a: &[u8], b: &[u8], tolerance: Option<f64>) -> bool {
     let ((gaps_a, nums_a), (gaps_b, nums_b)) = (split_numbers(a), split_numbers(b));
     nums_a.len() == nums_b.len()
         && same_text((&gaps_a, &nums_a), (&gaps_b, &nums_b))
-        && nums_a
-            .iter()
-            .zip(&nums_b)
-            .all(|(x, y)| same_number(after_dot(a, x), after_dot(b, y), tolerance))
+        && nums_a.iter().zip(&nums_b).all(|(x, y)| {
+            let named = in_a_name(a, x) || in_a_name(b, y);
+            x.as_bytes() == y.as_bytes()
+                || !named && same_number(x.as_bytes(), y.as_bytes(), tolerance)
+        })
 }
 
-/// The number as text. In `dump.2026` and `1.2.3` the dot before the last digits is a separator:
-/// they are an integer, not a decimal below 1.
-fn after_dot<'a>(line: &[u8], m: &Match<'a>) -> &'a [u8] {
-    let text = m.as_bytes();
-    let joined = m
-        .start()
-        .checked_sub(1)
-        .is_some_and(|i| line[i].is_ascii_alphanumeric() || line[i] == b'.');
-    match text.strip_prefix(b".") {
-        Some(digits) if joined => digits,
-        _ => text,
+/// Part of a version, an address or a file name, and no quantity: `1.2.3`, `10.0.0.1`,
+/// `dump.20261231`. A range (`0.5..0.7`) has two quantities.
+fn in_a_name(line: &[u8], m: &Match<'_>) -> bool {
+    let of_number = |b: &&u8| b.is_ascii_digit() || **b == b'.';
+    let from = m.start() - line[..m.start()].iter().rev().take_while(of_number).count();
+    let to = m.end() + line[m.end()..].iter().take_while(of_number).count();
+    let run = &line[from..to];
+    let end = run.iter().rposition(|b| *b != b'.').map_or(0, |i| i + 1);
+    let run = &run[..end];
+    if run.windows(2).any(|w| w == b"..") {
+        return false;
     }
+    let dots = run.iter().filter(|b| **b == b'.').count();
+    let after_word = from > 0 && line[from - 1].is_ascii_alphabetic();
+    dots > 1 || run.starts_with(b".") && after_word
 }
 
 /// Two integers match only as text. So do numbers too large for an `f64` (`1e309`): they would all

@@ -99,7 +99,18 @@ pub(super) struct PinnedFuzz {
 }
 
 impl PinnedFuzz {
-    pub fn put(self, opts: &mut DiffOptions) {
+    /// The run of the contract with the section of the base. `None` when that had neither options
+    /// nor a generator and there is nothing to mutate: it generated nothing then either.
+    pub fn run(self, ctx: &Context) -> Result<Option<DiffReport>, String> {
+        let bare = self.args.is_empty() && self.generator.is_none();
+        match ctx.run_diff(ctx.seed(), Some(self)) {
+            Ok(report) => Ok(Some(report)),
+            Err(_) if bare => Ok(None),
+            Err(e) => Err(e),
+        }
+    }
+
+    fn put(self, opts: &mut DiffOptions) {
         opts.fuzz_args = self.args;
         opts.fuzz_generator = self.generator;
     }
@@ -230,17 +241,27 @@ impl Context {
 
     /// The contract's differential run, with `--fuzz`. It runs once, for the two checks that read it.
     pub fn diff(&self) -> &Result<DiffReport, String> {
-        self.diff.get_or_init(|| {
-            let opts = contract::resolve(Overrides {
-                config: Some(self.contract.clone()),
-                fuzz: if self.recorded() { 0 } else { self.req.fuzz },
-                seed: self.req.seed,
-                jobs: self.req.jobs,
-                ..Overrides::default()
-            })
-            .map_err(|e| format!("{e:#}"))?;
-            diff::run(&opts).map_err(|e| format!("{e:#}"))
+        self.diff.get_or_init(|| self.run_diff(self.req.seed, None))
+    }
+
+    /// One more run of the whole contract, of what is built now.
+    pub fn run_diff(
+        &self,
+        seed: Option<u64>,
+        fuzz: Option<PinnedFuzz>,
+    ) -> Result<DiffReport, String> {
+        let mut opts = contract::resolve(Overrides {
+            config: Some(self.contract.clone()),
+            fuzz: if self.recorded() { 0 } else { self.req.fuzz },
+            seed,
+            jobs: self.req.jobs,
+            ..Overrides::default()
         })
+        .map_err(|e| format!("{e:#}"))?;
+        if let Some(fuzz) = fuzz {
+            fuzz.put(&mut opts);
+        }
+        diff::run(&opts).map_err(|e| format!("{e:#}"))
     }
 
     /// `[diff.fuzz]` as the base had it, when it is another one now. More options are allowed since
