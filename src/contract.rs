@@ -671,6 +671,12 @@ fn note_replaced(opts: &mut DiffOptions, o: &Overrides, has_contract: bool) {
     if !opts.inputs.is_empty() && !o.inputs.is_empty() {
         opts.replaced.push("inputs");
     }
+    if o.ignore_trailing_whitespace && !opts.ignore_trailing_whitespace {
+        opts.replaced.push("ignore_trailing_whitespace");
+    }
+    if o.ignore_crlf && !opts.ignore_crlf {
+        opts.replaced.push("ignore_crlf");
+    }
 }
 
 /// Read the list of known failures: the one of `--known`, the one the contract names, or the file
