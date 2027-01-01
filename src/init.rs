@@ -55,7 +55,7 @@ pub fn run(req: &Request) -> Result<()> {
             "CARGO_TARGET_DIR is set: `cargo build` puts the binary there and `diff` will not find it at {new}. Unset it for this project (the gate builds into ./target whatever it says)."
         );
     }
-    let pin = first_pin(&req.dir, &name);
+    let pin = first_pin(&req.dir, &name, &shown);
     println!(
         "\nRead it: it is a guess. If the program takes arguments instead of a file, write them in [[diff.case]] entries (riir.toml shows one).\n\
          Next, before writing any Rust:\n  \
@@ -224,24 +224,47 @@ fn ignore(dir: &Path, python: bool) -> Result<Vec<&'static str>> {
     Ok(wanted)
 }
 
-/// The command that pins what this contract compares: the whole program. The only unit there is, or
-/// all of them as one, as a part of the program needs commands that call only it.
-fn first_pin(dir: &Path, name: &str) -> String {
+/// The command that pins what this contract compares: the program `original` with what it imports.
+/// The only unit there is, or all of them as one, as a part of the program needs commands that
+/// call only it. Another program of the folder is not run by this contract, so it stays out.
+fn first_pin(dir: &Path, name: &str, original: &str) -> String {
     let units = crate::scan::scan(dir, &crate::scan::ScanOptions { all_dirs: false })
         .map_or_else(|_| Vec::new(), |r| r.units);
-    if let [only] = units.as_slice() {
+    let holds = |u: &&crate::scan::Unit| u.files.iter().any(|f| f == original);
+    let Some(main) = units.iter().find(holds) else {
+        return "cargo riir unit pin <unit>   (`cargo riir next` says which)".to_string();
+    };
+    let mut program = vec![main];
+    let mut at = 0;
+    while let Some(unit) = program.get(at) {
+        for id in unit.depends_on.iter().chain(&unit.types_from) {
+            let found = units.iter().find(|u| u.id == *id);
+            program.extend(found.filter(|u| !program.iter().any(|p| p.id == u.id)));
+        }
+        at += 1;
+    }
+    if program.len() == 1 {
         return format!(
             "cargo riir unit pin {}   (`cargo riir next` says what to port)",
-            only.id
+            main.id
         );
     }
-    let taken = |n: &str| units.iter().any(|u| u.id == n);
     let mut whole = name.to_string();
-    while taken(&whole) {
+    while units.iter().any(|u| u.id == whole) {
         whole.push_str("-program");
     }
+    let (paths, what) = if program.len() == units.len() {
+        (String::new(), "the program")
+    } else {
+        let files = program.iter().flat_map(|u| &u.files);
+        let paths = files.map(|f| match f.contains(' ') {
+            true => format!(" \"{f}\""),
+            false => format!(" {f}"),
+        });
+        (paths.collect(), "the program and what it imports")
+    };
     format!(
-        "cargo riir unit pin {whole} --whole   (the program as one unit, which is what this riir.toml compares)\n     \
+        "cargo riir unit pin {whole} --whole{paths}   ({what} as one unit, which is what this riir.toml compares)\n     \
          or unit by unit: `cargo riir next` says which is first, and `old` and `new` have to call that unit alone (`cargo riir driver` prints a program for that)"
     )
 }

@@ -22,6 +22,7 @@ mod unit;
 mod whole;
 
 pub use brief::Brief;
+pub(crate) use reach::Ports;
 pub use reach::{NotInUse, Reach, UNUSED};
 pub use state::{FILE, Note, State, Status};
 pub use unit::{Action, finish_gate, pin_caveat, reach_of, run as unit, start_gate};
@@ -214,7 +215,8 @@ pub(crate) fn survey(
 /// cases judge that part only as far as the program shows it, and `new` would have to be the rest.
 pub(crate) fn runs_the_program(dir: &Path, r: &ScanReport, ids: &[String]) -> Option<String> {
     let text = std::fs::read_to_string(dir.join(crate::contract::FILE)).ok()?;
-    let old = crate::contract::raw(&text).ok()?.diff.old?;
+    let contract = crate::contract::raw(&text).ok()?;
+    let old = contract.diff.old?;
     let named = scan::named_files(dir, &old);
     let of = |file: &String| r.units.iter().find(|u| u.files.contains(file));
     let units: Vec<&scan::Unit> = named.iter().filter_map(of).collect();
@@ -222,8 +224,17 @@ pub(crate) fn runs_the_program(dir: &Path, r: &ScanReport, ids: &[String]) -> Op
     if units.iter().any(|u| ids.contains(&u.id)) {
         return None;
     }
+    // A driver that somebody wrote: it imports the unit, and is no part of the original.
+    let original = contract.gate.original.map(|o| dir.join(o));
+    let apart = |u: &scan::Unit| {
+        let outside = |o: &std::path::PathBuf| !u.files.iter().any(|f| dir.join(f).starts_with(o));
+        original.as_ref().is_some_and(outside) && u.depends_on.iter().any(|d| ids.contains(d))
+    };
+    if units.iter().any(|u| apart(u)) {
+        return None;
+    }
     Some(format!(
-        "`old` in {} runs {}, not {}: to judge one unit, `old` and `new` have to call it alone (`cargo riir driver` prints a program for that); to port the program as one, `cargo riir unit pin <name> --whole`",
+        "`old` in {} runs {}, not {}. That is right if it only calls this unit. If it is the program: to judge one unit, `old` and `new` have to call it alone (`cargo riir driver` prints a program for that); to port the program as one, `cargo riir unit pin <name> --whole`",
         crate::contract::FILE,
         first.id,
         ids.join(", ")

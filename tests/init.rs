@@ -302,6 +302,81 @@ fn a_program_of_several_modules_is_pinned_whole() {
     assert!(out.contains("0 of 1 units ported"), "{out}");
 }
 
+/// The contract runs one program: another one of the folder would pass without having run.
+#[test]
+fn another_program_of_the_folder_stays_out_of_the_pin() {
+    let other = ("other.py", "print(1)\n");
+    let dir = project("two", &[("tool.py", ORIGINAL), other]);
+    let (code, out) = riir(&dir, &["init", "tool.py"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("unit pin tool  "), "{out}");
+
+    let main = format!("import words\n{ORIGINAL}");
+    let words = ("words.py", "def first(text):\n    return text.split()[0]\n");
+    let dir = project(
+        "three",
+        &[
+            ("tool.py", &main),
+            words,
+            other,
+            ("tests/parity/a.txt", "one two\n"),
+        ],
+    );
+    let (code, out) = riir(&dir, &["init", "tool.py"]);
+    assert_eq!(code, 0, "{out}");
+    let pin = "unit pin tool-program --whole tool.py words.py";
+    assert!(out.contains(pin), "{out}");
+    git(&dir, &["init", "-q", "-b", "main"]);
+    git(&dir, &["add", "-A"]);
+    git(&dir, &["commit", "-qm", "cases"]);
+    let (code, out) = riir(&dir, &pin.split(' ').collect::<Vec<_>>());
+    assert_eq!(code, 0, "{out}");
+    let (_, out) = riir(&dir, &["status"]);
+    assert!(out.contains("0 of 2 units ported"), "{out}");
+}
+
+#[test]
+fn a_driver_that_calls_the_unit_is_no_warning() {
+    let call = "import sys\nsys.path.insert(0, 'lib')\nimport words\nprint(words.first(open(sys.argv[1]).read()))\n";
+    let dir = project(
+        "called",
+        &[
+            ("call_words.py", call),
+            (
+                "lib/words.py",
+                "def first(text):\n    return text.split()[0]\n",
+            ),
+            ("tests/parity/a.txt", "one two\n"),
+            (
+                "riir.toml",
+                "[diff]\nold = \"python3 call_words.py {}\"\nnew = \"target/debug/port {}\"\ninputs = [\"tests/parity\"]\n[gate]\noriginal = \"lib\"\n",
+            ),
+        ],
+    );
+    git(&dir, &["init", "-q", "-b", "main"]);
+    git(&dir, &["add", "-A"]);
+    git(&dir, &["commit", "-qm", "cases"]);
+    let (code, out) = riir(&dir, &["unit", "pin", "lib/words"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(!out.contains("Warning"), "{out}");
+}
+
+#[test]
+fn a_contract_that_compares_nothing_can_be_pinned() {
+    let skip = |check: &str| format!("[[gate.skip]]\ncheck = \"{check}\"\nreason = \"r\"\n");
+    let contract = format!(
+        "[diff]\nold = \"python3 tool.py\"\nnew = \"target/debug/port\"\n[[diff.case]]\nname = \"a\"\nargs = \"x\"\n{}{}",
+        skip("diff"),
+        skip("compared")
+    );
+    let dir = project("skips", &[("tool.py", ORIGINAL), ("riir.toml", &contract)]);
+    git(&dir, &["init", "-q", "-b", "main"]);
+    git(&dir, &["add", "-A"]);
+    git(&dir, &["commit", "-qm", "cases"]);
+    let (code, out) = riir(&dir, &["unit", "pin", "tool"]);
+    assert_eq!(code, 0, "{out}");
+}
+
 #[test]
 fn a_unit_that_the_commands_do_not_call_is_said() {
     let main = format!("import words\n{ORIGINAL}");

@@ -192,7 +192,7 @@ impl Candidate {
             Some("a command starts a container, and it is the one that writes")
         } else if [&opts.old, &opts.new]
             .iter()
-            .any(|c| c.contains("riir http "))
+            .any(|c| crate::http::is_command(c))
         {
             Some("a command goes through `cargo riir http`, and it is the one that writes")
         } else if self.found.is_none() {

@@ -30,6 +30,16 @@ pub fn can_be_fuzzed(dir: &Path) -> Result<()> {
             .cases
             .iter()
             .any(|c| c.input.is_some() || c.stdin.is_some());
+    // Or the contract says that nothing is compared.
+    let raw = std::fs::read_to_string(dir.join(contract::FILE)).ok();
+    let skip = raw.and_then(|t| contract::raw(&t).ok());
+    let skips = |id: &str| {
+        skip.as_ref()
+            .is_some_and(|f| f.gate.skip.iter().any(|s| s.check == id))
+    };
+    if skips("diff") && skips("compared") {
+        return Ok(());
+    }
     if has_input || opts.fuzz_generator.is_some() || opts.old_recorded.is_some() {
         return Ok(());
     }

@@ -16,6 +16,7 @@ use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::LazyLock;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Reach {
@@ -173,20 +174,31 @@ fn port_signs(
                 .map(String::from),
         );
     }
-    for name in ports {
-        let built = [
-            format!("target/release/{name}"),
-            format!("target/debug/{name}"),
-            format!("lib{name}.so"),
-            format!("lib{name}.dylib"),
-            format!("{name}.dll"),
-            format!("{name}.node"),
-        ];
-        if built.iter().any(|b| code.contains(b.as_str())) {
-            found.insert(name.clone());
-        }
-    }
+    found.extend(built_signs(code, ports));
     found
+}
+
+/// The names of `ports` whose built program or library has its path in the code.
+fn built_signs(code: &str, ports: &BTreeSet<String>) -> BTreeSet<String> {
+    let named = |name: &&String| in_target(code, name) || library(code, name);
+    ports.iter().filter(named).cloned().collect()
+}
+
+fn in_target(code: &str, name: &str) -> bool {
+    ["release", "debug"]
+        .iter()
+        .any(|profile| code.contains(&format!("target/{profile}/{name}")))
+}
+
+fn library(code: &str, name: &str) -> bool {
+    [
+        format!("lib{name}.so"),
+        format!("lib{name}.dylib"),
+        format!("{name}.dll"),
+        format!("{name}.node"),
+    ]
+    .iter()
+    .any(|file| code.contains(file.as_str()))
 }
 
 fn git_list(dir: &Path, args: &[&str]) -> Option<Vec<String>> {
@@ -204,6 +216,107 @@ fn git_list(dir: &Path, args: &[&str]) -> Option<Vec<String>> {
             .map(String::from)
             .collect(),
     )
+}
+
+/// The files that git has or would take.
+fn project_files(dir: &Path) -> Vec<String> {
+    let list = [
+        "ls-files",
+        "-z",
+        "--cached",
+        "--others",
+        "--exclude-standard",
+    ];
+    git_list(dir, &list).unwrap_or_default()
+}
+
+fn crate_folders(files: &[String]) -> Vec<String> {
+    files
+        .iter()
+        .filter_map(|f| f.strip_suffix("/Cargo.toml").map(String::from))
+        .collect()
+}
+
+/// A file as it was at the base, if it was there.
+type AtBase<'a> = dyn Fn(&str) -> Result<Option<Vec<u8>>, String> + 'a;
+
+/// The names of the port, to tell the files that call it.
+pub(crate) struct Ports {
+    /// Those that no file of the original has: an import of another one says nothing.
+    names: BTreeSet<String>,
+    /// All of them, for the paths of what is built.
+    all: BTreeSet<String>,
+    crates: Vec<String>,
+    files: Vec<String>,
+}
+
+impl Ports {
+    pub(crate) fn of(dir: &Path) -> Self {
+        let files = project_files(dir);
+        let all = port_names(dir, &files);
+        let mut names = all.clone();
+        for file in files.iter().filter(|f| IMPORTED.contains(&ending(f))) {
+            for part in named_imports::without_ending(file).split('/') {
+                names.remove(part);
+            }
+        }
+        Self {
+            names,
+            all,
+            crates: crate_folders(&files),
+            files,
+        }
+    }
+
+    /// `before` is the code it had: a library there with a name that the original has too is the
+    /// original's own.
+    fn named_in(&self, code: &str, file: &str, before: &str) -> bool {
+        // `os.path.join("target", "debug", "port")`, `Path("target") / "debug" / "port"`.
+        static JOINED: LazyLock<regex::Regex> = LazyLock::new(|| {
+            regex::Regex::new(r#"["']\)?\s*[,/]\s*["']"#).expect("a fixed pattern")
+        });
+        !port_signs(code, file, &self.names, &self.crates).is_empty()
+            || self.all.iter().any(|name| {
+                in_target(code, name)
+                    || in_target(&JOINED.replace_all(code, "/"), name)
+                    || (library(code, name) && !library(before, name))
+            })
+    }
+
+    /// Whether the code of `file` names the port, or imports a file that does and that it did not
+    /// import before. `base` gives a file as it was, if it was there.
+    pub(crate) fn called_by(&self, dir: &Path, file: &str, base: &AtBase) -> Result<bool, String> {
+        let code = |f: &str| {
+            let text = std::fs::read(dir.join(f)).ok()?;
+            Some(named_imports::code(&text, f))
+        };
+        let Some(own) = code(file) else {
+            return Ok(false);
+        };
+        let before = named_imports::code(&base(file)?.unwrap_or_default(), file);
+        if self.named_in(&own, file, &before) {
+            return Ok(true);
+        }
+        let targets = named_imports::targets(&own, file);
+        let had = named_imports::targets(&before, file);
+        let finds = |all: &[String], f: &str| all.iter().any(|t| named_imports::finds(t, f, file));
+        for f in self
+            .files
+            .iter()
+            .filter(|f| *f != file && finds(&targets, f))
+        {
+            let was = base(f)?;
+            // `lib/helpers/__init__.py` in the place of `lib/helpers.py` is imported as before.
+            if was.is_some() && finds(&had, f) {
+                continue;
+            }
+            let was = named_imports::code(&was.unwrap_or_default(), f);
+            if code(f).is_some_and(|c| self.named_in(&c, f, &was)) {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
 }
 
 /// The files of the project that differ from the commit, as they are on disk.
@@ -332,14 +445,7 @@ impl<'a> Project<'a> {
         let line = |l: Option<&String>| l.cloned().unwrap_or_default();
         let old = line(file.as_ref().and_then(|f| f.diff.old.as_ref()));
         let new = line(file.as_ref().and_then(|f| f.diff.new.as_ref()));
-        let list = [
-            "ls-files",
-            "-z",
-            "--cached",
-            "--others",
-            "--exclude-standard",
-        ];
-        let files = git_list(dir, &list).unwrap_or_default();
+        let files = project_files(dir);
         let mut ports = port_names(dir, &files);
         // A name that the original has too says nothing: a crate called after the package.
         for file in r.units.iter().flat_map(|u| &u.files) {
@@ -365,10 +471,7 @@ impl<'a> Project<'a> {
             original,
             old,
             new,
-            crates: files
-                .iter()
-                .filter_map(|f| f.strip_suffix("/Cargo.toml").map(String::from))
-                .collect(),
+            crates: crate_folders(&files),
             files,
             ports,
         }

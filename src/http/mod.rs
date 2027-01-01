@@ -55,6 +55,11 @@ pub fn run(opts: &Options) -> Result<bool> {
         }
     }
     let requests = request::parse(&input);
+    if let Some((line, request)) = unseparated(&input) {
+        eprintln!(
+            "warning: line {line}, `{request}`, is sent as a part of the request before it: put a line `###` above it"
+        );
+    }
     if requests.iter().all(|r| r.refused.is_some()) {
         eprintln!("the input has no request to send, such as `GET /`");
         for why in requests.iter().filter_map(|r| r.refused.as_ref()) {
@@ -92,6 +97,58 @@ pub(crate) fn why_nothing(code: Option<i32>, stderr: &[u8]) -> Option<String> {
     let why = first.strip_prefix(SAID_BY_US.as_bytes())?;
     (code == Some(NOTHING)).then(|| String::from_utf8_lossy(why).into_owned())
 }
+
+/// Whether a command goes through this.
+pub(crate) fn is_command(command: &str) -> bool {
+    command.contains("riir http ")
+}
+
+/// What `cargo riir http` in the command of a side takes its requests from, if it is there.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Requests {
+    /// The file of the case, in `{}`.
+    Input,
+    /// Whatever the case pipes: its `stdin`, or its file when `{}` is nowhere.
+    Piped { input: bool },
+}
+
+pub(crate) fn requests_of(command: &str) -> Option<Requests> {
+    if !is_command(command) {
+        return None;
+    }
+    let ours = |words: &[String]| {
+        words.windows(2).position(|w| {
+            let name = w[0].rsplit(['/', '\\']).next().unwrap_or_default();
+            w[1] == "http" && name.trim_end_matches(".exe").ends_with("riir")
+        })
+    };
+    let outer = crate::options::shell_words(command);
+    // `sh -c 'exec cargo riir http --file "$0" …' {}`.
+    let (words, at) = match ours(&outer) {
+        Some(at) => (outer, at),
+        None => outer
+            .iter()
+            .filter(|w| is_command(w))
+            .map(|w| crate::options::shell_words(w))
+            .find_map(|inner| ours(&inner).map(|at| (inner, at)))?,
+    };
+    let ours: Vec<&String> = words[at..].iter().take_while(|w| *w != "--").collect();
+    let file = ours.iter().enumerate().find_map(|(i, w)| {
+        let next = || ours.get(i + 1).map(|w| w.as_str());
+        w.strip_prefix("--file=")
+            .or_else(|| (*w == "--file").then(next).flatten())
+    });
+    match file {
+        Some("{}") => Some(Requests::Input),
+        Some("$0" | "$1" | "$@") if command.contains("{}") => Some(Requests::Input),
+        None | Some("-") => Some(Requests::Piped {
+            input: !command.contains("{}"),
+        }),
+        Some(_) => None,
+    }
+}
+
+pub(crate) use request::unseparated;
 
 /// End in the way that no comparison takes for an answer.
 fn stop(error: &anyhow::Error, server: Option<&Server>) -> ! {
@@ -305,5 +362,28 @@ mod tests {
             "b=; Expires=Thu, 01 Jan 1970 00:00:00 GMT",
         ]));
         assert_eq!(jar.header(), None);
+    }
+
+    #[test]
+    fn the_requests_of_a_command_are_its_file_or_its_input() {
+        let piped = |input| Some(Requests::Piped { input });
+        for (command, from) in [
+            ("cargo-riir http -- srv {port}", piped(true)),
+            ("cargo riir http --file - -- srv", piped(true)),
+            (
+                "/a/cargo-riir http --json --file {} -- srv",
+                Some(Requests::Input),
+            ),
+            ("cargo riir http --file={} -- srv", Some(Requests::Input)),
+            ("cargo riir http -- srv --file {}", piped(false)),
+            (
+                "sh -c 'exec cargo-riir http --file \"$0\" -- srv {port}' {}",
+                Some(Requests::Input),
+            ),
+            ("cargo riir http --file req.http -- srv {}", None),
+            ("srv {}", None),
+        ] {
+            assert_eq!(requests_of(command), from, "{command}");
+        }
     }
 }
