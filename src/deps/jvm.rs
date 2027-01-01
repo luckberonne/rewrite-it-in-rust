@@ -153,6 +153,10 @@ pub(super) fn version_catalog(rel: &str, content: &str) -> Vec<DepHit> {
         }
         let dev = alias.to_ascii_lowercase().contains("test")
             || group.starts_with("androidx.test")
+            // What the build runs, and no program: a plugin declared as a library, a benchmark.
+            || name.ends_with("gradle-plugin")
+            || name.ends_with(".gradle.plugin")
+            || group == "org.openjdk.jmh"
             || name.contains("test");
         out.push(maven(group, name, rel, dev));
     }

@@ -521,6 +521,10 @@ pub fn is_test_path(rel: &str) -> bool {
     }) {
         return true;
     }
+    // Where the JMH plugin of Gradle keeps benchmarks.
+    if segments.windows(2).any(|w| w == ["src", "jmh"]) {
+        return true;
+    }
     // Git and Perl (CPAN) keep their test suites in a top-level `t/` directory.
     if segments.first() == Some(&"t") {
         return true;
@@ -571,6 +575,8 @@ mod tests {
         assert!(is_test_path("pkg/parser_test.go"));
         assert!(is_test_path("src/parser.test.ts"));
         assert!(is_test_path("src/main/java/FooTest.java"));
+        assert!(is_test_path("lib/src/jmh/java/Loop.java"));
+        assert!(!is_test_path("jmh/src/Loop.java"));
         assert!(is_test_path("lib/__tests__/x.js"));
         assert!(is_test_path("t/t0001-init.sh"));
         assert!(!is_test_path("src/t/x.c"));

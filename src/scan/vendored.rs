@@ -30,12 +30,17 @@ static AMALGAMATED: LazyLock<Regex> = LazyLock::new(|| {
 });
 
 /// The helpers that bundlers define at the top of their output: the CommonJS wrapper of esbuild
-/// and Bun (minified names too), the runtime of webpack and the prelude of browserify.
+/// and Bun (minified names too), the runtime of webpack, the
+/// prelude of browserify and what Vite loads modules with.
 static BUNDLER: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(concat!(
         r"(?m)^var [\w$]+ = \([\w$]+, ?[\w$]+\) => (\(\) => \(|function __require\(\))",
         r"[^\n]*(\n[^\n]*){0,3}?\{ ?exports: ?\{\} ?\}\)\.exports",
         r"|^/\*{6}/[ \t]+(function __webpack_require__\(|\(\(\) => \{ // webpackBootstrap)",
+        // The helpers of esbuild for modules, alone or inside one function.
+        r"|^(  )?var __(defProp|create) = Object\.(defineProperty|create);$",
+        // What Vite adds to load the modules of a page.
+        r#"|\.relList;if\([\w$]+&&[\w$]+\.supports&&[\w$]+\.supports\("modulepreload"\)\)return"#,
         r"|^\(function\(\)\{function r\(e,n,t\)\{function o\(i,f\)\{if\(!n\[i\]\)",
     ))
     .unwrap()
@@ -55,7 +60,16 @@ pub(super) fn reason(rel: &str, lang: Lang, content: &str) -> Option<&'static st
         return Some(AMALGAMATION);
     }
     let script = lang == Lang::JavaScript && !lang::is_test_path(rel);
-    (script && BUNDLER.is_match(content)).then_some(BUNDLE)
+    (script && (BUNDLER.is_match(content) || joined(content))).then_some(BUNDLE)
+}
+
+/// Modules that esbuild put in one file without needing a helper: each under a comment with its
+/// path, and a source map at the end.
+fn joined(content: &str) -> bool {
+    static MODULE: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"(?m)^(  )?// [\w@.-]+(/[\w@.-]+)+\.[cm]?[jt]sx?$").unwrap());
+    let end = content.trim_end().rsplit('\n').next().unwrap_or_default();
+    end.starts_with("//# sourceMappingURL=") && MODULE.find_iter(content).nth(1).is_some()
 }
 
 #[cfg(test)]
@@ -88,7 +102,11 @@ mod tests {
         let bun = "\"use strict\";\nvar v6 = Object.create;\nvar vl = (e, n) => () => (n || e((n = { exports: {} }).exports, n), n.exports);\n";
         let esbuild = "var __commonJS = (cb, mod) => function __require() {\n  return mod || (0, cb[k])((mod = { exports: {} }).exports, mod), mod.exports;\n};\n";
         let webpack = "/******/ (() => { // webpackBootstrap\n/******/ })();\n";
-        for bundle in [bun, esbuild, webpack] {
+        let module = "var __defProp = Object.defineProperty;\nvar __export = 1;\n";
+        let global = "var Phoenix = (() => {\n  var __defProp = Object.defineProperty;\n})();\n";
+        let vite = "(function(){const t=document.createElement(\"link\").relList;if(t&&t.supports&&t.supports(\"modulepreload\"))return;})();\n";
+        let joined = "// js/phoenix/utils.js\nvar a = 1;\n\n// js/phoenix/push.js\nvar b = 2;\nexport { a, b };\n//# sourceMappingURL=phoenix.mjs.map\n";
+        for bundle in [bun, esbuild, webpack, module, global, vite, joined] {
             assert_eq!(
                 reason("a.js", Lang::JavaScript, bundle),
                 Some(BUNDLE),
@@ -100,7 +118,9 @@ mod tests {
         let loader = "function load(f) {\n  var m = { exports: {} };\n  f(m.exports, m);\n  return m.exports;\n}\n";
         let runtime = "export var __commonJS = (cb, mod) => () => (mod || cb((mod = { exports: {} }).exports, mod), mod.exports);\n";
         let quoted = "const banner = `\n  /******/ (() => { // webpackBootstrap\n`;\n";
-        for code in [loader, runtime, quoted] {
+        // Comments that name files, in code that somebody wrote.
+        let notes = "// see lib/a.js\n// lib/b.js\n// lib/c.js\nexport const a = 1;\n";
+        for code in [loader, runtime, quoted, notes] {
             assert_eq!(reason("a", Lang::JavaScript, code), None, "{code}");
         }
     }

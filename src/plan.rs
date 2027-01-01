@@ -109,6 +109,7 @@ fn left_out(md: &mut String, r: &ScanReport) {
         let kinds = describe_uncounted(&r.not_counted);
         notes.push(format!("Not counted, language unknown: {kinds}."));
     }
+    notes.extend(r.unread_manifests());
     for s in &r.skipped {
         notes.push(format!("Skipped `{}`: {}.", s.file, s.reason));
     }

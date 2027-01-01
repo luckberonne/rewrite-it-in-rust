@@ -55,6 +55,8 @@ pub(super) struct Manifest {
 #[derive(Default)]
 pub(super) struct Seen {
     pub build_system: Option<&'static str>,
+    /// A manifest whose dependencies nothing reads.
+    pub unread_manifest: Option<String>,
     pub cargo_toml: bool,
     pub ui: bool,
     /// The path and size of a UI file of the web.
@@ -163,6 +165,8 @@ fn read_one(path: &Path, rel: String, opts: &ScanOptions) -> Seen {
     let mut seen = Seen {
         // Before the size limit: a build file counts however big it is.
         build_system: deps::build_system(name),
+        unread_manifest: (deps::is_unread_manifest(name) && !classify::is_tooling_manifest(&rel))
+            .then(|| rel.clone()),
         ..Seen::default()
     };
     seen.cargo_toml = name == "Cargo.toml";

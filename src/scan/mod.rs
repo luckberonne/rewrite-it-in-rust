@@ -141,6 +141,8 @@ pub struct ScanReport {
     pub languages: Vec<LangStat>,
     pub build_systems: Vec<String>,
     pub dependencies: Vec<Dependency>,
+    /// Manifests whose dependencies were not read: their format is not known here.
+    pub manifests_not_read: Vec<String>,
     pub units: Vec<Unit>,
     pub cycles: Vec<Vec<String>>,
     /// What to do about each of `cycles`, in the same order: port it whole, or the cheapest cuts.
@@ -179,6 +181,26 @@ pub struct ScanReport {
 }
 
 impl ScanReport {
+    /// Said next to the dependencies: a count of none would read as if there were none.
+    pub fn unread_manifests(&self) -> Option<String> {
+        let shown: Vec<&str> = self
+            .manifests_not_read
+            .iter()
+            .take(3)
+            .map(String::as_str)
+            .collect();
+        let more = match self.manifests_not_read.len() - shown.len() {
+            0 => String::new(),
+            n => format!(" and {n} more"),
+        };
+        (!shown.is_empty()).then(|| {
+            format!(
+                "The dependencies in {}{more} were not read: their format is not known here.",
+                shown.join(", ")
+            )
+        })
+    }
+
     /// Units to port first, in plan order: never part of a cycle, and never waiting on one,
     /// even through other units. Ranking a later wave ahead of an unbroken cycle it depends on
     /// would suggest porting code whose dependencies can't be ported yet. Units whose imports were
@@ -331,6 +353,7 @@ pub fn scan(root: &Path, opts: &ScanOptions) -> Result<ScanReport> {
     let mut files: Vec<FileRec> = Vec::new();
     let mut manifests: Vec<Manifest> = Vec::new();
     let mut build_systems: BTreeSet<&str> = BTreeSet::new();
+    let mut manifests_not_read: Vec<String> = Vec::new();
     let mut generated: Vec<String> = Vec::new();
     let mut skipped: Vec<Skipped> = Vec::new();
     let mut unknown = Unknown::default();
@@ -342,6 +365,7 @@ pub fn scan(root: &Path, opts: &ScanOptions) -> Result<ScanReport> {
     let mut web_ui = Vec::new();
     for one in seen {
         build_systems.extend(one.build_system);
+        manifests_not_read.extend(one.unread_manifest);
         generated.extend(one.generated);
         generated_imports.extend(one.generated_imports);
         skipped.extend(one.skipped);
@@ -356,6 +380,7 @@ pub fn scan(root: &Path, opts: &ScanOptions) -> Result<ScanReport> {
         files.extend(one.source);
         manifests.extend(one.manifest);
     }
+    manifests_not_read.sort();
     files.sort_by(|a, b| a.rel.cmp(&b.rel));
     frameworks::leave_out(&mut files, &mut left_out);
     if !opts.all_dirs {
@@ -661,7 +686,12 @@ pub fn scan(root: &Path, opts: &ScanOptions) -> Result<ScanReport> {
         && skipped.is_empty()
         && not_counted.is_empty());
     if files.is_empty() && anything_left {
-        verdict.summary = "Nothing to count here: see what was left out.".to_string();
+        verdict.summary = if not_counted.is_empty() {
+            "Nothing to count here: see what was left out.".to_string()
+        } else {
+            "The code here is in a language that this does not read: see what was not counted."
+                .to_string()
+        };
     }
 
     let license = license::detect(&root, license_headers);
@@ -684,6 +714,7 @@ pub fn scan(root: &Path, opts: &ScanOptions) -> Result<ScanReport> {
         unresolved,
         not_analyzed,
         generated_files: generated.len(),
+        manifests_not_read,
         generated_from,
         left_out,
         folders_left_out,
