@@ -390,6 +390,46 @@ fn unknown_languages_are_named() {
     );
 }
 
+/// No dependency found and none read are not the same.
+#[test]
+fn manifests_that_are_not_read_are_named() {
+    let p = Project::new(
+        "unread-manifest",
+        &[
+            ("a.c", "int a(void) { return 1; }\n"),
+            ("Package.swift", "// swift-tools-version:5.9\n"),
+        ],
+    );
+    assert_eq!(
+        p.scan().0["manifests_not_read"],
+        serde_json::json!(["Package.swift"])
+    );
+    let said = "The dependencies in Package.swift were not read";
+    let text = p.run(&[]);
+    assert!(text.contains(said), "{text}");
+    let plan = Command::new(env!("CARGO_BIN_EXE_cargo-riir"))
+        .args(["riir", "plan"])
+        .arg(&p.0)
+        .output()
+        .unwrap();
+    let text = String::from_utf8_lossy(&plan.stdout);
+    assert!(text.contains(said), "{text}");
+}
+
+#[test]
+fn code_in_an_unknown_language_is_not_called_missing() {
+    let p = Project::new(
+        "only-unknown",
+        &[("src/a.vim", &"let g:x = 1\n".repeat(400))],
+    );
+    let text = p.run(&[]);
+    assert!(
+        text.contains("in a language that this does not read"),
+        "{text}"
+    );
+    assert!(!text.contains("No source files"), "{text}");
+}
+
 #[test]
 fn an_extension_with_a_tiny_share_is_not_worth_a_line() {
     let c = "int a(void) { return 1; }\n".repeat(400);

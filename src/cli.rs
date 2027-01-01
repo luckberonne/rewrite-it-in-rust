@@ -1408,6 +1408,9 @@ fn tier_color(tier: Tier, s: &str) -> String {
 
 /// What the table does not cover, next to it: a share of tests means little without the tests.
 fn print_left_out(r: &ScanReport) {
+    if let Some(unread) = r.unread_manifests() {
+        println!("  {} {unread}", orange("!"));
+    }
     if !r.not_counted.is_empty() {
         println!(
             "  {} Not counted, language unknown: {}",

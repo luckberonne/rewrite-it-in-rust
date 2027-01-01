@@ -97,6 +97,12 @@ fn identify(text: &str) -> Option<String> {
         } else {
             "PSF-2.0"
         }
+    } else if has("eclipse public license") && has("v 2.0") {
+        "EPL-2.0"
+    } else if has("eclipse public license") && has("v 1.0") {
+        "EPL-1.0"
+    } else if has("the artistic license 2.0") {
+        "Artistic-2.0"
     } else if has("mozilla public license") && has("2.0") {
         "MPL-2.0"
     } else if has("apache license") && has("version 2.0") {
@@ -317,6 +323,9 @@ mod tests {
                 "BSD-2-Clause",
             ),
             ("Mozilla Public License Version 2.0", "MPL-2.0"),
+            ("Eclipse Public License - v 1.0", "EPL-1.0"),
+            ("Eclipse Public License - v 2.0", "EPL-2.0"),
+            ("The Artistic License 2.0", "Artistic-2.0"),
             (
                 "PYTHON SOFTWARE FOUNDATION LICENSE VERSION 2 … BEOPEN.COM LICENSE AGREEMENT … Permission to \
                  use, copy, modify, and/or distribute this software for any purpose",

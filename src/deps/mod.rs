@@ -106,6 +106,25 @@ pub fn build_system(file_name: &str) -> Option<&'static str> {
     })
 }
 
+/// A file that declares dependencies in a format nothing here reads: to be said, as a project with
+/// no dependency found looks the same.
+pub fn is_unread_manifest(file_name: &str) -> bool {
+    matches!(
+        file_name,
+        "Package.swift"
+            | "mix.exs"
+            | "rebar.config"
+            | "pubspec.yaml"
+            | "cpanfile"
+            | "Makefile.PL"
+            | "Build.PL"
+            | "dist.ini"
+            | "build.mill"
+            | "build.sc"
+            | "build.zig.zon"
+    )
+}
+
 /// Whether a file is a manifest we know how to read. `rel` is its path in the project.
 pub fn is_manifest(rel: &str) -> bool {
     let file_name = rel.rsplit('/').next().unwrap_or(rel);

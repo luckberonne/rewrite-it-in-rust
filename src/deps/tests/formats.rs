@@ -266,3 +266,25 @@ fn setup_cfg_lists() {
         " | "
     );
 }
+
+#[test]
+fn what_the_build_runs_is_a_development_dependency() {
+    let catalog = "[libraries]\nkotlin = { module = \"org.jetbrains.kotlin:kotlin-gradle-plugin\", version = \"2\" }\njmh = \"org.openjdk.jmh:jmh-core:1.37\"\nokio = \"com.squareup.okio:okio:3\"\n";
+    assert_eq!(
+        deps("gradle/libs.versions.toml", catalog),
+        "okio | jmh-core kotlin-gradle-plugin"
+    );
+}
+
+#[test]
+fn hatch_hooks_declare_dependencies() {
+    let hook = "[project]\nname = 'a'\ndynamic = ['dependencies']\n[tool.hatch.metadata.hooks.uv-dynamic-versioning]\ndependencies = ['pydantic>=2']\n[tool.hatch.metadata.hooks.uv-dynamic-versioning.optional-dependencies]\ntest = ['pytest']\ncli = ['rich']\n";
+    assert_eq!(deps("pyproject.toml", hook), "pydantic rich | pytest");
+}
+
+#[test]
+fn unread_manifests_are_known() {
+    assert!(is_unread_manifest("Package.swift"));
+    assert!(is_unread_manifest("mix.exs"));
+    assert!(!is_unread_manifest("package.json"));
+}

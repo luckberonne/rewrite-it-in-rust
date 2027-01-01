@@ -97,6 +97,14 @@ pub(super) fn pyproject(rel: &str, content: &str) -> Vec<DepHit> {
         }
     }
     list(at(&doc, &["tool", "uv", "dev-dependencies"]), true);
+    // Where a hook of Hatch writes what `dynamic = ["dependencies"]` leaves out.
+    for (_, hook) in table(&doc, &["tool", "hatch", "metadata", "hooks"]) {
+        list(hook.get("dependencies"), false);
+        let extras = hook.get("optional-dependencies").and_then(Value::as_table);
+        for (extra, packages) in extras.into_iter().flatten() {
+            list(Some(packages), is_dev_requirements(extra));
+        }
+    }
 
     let poetry = |keys: &[&str], dev| {
         let path: Vec<&str> = ["tool", "poetry"].iter().chain(keys).copied().collect();

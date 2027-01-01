@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- `scan` and `plan` say which manifests they could not read (`Package.swift`, `mix.exs`, `pubspec.yaml`, `cpanfile`, `build.mill` and others), and `--json` has them in `manifests_not_read`. A project like that looked as if it had no dependencies.
+- `scan` leaves out more files that a bundler wrote: modules and globals of esbuild, and what Vite adds to a page.
+- `scan` reads dependencies that a Hatch hook declares, and the direct ones of a `requirements.txt` that uv wrote with a command of the project. Gradle plugins and JMH in a version catalog count as development dependencies, and `src/jmh/` as tests.
+- `scan` knows the licences EPL-1.0, EPL-2.0 and Artistic-2.0 by their text.
+- When all the code is in a language that `scan` does not read, it says so instead of "No source files found here."
+
 ## 0.14.0 — 2026-12-31
 
 Every step of a case is judged, the hooks refuse more ways around the frozen files, and the guides say how to start without Rust.
