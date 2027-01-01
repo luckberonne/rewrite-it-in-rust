@@ -278,11 +278,13 @@ pub(crate) fn unseparated(input: &[u8]) -> Option<(usize, String)> {
     let mut started = false;
     let mut in_body = false;
     let mut after_empty = false;
-    // Its body has messages of its own.
+    // Its body has messages of its own, up to the line that closes it.
     let mut nested = false;
+    let mut closing = None;
     for (i, line) in input.split(|b| *b == b'\n').enumerate() {
         if line.starts_with(b"###") {
             (started, in_body, nested) = (false, false, false);
+            closing = None;
             continue;
         }
         let line = line.trim_ascii();
@@ -296,6 +298,13 @@ pub(crate) fn unseparated(input: &[u8]) -> Option<(usize, String)> {
             let header = String::from_utf8_lossy(line).to_ascii_lowercase();
             nested |= header.starts_with("content-type")
                 && (header.contains("multipart/") || header.contains("/http"));
+            if let Some(at) = header.find("boundary=").filter(|_| nested) {
+                let value = &String::from_utf8_lossy(line)[at + "boundary=".len()..];
+                let name = value.split(';').next().unwrap_or_default();
+                closing = Some(format!("--{}--", name.trim().trim_matches('"')));
+            }
+        } else if closing.as_ref().is_some_and(|c| c.as_bytes() == line) {
+            nested = false;
         }
         if (!in_body || after_empty) && !(in_body && nested) && is_request(line) {
             return Some((i + 1, String::from_utf8_lossy(line).into_owned()));
@@ -356,6 +365,11 @@ mod tests {
             ("# x\n@h = 1\nGET /a\nGET /b HTTP/1.1\r\n", 4),
             ("POST /a\n\n{}\n\nDELETE {{h}}/a\n", 5),
             ("GET /a\n###\nGET /b\n\n\nGET http://x/c\n", 6),
+            // After the line that closes a body with parts.
+            (
+                "POST /a\nContent-Type: multipart/mixed; Boundary=\"Xy\"; a=b\n\n--Xy\n\nGET /b\n\n--Xy--\n\nGET /health\n",
+                10,
+            ),
         ] {
             assert_eq!(unseparated(text.as_bytes()).unwrap().0, line, "{text}");
         }

@@ -368,6 +368,53 @@ fn a_program_that_the_build_does_not_make_is_not_judged() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A program that the build makes, somewhere else in the command, says nothing of the one that runs.
+#[cfg(unix)]
+#[test]
+fn a_program_that_is_made_does_not_answer_for_another() {
+    for new in [
+        "env HELPER=target/debug/port ./target/debug/examples/port",
+        "sh -c 'test -x target/debug/port && exec target/debug/examples/port \"$@\"' x",
+    ] {
+        let (dir, base) = project("helper", |d| {
+            edit(
+                d,
+                "riir.toml",
+                "./target/debug/port",
+                &new.replace('"', "\\\""),
+            );
+            write(d, "examples/port.rs", "fn main() {}\n");
+        });
+        cargo(&dir, &["build", "--examples"]);
+        let (_, r) = gate(&dir, &base, &[]);
+        assert_eq!(check(&r, "diff")["status"], "not_checked", "{new}: {r:#}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+/// A script of `new` runs what was built for a platform: it is built again.
+#[cfg(unix)]
+#[test]
+fn a_script_that_runs_a_platform_gets_a_new_build() {
+    let about = Command::new("rustc").arg("-vV").output().unwrap();
+    let about = String::from_utf8(about.stdout).unwrap();
+    let host = about
+        .lines()
+        .find_map(|l| l.strip_prefix("host: "))
+        .unwrap();
+    let (dir, base) = project("platform", |d| {
+        edit(d, "riir.toml", "./target/debug/port", "sh run.sh");
+        let run = format!("exec target/{host}/release/port \"$@\"\n");
+        write(d, "run.sh", &run);
+    });
+    cargo(&dir, &["build", "--release", "--target", host]);
+    edit(&dir, "src/main.rs", WRONG.0, WRONG.1);
+    let (code, r) = gate(&dir, &base, &[]);
+    assert_eq!(code, 1, "{r:#}");
+    assert_eq!(check(&r, "diff")["status"], "fail", "{r:#}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// The command makes the copy each time: the one of before is not what it runs.
 #[cfg(unix)]
 #[test]
@@ -491,5 +538,48 @@ fn what_the_file_of_the_original_imports_is_the_original_too() {
         listed.contains("legacy/words.py calls the port now"),
         "{r:#}"
     );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The fixture, with its usage in `lib/words.py`, which starts with `first`.
+#[cfg(unix)]
+fn with_words(name: &str, first: &str) -> (PathBuf, String) {
+    project(name, |d| {
+        let import = "import sys\nsys.path.insert(0, 'lib')\nfrom words import USAGE\n";
+        edit(d, "legacy/tool.py", "import sys\n", import);
+        edit(d, "legacy/tool.py", "USAGE = \"", "_OLD = \"");
+        let usage = "USAGE = \"usage: tool.py [--upper] [--top N] [--sort key|count] FILE\"\n";
+        write(d, "lib/words.py", &format!("{first}{usage}"));
+        let original = "original = \"legacy/tool.py\"";
+        edit(d, "riir.toml", "original = \"legacy\"", original);
+    })
+}
+
+/// The same import finds the folder now, and the importer did not change.
+#[cfg(unix)]
+#[test]
+fn a_folder_in_the_place_of_a_module_can_call_the_port() {
+    let (dir, base) = with_words("folder", "");
+    std::fs::remove_file(dir.join("lib/words.py")).unwrap();
+    write(
+        &dir,
+        "lib/words/__init__.py",
+        "import subprocess\nUSAGE = subprocess.run(['target/debug/port'], capture_output=True, text=True).stdout.strip()\n",
+    );
+    let (_, r) = gate(&dir, &base, &[]);
+    assert_eq!(check(&r, "sources")["status"], "pass", "{r:#}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The library was there before the port, and has its name.
+#[cfg(unix)]
+#[test]
+fn a_library_of_the_original_is_not_the_port() {
+    let native = "NATIVE = \"libport.so\"\n";
+    let (dir, base) = with_words("native", native);
+    write(&dir, "legacy/port.py", "X = 1\n");
+    edit(&dir, "lib/words.py", "usage: tool.py", "usage: port");
+    let (_, r) = gate(&dir, &base, &[]);
+    assert_eq!(check(&r, "sources")["status"], "fail", "{r:#}");
     let _ = std::fs::remove_dir_all(&dir);
 }

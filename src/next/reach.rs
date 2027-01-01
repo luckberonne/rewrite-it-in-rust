@@ -180,21 +180,25 @@ fn port_signs(
 
 /// The names of `ports` whose built program or library has its path in the code.
 fn built_signs(code: &str, ports: &BTreeSet<String>) -> BTreeSet<String> {
-    let mut found = BTreeSet::new();
-    for name in ports {
-        let built = [
-            format!("target/release/{name}"),
-            format!("target/debug/{name}"),
-            format!("lib{name}.so"),
-            format!("lib{name}.dylib"),
-            format!("{name}.dll"),
-            format!("{name}.node"),
-        ];
-        if built.iter().any(|b| code.contains(b.as_str())) {
-            found.insert(name.clone());
-        }
-    }
-    found
+    let named = |name: &&String| in_target(code, name) || library(code, name);
+    ports.iter().filter(named).cloned().collect()
+}
+
+fn in_target(code: &str, name: &str) -> bool {
+    ["release", "debug"]
+        .iter()
+        .any(|profile| code.contains(&format!("target/{profile}/{name}")))
+}
+
+fn library(code: &str, name: &str) -> bool {
+    [
+        format!("lib{name}.so"),
+        format!("lib{name}.dylib"),
+        format!("{name}.dll"),
+        format!("{name}.node"),
+    ]
+    .iter()
+    .any(|file| code.contains(file.as_str()))
 }
 
 fn git_list(dir: &Path, args: &[&str]) -> Option<Vec<String>> {
@@ -233,6 +237,9 @@ fn crate_folders(files: &[String]) -> Vec<String> {
         .collect()
 }
 
+/// A file as it was at the base, if it was there.
+type AtBase<'a> = dyn Fn(&str) -> Result<Option<Vec<u8>>, String> + 'a;
+
 /// The names of the port, to tell the files that call it.
 pub(crate) struct Ports {
     /// Those that no file of the original has: an import of another one says nothing.
@@ -261,36 +268,54 @@ impl Ports {
         }
     }
 
-    fn named_in(&self, code: &str, file: &str) -> bool {
+    /// `before` is the code it had: a library there with a name that the original has too is the
+    /// original's own.
+    fn named_in(&self, code: &str, file: &str, before: &str) -> bool {
         // `os.path.join("target", "debug", "port")`, `Path("target") / "debug" / "port"`.
         static JOINED: LazyLock<regex::Regex> = LazyLock::new(|| {
             regex::Regex::new(r#"["']\)?\s*[,/]\s*["']"#).expect("a fixed pattern")
         });
         !port_signs(code, file, &self.names, &self.crates).is_empty()
-            || !built_signs(code, &self.all).is_empty()
-            || !built_signs(&JOINED.replace_all(code, "/"), &self.all).is_empty()
+            || self.all.iter().any(|name| {
+                in_target(code, name)
+                    || in_target(&JOINED.replace_all(code, "/"), name)
+                    || (library(code, name) && !library(before, name))
+            })
     }
 
     /// Whether the code of `file` names the port, or imports a file that does and that it did not
-    /// import when it was `before`.
-    pub(crate) fn called_by(&self, dir: &Path, file: &str, before: &[u8]) -> bool {
+    /// import before. `base` gives a file as it was, if it was there.
+    pub(crate) fn called_by(&self, dir: &Path, file: &str, base: &AtBase) -> Result<bool, String> {
         let code = |f: &str| {
             let text = std::fs::read(dir.join(f)).ok()?;
             Some(named_imports::code(&text, f))
         };
         let Some(own) = code(file) else {
-            return false;
+            return Ok(false);
         };
-        if self.named_in(&own, file) {
-            return true;
+        let before = named_imports::code(&base(file)?.unwrap_or_default(), file);
+        if self.named_in(&own, file, &before) {
+            return Ok(true);
         }
         let targets = named_imports::targets(&own, file);
-        let had = named_imports::targets(&named_imports::code(before, file), file);
+        let had = named_imports::targets(&before, file);
         let finds = |all: &[String], f: &str| all.iter().any(|t| named_imports::finds(t, f, file));
-        self.files
+        for f in self
+            .files
             .iter()
-            .filter(|f| *f != file && finds(&targets, f) && !finds(&had, f))
-            .any(|f| code(f).is_some_and(|c| self.named_in(&c, f)))
+            .filter(|f| *f != file && finds(&targets, f))
+        {
+            let was = base(f)?;
+            // `lib/helpers/__init__.py` in the place of `lib/helpers.py` is imported as before.
+            if was.is_some() && finds(&had, f) {
+                continue;
+            }
+            let was = named_imports::code(&was.unwrap_or_default(), f);
+            if code(f).is_some_and(|c| self.named_in(&c, f, &was)) {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 }
 

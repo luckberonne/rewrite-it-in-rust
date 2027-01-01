@@ -25,9 +25,11 @@ pub(super) fn edits(
     let importers = reached(ctx)?;
     let judged = |file: &str| watched.iter().any(|w| Path::new(file).starts_with(w));
     let calls = |ports: &Ports, file: &str| {
-        let before = ctx.base.read(Path::new(file));
-        let before = before.map_err(|e| format!("{e:#}"))?.unwrap_or_default();
-        Ok::<bool, String>(ports.called_by(&ctx.dir, file, &before))
+        let base = |f: &str| {
+            let text = ctx.base.read(Path::new(f));
+            text.map_err(|e| format!("{e:#}"))
+        };
+        ports.called_by(&ctx.dir, file, &base)
     };
     let mut gone = Vec::new();
     let mut ports = None;

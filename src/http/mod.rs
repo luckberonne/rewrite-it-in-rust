@@ -116,11 +116,22 @@ pub(crate) fn requests_of(command: &str) -> Option<Requests> {
     if !is_command(command) {
         return None;
     }
-    let words = crate::options::shell_words(command);
-    let at = words.windows(2).position(|w| {
-        let name = w[0].rsplit(['/', '\\']).next().unwrap_or_default();
-        w[1] == "http" && name.trim_end_matches(".exe").ends_with("riir")
-    })?;
+    let ours = |words: &[String]| {
+        words.windows(2).position(|w| {
+            let name = w[0].rsplit(['/', '\\']).next().unwrap_or_default();
+            w[1] == "http" && name.trim_end_matches(".exe").ends_with("riir")
+        })
+    };
+    let outer = crate::options::shell_words(command);
+    // `sh -c 'exec cargo riir http --file "$0" …' {}`.
+    let (words, at) = match ours(&outer) {
+        Some(at) => (outer, at),
+        None => outer
+            .iter()
+            .filter(|w| is_command(w))
+            .map(|w| crate::options::shell_words(w))
+            .find_map(|inner| ours(&inner).map(|at| (inner, at)))?,
+    };
     let ours: Vec<&String> = words[at..].iter().take_while(|w| *w != "--").collect();
     let file = ours.iter().enumerate().find_map(|(i, w)| {
         let next = || ours.get(i + 1).map(|w| w.as_str());
@@ -129,6 +140,7 @@ pub(crate) fn requests_of(command: &str) -> Option<Requests> {
     });
     match file {
         Some("{}") => Some(Requests::Input),
+        Some("$0" | "$1" | "$@") if command.contains("{}") => Some(Requests::Input),
         None | Some("-") => Some(Requests::Piped {
             input: !command.contains("{}"),
         }),
@@ -364,6 +376,10 @@ mod tests {
             ),
             ("cargo riir http --file={} -- srv", Some(Requests::Input)),
             ("cargo riir http -- srv --file {}", piped(false)),
+            (
+                "sh -c 'exec cargo-riir http --file \"$0\" -- srv {port}' {}",
+                Some(Requests::Input),
+            ),
             ("cargo riir http --file req.http -- srv {}", None),
             ("srv {}", None),
         ] {

@@ -50,8 +50,10 @@ pub(super) fn built(ctx: &Context) -> Vec<Profile> {
         .iter()
         .filter_map(|script| std::fs::read_to_string(ctx.dir.join(script)).ok())
         .collect();
-    // A platform there may be one of several that it knows, and not be installed.
-    found.extend(profiles(&scripts, &own, &|_| false));
+    // A platform there may be one of several that it knows, and not be installed: what it runs is
+    // old only if somebody built for that one here.
+    let here = |name: &str| ctx.dir.join("target").join(name).is_dir() && is_platform(name);
+    found.extend(profiles(&scripts, &own, &here));
     if found.is_empty() {
         found.insert(Profile::default());
     }
@@ -169,13 +171,48 @@ fn words(command: &str) -> Vec<String> {
     inner.collect::<Vec<_>>().into_iter().chain(outer).collect()
 }
 
+/// `PORT=target/debug/port`, `{root}/target/debug/port;`.
+fn path_in(word: &str) -> &str {
+    let path = word.rsplit_once('=').map_or(word, |(_, p)| p);
+    let path = path.strip_prefix("{root}/").unwrap_or(path);
+    path.trim_end_matches(';')
+}
+
+/// Whether the command puts a program that is made in the place of `file`: `cp target/debug/port
+/// target/debug/app && …`, or into its folder.
+fn is_copy(dir: &Path, command: &str, file: &Path, is_made: &dyn Fn(&str) -> bool) -> bool {
+    let words = words(command);
+    let copies = |w: &String| {
+        let name = w.rsplit('/').next().unwrap_or(w);
+        matches!(name, "cp" | "mv" | "ln" | "install" | "copy")
+    };
+    let place = |w: &String| {
+        let path = path_in(w);
+        on_disk(dir, path).is_some_and(|p| p == file)
+            || dir.join(path).canonicalize().ok().as_deref() == file.parent()
+    };
+    let starts = words.iter().enumerate().filter(|(_, w)| copies(w));
+    starts.into_iter().any(|(i, _)| {
+        let mut of_it: Vec<&String> = Vec::new();
+        for word in &words[i + 1..] {
+            if matches!(word.as_str(), "&&" | "||" | ";" | "|" | "&") {
+                break;
+            }
+            of_it.push(word);
+            if word.ends_with(';') {
+                break;
+            }
+        }
+        let from = of_it.iter().position(|w| is_made(path_in(w)));
+        from.is_some_and(|from| of_it[from + 1..].iter().any(|w| place(w)))
+    })
+}
+
 /// The programs and libraries of `target/` that `command` names and that are there.
 fn named(dir: &Path, own: &[String], command: &str) -> Vec<String> {
     let mut out = Vec::new();
     for word in words(command) {
-        // `PORT=target/debug/port`, `{root}/target/debug/port`.
-        let path = word.rsplit_once('=').map_or(&word[..], |(_, p)| p);
-        let path = path.strip_prefix("{root}/").unwrap_or(path);
+        let path = path_in(&word);
         let mut parts: Vec<&str> = path.split('/').collect();
         parts.pop();
         if parts.last() == Some(&"examples") {
@@ -228,11 +265,8 @@ pub(super) fn look(ctx: &Context) -> Option<Check> {
         .ok()
         .and_then(|t| contract::raw(&t).ok()?.diff.before)
         .unwrap_or_default();
-    let named = named(
-        &ctx.dir,
-        &own_profiles(&ctx.dir),
-        &format!("{before} ; {new}"),
-    );
+    let command = format!("{before} ; {new}");
+    let named = named(&ctx.dir, &own_profiles(&ctx.dir), &command);
     if named.is_empty() {
         return None;
     }
@@ -249,12 +283,11 @@ pub(super) fn look(ctx: &Context) -> Option<Check> {
         .iter()
         .filter_map(|f| f.canonicalize().ok())
         .collect();
-    // One next to a program that is made can be its copy (`cp target/debug/port …`).
-    let is_made = |n: &String| on_disk(&ctx.dir, n).is_some_and(|f| made.contains(&f));
-    if named.iter().any(is_made) {
-        return None;
-    }
-    let old = &named[0];
+    let is_made = |n: &str| on_disk(&ctx.dir, n).is_some_and(|f| made.contains(&f));
+    let old = named.iter().find(|n| {
+        let copy = |f: PathBuf| is_copy(&ctx.dir, &command, &f, &is_made);
+        !is_made(n) && !on_disk(&ctx.dir, n).is_some_and(copy)
+    })?;
     let why = format!(
         "`{old}` is there but `cargo build` does not make it: it may not be the code you have"
     );
