@@ -9,7 +9,7 @@ Create a migration plan for `$ARGUMENTS` (default: the current directory). Follo
 
 1. Generate the skeleton: `cargo riir plan <path> -o RIIR_PLAN.md` (`cargo-riir plan` where
    there is no `cargo`; install hint if missing: `npm install -g cargo-riir`, which needs no Rust, or
-   `cargo install --locked --git https://github.com/luckberonne/rewrite-it-in-rust cargo-riir`; without the CLI,
+   `cargo install --locked cargo-riir`; without the CLI,
    write the same sections by hand).
 2. Read the generated plan and the code it points at, then refine `RIIR_PLAN.md` in place:
    - confirm or reorder wave 0 using what you learn from the code (I/O boundaries, global state,

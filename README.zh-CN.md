@@ -57,7 +57,7 @@
 ```bash
 npx skills add luckberonne/rewrite-it-in-rust               # 任何能读取 SKILL.md 的 Agent（仅技能）
 npm install -g cargo-riir                                   # 命令行工具：预编译二进制，不需要 Rust 工具链
-cargo binstall cargo-riir                                   # 同一个二进制；或 `cargo install --locked --git https://github.com/luckberonne/rewrite-it-in-rust cargo-riir`
+cargo binstall cargo-riir                                   # 同一个二进制；或 `cargo install --locked cargo-riir`
 cargo riir --help                                           # 没有安装 Rust 就没有 `cargo`：请用 `cargo-riir --help`
 ```
 
@@ -130,7 +130,7 @@ $ cargo riir diff --new './target/release/wordfreq-naive {}'
   …
   Blazingly fast and blazingly wrong. Fix the diffs before you post the benchmark.
 ```
-草率的版本假设输入只有 ASCII，用英文手动测试一切正常，遇到第一个带重音的单词就错了。用在你自己的程序上：`cargo riir init <文件>`，添加输入，`cargo riir diff --self-check`，提交，`cargo riir unit pin <单元>`，移植，`cargo riir gate --unit <单元>`。`cargo riir audit` 给移植代码的 `unsafe`、`unwrap` 和 `clone` 打分（从 `🦀 CERTIFIED CRAB` 到 `☢️ C WITH EXTRA STEPS`；本仓库得 95/100，`unsafe` 为零）。
+草率的版本假设输入只有 ASCII，用英文手动测试一切正常，遇到第一个带重音的单词就错了。用在你自己的程序上：`cargo riir init <文件>`，添加输入，`cargo riir diff --self-check`，提交，`cargo riir unit pin <名称> --whole`，移植，`cargo riir gate --unit <名称>`。`cargo riir audit` 给移植代码的 `unsafe`、`unwrap` 和 `clone` 打分（从 `🦀 CERTIFIED CRAB` 到 `☢️ C WITH EXTRA STEPS`；本仓库得 95/100，`unsafe` 为零）。
 
 其余内容（`plan --history`、`--profile`、`riir.toml` 契约、模糊测试、`options`、`status`、`guard`、录制的原始输出、CI 和 GitHub Action）见 [docs/in-depth.md](https://github.com/luckberonne/rewrite-it-in-rust/blob/main/docs/in-depth.md)；此前的中文说明在 [docs/in-depth.zh-CN.md](https://github.com/luckberonne/rewrite-it-in-rust/blob/main/docs/in-depth.zh-CN.md)。更多示例：[C](examples/c-to-rust-jsmn)、[JavaScript](examples/js-to-rust-semver) 和一个[现成的 CI workflow](examples/github-actions/riir.yml)。
 

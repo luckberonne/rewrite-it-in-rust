@@ -246,8 +246,9 @@ pub fn print(r: &DiffReport, show: usize) {
             "add edge cases, real-world samples, and generated inputs (--fuzz 200)."
         };
         println!(
-            "  {} Only {corpus} inputs. Parity over a handful of cases proves very little: {hint}",
+            "  {} Only {corpus} input{}. Parity over a handful of cases proves very little: {hint}",
             yellow("!"),
+            if corpus == 1 { "" } else { "s" },
         );
     }
     println!();

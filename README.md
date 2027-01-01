@@ -62,7 +62,7 @@ It's a meme on the outside and a migration playbook on the inside.
 ```bash
 npx skills add luckberonne/rewrite-it-in-rust               # any agent that reads SKILL.md (skills only)
 npm install -g cargo-riir                                   # the CLI: prebuilt binary, no Rust toolchain
-cargo binstall cargo-riir                                   # same binary; or `cargo install --locked --git https://github.com/luckberonne/rewrite-it-in-rust cargo-riir`
+cargo binstall cargo-riir                                   # same binary; or `cargo install --locked cargo-riir`
 cargo riir --help                                           # without Rust there is no `cargo`: write `cargo-riir --help`
 ```
 
@@ -142,7 +142,7 @@ $ cargo riir diff --new './target/release/wordfreq-naive {}'
 
 The naive port assumed ASCII. It passed a quick manual test in English and failed on the first accented
 word. On your own program: `cargo riir init <file>`, add inputs, `cargo riir diff --self-check`, commit,
-`cargo riir unit pin <unit>`, port it, `cargo riir gate --unit <unit>`. `cargo riir audit`
+`cargo riir unit pin <name> --whole`, port it, `cargo riir gate --unit <name>`. `cargo riir audit`
 grades the port's `unsafe`, `unwrap` and `clone` (from `🦀 CERTIFIED CRAB` to `☢️ C WITH EXTRA STEPS`; this repo
 gets 95/100 and zero `unsafe`).
 

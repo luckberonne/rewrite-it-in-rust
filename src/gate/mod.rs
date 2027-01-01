@@ -22,6 +22,7 @@ mod expected;
 mod features;
 mod fingerprint;
 mod gaps_check;
+mod imported;
 mod in_use;
 mod inputs;
 mod loosened;
@@ -32,6 +33,7 @@ mod record;
 mod render;
 mod rules;
 mod suppressed;
+mod targets;
 mod test_text;
 #[cfg(test)]
 mod tests;

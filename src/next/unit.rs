@@ -118,6 +118,7 @@ fn check_pin(dir: &Path, commit: &str, typed: &str) -> Result<()> {
             );
         }
         super::pin_files::check(dir)?;
+        super::pin_files::can_be_fuzzed(dir)?;
     }
     super::pin_files::in_commit(dir, commit)
 }
@@ -344,6 +345,10 @@ fn pin(dir: &Path, id: &str, typed: &str, whole: Option<&[String]>) -> Result<()
     if st.is_reopened(&lead) {
         super::repin::check(dir, &st, &lead, &commit)?;
     }
+    let elsewhere = match whole {
+        Some(_) => None,
+        None => super::runs_the_program(dir, &report, &members),
+    };
     let had = super::again::check(dir, &st, &lead, &sources, &commit)?;
     state::update(dir, |s| {
         s.refuse_held(&lead, &sources)?;
@@ -359,6 +364,9 @@ fn pin(dir: &Path, id: &str, typed: &str, whole: Option<&[String]>) -> Result<()
     });
     println!("Pinned {lead} at {short}{again}. Port it, then `cargo riir gate --unit {lead}`.");
     if let Some(warning) = crate::contract::no_original(&dir.join(crate::contract::FILE)) {
+        println!("Warning: {warning}.");
+    }
+    if let Some(warning) = elsewhere {
         println!("Warning: {warning}.");
     }
     if !left.is_empty() {

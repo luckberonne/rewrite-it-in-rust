@@ -24,7 +24,7 @@ boundary, with tests proving nothing changed**. This skill is the second version
 ## Tooling (optional but faster)
 
 The `cargo riir` CLI automates the mechanical parts. Check with `cargo riir --version`. If missing,
-offer to install it (`cargo install --git https://github.com/luckberonne/rewrite-it-in-rust cargo-riir`);
+offer to install it (`cargo install --locked cargo-riir`);
 if the user declines, do the same steps by hand as described below.
 
 | Command | Does |

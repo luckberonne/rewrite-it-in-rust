@@ -19,7 +19,8 @@ pub const INSTALL_CMD: &str = "npx skills add luckberonne/rewrite-it-in-rust";
 pub const PLUGIN_CMD: &str =
     "/plugin marketplace add luckberonne/rewrite-it-in-rust\n/plugin install riir@riir";
 pub const NPM_CMD: &str = "npm install -g cargo-riir";
-pub const CLI_CMD: &str = "npm install -g cargo-riir\ncargo binstall cargo-riir\ncargo install --locked --git https://github.com/luckberonne/rewrite-it-in-rust cargo-riir";
+pub const CLI_CMD: &str =
+    "npm install -g cargo-riir\ncargo binstall cargo-riir\ncargo install --locked cargo-riir";
 
 pub struct Page {
     pub code: &'static str,
@@ -322,9 +323,9 @@ pub mod shared {
 
     pub const AUDIT: &[&str] = &[
         "$ cargo riir audit --fail-under 90",
-        "🦀 cargo riir audit — 164 files, 35,662 lines",
+        "🦀 cargo riir audit — 263 files, 59,304 lines",
         "",
-        "  Crab purity: 96/100 🦀 CERTIFIED CRAB",
+        "  Crab purity: 95/100 🦀 CERTIFIED CRAB",
         "",
         "  unsafe                      0",
         "    … outside FFI files       0",
@@ -332,27 +333,29 @@ pub mod shared {
         "  transmute                   0",
         "  raw pointers                0",
         "  libc::                      0",
-        "  unwrap/expect              22",
-        "  .clone()                  192",
-        "  `as` casts                 77",
+        "  unwrap/expect              42",
+        "  .clone()                  444",
+        "  `as` casts                100",
         "  panic!/todo!                0",
-        "  Rc<RefCell<…>>              0",
-        "  process spawns              8",
+        "  Rc<RefCell<…>>              3",
+        "  process spawns             38",
         "  other runtimes              0",
         "",
         "  Hotspots:",
-        "   src/audit/mod.rs     unsafe 0 · unwrap 0 · clone 2 · as 12 · raw ptr 0",
-        "   src/diff/run.rs      unsafe 0 · unwrap 0 · clone 10 · as 0 · raw ptr 0",
-        "   src/diff/cases.rs    unsafe 0 · unwrap 0 · clone 9 · as 1 · raw ptr 0",
-        "   src/scan/mod.rs      unsafe 0 · unwrap 0 · clone 9 · as 0 · raw ptr 0",
-        "   src/mcp.rs           unsafe 0 · unwrap 0 · clone 9 · as 0 · raw ptr 0",
-        "   src/verdict.rs       unsafe 0 · unwrap 0 · clone 0 · as 12 · raw ptr 0",
-        "   src/deps/jvm.rs      unsafe 0 · unwrap 3 · clone 0 · as 0 · raw ptr 0",
-        "   src/graph/jvm/mod.rs unsafe 0 · unwrap 3 · clone 0 · as 0 · raw ptr 0",
+        "   src/cover/mod.rs        unsafe 0 · unwrap 0 · clone 13 · as 3 · raw ptr 0",
+        "   src/diff/grow.rs        unsafe 0 · unwrap 0 · clone 14 · as 0 · raw ptr 0",
+        "   src/scan/mod.rs         unsafe 0 · unwrap 0 · clone 11 · as 0 · raw ptr 0",
+        "   src/next/mod.rs         unsafe 0 · unwrap 0 · clone 12 · as 0 · raw ptr 0",
+        "   src/diff/by_name.rs     unsafe 0 · unwrap 1 · clone 9 · as 0 · raw ptr 0",
+        "   src/mcp.rs              unsafe 0 · unwrap 0 · clone 11 · as 1 · raw ptr 0",
+        "   src/driver/riir_call.rs unsafe 0 · unwrap 0 · clone 6 · as 8 · raw ptr 0",
+        "   src/diff/run.rs         unsafe 0 · unwrap 0 · clone 11 · as 0 · raw ptr 0",
         "",
-        "  • 8 place(s) start another process (src/diff/exec.rs:142, src/diff/exec.rs:159, src/diff/process.rs:18, src/diff/process.rs:9, src/diff/reaper.rs:96, 3 more). In a por…",
+        "  Gaps: 0 certain, 10 to read (they do not lower the score)",
+        "",
+        "  • 38 place(s) start another process (src/cover/mod.rs:494, src/diff/exec.rs:142, src/diff/exec.rs:159, src/diff/process.rs:29, src/diff/process.rs:9, 33 more). In a po…",
         "  • Next: `cargo clippy --all-targets -- -W clippy::pedantic`, `cargo +nightly miri test` for FFI code, `cargo fuzz` for parsers.",
-        "  (63 files that only build for tests, benches or examples skipped)",
+        "  (101 files that only build for tests, benches or examples skipped)",
     ];
 
     pub const CONTRACT: &[&str] = &[
@@ -1004,7 +1007,7 @@ pub static EN: Page = Page {
             Tab {
                 id: "audit",
                 label: "audit",
-                caption: "Crab purity score, unsafe hotspots, the code that starts other processes (a port that runs the original passes every test) and a CI gate. We ran it on ourselves: 96/100, zero unsafe.",
+                caption: "Crab purity score, unsafe hotspots, the code that starts other processes (a port that runs the original passes every test) and a CI gate. We ran it on ourselves: 95/100, zero unsafe.",
                 lines: AUDIT,
             },
             Tab {
@@ -1521,7 +1524,7 @@ pub static ES: Page = Page {
             Tab {
                 id: "audit",
                 label: "audit",
-                caption: "Puntaje de pureza, hotspots de unsafe, el código que lanza otros procesos (un port que corre el original pasa todos los tests) y un gate para CI. Lo corrimos sobre nosotros: 96/100, cero unsafe.",
+                caption: "Puntaje de pureza, hotspots de unsafe, el código que lanza otros procesos (un port que corre el original pasa todos los tests) y un gate para CI. Lo corrimos sobre nosotros: 95/100, cero unsafe.",
                 lines: AUDIT,
             },
             Tab {
@@ -2017,7 +2020,7 @@ pub static ZH: Page = Page {
             Tab {
                 id: "audit",
                 label: "audit",
-                caption: "纯度评分、unsafe 热点、启动其他进程的代码（直接运行原程序的“移植”能通过所有测试）和 CI 关卡。我们对自己跑了一遍：96/100，零 unsafe。",
+                caption: "纯度评分、unsafe 热点、启动其他进程的代码（直接运行原程序的“移植”能通过所有测试）和 CI 关卡。我们对自己跑了一遍：95/100，零 unsafe。",
                 lines: AUDIT,
             },
             Tab {

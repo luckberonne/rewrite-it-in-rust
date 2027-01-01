@@ -677,6 +677,10 @@ fn note_replaced(opts: &mut DiffOptions, o: &Overrides, has_contract: bool) {
     if o.ignore_crlf && !opts.ignore_crlf {
         opts.replaced.push("ignore_crlf");
     }
+    // Fewer runs see less of a program that does not always answer the same.
+    if o.runs.is_some_and(|runs| runs < opts.runs) {
+        opts.replaced.push("runs");
+    }
 }
 
 /// Read the list of known failures: the one of `--known`, the one the contract names, or the file
@@ -885,6 +889,19 @@ reason = "new help text"
             "as = 'text'\nunordered = ['$.at']",
         ] {
             assert!(read(wrong).is_err(), "{wrong}");
+        }
+    }
+
+    #[test]
+    fn fewer_runs_than_the_contract_are_not_the_contract() {
+        let given = |runs| Overrides {
+            runs: Some(runs),
+            ..Overrides::default()
+        };
+        for (runs, noted) in [(1, true), (3, false), (5, false)] {
+            let mut opts = DiffOptions::default();
+            note_replaced(&mut opts, &given(runs), true);
+            assert_eq!(opts.replaced == ["runs"], noted, "{runs}");
         }
     }
 }

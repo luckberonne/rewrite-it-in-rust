@@ -22,6 +22,7 @@ mod unit;
 mod whole;
 
 pub use brief::Brief;
+pub(crate) use reach::Ports;
 pub use reach::{NotInUse, Reach, UNUSED};
 pub use state::{FILE, Note, State, Status};
 pub use unit::{Action, finish_gate, pin_caveat, reach_of, run as unit, start_gate};
@@ -210,6 +211,36 @@ pub(crate) fn survey(
     Ok((r, notes))
 }
 
+/// The contract runs a program, and what is to be ported now (`ids`) is another part of it: the
+/// cases judge that part only as far as the program shows it, and `new` would have to be the rest.
+pub(crate) fn runs_the_program(dir: &Path, r: &ScanReport, ids: &[String]) -> Option<String> {
+    let text = std::fs::read_to_string(dir.join(crate::contract::FILE)).ok()?;
+    let contract = crate::contract::raw(&text).ok()?;
+    let old = contract.diff.old?;
+    let named = scan::named_files(dir, &old);
+    let of = |file: &String| r.units.iter().find(|u| u.files.contains(file));
+    let units: Vec<&scan::Unit> = named.iter().filter_map(of).collect();
+    let first = units.first()?;
+    if units.iter().any(|u| ids.contains(&u.id)) {
+        return None;
+    }
+    // A driver that somebody wrote: it imports the unit, and is no part of the original.
+    let original = contract.gate.original.map(|o| dir.join(o));
+    let apart = |u: &scan::Unit| {
+        let outside = |o: &std::path::PathBuf| !u.files.iter().any(|f| dir.join(f).starts_with(o));
+        original.as_ref().is_some_and(outside) && u.depends_on.iter().any(|d| ids.contains(d))
+    };
+    if units.iter().any(|u| apart(u)) {
+        return None;
+    }
+    Some(format!(
+        "`old` in {} runs {}, not {}. That is right if it only calls this unit. If it is the program: to judge one unit, `old` and `new` have to call it alone (`cargo riir driver` prints a program for that); to port the program as one, `cargo riir unit pin <name> --whole`",
+        crate::contract::FILE,
+        first.id,
+        ids.join(", ")
+    ))
+}
+
 /// A whole program is not split: the size that says so is of a unit.
 fn whole_brief(mut b: brief::Brief, st: &state::State) -> brief::Brief {
     if st.unit.get(&b.unit).is_some_and(whole::is_one) {
@@ -287,6 +318,15 @@ pub fn answer(
         notes.push(format!(
             "{id} is in {FILE} but the scan no longer finds it (renamed or split?): `cargo riir unit forget {id}`"
         ));
+    }
+    if let Some(b) = brief.as_ref().filter(|b| b.status == Status::Pending) {
+        let ids: Vec<String> = r
+            .cycles
+            .iter()
+            .find(|c| c.contains(&b.unit))
+            .cloned()
+            .unwrap_or_else(|| vec![b.unit.clone()]);
+        notes.extend(runs_the_program(dir, &r, &ids));
     }
     let uncommitted = uncommitted::passed_not_committed(dir, &st);
     let resume = want_resume.then(|| resume::build(&st, in_progress.as_deref()));

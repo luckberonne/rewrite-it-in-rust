@@ -5,10 +5,10 @@ use super::Check;
 use super::context::Context;
 use super::diff_check::{examples, not_compared, notes, written_not_compared};
 use super::features;
-use super::project::{build_args, cargo, problems};
+use super::project::{build_all, problems};
+use super::targets;
 use crate::diff::DiffReport;
-use serde_json::Value;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 /// The name `[[gate.skip]]` takes when the unit only exists behind a feature.
 const SKIP: &str = "default_build";
@@ -72,7 +72,7 @@ fn run(ctx: &Context) -> Result<DiffReport, String> {
 }
 
 fn build(ctx: &Context, features: &[String]) -> Result<(), String> {
-    let out = cargo(&ctx.dir, &build_args(ctx, "short", features), None);
+    let out = build_all(ctx, "short", features);
     if let Some(e) = out.error {
         return Err(e);
     }
@@ -88,37 +88,14 @@ fn build(ctx: &Context, features: &[String]) -> Result<(), String> {
 
 /// The programs and libraries that the featured build put in `target/` for the project itself.
 fn outputs(ctx: &Context, features: &[String]) -> Result<Vec<PathBuf>, String> {
-    let out = cargo(&ctx.dir, &build_args(ctx, "json", features), None);
+    let out = build_all(ctx, "json", features);
     if !out.ok {
         return Err(out
             .error
             .unwrap_or_else(|| "`cargo build` with the features fails".to_string()));
     }
-    Ok(uplifted(&out.text))
-}
-
-/// From `cargo build --message-format json`: what was copied out of `deps/`, which cargo does for
-/// the packages of the workspace and for no dependency.
-fn uplifted(messages: &str) -> Vec<PathBuf> {
     let kinds = ["bin", "cdylib", "dylib", "staticlib"];
-    messages
-        .lines()
-        .filter_map(|l| serde_json::from_str::<Value>(l).ok())
-        .filter(|m| m["reason"] == "compiler-artifact")
-        .filter(|m| {
-            let found = m["target"]["kind"].as_array();
-            found.is_some_and(|k| k.iter().any(|k| kinds.iter().any(|w| k == w)))
-        })
-        .filter_map(|m| m["filenames"].as_array().cloned())
-        .flatten()
-        .filter_map(|f| f.as_str().map(PathBuf::from))
-        .filter(|f| {
-            f.parent()
-                .and_then(Path::file_name)
-                .is_some_and(|d| d != "deps")
-                && f.is_file()
-        })
-        .collect()
+    Ok(targets::made(&out.text, Some(&kinds)))
 }
 
 fn verdict(ctx: &Context, featured: Check, r: &DiffReport) -> Check {

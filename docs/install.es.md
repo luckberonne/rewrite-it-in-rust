@@ -35,7 +35,7 @@ cp -r rewrite-it-in-rust/skills/* ~/.claude/skills/      # o la carpeta de skill
 ```bash
 npm install -g cargo-riir           # binario precompilado, sin toolchain de Rust
 cargo binstall cargo-riir           # el mismo binario, con cargo-binstall
-cargo install --locked --git https://github.com/luckberonne/rewrite-it-in-rust cargo-riir   # desde el código
+cargo install --locked cargo-riir   # desde el código
 nix run github:luckberonne/rewrite-it-in-rust -- --help   # con flakes de Nix; o instalala con `nix profile install`
 cargo riir --help                   # o cargo-riir --help
 ```

@@ -239,3 +239,178 @@ fn a_new_user_is_told_what_comes_next() {
     assert!(out.contains(": 1 unit, "), "{out}");
     assert!(out.contains("cargo init --name"), "{out}");
 }
+
+fn git(dir: &Path, args: &[&str]) {
+    let who = ["-c", "user.name=t", "-c", "user.email=t@example.com"];
+    let out = Command::new("git")
+        .args(who)
+        .args(["-c", "commit.gpgsign=false"])
+        .args(args)
+        .current_dir(dir)
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+/// The steps that `init` prints can be followed as they are, in a program of several modules.
+#[test]
+fn a_program_of_several_modules_is_pinned_whole() {
+    let main = format!("import words\n{ORIGINAL}");
+    let dir = project(
+        "modules",
+        &[
+            ("tool.py", &main),
+            ("words.py", "def first(text):\n    return text.split()[0]\n"),
+        ],
+    );
+    let (code, out) = riir(&dir, &["init", "tool.py"]);
+    assert_eq!(code, 0, "{out}");
+    // `tool` is a unit, and the whole has a name of its own.
+    let command = "cargo riir unit pin tool-program --whole";
+    assert!(out.contains(command), "{out}");
+    git(&dir, &["init", "-q", "-b", "main"]);
+    let contract = read(&dir, "riir.toml");
+    let steps = "\n[[diff.case]]\nname = \"steps\"\nsteps = [\"a\", \"b\"]\n";
+    let only_steps = contract
+        .replace("inputs = [\"tests/parity\"]\n", "")
+        .replace("\n[gate]", "\ncwd = \"fresh\"\n[gate]");
+    std::fs::write(dir.join("riir.toml"), format!("{only_steps}{steps}")).unwrap();
+    git(&dir, &["add", "-A"]);
+    git(&dir, &["commit", "-qm", "cases"]);
+    let pin = ["unit", "pin", "tool-program", "--whole"];
+    let (code, out) = riir(&dir, &pin);
+    assert_eq!(code, 2, "{out}");
+    assert!(out.contains("nothing that `--fuzz` can change"), "{out}");
+
+    std::fs::write(dir.join("riir.toml"), contract).unwrap();
+    std::fs::create_dir_all(dir.join("tests/parity")).unwrap();
+    std::fs::write(dir.join("tests/parity/a.txt"), "one two\n").unwrap();
+    git(&dir, &["add", "-A"]);
+    git(&dir, &["commit", "-qm", "inputs"]);
+    let (code, out) = riir(&dir, &["next"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("runs tool, not words"), "{out}");
+    let (code, out) = riir(&dir, &pin);
+    assert_eq!(code, 0, "{out}");
+    assert!(!out.contains("Warning"), "{out}");
+    let (code, out) = riir(&dir, &["status"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("0 of 1 units ported"), "{out}");
+}
+
+/// The contract runs one program: another one of the folder would pass without having run.
+#[test]
+fn another_program_of_the_folder_stays_out_of_the_pin() {
+    let other = ("other.py", "print(1)\n");
+    let dir = project("two", &[("tool.py", ORIGINAL), other]);
+    let (code, out) = riir(&dir, &["init", "tool.py"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("unit pin tool  "), "{out}");
+
+    let main = format!("import words\n{ORIGINAL}");
+    let words = ("words.py", "def first(text):\n    return text.split()[0]\n");
+    let dir = project(
+        "three",
+        &[
+            ("tool.py", &main),
+            words,
+            other,
+            ("tests/parity/a.txt", "one two\n"),
+        ],
+    );
+    let (code, out) = riir(&dir, &["init", "tool.py"]);
+    assert_eq!(code, 0, "{out}");
+    let pin = "unit pin tool-program --whole tool.py words.py";
+    assert!(out.contains(pin), "{out}");
+    git(&dir, &["init", "-q", "-b", "main"]);
+    git(&dir, &["add", "-A"]);
+    git(&dir, &["commit", "-qm", "cases"]);
+    let (code, out) = riir(&dir, &pin.split(' ').collect::<Vec<_>>());
+    assert_eq!(code, 0, "{out}");
+    let (_, out) = riir(&dir, &["status"]);
+    assert!(out.contains("0 of 2 units ported"), "{out}");
+}
+
+#[test]
+fn a_driver_that_calls_the_unit_is_no_warning() {
+    let call = "import sys\nsys.path.insert(0, 'lib')\nimport words\nprint(words.first(open(sys.argv[1]).read()))\n";
+    let dir = project(
+        "called",
+        &[
+            ("call_words.py", call),
+            (
+                "lib/words.py",
+                "def first(text):\n    return text.split()[0]\n",
+            ),
+            ("tests/parity/a.txt", "one two\n"),
+            (
+                "riir.toml",
+                "[diff]\nold = \"python3 call_words.py {}\"\nnew = \"target/debug/port {}\"\ninputs = [\"tests/parity\"]\n[gate]\noriginal = \"lib\"\n",
+            ),
+        ],
+    );
+    git(&dir, &["init", "-q", "-b", "main"]);
+    git(&dir, &["add", "-A"]);
+    git(&dir, &["commit", "-qm", "cases"]);
+    let (code, out) = riir(&dir, &["unit", "pin", "lib/words"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(!out.contains("Warning"), "{out}");
+}
+
+#[test]
+fn a_contract_that_compares_nothing_can_be_pinned() {
+    let skip = |check: &str| format!("[[gate.skip]]\ncheck = \"{check}\"\nreason = \"r\"\n");
+    let contract = format!(
+        "[diff]\nold = \"python3 tool.py\"\nnew = \"target/debug/port\"\n[[diff.case]]\nname = \"a\"\nargs = \"x\"\n{}{}",
+        skip("diff"),
+        skip("compared")
+    );
+    let dir = project("skips", &[("tool.py", ORIGINAL), ("riir.toml", &contract)]);
+    git(&dir, &["init", "-q", "-b", "main"]);
+    git(&dir, &["add", "-A"]);
+    git(&dir, &["commit", "-qm", "cases"]);
+    let (code, out) = riir(&dir, &["unit", "pin", "tool"]);
+    assert_eq!(code, 0, "{out}");
+}
+
+#[test]
+fn a_unit_that_the_commands_do_not_call_is_said() {
+    let main = format!("import words\n{ORIGINAL}");
+    let words = "def first(text):\n    return text.split()[0]\n";
+    let dir = project(
+        "alone",
+        &[
+            ("tool.py", &main),
+            ("words.py", words),
+            ("tests/parity/a.txt", "one two\n"),
+        ],
+    );
+    let (code, out) = riir(&dir, &["init", "tool.py"]);
+    assert_eq!(code, 0, "{out}");
+    git(&dir, &["init", "-q", "-b", "main"]);
+    git(&dir, &["add", "-A"]);
+    git(&dir, &["commit", "-qm", "cases"]);
+    let (code, out) = riir(&dir, &["unit", "pin", "words"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(
+        out.contains("Warning: `old` in riir.toml runs tool, not words"),
+        "{out}"
+    );
+}
+
+#[test]
+fn a_contract_with_cases_and_no_inputs_yet_says_what_to_do() {
+    let dir = project("no-inputs", &[("tool.py", ORIGINAL)]);
+    let (code, out) = riir(&dir, &["init", "tool.py"]);
+    assert_eq!(code, 0, "{out}");
+    let text = read(&dir, "riir.toml");
+    let case = "\n[[diff.case]]\nname = \"none\"\nargs = \"\"\n";
+    std::fs::write(dir.join("riir.toml"), format!("{text}{case}")).unwrap();
+    let (code, out) = riir(&dir, &["diff"]);
+    assert_eq!(code, 2, "{out}");
+    assert!(out.contains("take `inputs` out"), "{out}");
+}

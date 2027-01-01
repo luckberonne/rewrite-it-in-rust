@@ -7,6 +7,7 @@ use super::fuzz_args::{self, ArgSet};
 use super::generator::{self, FuzzGenerator};
 use super::tree::Scratch;
 use super::{Accept, CaseSpec, DiffOptions};
+use crate::http::Requests;
 use anyhow::{Context, Result, bail};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -93,7 +94,13 @@ pub(super) fn build_cases(opts: &DiffOptions) -> Result<Vec<CaseSpec>> {
     if !opts.inputs.is_empty() {
         let roots: Vec<PathBuf> = opts.inputs.iter().map(|p| at(dir, p)).collect();
         let here = dir.map_or_else(|| std::env::current_dir().ok(), |d| Some(d.to_path_buf()));
-        for file in collect_inputs(&roots)? {
+        let files = collect_inputs(&roots).map_err(|e| match opts.cases.len() {
+            0 => e,
+            n => anyhow::anyhow!(
+                "{e:#}: `inputs` of the contract or `--inputs` names it. Put a file there, or take `inputs` out if the {n} [[diff.case]] are all there is (`unit pin` needs something for `--fuzz` then: a case with `input` or `stdin`, or a `generator`)"
+            ),
+        })?;
+        for file in files {
             // Relative to where the commands run, so names and paths stay short and portable.
             let rel = dir
                 .and_then(|d| file.strip_prefix(d).ok())
@@ -114,6 +121,7 @@ pub(super) fn build_cases(opts: &DiffOptions) -> Result<Vec<CaseSpec>> {
         );
     }
 
+    let requests = [&opts.old, &opts.new].map(|command| crate::http::requests_of(command));
     let mut seen = HashSet::new();
     for case in &cases {
         if !seen.insert(clean(&case.name)) {
@@ -131,13 +139,40 @@ pub(super) fn build_cases(opts: &DiffOptions) -> Result<Vec<CaseSpec>> {
         if case.input.is_none() && case.args.contains("{}") {
             bail!("case `{}` uses {{}} but has no input", case.name);
         }
+        let sent = |path: &PathBuf| {
+            requests.iter().flatten().any(|from| match from {
+                Requests::Input => case.input.as_ref() == Some(path),
+                Requests::Piped { input } => match &case.stdin {
+                    Some(stdin) => stdin == path,
+                    None => *input,
+                },
+            })
+        };
         for path in case.input.iter().chain(&case.stdin) {
-            if !at(dir, path).is_file() {
+            let path_here = at(dir, path);
+            if !path_here.is_file() {
                 bail!("case `{}`: file not found: {}", case.name, path.display());
+            }
+            if sent(path)
+                && let Ok(text) = std::fs::read(&path_here)
+                && let Some((line, request)) = crate::http::unseparated(&text)
+            {
+                bail!(
+                    "case `{}`: {}:{line}: `{request}` would be sent as a part of the request before it: put a line `###` above it",
+                    case.name,
+                    path.display()
+                );
             }
         }
     }
     Ok(cases)
+}
+
+/// The names of the cases that have an input to mutate.
+pub(crate) fn mutable(opts: &DiffOptions) -> Result<Vec<String>> {
+    let cases = build_cases(opts)?.into_iter();
+    let with_input = cases.filter(|c| c.input.is_some() || c.stdin.is_some());
+    Ok(with_input.map(|c| clean(&c.name)).collect())
 }
 
 /// Where failing generated inputs are kept, inside the project.
@@ -245,7 +280,9 @@ pub(super) fn fuzz_cases(opts: &DiffOptions, corpus: &[CaseSpec]) -> Result<Fuzz
     let mut contents = Vec::new();
     let mut accepted_skipped = 0;
     let steps_skipped = corpus.iter().filter(|c| !c.steps.is_empty()).count();
-    for case in corpus {
+    let from = opts.fuzz_from.as_ref();
+    let picked = |c: &&CaseSpec| from.is_none_or(|f| f.contains(&clean(&c.name)));
+    for case in corpus.iter().filter(picked) {
         let Some(path) = case.input.as_ref().or(case.stdin.as_ref()) else {
             continue;
         };

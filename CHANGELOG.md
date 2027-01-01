@@ -1,5 +1,25 @@
 # Changelog
 
+## Unreleased
+
+- **`gate` can fail where it passed**, when what it compared was not the code of the project, or not with the original:
+  - It builds each profile and platform that the contract runs from `target/` (`target/release`, `target/<platform>/release`, a `[profile]` of `Cargo.toml`), and the profiles that a script in `new` names. It built only release when `riir.toml` had `target/release` anywhere, even in a comment, and then judged whatever was in `target/debug`.
+  - A program of `target/` that `new` names and `cargo build` does not make (an example, a member of the workspace that is not built by default) is not judged, unless `before` or `new` copies there one that it makes. Name in `new` one that it makes.
+  - With `features` in `[gate]`, `new` can't be `cargo run`, which builds the port again without them. Write the path of the program.
+  - Files and cases added after the pin no longer take the place of the old ones in `--fuzz`: the generated inputs also run from only those that the base had.
+  - When `[gate] original` or `old` names a file, what it imports (Python, JavaScript, C, Perl) must be as at the base too. A file edited to call the port is only listed.
+- `diff` stops when a file of requests for `cargo riir http` has a request without `###` above it: it was sent as a part of the one before, on both sides, and matched. `http` alone warns.
+- `diff --runs` with fewer runs than the contract is noted in the report and in the history like `--new` or `--inputs`, and is no run of the contract for `status`. If your CI records runs with `--runs 1`, put `runs = 1` in `riir.toml`.
+- The first steps have fewer dead ends:
+  - `init` says to pin the whole program as one unit when it has more than one, which is what the `riir.toml` it writes compares, and with which files when the folder has other programs too. It named the unit of the file you gave, which can't be pinned before the ones it needs. The file it writes tells about `cwd = "fresh"`.
+  - `next` and `unit pin` say so when `old` runs the program and the unit is another part of it: each unit needs commands that call it alone.
+  - `unit pin` refuses a contract with nothing that `--fuzz` can change, such as one with only `steps`: `gate --unit` could never pass, and after the pin only a person can correct it.
+  - `status` in a migration where no run of `diff` was recorded says how many units are ported, instead of an error.
+  - With `inputs` missing or empty and `[[diff.case]]` entries, `diff` says what to do.
+  - `--help` groups the commands by what they are for and starts with `scan`.
+  - `next` gives the reason that several units are not in use only once.
+- The guides install from crates.io with `cargo install --locked cargo-riir`.
+
 ## 0.14.0 — 2026-12-31
 
 Every step of a case is judged, the hooks refuse more ways around the frozen files, and the guides say how to start without Rust.
