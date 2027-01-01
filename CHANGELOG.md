@@ -3,8 +3,8 @@
 ## Unreleased
 
 - **`gate` can fail where it passed**, when what it compared was not the code of the project, or not with the original:
-  - It builds each profile and platform that the contract runs from `target/` (`target/release`, `target/<platform>/release`, a `[profile]` of `Cargo.toml`), also the ones that a script in `new` names. It built only release when `riir.toml` had `target/release` anywhere, even in a comment, and then judged whatever was in `target/debug`.
-  - A program of `target/` that `cargo build` does not make (an example, a member of the workspace that is not built by default) is not judged. Name in `new` one that it makes.
+  - It builds each profile and platform that the contract runs from `target/` (`target/release`, `target/<platform>/release`, a `[profile]` of `Cargo.toml`), and the profiles that a script in `new` names. It built only release when `riir.toml` had `target/release` anywhere, even in a comment, and then judged whatever was in `target/debug`.
+  - A program of `target/` that `new` names and `cargo build` does not make (an example, a member of the workspace that is not built by default) is not judged. Name in `new` one that it makes.
   - With `features` in `[gate]`, `new` can't be `cargo run`, which builds the port again without them. Write the path of the program.
   - Files and cases added after the pin no longer take the place of the old ones in `--fuzz`: the generated inputs also run from only those that the base had.
   - When `[gate] original` or `old` names a file, what it imports (Python, JavaScript, C, Perl) must be as at the base too. A file edited to call the port is only listed.

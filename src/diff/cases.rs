@@ -7,6 +7,7 @@ use super::fuzz_args::{self, ArgSet};
 use super::generator::{self, FuzzGenerator};
 use super::tree::Scratch;
 use super::{Accept, CaseSpec, DiffOptions};
+use crate::http::Requests;
 use anyhow::{Context, Result, bail};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -114,9 +115,7 @@ pub(super) fn build_cases(opts: &DiffOptions) -> Result<Vec<CaseSpec>> {
         );
     }
 
-    let web = [&opts.old, &opts.new]
-        .iter()
-        .any(|command| crate::http::is_command(command));
+    let requests = [&opts.old, &opts.new].map(|command| crate::http::requests_of(command));
     let mut seen = HashSet::new();
     for case in &cases {
         if !seen.insert(clean(&case.name)) {
@@ -134,12 +133,21 @@ pub(super) fn build_cases(opts: &DiffOptions) -> Result<Vec<CaseSpec>> {
         if case.input.is_none() && case.args.contains("{}") {
             bail!("case `{}` uses {{}} but has no input", case.name);
         }
+        let sent = |path: &PathBuf| {
+            requests.iter().flatten().any(|from| match from {
+                Requests::Input => case.input.as_ref() == Some(path),
+                Requests::Piped { input } => match &case.stdin {
+                    Some(stdin) => stdin == path,
+                    None => *input,
+                },
+            })
+        };
         for path in case.input.iter().chain(&case.stdin) {
             let path_here = at(dir, path);
             if !path_here.is_file() {
                 bail!("case `{}`: file not found: {}", case.name, path.display());
             }
-            if web
+            if sent(path)
                 && let Ok(text) = std::fs::read(&path_here)
                 && let Some((line, request)) = crate::http::unseparated(&text)
             {

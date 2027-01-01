@@ -278,9 +278,11 @@ pub(crate) fn unseparated(input: &[u8]) -> Option<(usize, String)> {
     let mut started = false;
     let mut in_body = false;
     let mut after_empty = false;
+    // Its body has messages of its own.
+    let mut nested = false;
     for (i, line) in input.split(|b| *b == b'\n').enumerate() {
         if line.starts_with(b"###") {
-            (started, in_body) = (false, false);
+            (started, in_body, nested) = (false, false, false);
             continue;
         }
         let line = line.trim_ascii();
@@ -290,7 +292,12 @@ pub(crate) fn unseparated(input: &[u8]) -> Option<(usize, String)> {
             continue;
         }
         // In the middle of a text, it is a line of the text.
-        if (!in_body || after_empty) && is_request(line) {
+        if !in_body {
+            let header = String::from_utf8_lossy(line).to_ascii_lowercase();
+            nested |= header.starts_with("content-type")
+                && (header.contains("multipart/") || header.contains("/http"));
+        }
+        if (!in_body || after_empty) && !(in_body && nested) && is_request(line) {
             return Some((i + 1, String::from_utf8_lossy(line).into_owned()));
         }
         after_empty = line.is_empty();
@@ -357,6 +364,7 @@ mod tests {
             "POST /a\n\nfirst\nGET /b\n",
             "POST /a\n\nGET / and see\n",
             "POST /a\n\nget /b\n",
+            "POST /a\nContent-Type: multipart/mixed; boundary=x\n\n--x\n\nGET /b HTTP/1.1\n\n--x--\n",
         ] {
             assert_eq!(unseparated(fine.as_bytes()), None, "{fine}");
         }

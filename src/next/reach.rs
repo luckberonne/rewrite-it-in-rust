@@ -16,6 +16,7 @@ use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::LazyLock;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Reach {
@@ -173,6 +174,13 @@ fn port_signs(
                 .map(String::from),
         );
     }
+    found.extend(built_signs(code, ports));
+    found
+}
+
+/// The names of `ports` whose built program or library has its path in the code.
+fn built_signs(code: &str, ports: &BTreeSet<String>) -> BTreeSet<String> {
+    let mut found = BTreeSet::new();
     for name in ports {
         let built = [
             format!("target/release/{name}"),
@@ -227,7 +235,10 @@ fn crate_folders(files: &[String]) -> Vec<String> {
 
 /// The names of the port, to tell the files that call it.
 pub(crate) struct Ports {
+    /// Those that no file of the original has: an import of another one says nothing.
     names: BTreeSet<String>,
+    /// All of them, for the paths of what is built.
+    all: BTreeSet<String>,
     crates: Vec<String>,
     files: Vec<String>,
 }
@@ -235,8 +246,8 @@ pub(crate) struct Ports {
 impl Ports {
     pub(crate) fn of(dir: &Path) -> Self {
         let files = project_files(dir);
-        let mut names = port_names(dir, &files);
-        // A name that a file of the original has too says nothing.
+        let all = port_names(dir, &files);
+        let mut names = all.clone();
         for file in files.iter().filter(|f| IMPORTED.contains(&ending(f))) {
             for part in named_imports::without_ending(file).split('/') {
                 names.remove(part);
@@ -244,29 +255,42 @@ impl Ports {
         }
         Self {
             names,
+            all,
             crates: crate_folders(&files),
             files,
         }
     }
 
-    /// Whether the code of `file` names the port, or imports a file that does.
-    pub(crate) fn called_by(&self, dir: &Path, file: &str) -> bool {
+    fn named_in(&self, code: &str, file: &str) -> bool {
+        // `os.path.join("target", "debug", "port")`, `Path("target") / "debug" / "port"`.
+        static JOINED: LazyLock<regex::Regex> = LazyLock::new(|| {
+            regex::Regex::new(r#"["']\)?\s*[,/]\s*["']"#).expect("a fixed pattern")
+        });
+        !port_signs(code, file, &self.names, &self.crates).is_empty()
+            || !built_signs(code, &self.all).is_empty()
+            || !built_signs(&JOINED.replace_all(code, "/"), &self.all).is_empty()
+    }
+
+    /// Whether the code of `file` names the port, or imports a file that does and that it did not
+    /// import when it was `before`.
+    pub(crate) fn called_by(&self, dir: &Path, file: &str, before: &[u8]) -> bool {
         let code = |f: &str| {
             let text = std::fs::read(dir.join(f)).ok()?;
             Some(named_imports::code(&text, f))
         };
-        let names = |c: &str, f: &str| !port_signs(c, f, &self.names, &self.crates).is_empty();
         let Some(own) = code(file) else {
             return false;
         };
-        if names(&own, file) {
+        if self.named_in(&own, file) {
             return true;
         }
         let targets = named_imports::targets(&own, file);
+        let had = named_imports::targets(&named_imports::code(before, file), file);
+        let finds = |all: &[String], f: &str| all.iter().any(|t| named_imports::finds(t, f, file));
         self.files
             .iter()
-            .filter(|f| *f != file && targets.iter().any(|t| named_imports::names(t, f)))
-            .any(|f| code(f).is_some_and(|c| names(&c, f)))
+            .filter(|f| *f != file && finds(&targets, f) && !finds(&had, f))
+            .any(|f| code(f).is_some_and(|c| self.named_in(&c, f)))
     }
 }
 

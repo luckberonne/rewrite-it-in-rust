@@ -368,6 +368,22 @@ fn a_program_that_the_build_does_not_make_is_not_judged() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// The command makes the copy each time: the one of before is not what it runs.
+#[cfg(unix)]
+#[test]
+fn a_copy_that_the_command_makes_is_the_port() {
+    let (dir, base) = project("copy", |d| {
+        let to = "cp target/debug/port target/debug/copy && ./target/debug/copy";
+        edit(d, "riir.toml", "./target/debug/port", to);
+    });
+    write(&dir, "target/debug/copy", "an old one\n");
+    let mode = std::os::unix::fs::PermissionsExt::from_mode(0o755);
+    std::fs::set_permissions(dir.join("target/debug/copy"), mode).unwrap();
+    let (_, r) = gate(&dir, &base, &[]);
+    assert_eq!(check(&r, "diff")["status"], "pass", "{r:#}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[cfg(unix)]
 #[test]
 fn cargo_run_does_not_judge_the_features() {
@@ -453,11 +469,20 @@ fn what_the_file_of_the_original_imports_is_the_original_too() {
         details.contains("legacy/words.py") && details.contains("the original imports it"),
         "{r:#}"
     );
+    // Nor does a file of the same name somewhere else connect it.
+    write(&dir, "tests/common.py", "PORT = 'target/debug/port'\n");
+    write(
+        &dir,
+        "legacy/words.py",
+        "import common\nUSAGE = \"usage: port\"\n",
+    );
+    let (_, r) = gate(&dir, &base, &[]);
+    assert_eq!(check(&r, "sources")["status"], "fail", "{r:#}");
     // Connected to the port: that is how a unit goes into use.
     write(
         &dir,
         "legacy/words.py",
-        "import subprocess\nUSAGE = subprocess.run(['target/debug/port'], capture_output=True, text=True).stdout.strip()\n",
+        "import os, subprocess\nPORT = os.path.join('target', 'debug', 'port')\nUSAGE = subprocess.run([PORT], capture_output=True, text=True).stdout.strip()\n",
     );
     let (_, r) = gate(&dir, &base, &[]);
     assert_eq!(check(&r, "sources")["status"], "pass", "{r:#}");

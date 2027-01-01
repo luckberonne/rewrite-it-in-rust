@@ -272,6 +272,33 @@ pub(crate) fn names(target: &str, file: &str) -> bool {
             .any(|own| stem.strip_suffix(own).is_some_and(ends))
 }
 
+/// Is `file` what `from` gets when it imports `target`? One that only ends the same, in a folder
+/// that is not above `from`, is another.
+pub(crate) fn finds(target: &str, file: &str, from: &str) -> bool {
+    if !names(target, file) {
+        return false;
+    }
+    let stem = without_ending(file);
+    let folder = [stem]
+        .into_iter()
+        .chain(stem.strip_suffix("/__init__"))
+        .chain(stem.strip_suffix("/index"))
+        .find_map(|s| s.strip_suffix(target));
+    let folder = folder.unwrap_or_default().trim_end_matches('/');
+    let above = |folder: &str| {
+        folder.is_empty()
+            || from
+                .strip_prefix(folder)
+                .is_some_and(|r| r.starts_with('/'))
+    };
+    above(folder)
+        || ["src", "lib", "include"].iter().any(|own| {
+            folder.strip_suffix(own).is_some_and(|f| {
+                (f.is_empty() || f.ends_with('/')) && above(f.trim_end_matches('/'))
+            })
+        })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -346,5 +373,26 @@ mod tests {
         assert!(names("pkg", "pkg/__init__.py"));
         assert!(!names("a", "pkg/ba.py"));
         assert!(!names("_rs/a", "pkg/a.py"));
+    }
+
+    #[test]
+    fn an_import_finds_the_files_beside_and_above() {
+        for (target, file, from) in [
+            ("helpers", "legacy/helpers.py", "legacy/tool.py"),
+            ("pkg/a", "src/pkg/a.py", "src/pkg/main.py"),
+            ("pkg", "src/pkg/__init__.py", "src/pkg/main.py"),
+            ("js/b", "js/b/index.js", "js/app.js"),
+            ("hex.h", "include/hex.h", "src/hex.c"),
+            ("Foo/Bar", "lib/Foo/Bar.pm", "bin/tool.pl"),
+        ] {
+            assert!(finds(target, file, from), "{from}: {target} is {file}");
+        }
+        for (target, file, from) in [
+            ("utils", "tests/utils.py", "legacy/tool.py"),
+            ("a", "legacy2/a.py", "legacy/tool.py"),
+            ("json", "legacy/myjson.py", "legacy/tool.py"),
+        ] {
+            assert!(!finds(target, file, from), "{from}: {target} is no {file}");
+        }
     }
 }

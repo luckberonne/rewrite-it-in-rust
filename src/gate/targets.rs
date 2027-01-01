@@ -10,6 +10,8 @@ use crate::options::shell_words;
 use serde_json::Value;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::LazyLock;
 
 /// One way to call `cargo build`.
 #[derive(Debug, Default, PartialEq, Eq, PartialOrd, Ord, Clone)]
@@ -33,37 +35,73 @@ fn new(ctx: &Context) -> Option<String> {
     contract::raw(&text).ok()?.diff.new
 }
 
-/// The builds whose output the contract names, or a script that `new` runs does. The usual one
-/// when there is none.
+/// The builds whose output the contract names, or whose profile a script that `new` runs does. The
+/// usual one when there is none.
 pub(super) fn built(ctx: &Context) -> Vec<Profile> {
     let mut said = Vec::new();
     let contract = std::fs::read_to_string(&ctx.contract).unwrap_or_default();
     if let Ok(table) = contract.parse::<toml::Table>() {
         texts(&toml::Value::Table(table), &mut said);
     }
+    let own = own_profiles(&ctx.dir);
+    let mut found = profiles(&said, &own, &is_platform);
     let command = new(ctx).unwrap_or_default();
-    for script in crate::scan::named_files(&ctx.dir, &command) {
-        said.extend(std::fs::read_to_string(ctx.dir.join(script)).ok());
+    let scripts: Vec<String> = crate::scan::named_files(&ctx.dir, &command)
+        .iter()
+        .filter_map(|script| std::fs::read_to_string(ctx.dir.join(script)).ok())
+        .collect();
+    // A platform there may be one of several that it knows, and not be installed.
+    found.extend(profiles(&scripts, &own, &|_| false));
+    if found.is_empty() {
+        found.insert(Profile::default());
     }
-    let manifest = std::fs::read_to_string(ctx.dir.join("Cargo.toml")).unwrap_or_default();
-    let manifest = manifest.parse::<toml::Table>().unwrap_or_default();
-    let own: Vec<&str> = manifest
-        .get("profile")
-        .and_then(|p| p.as_table())
-        .map_or_else(Vec::new, |p| p.keys().map(String::as_str).collect());
-    profiles(&said, &own)
+    found.into_iter().collect()
+}
+
+/// The profiles that the workspace of `dir` adds to cargo's own.
+fn own_profiles(dir: &Path) -> Vec<String> {
+    let mut own = Vec::new();
+    for folder in dir.ancestors() {
+        let mut workspace = false;
+        for file in ["Cargo.toml", ".cargo/config.toml"] {
+            let text = std::fs::read_to_string(folder.join(file)).unwrap_or_default();
+            let table = text.parse::<toml::Table>().unwrap_or_default();
+            workspace |= table.contains_key("workspace");
+            let found = table.get("profile").and_then(|p| p.as_table());
+            own.extend(found.into_iter().flat_map(|p| p.keys().cloned()));
+        }
+        if workspace {
+            break;
+        }
+    }
+    own
+}
+
+/// Whether rustc knows a platform of that name.
+fn is_platform(name: &str) -> bool {
+    static KNOWN: LazyLock<String> = LazyLock::new(|| {
+        let out = Command::new("rustc")
+            .args(["--print", "target-list"])
+            .output();
+        out.map_or_else(
+            |_| String::new(),
+            |o| String::from_utf8_lossy(&o.stdout).into_owned(),
+        )
+    });
+    KNOWN.lines().any(|l| l == name)
 }
 
 /// From texts that have `target/release/port`, `target/<platform>/<profile>/port`…; `own` are the
-/// profiles of Cargo.toml.
-fn profiles(said: &[String], own: &[&str]) -> Vec<Profile> {
+/// profiles of the project.
+fn profiles(said: &[String], own: &[String], platform: &dyn Fn(&str) -> bool) -> BTreeSet<Profile> {
     let flag = |folder: &str| match folder {
         "debug" => Some(Vec::new()),
         "release" => Some(vec!["--release".to_string()]),
         // Their output goes to the folders above.
         "dev" | "test" | "bench" => None,
         _ => own
-            .contains(&folder)
+            .iter()
+            .any(|p| p == folder)
             .then(|| vec!["--profile".to_string(), folder.to_string()]),
     };
     let mut found = BTreeSet::new();
@@ -71,25 +109,25 @@ fn profiles(said: &[String], own: &[&str]) -> Vec<Profile> {
         let text = text.replace('\\', "/");
         for (at, mark) in text.match_indices("target/") {
             let before = text[..at].chars().next_back();
-            if before.is_some_and(|c| c.is_alphanumeric() || "_-.".contains(c)) {
-                continue;
-            }
+            // `-Ltarget/release` names it, and `my-target/dist` does not.
+            let whole = !before.is_some_and(|c| c.is_alphanumeric() || "_-.".contains(c));
             let rest = &text[at + mark.len()..];
-            let end = rest.find(|c: char| c.is_whitespace() || "\"'`;|&()".contains(c));
-            let mut parts = rest[..end.unwrap_or(rest.len())].split('/');
+            let of_path = |c: char| c.is_ascii_alphanumeric() || "_-+./".contains(c);
+            let end = rest.find(|c| !of_path(c)).unwrap_or(rest.len());
+            let mut parts = rest[..end].split('/');
             let first = parts.next().unwrap_or_default();
-            if let Some(flags) = flag(first) {
+            if let Some(flags) = flag(first).filter(|_| whole || first == "release") {
                 found.insert(Profile { flags });
-            } else if let Some(mut flags) = parts.next().and_then(flag) {
+            } else if whole
+                && let Some(mut flags) = parts.next().and_then(flag)
+                && platform(first)
+            {
                 flags.extend(["--target".to_string(), first.to_string()]);
                 found.insert(Profile { flags });
             }
         }
     }
-    if found.is_empty() {
-        found.insert(Profile::default());
-    }
-    found.into_iter().collect()
+    found
 }
 
 /// From `cargo build --message-format json`: what was copied out of `deps/`, which cargo does for
@@ -117,29 +155,37 @@ pub(super) fn made(messages: &str, kinds: Option<&[&str]>) -> Vec<PathBuf> {
         .collect()
 }
 
+/// The words of a command, and those of a command inside it: `sh -c 'exec target/debug/port'`.
+fn words(command: &str) -> Vec<String> {
+    let command = match cfg!(windows) {
+        true => command.replace('\\', "/"),
+        false => command.to_string(),
+    };
+    let outer = shell_words(&command);
+    let inner = outer
+        .iter()
+        .filter(|w| w.contains(char::is_whitespace))
+        .flat_map(|w| shell_words(w));
+    inner.collect::<Vec<_>>().into_iter().chain(outer).collect()
+}
+
 /// The programs and libraries of `target/` that `command` names and that are there.
-fn named(dir: &Path, command: &str) -> Vec<String> {
+fn named(dir: &Path, own: &[String], command: &str) -> Vec<String> {
     let mut out = Vec::new();
-    for word in shell_words(command) {
-        let path = word.replace('\\', "/");
+    for word in words(command) {
         // `PORT=target/debug/port`, `{root}/target/debug/port`.
-        let path = path.rsplit_once('=').map_or(&path[..], |(_, p)| p);
+        let path = word.rsplit_once('=').map_or(&word[..], |(_, p)| p);
         let path = path.strip_prefix("{root}/").unwrap_or(path);
-        let of_target = Path::new(path)
-            .components()
-            .any(|c| c.as_os_str() == "target");
-        // In the folder of a profile, or in its `examples`: not what a tool keeps elsewhere.
-        let folder = Path::new(path).parent().and_then(Path::file_name);
-        let there = |folder: &str| {
-            ["debug", "release", "examples"].contains(&folder)
-                || Path::new(path)
-                    .parent()
-                    .and_then(Path::parent)
-                    .and_then(Path::file_name)
-                    .is_some_and(|up| up == "target")
-        };
-        if of_target
-            && folder.and_then(|f| f.to_str()).is_some_and(there)
+        let mut parts: Vec<&str> = path.split('/').collect();
+        parts.pop();
+        if parts.last() == Some(&"examples") {
+            parts.pop();
+        }
+        // In the folder of a profile: not what a tool keeps in another one.
+        let profile = parts.pop().unwrap_or_default();
+        let of_cargo = ["debug", "release"].contains(&profile) || own.iter().any(|p| p == profile);
+        if of_cargo
+            && parts.iter().rev().take(2).any(|p| *p == "target")
             && on_disk(dir, path).is_some()
         {
             out.push(path.to_string());
@@ -178,7 +224,15 @@ pub(super) fn look(ctx: &Context) -> Option<Check> {
                 .facts([why.to_string()]),
         );
     }
-    let named = named(&ctx.dir, &new);
+    let before = std::fs::read_to_string(&ctx.contract)
+        .ok()
+        .and_then(|t| contract::raw(&t).ok()?.diff.before)
+        .unwrap_or_default();
+    let named = named(
+        &ctx.dir,
+        &own_profiles(&ctx.dir),
+        &format!("{before} ; {new}"),
+    );
     if named.is_empty() {
         return None;
     }
@@ -195,9 +249,12 @@ pub(super) fn look(ctx: &Context) -> Option<Check> {
         .iter()
         .filter_map(|f| f.canonicalize().ok())
         .collect();
-    let old = named
-        .into_iter()
-        .find(|n| on_disk(&ctx.dir, n).is_some_and(|f| !made.contains(&f)))?;
+    // One next to a program that is made can be its copy (`cp target/debug/port …`).
+    let is_made = |n: &String| on_disk(&ctx.dir, n).is_some_and(|f| made.contains(&f));
+    if named.iter().any(is_made) {
+        return None;
+    }
+    let old = &named[0];
     let why = format!(
         "`{old}` is there but `cargo build` does not make it: it may not be the code you have"
     );
@@ -208,53 +265,89 @@ pub(super) fn look(ctx: &Context) -> Option<Check> {
     )
 }
 
-/// `cargo run`, with or without a toolchain and options in between.
+/// `cargo run`, with or without a toolchain and options in between, anywhere in the command.
 fn runs_cargo(command: &str) -> bool {
-    let words = shell_words(command);
+    let words = words(command);
     let cargo = |w: &String| {
-        let name = w.rsplit(['/', '\\']).next().unwrap_or(w);
+        let name = w.rsplit('/').next().unwrap_or(w);
         matches!(name, "cargo" | "cargo.exe")
     };
-    let Some(at) = words.iter().position(cargo) else {
-        return false;
+    let subcommand = |after: &[String]| {
+        let mut after = after.iter();
+        while let Some(word) = after.next() {
+            match word.as_str() {
+                "--config" | "--color" | "-C" | "-Z" => {
+                    after.next();
+                }
+                w if w.starts_with(['-', '+']) => {}
+                w => return matches!(w, "run" | "r"),
+            }
+        }
+        false
     };
-    words[at + 1..]
-        .iter()
-        .take_while(|w| *w != "--")
-        .any(|w| w == "run" || w == "r")
+    let at = words.iter().enumerate().filter(|(_, w)| cargo(w));
+    at.into_iter().any(|(i, _)| subcommand(&words[i + 1..]))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    const MUSL: &str = "x86_64-unknown-linux-musl";
+
     fn of(text: &str) -> Vec<String> {
-        let found = profiles(&[text.to_string()], &["dist", "dev"]);
+        let own = ["dist", "dev"].map(String::from);
+        let found = profiles(&[text.to_string()], &own, &|p| p == MUSL);
         found.iter().map(|p| p.flags.join(" ")).collect()
     }
 
     #[test]
     fn the_builds_are_those_that_the_contract_runs() {
-        assert_eq!(of("./target/release/port {}"), ["--release"]);
+        for release in [
+            "./target/release/port {}",
+            "..\\target\\release\\port.exe",
+            "PATH=target/release:$PATH port {}",
+            "cc -Ltarget/release x.c",
+            "sh -c '{ target/release/port; }'",
+        ] {
+            assert_eq!(of(release), ["--release"], "{release}");
+        }
         assert_eq!(of("{root}/target/debug/port"), [""]);
-        assert_eq!(of("..\\target\\release\\port.exe"), ["--release"]);
         assert_eq!(of("target/dist/port"), ["--profile dist"]);
-        let musl = "x86_64-unknown-linux-musl";
         assert_eq!(
-            of(&format!("target/{musl}/release/port")),
-            [format!("--release --target {musl}")]
+            of(&format!("target/{MUSL}/release/port")),
+            [format!("--release --target {MUSL}")]
         );
         assert_eq!(of("target/debug/a && target/release/b"), ["", "--release"]);
-        for usual in ["cargo run --", "target/wheels/x", "my-target/release/x"] {
-            assert_eq!(of(usual), [""], "{usual}");
+        for none in [
+            "cargo run --",
+            "target/wheels/x",
+            "my-target/dist/x",
+            "build/target/app/release/nope.txt",
+            "target/<triple>/release",
+            "target/${TARGET}/release",
+        ] {
+            assert!(of(none).is_empty(), "{none}");
         }
     }
 
     #[test]
     fn cargo_run_is_found_among_its_options() {
-        assert!(runs_cargo("cargo run -q --"));
-        assert!(runs_cargo("RUST_LOG=x cargo +nightly --quiet run"));
-        assert!(!runs_cargo("cargo riir http -- target/debug/run"));
-        assert!(!runs_cargo("target/debug/cargo-port run"));
+        for run in [
+            "cargo run -q --",
+            "RUST_LOG=x cargo +nightly --quiet run",
+            "cargo --color never run",
+            "cargo riir http --file {} -- cargo run -q",
+            "sh -c 'exec cargo run -q -- \"$@\"' x {}",
+        ] {
+            assert!(runs_cargo(run), "{run}");
+        }
+        for other in [
+            "cargo riir http -- target/debug/run",
+            "target/debug/cargo-port run",
+            "cargo build -q && ./target/debug/port run {}",
+        ] {
+            assert!(!runs_cargo(other), "{other}");
+        }
     }
 }
