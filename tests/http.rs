@@ -249,3 +249,21 @@ fn servers_run_at_the_same_time_and_each_answers_for_itself() {
         .unwrap();
     assert!(b.to_string().contains("No /b"), "{b}");
 }
+
+#[test]
+fn a_request_without_its_separator_stops_the_comparison() {
+    let dir = project("separator");
+    std::fs::write(dir.join("requests/b.http"), "GET /items\n\nGET /me\n").unwrap();
+    let both = "[diff]\nold = 'cargo-riir http -- python3 server.py {port}'\nnew = 'cargo-riir http -- python3 server.py {port}'\ninputs = ['requests']\n"
+        .replace("cargo-riir", env!("CARGO_BIN_EXE_cargo-riir"));
+    std::fs::write(dir.join("riir.toml"), both).unwrap();
+    let diff = riir(&dir, &["diff", "--runs", "1"], "");
+    assert_eq!(diff.code, Some(2), "{}", diff.out);
+    assert!(
+        diff.err.contains("b.http:3: `GET /me` would be sent"),
+        "{}",
+        diff.err
+    );
+    let ran = http(&dir, &["--file", "requests/b.http"], "");
+    assert!(ran.err.contains("warning: line 3"), "{}", ran.err);
+}

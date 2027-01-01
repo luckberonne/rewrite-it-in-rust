@@ -1,11 +1,13 @@
 //! What every check shares: the project, the base commit, and the work that more than one needs.
 
+use super::Check;
 use super::project::Built;
 use crate::contract::{self, GateKeys, Overrides};
 use crate::diff::{self, DiffOptions, DiffReport};
 use crate::guard::Snapshot;
 use anyhow::{Context as _, Result, bail};
 use std::cell::OnceCell;
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 /// What `cargo riir gate` was asked.
@@ -54,6 +56,7 @@ pub(super) struct Context {
     pub base: Snapshot,
     diff: OnceCell<Result<DiffReport, String>>,
     built: OnceCell<Built>,
+    not_the_code: OnceCell<Option<Check>>,
     base_tree: OnceCell<Result<Option<PathBuf>, String>>,
     /// Held while this run owns the usual folder of the base: a second run on the project uses its own.
     lock: OnceCell<PathBuf>,
@@ -93,12 +96,26 @@ impl Drop for Context {
     }
 }
 
+/// What `--fuzz` had at the base, when it has something else now.
 pub(super) struct PinnedFuzz {
     args: Vec<Vec<String>>,
     generator: Option<String>,
+    /// Whether the options or the generator are others now.
+    keys_changed: bool,
+    /// The cases to mutate, when there are more now.
+    from: Option<BTreeSet<String>>,
 }
 
 impl PinnedFuzz {
+    /// In words, after "with".
+    pub fn what(&self) -> &'static str {
+        match (self.keys_changed, self.from.is_some()) {
+            (true, false) => "the `[diff.fuzz]` of the base",
+            (false, _) => "only the inputs of the base to mutate",
+            (true, true) => "the `[diff.fuzz]` of the base and only its inputs to mutate",
+        }
+    }
+
     /// The run of the contract with the section of the base. `None` when that had neither options
     /// nor a generator and there is nothing to mutate: it generated nothing then either.
     pub fn run(self, ctx: &Context) -> Result<Option<DiffReport>, String> {
@@ -113,6 +130,7 @@ impl PinnedFuzz {
     fn put(self, opts: &mut DiffOptions) {
         opts.fuzz_args = self.args;
         opts.fuzz_generator = self.generator;
+        opts.fuzz_from = self.from;
     }
 }
 
@@ -147,6 +165,7 @@ impl Context {
             base,
             diff: OnceCell::new(),
             built: OnceCell::new(),
+            not_the_code: OnceCell::new(),
             base_tree: OnceCell::new(),
             lock: OnceCell::new(),
         })
@@ -264,25 +283,51 @@ impl Context {
         diff::run(&opts).map_err(|e| format!("{e:#}"))
     }
 
-    /// `[diff.fuzz]` as the base had it, when it is another one now. More options are allowed since
-    /// the pin, and enough of them that both programs reject leave no input that reaches the port.
+    /// `[diff.fuzz]` and the inputs to mutate as the base had them, when there are others now. More
+    /// of both are allowed since the pin, and enough options that both programs reject, or enough
+    /// files that both take the same way, leave no input that reaches what the port does wrong.
     pub fn pinned_fuzz(&self) -> Option<PinnedFuzz> {
         if self.req.fuzz == 0 || self.recorded() {
             return None;
         }
-        let keys = |text: &str| Some(contract::raw(text).ok()?.diff.fuzz);
         let base = self.base.read(Path::new(contract::FILE)).ok()??;
-        let was = keys(&String::from_utf8_lossy(&base))?;
-        let is = keys(&std::fs::read_to_string(&self.contract).ok()?)?;
-        (was.args != is.args || was.generator != is.generator).then_some(PinnedFuzz {
+        let was = contract::raw(&String::from_utf8_lossy(&base)).ok()?.diff;
+        let is = contract::raw(&std::fs::read_to_string(&self.contract).ok()?)
+            .ok()?
+            .diff
+            .fuzz;
+        let from = self.pinned_inputs(&was);
+        let was = was.fuzz;
+        let keys_changed = was.args != is.args || was.generator != is.generator;
+        (keys_changed || from.is_some()).then_some(PinnedFuzz {
             args: was.args,
             generator: was.generator,
+            keys_changed,
+            from,
         })
+    }
+
+    /// The cases that the base had to mutate, when it had some and there are more now.
+    fn pinned_inputs(&self, was: &contract::Section) -> Option<BTreeSet<String>> {
+        let now = diff::mutable(&contract::load(&self.contract).ok()?).ok()?;
+        let mut then: BTreeSet<String> = was.cases.iter().map(|c| diff::clean(&c.name)).collect();
+        for input in &was.inputs {
+            // What is outside the repository is another check's to say.
+            let files = self.base.files(input).ok()?.unwrap_or_default();
+            then.extend(files.iter().map(|f| diff::clean(&f.display().to_string())));
+        }
+        let (kept, new): (Vec<_>, Vec<_>) = now.into_iter().partition(|n| then.contains(n));
+        (!kept.is_empty() && !new.is_empty()).then(|| kept.into_iter().collect())
     }
 
     /// The project's `cargo build`, once: `diff` runs what it made.
     pub fn built(&self) -> &Built {
         self.built.get_or_init(|| super::project::compile(self))
+    }
+
+    /// Why `diff` would judge another program than that one.
+    pub fn not_the_code(&self) -> &Option<Check> {
+        self.not_the_code.get_or_init(|| super::targets::look(self))
     }
 
     /// The project as the base had it, unpacked in the temporary folder. `None` when the base had no

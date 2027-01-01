@@ -22,6 +22,7 @@ mod unit;
 mod whole;
 
 pub use brief::Brief;
+pub(crate) use reach::Ports;
 pub use reach::{NotInUse, Reach, UNUSED};
 pub use state::{FILE, Note, State, Status};
 pub use unit::{Action, finish_gate, pin_caveat, reach_of, run as unit, start_gate};

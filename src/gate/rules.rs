@@ -134,6 +134,14 @@ pub(super) fn sources(ctx: &Context) -> Check {
             }
         }
     }
+    let imported = super::imported::edits(ctx, &watched(ctx), &|rel| changed(ctx, rel));
+    let connected = match imported {
+        Ok(found) => {
+            problems.extend(found.problems);
+            found.connected
+        }
+        Err(e) => return Check::not_checked("sources", e).fix(UNREAD),
+    };
     match super::crates::changes(ctx) {
         Ok(found) => problems.extend(found),
         Err(e) => return Check::not_checked("sources", e).fix(UNREAD),
@@ -155,7 +163,13 @@ pub(super) fn sources(ctx: &Context) -> Check {
                 new.len()
             ));
         }
-        return Check::pass("sources", reason).listed(new);
+        if !connected.is_empty() {
+            reason.push_str(&format!(
+                "; {} file(s) that the original imports call the port now, listed: there it is compared with itself",
+                connected.len()
+            ));
+        }
+        return Check::pass("sources", reason).listed(new.into_iter().chain(connected));
     }
     Check::fail("sources", format!("{} change(s) to what the verdict leans on: {}", problems.len(), problems[0]))
         .fix("put them back with `git checkout <base> -- <path>`; the original and the rules do not change in a port")

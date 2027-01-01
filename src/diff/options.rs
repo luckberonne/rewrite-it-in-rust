@@ -84,6 +84,8 @@ pub struct DiffOptions {
     pub fuzz: usize,
     /// Options to combine in generated cases (`[diff.fuzz] args`), each one a list of words.
     pub fuzz_args: Vec<Vec<String>>,
+    /// The names of the only cases to mutate (`clean`). `None`: every one that can be.
+    pub(crate) fuzz_from: Option<std::collections::BTreeSet<String>>,
     /// How to ask each program for its options (`[diff] help`), for `cargo riir options`.
     pub help: Option<Help>,
     /// A program that prints one input for the seed in `RIIR_SEED` (`[diff.fuzz] generator`).
@@ -152,6 +154,7 @@ impl Default for DiffOptions {
             stdout: None,
             fuzz: 0,
             fuzz_args: Vec::new(),
+            fuzz_from: None,
             help: None,
             fuzz_generator: None,
             seed: None,
