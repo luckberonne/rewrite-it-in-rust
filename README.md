@@ -142,7 +142,7 @@ $ cargo riir diff --new './target/release/wordfreq-naive {}'
 
 The naive port assumed ASCII. It passed a quick manual test in English and failed on the first accented
 word. On your own program: `cargo riir init <file>`, add inputs, `cargo riir diff --self-check`, commit,
-`cargo riir unit pin <unit>`, port it, `cargo riir gate --unit <unit>`. `cargo riir audit`
+`cargo riir unit pin <name> --whole`, port it, `cargo riir gate --unit <name>`. `cargo riir audit`
 grades the port's `unsafe`, `unwrap` and `clone` (from `🦀 CERTIFIED CRAB` to `☢️ C WITH EXTRA STEPS`; this repo
 gets 95/100 and zero `unsafe`).
 

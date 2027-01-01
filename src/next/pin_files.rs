@@ -23,7 +23,9 @@ pub fn can_be_fuzzed(dir: &Path) -> Result<()> {
     let Ok(opts) = contract::load(&dir.join(contract::FILE)) else {
         return Ok(());
     };
+    // With no case at all, `diff` says so before anything is pinned.
     let has_input = !opts.inputs.is_empty()
+        || opts.cases.is_empty()
         || opts
             .cases
             .iter()

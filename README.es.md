@@ -132,7 +132,7 @@ $ cargo riir diff --new './target/release/wordfreq-naive {}'
   …
   Blazingly fast and blazingly wrong. Fix the diffs before you post the benchmark.
 ```
-El port ingenuo asumió ASCII. Pasó una prueba manual rápida en inglés y falló con la primera palabra con tilde. Con tu programa: `cargo riir init <archivo>`, sumá entradas, `cargo riir diff --self-check`, commit, `cargo riir unit pin <unidad>`, portalo, `cargo riir gate --unit <unidad>`. `cargo riir audit` califica el `unsafe`, `unwrap` y `clone` del port (de `🦀 CERTIFIED CRAB` a `☢️ C WITH EXTRA STEPS`; este repo saca 95/100 y cero `unsafe`).
+El port ingenuo asumió ASCII. Pasó una prueba manual rápida en inglés y falló con la primera palabra con tilde. Con tu programa: `cargo riir init <archivo>`, sumá entradas, `cargo riir diff --self-check`, commit, `cargo riir unit pin <nombre> --whole`, portalo, `cargo riir gate --unit <nombre>`. `cargo riir audit` califica el `unsafe`, `unwrap` y `clone` del port (de `🦀 CERTIFIED CRAB` a `☢️ C WITH EXTRA STEPS`; este repo saca 95/100 y cero `unsafe`).
 
 Todo lo demás (`plan --history`, `--profile`, el contrato `riir.toml`, fuzzing, `options`, `status`, `guard`, originales grabados, CI y la action de GitHub) está en [docs/in-depth.md](https://github.com/luckberonne/rewrite-it-in-rust/blob/main/docs/in-depth.md); la explicación en español que había hasta ahora, en [docs/in-depth.es.md](https://github.com/luckberonne/rewrite-it-in-rust/blob/main/docs/in-depth.es.md). Más ejemplos: [C](examples/c-to-rust-jsmn), [JavaScript](examples/js-to-rust-semver) y un [workflow de CI listo](examples/github-actions/riir.yml).
 

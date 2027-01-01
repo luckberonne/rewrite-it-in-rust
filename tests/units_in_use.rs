@@ -208,7 +208,8 @@ fn a_whole_program_and_a_unit_written_by_hand() {
 #[test]
 fn a_reopened_unit_is_pinned_again_after_others_passed_but_not_with_weaker_rules() {
     let p = library("repin");
-    let cases = "[[diff.case]]\nname = \"leaf\"\nargs = \"1\"\n";
+    let cases =
+        "[diff.fuzz]\ngenerator = \"echo 1\"\n[[diff.case]]\nname = \"leaf\"\nargs = \"1\"\n";
     p.write("riir.toml", &format!("{CONTRACT}{cases}"));
     p.commit();
     p.passed("lib/leaf");
@@ -245,7 +246,7 @@ fn a_reopened_unit_is_pinned_again_after_others_passed_but_not_with_weaker_rules
 #[test]
 fn what_changed_before_the_newest_pass_does_not_hold_up_a_reopen() {
     let p = library("grown");
-    let case = "[[diff.case]]\nname = \"a\"\nargs = \"1\"\n";
+    let case = "[diff.fuzz]\ngenerator = \"echo 1\"\n[[diff.case]]\nname = \"a\"\nargs = \"1\"\n";
     p.write("riir.toml", &format!("{CONTRACT}{case}"));
     p.commit();
     p.passed("lib/leaf");
